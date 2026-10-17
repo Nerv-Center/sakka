@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import gzip
+import io
 from pathlib import Path
 import subprocess
 import tarfile
@@ -14,6 +15,24 @@ import _tinymist as installer
 
 
 class TinymistInstallTests(unittest.TestCase):
+    def test_source_archive_extracts_regular_files_without_privileged_metadata(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            archive = root / "source.tar.gz"
+            data = b"fn main() {}\n"
+            with tarfile.open(archive, "w:gz") as stream:
+                member = tarfile.TarInfo("source/src/main.rs")
+                member.size = len(data)
+                member.mode = 0o6666
+                member.uid = member.gid = 12345
+                stream.addfile(member, io.BytesIO(data))
+            installer.extract_source(archive, root / "output")
+            extracted = root / "output/source/src/main.rs"
+            self.assertEqual(extracted.read_bytes(), data)
+            if installer.sys.platform != "win32":
+                self.assertEqual(extracted.stat().st_mode & 0o7777, 0o644)
+                self.assertEqual(extracted.stat().st_uid, installer.os.getuid())
+
     def test_shipping_paths_use_the_offline_build_helper(self):
         root = Path(__file__).resolve().parents[1]
         for name in ["Containerfile", ".woodpecker.yml"]:
@@ -25,6 +44,22 @@ class TinymistInstallTests(unittest.TestCase):
         # The runtime uses AlmaLinux 10; an unqualified Rust tag can switch to
         # a Debian release whose glibc is newer than the runtime image.
         self.assertNotIn("image: rust:1.94\n", (root / ".woodpecker.yml").read_text())
+
+    def test_source_extraction_does_not_overwrite_existing_files(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            destination = root / "output"
+            destination.mkdir()
+            existing = destination / "existing"
+            existing.write_bytes(b"keep")
+            archive = root / "source.tar.gz"
+            with tarfile.open(archive, "w:gz") as stream:
+                member = tarfile.TarInfo("existing")
+                member.size = 3
+                stream.addfile(member, io.BytesIO(b"new"))
+            with self.assertRaises(FileExistsError):
+                installer.extract_source(archive, destination)
+            self.assertEqual(existing.read_bytes(), b"keep")
 
     def test_checksum_mismatch_rejects_source(self):
         with tempfile.TemporaryDirectory() as raw:

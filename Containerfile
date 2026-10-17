@@ -9,7 +9,7 @@
 #
 # Build args:
 #   TARGETARCH   - amd64 or arm64 (auto-set by buildx; explicit in Kaniko CI)
-#   MEDIA_TOOLS  - true to install libjxl-utils + ffmpeg-free for image/video
+#   MEDIA_TOOLS  - true to install AVIF/JPEG XL and RPM Fusion free FFmpeg
 #
 # Local single-arch build (after `cargo build --release` makes target/release/sakka):
 #
@@ -52,14 +52,29 @@ RUN microdnf install -y \
     fontconfig dejavu-sans-fonts liberation-fonts && \
     microdnf clean all
 
-# Optional: media conversion tools (avifenc for AVIF, ffmpeg for video thumbnails)
+# Optional: AVIF/JPEG XL and FFmpeg with the H.264 encoder used by Sakka.
+# EPEL's ffmpeg-free omits libx264. Pin the RPM Fusion free EL10 signing key
+# and verify the repository package as well as the packages it supplies.
 RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
         microdnf install -y epel-release && \
-        microdnf install -y dnf && \
+        microdnf install -y dnf curl-minimal && \
         dnf config-manager --set-enabled crb && \
-        microdnf install -y libjxl-utils ffmpeg-free && \
-        microdnf clean all && \
-        rpm -e --nodeps dnf 2>/dev/null || true; \
+        curl --fail --location --proto '=https' --proto-redir '=https' \
+            https://download1.rpmfusion.org/free/el/RPM-GPG-KEY-rpmfusion-free-el-10 \
+            -o /tmp/rpmfusion-free.key && \
+        printf '%s  %s\n' \
+            014cf06a6313bde15157f26effdb3658df2cf6929902e4cbb3b5b1cb59d46152 \
+            /tmp/rpmfusion-free.key | sha256sum --check - && \
+        rpm --import /tmp/rpmfusion-free.key && \
+        dnf install -y --setopt=localpkg_gpgcheck=1 \
+            https://download1.rpmfusion.org/free/el/rpmfusion-free-release-10.noarch.rpm && \
+        dnf install -y libavif-tools libjxl-utils ffmpeg && \
+        command -v avifenc && command -v cjxl && \
+        command -v ffmpeg && command -v ffprobe && \
+        ffmpeg -hide_banner -encoders | grep -w libx264 && \
+        ffmpeg -hide_banner -encoders | grep -w libsvtav1 && \
+        rm /tmp/rpmfusion-free.key && \
+        dnf clean all && microdnf clean all; \
     fi
 
 # The binary is pre-built by CI (web/dist + scaffold are already embedded via

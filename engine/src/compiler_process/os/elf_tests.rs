@@ -58,6 +58,32 @@ fn dynamic_names_cannot_escape_the_runtime_search_directory() {
 }
 
 #[test]
+fn canonical_loaders_in_every_standard_directory_are_supported() {
+    for directory in [
+        "/lib",
+        "/usr/lib",
+        "/lib64",
+        "/usr/lib64",
+        "/usr/lib/x86_64-linux-gnu",
+    ] {
+        let loader = Path::new(directory).join("ld-linux-x86-64.so.2");
+        let directories = runtime_directories(Some(&loader)).unwrap();
+        assert_eq!(directories[0], Path::new(directory));
+    }
+    for loader in [
+        "/tmp/ld.so",
+        "/usr/library/ld.so",
+        "/usr/lib64-private/ld.so",
+        "usr/lib/ld.so",
+    ] {
+        assert!(
+            runtime_directories(Some(Path::new(loader))).is_err(),
+            "{loader}"
+        );
+    }
+}
+
+#[test]
 fn native_probe_has_a_bounded_exact_runtime_set() {
     let (images, interpreter) =
         runtime_images(&crate::compiler_process::tests::support::probe_path()).unwrap();

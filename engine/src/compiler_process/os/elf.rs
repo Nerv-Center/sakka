@@ -137,6 +137,25 @@ fn inspect(path: &Path) -> Result<Metadata, CompileError> {
     })
 }
 
+fn runtime_directories(interpreter: Option<&Path>) -> Result<Vec<PathBuf>, CompileError> {
+    let mut directories = vec![
+        PathBuf::from("/lib"),
+        PathBuf::from("/usr/lib"),
+        PathBuf::from("/lib64"),
+        PathBuf::from("/usr/lib64"),
+    ];
+    if let Some(loader) = interpreter {
+        if !directories
+            .iter()
+            .any(|directory| loader.starts_with(directory))
+        {
+            return Err(invalid());
+        }
+        directories.insert(0, loader.parent().ok_or_else(invalid)?.to_owned());
+    }
+    Ok(directories)
+}
+
 pub(super) fn runtime_images(
     image: &Path,
 ) -> Result<(BTreeSet<PathBuf>, Option<PathBuf>), CompileError> {
@@ -145,21 +164,7 @@ pub(super) fn runtime_images(
         .interpreter
         .map(|path| path.canonicalize().map_err(|_| invalid()))
         .transpose()?;
-    let mut directories = vec![
-        PathBuf::from("/lib"),
-        PathBuf::from("/usr/lib"),
-        PathBuf::from("/lib64"),
-        PathBuf::from("/usr/lib64"),
-    ];
-    if let Some(loader) = &interpreter {
-        if !(loader.starts_with("/usr/lib")
-            || loader.starts_with("/lib")
-            || loader.starts_with("/lib64"))
-        {
-            return Err(invalid());
-        }
-        directories.insert(0, loader.parent().ok_or_else(invalid)?.to_owned());
-    }
+    let directories = runtime_directories(interpreter.as_deref())?;
     let mut pending = VecDeque::from(metadata.needed);
     let mut images = BTreeSet::new();
     if let Some(loader) = &interpreter {

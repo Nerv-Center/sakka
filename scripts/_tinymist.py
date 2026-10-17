@@ -37,6 +37,8 @@ def verify_digest(path: Path, expected: str) -> None:
 
 
 def extract_source(archive: Path, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve()
     with tarfile.open(archive) as source:
         members = []
         total = 0
@@ -49,7 +51,24 @@ def extract_source(archive: Path, destination: Path) -> None:
                     or ":" in member.name or not (member.isfile() or member.isdir())):
                 raise ValueError("Unsafe Tinymist source archive entry")
             members.append(member)
-        source.extractall(destination, members=members, filter="data")
+        # Bookworm's Python lacks tarfile extraction filters. Copy only the
+        # validated regular-file bytes, never archive ownership or special bits.
+        for member in members:
+            path = root.joinpath(*PurePosixPath(member.name).parts)
+            if not path.resolve().is_relative_to(root):
+                raise ValueError("Source archive path escapes the extraction directory")
+            if any(parent.is_symlink() for parent in [path, *path.parents] if parent != root):
+                raise ValueError("Source archive path follows an existing link")
+            if member.isdir():
+                path.mkdir(parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            stream = source.extractfile(member)
+            if stream is None:
+                raise ValueError("Source archive entry has no regular-file data")
+            with stream, path.open("xb") as output:
+                shutil.copyfileobj(stream, output)
+            path.chmod(0o755 if member.mode & 0o111 else 0o644)
 
 
 def is_compatible(binary: Path) -> bool:

@@ -157,18 +157,32 @@ just test web        # pnpm test
 
 ## Container
 
+Place the pre-built Linux binary in `dist/sakka-linux-x86_64` (amd64) or
+`dist/sakka-linux-aarch64` (arm64). The image bundles that binary and builds the
+pinned offline Tinymist used by the editor.
+
 ```bash
 # Build
 podman build -t sakka .
 
-# Build with optional features
-podman build -t sakka --build-arg S3=true --build-arg MEDIA_TOOLS=true .
+# Build with image and video conversion tools
+podman build -t sakka --build-arg MEDIA_TOOLS=true .
 
 # Run (mount your site directory)
 podman run -v ./mysite:/site:Z -p 4444:4444 sakka
 ```
 
-Build args: `S3` (S3 storage backend), `ANALYTICS`, `MONITOR`, `MEDIA_TOOLS` (avifenc + ffmpeg).
+Build args: `TARGETARCH` (`amd64` or `arm64`, detected for native builds) and
+`MEDIA_TOOLS` (AVIF, JPEG XL, H.264 and AV1 conversion). Media tools use EPEL and
+the signed RPM Fusion free repository; the signing key is checksum-pinned.
+S3, analytics and monitoring are Cargo features of the pre-built Sakka binary,
+not container build arguments.
+
+Container regression checks on Linux with Podman:
+
+```bash
+SAKKA_CONTAINER_TESTS=1 SAKKA_MEDIA_TEST_IMAGE=localhost/sakka just test-scripts
+```
 
 ## Configuration
 
