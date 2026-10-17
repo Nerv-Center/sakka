@@ -27,11 +27,8 @@ pub fn router(state: ApiState) -> Router {
     // token every `period`, allows bursts up to `burst_size`. Standard
     // `retry-after` + `x-ratelimit-after` headers on 429 responses.
     //
-    // The keyed limiter state lives inside the Arc<GovernorConfig> and grows
-    // with distinct IPs; for a single-node deployment seeing 10k unique IPs
-    // it's under a megabyte. Periodic eviction is not wired up — if memory
-    // becomes a concern in long-running deployments, call
-    // `config.limiter().retain_recent()` from a background task.
+    // Idle client buckets are reclaimed every ten minutes on the blocking
+    // pool. Each limiter awaits its scan before scheduling another.
     // Local-dev / e2e (dev_mode) runs the release binary but shares one loopback
     // bucket across all workers; inflate the burst so legitimate write-heavy
     // flows aren't throttled. Production (dev_mode off) keeps the base budget.
@@ -61,6 +58,10 @@ pub fn router(state: ApiState) -> Router {
             .finish()
             .expect("governor write config: non-zero quota"),
     );
+
+    // Reclaim idle auth and write buckets without resetting active budgets.
+    crate::api::spawn_limiter_eviction(auth_governor.clone());
+    crate::api::spawn_limiter_eviction(write_governor.clone());
 
     // Login and register: strict per-IP rate limit (auth tier, ~10/15min) +
     // Cache-Control: no-store to prevent session tokens from being cached.

@@ -101,6 +101,7 @@ pub mod honeypot_handler;
 pub mod invitations_handler;
 pub mod layout;
 pub mod lib_handler;
+mod limiter;
 pub mod lsp;
 pub mod media;
 pub mod media_cap_handler;
@@ -121,6 +122,7 @@ pub mod profile_handler;
 pub mod remix_handler;
 pub mod responses;
 mod routes;
+use limiter::spawn_limiter_eviction;
 pub mod settings;
 pub mod settings_manifest;
 pub mod settings_scoped;
@@ -642,11 +644,15 @@ pub(crate) fn apply_global_limits(app: Router, state: ApiState) -> Router {
             .finish()
             .expect("governor general config: non-zero quota"),
     );
-    app
+    let app = app
         // ClientIp injection + firewall + reputation (inner of the two).
         .layer(middleware::from_fn_with_state(state, rate_limit_middleware))
         // General per-IP rate limit, outermost so it sees every request first.
-        .layer(GovernorLayer::new(general_governor))
+        .layer(GovernorLayer::new(general_governor.clone()));
+
+    // Reclaim inactive client buckets on the blocking pool.
+    spawn_limiter_eviction(general_governor);
+    app
 }
 
 #[derive(Debug)]
