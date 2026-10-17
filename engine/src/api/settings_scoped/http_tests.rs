@@ -534,8 +534,8 @@ async fn seed_space(state: &AppState, slug: &str) {
     .unwrap();
 }
 
-/// The dead-field regression this whole sub-project exists to fix,
-/// applied to space scope: a value written through the scoped space
+/// The dead-field regression (a value that can be written but never read
+/// back), applied to space scope: a value written through the scoped space
 /// PATCH must come back out through the scoped space GET — not just be
 /// echoed in the PATCH response. A `null` in the same patch clears a
 /// nullable column back to "inherit", which must surface as the key's

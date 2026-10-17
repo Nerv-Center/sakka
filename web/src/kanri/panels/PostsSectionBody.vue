@@ -203,7 +203,7 @@ function removeSlug(idx: number) {
 // owns; and it has no top-N cap. Real API mismatches, not a style preference
 // — see SearchSelect.vue's `filtered` computed. The search-input +
 // arrow-key-highlight + enter-to-choose INTERACTION still mirrors
-// SearchSelect's, per the design brief.
+// SearchSelect's.
 const PICKER_MAX = 8
 const pickerOpen = ref(false)
 const pickerQuery = ref('')

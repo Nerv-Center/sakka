@@ -147,7 +147,7 @@ const CLEAN_RLIMITS: Rlimits = Rlimits {
 /// The read-only directory set for the clean tools. Mirrors the RO set in
 /// `engine/src/sandbox.rs` exactly: the dirs holding the tool binary, its shared
 /// libraries, and the handful of `/etc` + `/dev` + `/proc` entries a normal libc
-/// process reads. "No `/dev`" in the plan means no *broad* device access — only
+/// process reads. No broad device access: only `/dev/null` and `/dev/urandom`,
 /// the two specific harmless nodes the proven server sandbox also grants.
 ///
 /// Known limitation (shared with `sandbox.rs`): a tool installed outside

@@ -121,8 +121,8 @@ describe('RulesTab — rendering', () => {
     const wrapper = await mountTab()
     // No hover is simulated anywhere in this test (jsdom doesn't evaluate
     // real :hover/@media(hover) anyway) — the control's presence here proves
-    // it's always rendered and only CSS-opacity-gated for the mouse case,
-    // per the design-audit binding requirement.
+    // it's always rendered and only CSS-opacity-gated for the mouse case, so
+    // a touch user, who has no hover state, can still reach it.
     const removeBtn = wrapper.find('[data-testid="fw-rule-remove"]')
     expect(removeBtn.exists()).toBe(true)
     expect(removeBtn.attributes('disabled')).toBeUndefined()

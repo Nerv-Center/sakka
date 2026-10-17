@@ -612,7 +612,7 @@ fn allows_absolute_position() {
     assert!(!r.rejected, "absolute must pass: {:?}", r.findings);
 }
 
-// ── Dogfood: terminal's signature effects (the spec's acceptance test) ──────
+// ── Dogfood: terminal's signature effects pass, a malicious variant rejects ─
 
 #[test]
 fn dogfood_terminal_effects_pass_clean() {

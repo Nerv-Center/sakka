@@ -228,7 +228,7 @@ const atomSubRoutes: RouteRecordRaw[] = [
   // empty path '' so it renders AT /admin/firewall itself (verified: a
   // componentless parent + an empty-path child renders through the app's
   // single top-level RouterView with no redirect hop and no extra URL
-  // segment) — the spec's routes are exactly /admin/firewall,
+  // segment) — the routes are exactly /admin/firewall,
   // /admin/firewall/rules, /admin/firewall/automated, no /dashboard suffix.
   // This static entry is registered before buildBundleRoutes(atoms, bundles)
   // below, so it wins over the atom-generated single-path /admin/firewall

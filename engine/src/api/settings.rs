@@ -214,7 +214,7 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
 // features write into (layout.*, component.*, contacts.*, home.sections,
 // the invite policy cascade, and plain historical cruft like
 // `site.font_url` — none of them ever part of the legacy `UpdateSettings`
-// struct this sub-project replaces, each with its own dedicated config
+// struct the scoped settings API replaces, each with its own dedicated config
 // endpoint already). None of that has a manifest entry, so it can't join
 // the `settings`/`infra` strict loop — a raw dump folded into `settings`
 // would make a v2 import validating "every key must be a known Instance

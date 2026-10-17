@@ -962,8 +962,8 @@ pub static MANIFEST: &[SettingDef] = &[
     // `EditorSettingsDialog.vue`'s `PREF_KEYS` map and `storage-keys.ts`'s
     // `ADMIN_*`/`EDITOR_THEME_OVERRIDE` entries. Server-side type-tightening
     // of the enum-ish string prefs (e.g. `sidebar-side`, `admin-theme-mode`)
-    // is deferred to the sub-project that rebuilds those controls; this
-    // manifest's job for now is making key *existence* checkable.
+    // is not done yet; this manifest's job for now is making key *existence*
+    // checkable.
 
     // --- editor-layout ---
     SettingDef {

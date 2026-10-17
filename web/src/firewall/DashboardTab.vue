@@ -2,7 +2,7 @@
 /**
  * Firewall / Dashboard — the cockpit telemetry instrument + per-layer
  * status. Read-only monitoring except for the master "Automated blocking"
- * switch, which lives here (per the design) and instantly PATCHes
+ * switch, which lives here and instantly PATCHes
  * `security.ip_reputation_enabled` — the same setting the Automated tab's
  * own master row reads/writes, so the two stay in sync without any shared
  * component (both just read/write the one key).
@@ -131,8 +131,8 @@ function barTimeLabel(bar: GraphBar): string {
 }
 
 /** The native `title` attribute — an accessible/no-JS fallback. The hover
- *  tooltip below (`.bar-tooltip`, with the per-reason split) is the actual
- *  target per the design-audit; a bare title was never meant to be it. */
+ *  tooltip below (`.bar-tooltip`, with the per-reason split) is the intended
+ *  display; a bare title was never meant to be it. */
 function barTitle(bar: GraphBar): string {
   return t('pages.firewallPage.barTitle', { time: barTimeLabel(bar), n: bar.total })
 }
@@ -479,10 +479,10 @@ const getipintelStatus = computed(() =>
   border-top: 2px solid var(--fw-data-red);
   border-radius: 2px 2px 0 0;
 }
-/* Per-bar hover tooltip — the target per the design-audit (hour + total +
-   per-reason split); the bar's own `:title` attribute is only the fallback.
-   Pure CSS hover reveal, no JS state — hover is a desktop-mouse enhancement,
-   the title attribute still covers touch/no-hover contexts. */
+/* Per-bar hover tooltip (hour + total + per-reason split); the bar's own
+   `:title` attribute is only the fallback. Pure CSS hover reveal, no JS
+   state — hover is a desktop-mouse enhancement, the title attribute still
+   covers touch/no-hover contexts. */
 .bar-tooltip {
   position: absolute;
   bottom: calc(100% + 6px);

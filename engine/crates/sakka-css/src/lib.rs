@@ -14,7 +14,7 @@
 //!    filters.
 //!
 //! It runs on save (the author sees the lint + perf report) and is enforced on
-//! serve (validated/scoped CSS is cached).
+//! serve. Scan results are not cached: each caller scans again.
 //!
 //! The caller chooses the container the CSS is confined to: addon CSS goes
 //! under its slot's container, page and section CSS under that page's or
@@ -298,8 +298,8 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
 /// re-emitted wrapped as `<scope> { … }`; CSS nesting resolves that to
 /// `<scope> <selector>`, so no authored selector can match anything that is not
 /// a descendant of the slot container — even `:root`/`html`/`body`/`*` become
-/// inert or scoped. Keyframes are emitted unchanged at the top level (their
-/// names are not yet namespaced — a follow-up; see the module TODO).
+/// inert or scoped. Keyframes are emitted at the top level under the
+/// `<addon_id>-<name>` names `namespace_keyframes` gave them first.
 ///
 /// Refinement: the wrapped body keeps CSS-nesting syntax (resolved by every
 /// 2023+ browser). Flattening to plain `<scope> <selector>` for maximum reach

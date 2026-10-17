@@ -123,8 +123,8 @@ pub enum CardVisual {
 }
 
 /// Resolve a space's chosen source to the visual its card renders.
-/// Order honors the spec: an explicit source wins; a cover-less space resolves
-/// to `None` (the theme-nameplate). `og` is an explicit opt-in, not the floor.
+/// Order: an explicit source wins; a cover-less space resolves to `None`
+/// (the theme-nameplate). `og` is an explicit opt-in, not the floor.
 pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
     let og = || CardVisual::Og {
         src: format!("{}/og-image.png", base_path),

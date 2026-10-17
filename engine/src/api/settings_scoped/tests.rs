@@ -298,9 +298,9 @@ async fn user_read_empty_when_no_prefs_set() {
 
 #[tokio::test]
 async fn geoip_path_round_trips() {
-    // THE dead-field regression this whole sub-project exists to fix
-    // (spec §4.1): a value written through the scoped PATCH API must
-    // come back out through the scoped GET API.
+    // The dead-field regression: a value that can be written but never read
+    // back. A value written through the scoped PATCH API must come back out
+    // through the scoped GET API.
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 

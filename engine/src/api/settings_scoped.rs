@@ -369,10 +369,10 @@ async fn apply_instance(
 /// Legacy `update_settings` silently dropped any `crawler.*` flag unless
 /// `crawler_policy` was already `"custom"` — a control a settings UI could
 /// toggle with no visible effect on save. The scoped API rejects such a
-/// patch outright instead (behavior change, documented in the spec's
-/// validation contract): the six custom enforcement flags require
-/// `crawler.policy == "custom"`, either set in the same patch or already
-/// stored. Observation settings are independent of the enforcement preset.
+/// patch outright instead (a behavior change from the legacy endpoint): the
+/// six custom enforcement flags require `crawler.policy == "custom"`, either
+/// set in the same patch or already stored. Observation settings are
+/// independent of the enforcement preset.
 async fn check_crawler_cross_field(
     state: &AppState,
     entries: &[ValidatedEntry],

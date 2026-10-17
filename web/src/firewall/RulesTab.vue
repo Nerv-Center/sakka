@@ -481,7 +481,7 @@ async function commitAdd() {
   border: 1px solid var(--admin-border);
   border-radius: 11px;
   overflow: hidden;
-  /* "Near-full tab height" per the design — a bounded, independently
+  /* Near-full tab height — a bounded, independently
      scrolling list rather than the whole page growing with every loaded
      row. The constants below are a reasonable estimate of the chrome
      above/around this card (PageHeader + tab strip + page padding), not a
