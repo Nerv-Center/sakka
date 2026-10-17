@@ -68,3 +68,545 @@ fn test_base64url_roundtrip_length() {
     // 32 bytes → ceil(32/3)*4 - padding = 43 chars
     assert_eq!(enc.len(), 43);
 }
+
+// -----------------------------------------------------------------------
+// OIDC login-CSRF / session swap
+// Regression: the exchange code must be redeemable ONLY by the browser
+// that started the flow (holds the matching `sakka_oidc_bind` cookie).
+// POST /api/auth/oidc/exchange
+// from a browser that did NOT call /api/auth/oidc/start must be refused,
+// and the code must survive so the bound browser can still redeem it.
+// -----------------------------------------------------------------------
+
+#[test]
+fn exchange_binding_rejects_a_browser_without_the_cookie() {
+    // (a) no Cookie header at all -> refused
+    assert!(!exchange_binding_ok("BBBB", None));
+    // (b) wrong browser's binding -> refused
+    assert!(!exchange_binding_ok(
+        "BBBB",
+        Some(
+            "sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=AAAA"
+        )
+    ));
+    // (c) matching binding -> accepted
+    assert!(exchange_binding_ok(
+        "BBBB",
+        Some(
+            "sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=BBBB"
+        )
+    ));
+}
+
+#[test]
+fn exchange_binding_parses_the_cookie_among_others() {
+    // (d) correct pair among unrelated cookies -> accepted
+    assert!(exchange_binding_ok(
+        "BBBB",
+        Some(
+            "session=zzz; sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=BBBB; theme=dark"
+        )
+    ));
+    // and a same-named cookie later in the jar that does NOT match -> refused
+    assert!(!exchange_binding_ok(
+        "BBBB",
+        Some(
+            "sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=AAAA; session=zzz"
+        )
+    ));
+    // empty cookie header -> refused
+    assert!(!exchange_binding_ok("BBBB", Some("")));
+}
+
+#[test]
+fn exchange_binding_compares_in_constant_time_and_exact_length() {
+    // prefix/suffix tricks must not pass
+    assert!(!exchange_binding_ok(
+        "BBBB",
+        Some(
+            "sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=BBB"
+        )
+    ));
+    assert!(!exchange_binding_ok(
+        "BBBB",
+        Some(
+            "sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=BBBBB"
+        )
+    ));
+    // equal-length but different value -> refused
+    assert!(!exchange_binding_ok(
+        "BBBB",
+        Some(
+            "sakka_oidc_bind_4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd=BBBC"
+        )
+    ));
+}
+
+#[tokio::test]
+async fn exchange_rejects_a_code_redeemed_from_a_different_browser() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let mut app = crate::serve::test_app_state(tmp.path(), pool).await;
+    app.dev_mode = true;
+    let state = Arc::new(app);
+
+    let uid = sakka_db::users::create(
+        &state.pool,
+        "fb-bind-victim",
+        "$2b$12$abcdefghijklmnopqrstuv",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+
+    // A completion code minted for a browser holding bind value "BIND".
+    let code = "E".repeat(64);
+    state.oidc_exchange_codes.lock().await.insert(
+        code.clone(),
+        (
+            Zeroizing::new("session-token-for-bound-browser".to_string()),
+            uid,
+            Instant::now(),
+            "BIND".to_string(),
+        ),
+    );
+
+    // Attacker browser: no bind cookie (or a forged one) -> refused.
+    let err = exchange(
+        axum::extract::State(state.clone()),
+        axum::http::HeaderMap::new(),
+        Json(ExchangeRequest { code: code.clone() }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+
+    let mut forged = axum::http::HeaderMap::new();
+    forged.insert(
+        axum::http::header::COOKIE,
+        axum::http::HeaderValue::from_static("sakka_oidc_bind_bd3a70968a4ae32d8366359b0920a80e149733e2452ead7f9b91021ea3366fd7=FORGED"),
+    );
+    let err = exchange(
+        axum::extract::State(state.clone()),
+        forged,
+        Json(ExchangeRequest { code: code.clone() }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+
+    // The code must NOT be consumed by a failed swap attempt.
+    assert!(
+        state.oidc_exchange_codes.lock().await.contains_key(&code),
+        "a hostile redemption must not burn the bound browser's code"
+    );
+
+    // The bound browser (correct cookie) redeems successfully.
+    let mut bound = axum::http::HeaderMap::new();
+    bound.insert(
+        axum::http::header::COOKIE,
+        axum::http::HeaderValue::from_static(
+            "sakka_oidc_bind_bd3a70968a4ae32d8366359b0920a80e149733e2452ead7f9b91021ea3366fd7=BIND",
+        ),
+    );
+    let resp = exchange(
+        axum::extract::State(state.clone()),
+        bound,
+        Json(ExchangeRequest { code: code.clone() }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK);
+
+    // Single-use: the code is gone after a successful redemption.
+    assert!(!state.oidc_exchange_codes.lock().await.contains_key(&code));
+}
+
+// These requests use the real handlers and a browser-style cookie jar: setting
+// the same cookie name replaces the old value, and Max-Age removes old cookies.
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode},
+    routing::{get, post},
+};
+use std::collections::HashMap;
+use tower::ServiceExt;
+
+#[derive(Default)]
+struct BrowserCookies(HashMap<String, (String, u64, String)>);
+
+impl BrowserCookies {
+    fn receive(&mut self, response: &axum::response::Response, now: u64) {
+        for value in response.headers().get_all(header::SET_COOKIE) {
+            let raw = value.to_str().unwrap();
+            let (name, value) = raw.split(';').next().unwrap().split_once('=').unwrap();
+            let max_age: u64 = raw
+                .split(';')
+                .find_map(|part| part.trim().strip_prefix("Max-Age="))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let path = raw
+                .split(';')
+                .find_map(|part| part.trim().strip_prefix("Path="))
+                .unwrap_or("/");
+            self.0
+                .insert(name.into(), (value.into(), now + max_age, path.into()));
+        }
+    }
+
+    fn header(&self, now: u64, request_path: &str) -> String {
+        self.0
+            .iter()
+            .filter(|(_, (_, expires, path))| {
+                *expires > now
+                    && (request_path == path
+                        || request_path.starts_with(&format!("{}/", path.trim_end_matches('/'))))
+            })
+            .map(|(name, (value, _, _))| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
+async fn oidc_app() -> (tempfile::TempDir, ApiState, Router) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title='OIDC Test'\nbase_url='https://sakka.test'\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let mut app = crate::serve::test_app_state(tmp.path(), pool).await;
+    app.is_https = true;
+    app.oidc_providers = vec![crate::serve::OidcProviderMeta {
+        name: "test".into(),
+        display_name: "Test".into(),
+        client_id: "client".into(),
+        client_secret: Zeroizing::new("secret".into()),
+        auth_url: "https://provider.test/authorize".into(),
+        token_url: "http://127.0.0.1:1/token".into(),
+        userinfo_url: "http://127.0.0.1:1/userinfo".into(),
+        scopes: vec!["openid".into()],
+        issuer: None,
+    }];
+    let state = Arc::new(app);
+    let router = oidc_router(state.clone());
+    (tmp, state, router)
+}
+
+fn oidc_router(state: ApiState) -> Router {
+    Router::new()
+        .route("/api/auth/oidc/start/{name}", get(start))
+        .route("/api/auth/oidc/callback", get(callback))
+        .route("/api/auth/oidc/exchange", post(exchange))
+        .layer(Extension(ClientIp(Some("127.0.0.1".into()))))
+        .with_state(state)
+}
+
+async fn start_request(
+    router: &Router,
+    cookies: &BrowserCookies,
+    now: u64,
+) -> axum::response::Response {
+    router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/auth/oidc/start/test")
+                .header(
+                    header::COOKIE,
+                    cookies.header(now, "/api/auth/oidc/start/test"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+fn authorization_state(response: &axum::response::Response) -> String {
+    let url = url::Url::parse(response.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+    url.query_pairs()
+        .find(|(key, _)| key == "state")
+        .unwrap()
+        .1
+        .into_owned()
+}
+
+async fn exchange_request(router: &Router, code: &str, cookie: &str) -> axum::response::Response {
+    router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/oidc/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, cookie)
+                .body(Body::from(serde_json::json!({"code": code}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn parallel_starts_preserve_each_flows_exchange_binding() {
+    let (_tmp, state, router) = oidc_app().await;
+    let uid = sakka_db::users::create(
+        &state.pool,
+        "parallel-user",
+        "*",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let mut cookies = BrowserCookies::default();
+    let first = start_request(&router, &cookies, 0).await;
+    let first_state = authorization_state(&first);
+    cookies.receive(&first, 0);
+    let second = start_request(&router, &cookies, 1).await;
+    let second_state = authorization_state(&second);
+    cookies.receive(&second, 1);
+    for (code, key) in [
+        ("first-exchange", first_state),
+        ("second-exchange", second_state),
+    ] {
+        let binding = state
+            .oidc_states
+            .lock()
+            .await
+            .get(&key)
+            .unwrap()
+            .0
+            .browser_bind
+            .clone();
+        state.oidc_exchange_codes.lock().await.insert(
+            code.into(),
+            (Zeroizing::new(code.into()), uid, Instant::now(), binding),
+        );
+        let response =
+            exchange_request(&router, code, &cookies.header(2, "/api/auth/oidc/exchange")).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "later starts must not invalidate earlier flows"
+        );
+        cookies.receive(&response, 2);
+    }
+}
+
+#[tokio::test]
+async fn callback_without_binding_does_not_consume_flow() {
+    let (_tmp, state, router) = oidc_app().await;
+    let response = start_request(&router, &BrowserCookies::default(), 0).await;
+    let key = authorization_state(&response);
+    let mut other_browser = BrowserCookies::default();
+    let other_start = start_request(&router, &other_browser, 0).await;
+    other_browser.receive(&other_start, 0);
+    for cookie in [
+        String::new(),
+        other_browser.header(1, "/api/auth/oidc/callback"),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/api/auth/oidc/callback?code=provider-code&state={key}"
+                    ))
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            state.oidc_states.lock().await.contains_key(&key),
+            "unbound callbacks must not consume valid state"
+        );
+        assert_eq!(
+            response.headers()[header::LOCATION],
+            "/_kanri/login?oidc_error=browser_binding"
+        );
+    }
+}
+
+#[tokio::test]
+async fn late_callback_keeps_binding_for_the_whole_exchange_window() {
+    let (tmp, state, _) = oidc_app().await;
+    let mut state = Arc::try_unwrap(state).ok().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let provider_url = format!("http://{}", listener.local_addr().unwrap());
+    state.oidc_providers[0].token_url = format!("{provider_url}/token");
+    state.oidc_providers[0].userinfo_url = format!("{provider_url}/userinfo");
+    let provider = tokio::spawn(async move {
+        axum::serve(listener, Router::new()
+            .route("/token", post(|| async { Json(serde_json::json!({"access_token":"local-provider-token"})) }))
+            .route("/userinfo", get(|| async { Json(serde_json::json!({"sub":"late-callback", "preferred_username":"late-user"})) })))
+            .await.unwrap();
+    });
+    let state = Arc::new(state);
+    let router = oidc_router(state.clone());
+    let mut cookies = BrowserCookies::default();
+    let started = start_request(&router, &cookies, 0).await;
+    let key = authorization_state(&started);
+    cookies.receive(&started, 0);
+    state.oidc_states.lock().await.get_mut(&key).unwrap().1 =
+        Instant::now() - Duration::from_secs(299);
+    let completed = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/auth/oidc/callback?code=provider-code&state={key}"
+                ))
+                .header(
+                    header::COOKIE,
+                    cookies.header(299, "/api/auth/oidc/callback"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let destination = completed.headers()[header::LOCATION].to_str().unwrap();
+    let code = destination
+        .strip_prefix("/_kanri/login?oidc_code=")
+        .expect(destination)
+        .to_owned();
+    // A callback beginning at 299s may finish later while provider I/O runs.
+    // Applying its response at 330s must grant the complete 60s exchange window.
+    cookies.receive(&completed, 330);
+    state
+        .oidc_exchange_codes
+        .lock()
+        .await
+        .get_mut(&code)
+        .unwrap()
+        .2 = Instant::now() - Duration::from_secs(59);
+    let exchanged = exchange_request(
+        &router,
+        &code,
+        &cookies.header(389, "/api/auth/oidc/exchange"),
+    )
+    .await;
+    assert_eq!(
+        exchanged.status(),
+        StatusCode::OK,
+        "valid late callbacks must remain redeemable for 60 seconds"
+    );
+    provider.abort();
+    drop(tmp);
+}
+
+#[tokio::test]
+async fn abandoned_browser_flows_have_a_bounded_cookie_count() {
+    let (_tmp, _state, router) = oidc_app().await;
+    let mut cookies = BrowserCookies::default();
+    for now in 0..8 {
+        let response = start_request(&router, &cookies, now).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        cookies.receive(&response, now);
+    }
+    let limited = start_request(&router, &cookies, 8).await;
+    assert_eq!(
+        limited.headers()[header::LOCATION],
+        "/_kanri/login?oidc_error=too_many_requests"
+    );
+    assert!(limited.headers().get(header::SET_COOKIE).is_none());
+    // Natural expiry releases abandoned slots without a separate endpoint.
+    let retry = start_request(&router, &cookies, 361).await;
+    assert!(
+        retry.headers()[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .starts_with("https://provider.test/authorize?")
+    );
+}
+
+#[tokio::test]
+async fn provider_cancellation_clears_only_its_own_binding() {
+    let (_tmp, state, router) = oidc_app().await;
+    let mut cookies = BrowserCookies::default();
+    let first = start_request(&router, &cookies, 0).await;
+    let first_state = authorization_state(&first);
+    cookies.receive(&first, 0);
+    let second = start_request(&router, &cookies, 1).await;
+    let second_state = authorization_state(&second);
+    cookies.receive(&second, 1);
+    let cancelled = router
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/auth/oidc/callback?error=access_denied&state={first_state}"
+                ))
+                .header(header::COOKIE, cookies.header(2, "/api/auth/oidc/exchange"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        cancelled.headers()[header::LOCATION],
+        "/_kanri/login?oidc_error=access_denied"
+    );
+    cookies.receive(&cancelled, 2);
+    assert_eq!(
+        cookies.header(2, "/api/auth/oidc/exchange"),
+        second.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+    );
+    let flows = state.oidc_states.lock().await;
+    assert!(!flows.contains_key(&first_state));
+    assert!(flows.contains_key(&second_state));
+}
+
+#[tokio::test]
+async fn expired_callback_cannot_create_an_exchange_code() {
+    let (_tmp, state, router) = oidc_app().await;
+    let mut cookies = BrowserCookies::default();
+    let started = start_request(&router, &cookies, 0).await;
+    let key = authorization_state(&started);
+    cookies.receive(&started, 0);
+    state.oidc_states.lock().await.get_mut(&key).unwrap().1 =
+        Instant::now() - Duration::from_secs(301);
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/auth/oidc/callback?code=provider-code&state={key}"
+                ))
+                .header(
+                    header::COOKIE,
+                    cookies.header(301, "/api/auth/oidc/callback"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "/_kanri/login?oidc_error=state_expired"
+    );
+    assert!(state.oidc_exchange_codes.lock().await.is_empty());
+}
+
+#[test]
+fn flow_cookies_keep_browser_security_attributes() {
+    let https = oidc_bind_cookie("BIND", true, OIDC_FLOW_TTL + OIDC_EXCHANGE_TTL);
+    for attribute in ["HttpOnly", "SameSite=Lax", "Path=/api/auth/oidc", "Secure"] {
+        assert!(
+            https.split(';').any(|part| part.trim() == attribute),
+            "missing {attribute}"
+        );
+    }
+    let http = oidc_bind_cookie("BIND", false, OIDC_FLOW_TTL + OIDC_EXCHANGE_TTL);
+    assert!(!http.split(';').any(|part| part.trim() == "Secure"));
+}

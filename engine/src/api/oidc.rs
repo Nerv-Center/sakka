@@ -1,3 +1,5 @@
+//! OIDC authorization, browser-bound callbacks, and single-use session exchange.
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,6 +10,7 @@ use axum::response::{IntoResponse, Redirect};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 use zeroize::Zeroizing;
 
@@ -22,6 +25,49 @@ use super::{ApiError, ClientIp};
 use axum::http::{HeaderValue, header};
 
 type ApiState = Arc<AppState>;
+
+// ---------------------------------------------------------------------------
+// Browser binding for the OIDC exchange step (login-CSRF / session swap)
+// ---------------------------------------------------------------------------
+
+const OIDC_BIND_COOKIE_PREFIX: &str = "sakka_oidc_bind_";
+const OIDC_FLOW_TTL: Duration = Duration::from_secs(300);
+const OIDC_EXCHANGE_TTL: Duration = Duration::from_secs(60);
+const MAX_BROWSER_FLOWS: usize = 8;
+
+/// Every flow gets its own cookie name, so starting another authorization does
+/// not overwrite the binding of an earlier tab. The hash identifies the cookie
+/// without placing the secret binding itself in its name.
+fn oidc_bind_cookie_name(binding: &str) -> String {
+    let digest = Sha256::digest(binding.as_bytes());
+    let suffix: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{OIDC_BIND_COOKIE_PREFIX}{suffix}")
+}
+
+fn oidc_bind_cookie(value: &str, is_https: bool, max_age: Duration) -> String {
+    let secure = if is_https { "; Secure" } else { "" };
+    format!(
+        "{}={}; HttpOnly; SameSite=Lax; Path=/api/auth/oidc; Max-Age={}{}",
+        oidc_bind_cookie_name(value),
+        value,
+        max_age.as_secs(),
+        secure
+    )
+}
+
+/// A separate HttpOnly cookie binds each flow to its starting browser. Check
+/// before consuming state or exchange codes so unbound requests cannot burn
+/// another browser's authorization or completion code.
+pub(crate) fn exchange_binding_ok(stored: &str, cookie_header: Option<&str>) -> bool {
+    let expected_name = oidc_bind_cookie_name(stored);
+    cookie_header.is_some_and(|header| {
+        header.split(';').any(|pair| {
+            pair.trim().split_once('=').is_some_and(|(name, value)| {
+                name == expected_name && bool::from(value.as_bytes().ct_eq(stored.as_bytes()))
+            })
+        })
+    })
+}
 
 // ---------------------------------------------------------------------------
 // Base64url (no-padding) — used for PKCE verifier and challenge
@@ -252,6 +298,7 @@ pub async fn list_providers(State(state): State<ApiState>) -> Json<Vec<OidcProvi
 /// stores in-flight state, and returns a 302 to the provider.
 pub async fn start(
     State(state): State<ApiState>,
+    headers: axum::http::HeaderMap,
     Path(name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     let meta = state
@@ -260,6 +307,20 @@ pub async fn start(
         .find(|p| p.name == name)
         .ok_or_else(|| ApiError::not_found(format!("unknown OIDC provider '{name}'")))?
         .clone();
+
+    // Abandoned flows expire naturally. Keep their short-lived cookies below
+    // browser per-domain limits instead of evicting another tab's live binding.
+    let binding_count = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .filter(|(name, _)| name.starts_with(OIDC_BIND_COOKIE_PREFIX))
+        .count();
+    if binding_count >= MAX_BROWSER_FLOWS {
+        return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests").into_response());
+    }
 
     // --- PKCE ---
     let mut verifier_bytes = [0u8; 32];
@@ -299,6 +360,11 @@ pub async fn start(
     let nonce: String = nonce_bytes.iter().map(|b| format!("{b:02x}")).collect();
     auth_url.query_pairs_mut().append_pair("nonce", &nonce);
 
+    // --- browser binding : tie flow + exchange code to this browser ---
+    let mut bind_bytes = [0u8; 32];
+    rand::rng().fill(&mut bind_bytes);
+    let browser_bind = base64url_encode(&bind_bytes);
+
     // --- store in-flight state ---
     {
         let flow = OidcFlowState {
@@ -306,17 +372,30 @@ pub async fn start(
             pkce_verifier,
             redirect_uri,
             nonce,
+            browser_bind: browser_bind.clone(),
         };
         let mut map = state.oidc_states.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, ts)| now.duration_since(*ts) < Duration::from_secs(300));
+        map.retain(|_, (_, ts)| now.duration_since(*ts) < OIDC_FLOW_TTL);
         if map.len() >= 200 {
-            return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
+            return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests").into_response());
         }
         map.insert(state_key, (flow, now));
     }
 
-    Ok(Redirect::to(auth_url.as_str()))
+    // The bind cookie rides along with the redirect to the provider; the
+    // same browser then redeems the exchange code (verified in `fn exchange`).
+    let bind_cookie = oidc_bind_cookie(
+        &browser_bind,
+        state.is_https,
+        OIDC_FLOW_TTL + OIDC_EXCHANGE_TTL,
+    );
+    let mut resp = Redirect::to(auth_url.as_str()).into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&bind_cookie).unwrap(),
+    );
+    Ok(resp)
 }
 
 /// `GET /auth/oidc/callback` — handle the provider's redirect back.
@@ -327,34 +406,66 @@ pub async fn start(
 pub async fn callback(
     State(state): State<ApiState>,
     Extension(ClientIp(ip)): Extension<ClientIp>,
+    headers: axum::http::HeaderMap,
     Query(params): Query<CallbackQuery>,
-) -> impl IntoResponse {
-    // Provider-side error (e.g. user denied)
-    if let Some(ref err) = params.error {
-        tracing::info!("OIDC callback: provider error '{err}'");
-        let dest = format!("/_kanri/login?oidc_error={}", err);
-        return Redirect::to(&dest);
-    }
-
-    let (code, state_key) = match (&params.code, &params.state) {
-        (Some(c), Some(s)) => (c.clone(), s.clone()),
-        _ => return Redirect::to("/_kanri/login?oidc_error=missing_params"),
+) -> axum::response::Response {
+    let state_key = match &params.state {
+        Some(key) if params.code.is_some() || params.error.is_some() => key,
+        _ => return Redirect::to("/_kanri/login?oidc_error=missing_params").into_response(),
     };
-
-    // --- retrieve + remove flow state (single-use) ---
     let flow = {
         let mut map = state.oidc_states.lock().await;
-        match map.remove(&state_key) {
-            Some((flow, ts)) => {
-                if ts.elapsed() > Duration::from_secs(300) {
-                    return Redirect::to("/_kanri/login?oidc_error=state_expired");
-                }
-                flow
+        match map.get(state_key) {
+            Some((_, ts)) if ts.elapsed() >= OIDC_FLOW_TTL => {
+                return Redirect::to("/_kanri/login?oidc_error=state_expired").into_response();
             }
-            None => return Redirect::to("/_kanri/login?oidc_error=invalid_state"),
+            Some((flow, _))
+                if !headers
+                    .get_all(header::COOKIE)
+                    .iter()
+                    .filter_map(|value| value.to_str().ok())
+                    .any(|value| exchange_binding_ok(&flow.browser_bind, Some(value))) =>
+            {
+                return Redirect::to("/_kanri/login?oidc_error=browser_binding").into_response();
+            }
+            None => return Redirect::to("/_kanri/login?oidc_error=invalid_state").into_response(),
+            _ => {}
         }
+        // The binding was checked while holding this lock; only its browser can
+        // consume the single-use state, including a provider-side cancellation.
+        map.remove(state_key).expect("flow checked under lock").0
     };
+    let browser_bind = flow.browser_bind.clone();
+    let result = if let Some(error) = params.error {
+        tracing::info!("OIDC callback: provider error '{error}'");
+        Err(Redirect::to(&format!("/_kanri/login?oidc_error={error}")))
+    } else {
+        complete_callback(&state, ip, params.code.expect("code checked above"), flow).await
+    };
+    let (redirect, cookie_ttl) = match result {
+        Ok(exchange_code) => (
+            Redirect::to(&format!("/_kanri/login?oidc_code={exchange_code}")),
+            OIDC_EXCHANGE_TTL,
+        ),
+        Err(redirect) => (redirect, Duration::ZERO),
+    };
+    let mut response = redirect.into_response();
+    // Provider I/O may finish after the initial cookie's lifetime. Renew at the
+    // response so the browser gets the full exchange window, or clear on error.
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&oidc_bind_cookie(&browser_bind, state.is_https, cookie_ttl))
+            .unwrap(),
+    );
+    response
+}
 
+async fn complete_callback(
+    state: &ApiState,
+    ip: Option<String>,
+    code: String,
+    flow: OidcFlowState,
+) -> Result<String, Redirect> {
     // --- find provider metadata ---
     let meta = match state
         .oidc_providers
@@ -363,7 +474,7 @@ pub async fn callback(
         .cloned()
     {
         Some(m) => m,
-        None => return Redirect::to("/_kanri/login?oidc_error=unknown_provider"),
+        None => return Err(Redirect::to("/_kanri/login?oidc_error=unknown_provider")),
     };
 
     // --- exchange code for tokens (blocking HTTP) ---
@@ -402,11 +513,13 @@ pub async fn callback(
         Ok(Ok(doc)) => doc,
         Ok(Err(e)) => {
             tracing::warn!("OIDC token exchange failed: {e}");
-            return Redirect::to("/_kanri/login?oidc_error=token_exchange_failed");
+            return Err(Redirect::to(
+                "/_kanri/login?oidc_error=token_exchange_failed",
+            ));
         }
         Err(e) => {
             tracing::error!("OIDC token exchange task panicked: {e}");
-            return Redirect::to("/_kanri/login?oidc_error=server_error");
+            return Err(Redirect::to("/_kanri/login?oidc_error=server_error"));
         }
     };
 
@@ -414,7 +527,7 @@ pub async fn callback(
         Some(t) => t.to_string(),
         None => {
             tracing::warn!("OIDC token response missing access_token");
-            return Redirect::to("/_kanri/login?oidc_error=no_access_token");
+            return Err(Redirect::to("/_kanri/login?oidc_error=no_access_token"));
         }
     };
 
@@ -427,7 +540,7 @@ pub async fn callback(
             &flow.nonce,
         ) {
             tracing::warn!("OIDC id_token validation failed: {e}");
-            return Redirect::to("/_kanri/login?oidc_error=id_token_invalid");
+            return Err(Redirect::to("/_kanri/login?oidc_error=id_token_invalid"));
         }
     } else if meta.issuer.is_some() {
         // Discovery-based OIDC providers MUST return an id_token when
@@ -436,7 +549,7 @@ pub async fn callback(
             "OIDC provider '{}': no id_token in token response",
             meta.name
         );
-        return Redirect::to("/_kanri/login?oidc_error=no_id_token");
+        return Err(Redirect::to("/_kanri/login?oidc_error=no_id_token"));
     }
     // Manual OAuth2 providers (no issuer) may legitimately omit id_token.
 
@@ -463,11 +576,11 @@ pub async fn callback(
         Ok(Ok(ui)) => ui,
         Ok(Err(e)) => {
             tracing::warn!("OIDC userinfo fetch failed: {e}");
-            return Redirect::to("/_kanri/login?oidc_error=userinfo_failed");
+            return Err(Redirect::to("/_kanri/login?oidc_error=userinfo_failed"));
         }
         Err(e) => {
             tracing::error!("OIDC userinfo task panicked: {e}");
-            return Redirect::to("/_kanri/login?oidc_error=server_error");
+            return Err(Redirect::to("/_kanri/login?oidc_error=server_error"));
         }
     };
 
@@ -475,23 +588,23 @@ pub async fn callback(
         Some(s) => s.to_string(),
         None => {
             tracing::warn!("OIDC userinfo missing 'sub' claim");
-            return Redirect::to("/_kanri/login?oidc_error=no_sub");
+            return Err(Redirect::to("/_kanri/login?oidc_error=no_sub"));
         }
     };
 
     // --- find or create local user ---
-    let user_id = match find_or_create_user(&state, &meta.name, &sub, &userinfo).await {
+    let user_id = match find_or_create_user(state, &meta.name, &sub, &userinfo).await {
         Ok(id) => id,
         Err(e) => {
             tracing::warn!("OIDC find/create user failed: {e}");
-            return Redirect::to("/_kanri/login?oidc_error=user_error");
+            return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
         }
     };
 
     // --- MAC enforcement ---
     let user_row = match sakka_db::users::find_by_id(&state.pool, user_id).await {
         Ok(Some(u)) => u,
-        _ => return Redirect::to("/_kanri/login?oidc_error=user_error"),
+        _ => return Err(Redirect::to("/_kanri/login?oidc_error=user_error")),
     };
     let mac_config = sakka_db::mac::load_config(&state.pool)
         .await
@@ -508,14 +621,14 @@ pub async fn callback(
     );
     match decision {
         MacDecision::Deny => {
-            return Redirect::to("/_kanri/login?oidc_error=zone_denied");
+            return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
         }
         MacDecision::Allow(MfaRequirement::Required) => {
             let has_totp = sakka_db::totp::has_totp(&state.pool, user_id)
                 .await
                 .unwrap_or(false);
             if !has_totp {
-                return Redirect::to("/_kanri/login?oidc_error=mfa_required");
+                return Err(Redirect::to("/_kanri/login?oidc_error=mfa_required"));
             }
             // TOTP enrolled and MFA required — redirect to TOTP verification
             // instead of creating a session directly (same flow as password login).
@@ -525,13 +638,13 @@ pub async fn callback(
                 let now = Instant::now();
                 map.retain(|_, (_, ts)| now.duration_since(*ts) < Duration::from_secs(300));
                 if map.len() >= 200 {
-                    return Redirect::to("/_kanri/login?oidc_error=too_many_requests");
+                    return Err(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
                 }
                 map.insert(mfa_token.clone(), (user_id, now));
             }
             let encoded =
                 url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
-            return Redirect::to(&format!("/_kanri/login?oidc_mfa={}", encoded));
+            return Err(Redirect::to(&format!("/_kanri/login?oidc_mfa={}", encoded)));
         }
         _ => {}
     }
@@ -542,7 +655,7 @@ pub async fn callback(
         sakka_db::sessions::create(&state.pool, &session_token, user_id, SESSION_TTL_SECS).await
     {
         tracing::error!("OIDC session create failed: {e}");
-        return Redirect::to("/_kanri/login?oidc_error=session_error");
+        return Err(Redirect::to("/_kanri/login?oidc_error=session_error"));
     }
 
     // --- generate exchange code (64 alphanumeric chars) ---
@@ -555,18 +668,24 @@ pub async fn callback(
     {
         let mut map = state.oidc_exchange_codes.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, _, ts)| now.duration_since(*ts) < Duration::from_secs(60));
+        map.retain(|_, (_, _, ts, _)| now.duration_since(*ts) < OIDC_EXCHANGE_TTL);
         if map.len() >= 200 {
-            return Redirect::to("/_kanri/login?oidc_error=too_many_requests");
+            return Err(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
         }
+        // Carry the browser binding from `fn start` into the code : the
+        // code is only redeemable by that browser.
         map.insert(
             exchange_code.clone(),
-            (Zeroizing::new(session_token), user_id, now),
+            (
+                Zeroizing::new(session_token),
+                user_id,
+                now,
+                flow.browser_bind.clone(),
+            ),
         );
     }
 
-    let dest = format!("/_kanri/login?oidc_code={exchange_code}");
-    Redirect::to(&dest)
+    Ok(exchange_code)
 }
 
 /// `POST /auth/oidc/exchange` — redeem a one-time exchange code for a session token.
@@ -575,18 +694,36 @@ pub async fn callback(
 /// OIDC flow. It expires in 60 seconds and is single-use.
 pub async fn exchange(
     State(state): State<ApiState>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<ExchangeRequest>,
 ) -> Result<axum::response::Response, ApiError> {
-    let (session_token, user_id) = {
+    let (session_token, user_id, browser_bind) = {
         let mut map = state.oidc_exchange_codes.lock().await;
 
-        match map.remove(&body.code) {
-            Some((token, uid, ts)) => {
-                if ts.elapsed() > Duration::from_secs(60) {
+        // Verify the browser binding BEFORE consuming the code so a hostile
+        // redemption (login-CSRF / session swap) cannot burn the bound
+        // browser's single-use code.
+        let bound_ok = match map.get(&body.code) {
+            Some((_, _, ts, bind)) => {
+                if ts.elapsed() >= OIDC_EXCHANGE_TTL {
                     return Err(ApiError::bad_request("exchange code expired"));
                 }
-                (token, uid)
+                headers
+                    .get_all(header::COOKIE)
+                    .iter()
+                    .filter_map(|value| value.to_str().ok())
+                    .any(|value| exchange_binding_ok(bind, Some(value)))
             }
+            None => return Err(ApiError::bad_request("exchange code invalid or expired")),
+        };
+        if !bound_ok {
+            return Err(ApiError::bad_request(
+                "exchange code not bound to this browser",
+            ));
+        }
+
+        match map.remove(&body.code) {
+            Some((token, uid, _ts, bind)) => (token, uid, bind),
             None => return Err(ApiError::bad_request("exchange code invalid or expired")),
         }
     };
@@ -598,7 +735,18 @@ pub async fn exchange(
     let token_str = (*session_token).clone();
     let cookie = session_cookie(&token_str, state.is_https);
     Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [
+            (header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap()),
+            (
+                header::SET_COOKIE,
+                HeaderValue::from_str(&oidc_bind_cookie(
+                    &browser_bind,
+                    state.is_https,
+                    Duration::ZERO,
+                ))
+                .unwrap(),
+            ),
+        ],
         Json(AuthResponse {
             token: token_str,
             user: UserInfo {

@@ -28,6 +28,11 @@ pub struct OidcFlowState {
     pub redirect_uri: String,
     /// Random nonce sent in the auth request, verified in the id_token.
     pub nonce: String,
+    /// Random value binding this flow (and the exchange code derived
+    /// from it) to the browser that started it. Verified at callback and exchange
+    /// against its own per-flow HttpOnly cookie so a completion code planted in
+    /// another browser cannot be redeemed there (login-CSRF / session swap).
+    pub browser_bind: String,
 }
 
 /// Cached crawler policy + honeypot blocklist. Refreshed every 60 s by the
@@ -236,11 +241,13 @@ pub struct AppState {
         tokio::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>,
     >,
     /// Short-lived exchange codes after OIDC callback.
-    /// Key = 64-char code; value = (raw_session_token, user_id, creation Instant).
-    /// Single-use: removed on first successful exchange. Evicted after 60 s.
+    /// Key = 64-char code; value = (raw_session_token, user_id, creation
+    /// Instant, browser_bind from the originating flow).
+    /// Single-use: removed on first successful exchange by the bound browser.
+    /// Evicted after 60 s.
     pub oidc_exchange_codes: Arc<
         tokio::sync::Mutex<
-            std::collections::HashMap<String, (Zeroizing<String>, i64, std::time::Instant)>,
+            std::collections::HashMap<String, (Zeroizing<String>, i64, std::time::Instant, String)>,
         >,
     >,
     /// In-flight MFA verification states after a successful password login for TOTP-enrolled users.

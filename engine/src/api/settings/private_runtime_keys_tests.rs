@@ -377,3 +377,98 @@ base_url = "http://localhost"
         "secrets stay stripped even in dev mode"
     );
 }
+
+/// `dev_mode` must never widen the settings read path on its
+/// own. With a real API
+/// token configured (so this is NOT the tokenless local-dev UX) and dev mode
+/// still switched on, anonymous callers used to receive the configured
+/// private operational keys. Only an authenticated admin (role admin,
+/// id != 0) may see them. Secret provider keys stay filtered for everyone.
+#[tokio::test]
+async fn dev_mode_alone_never_discloses_private_runtime_keys() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let mut app = crate::serve::test_app_state(tmp.path(), pool).await;
+    std::fs::write(
+        app.project_dir.join("sakka.toml"),
+        br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+    )
+    .unwrap();
+    // The leak scenario: a token IS configured, but dev_mode is still on.
+    app.dev_mode = true;
+    app.api_token_hash = Some("deadbeefcafebabe0123456789abcdef".to_string());
+    let state = Arc::new(app);
+
+    // Seed the keys through the real admin write paths.
+    let mut patch = serde_json::Map::new();
+    patch.insert("registration_open".to_string(), serde_json::json!(true));
+    patch.insert(
+        "security.mac_config".to_string(),
+        serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
+    );
+    let _ = patch_instance_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(patch),
+    )
+    .await
+    .unwrap();
+    let _ = put_instance_secret(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Path("security.abuseipdb_key".to_string()),
+        Json(SecretBody {
+            value: "s3cret".to_string(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    // Anonymous caller with dev_mode on and a token configured: nothing.
+    let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
+        .await
+        .unwrap();
+    for key in PRIVATE_RUNTIME_KEYS {
+        assert!(
+            !anon.0.runtime_settings.contains_key(*key),
+            "dev_mode leaked private runtime key `{key}` to an \
+             anonymous caller despite a configured API token"
+        );
+    }
+    assert!(
+        !anon
+            .0
+            .runtime_settings
+            .contains_key("security.abuseipdb_key"),
+        "secrets must stay filtered for anonymous callers"
+    );
+
+    // An authenticated admin (id != 0) still reads the private keys back.
+    let headers = bearer_for(&state, "fc-admin", sakka_db::users::Role::Admin).await;
+    let admin = get_settings(axum::extract::State(state.clone()), headers)
+        .await
+        .unwrap();
+    assert_eq!(
+        admin
+            .0
+            .runtime_settings
+            .get("registration_open")
+            .map(String::as_str),
+        Some("true"),
+        "admin must still read the registration policy back"
+    );
+    assert!(
+        admin.0.runtime_settings.contains_key("security.mac_config"),
+        "admin must still read the MAC policy back"
+    );
+    assert!(
+        !admin
+            .0
+            .runtime_settings
+            .contains_key("security.abuseipdb_key"),
+        "secrets stay write-only even for admins"
+    );
+}

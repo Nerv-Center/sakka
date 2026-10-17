@@ -134,10 +134,12 @@ pub async fn get_settings(
         .map(|_| path_to_file_uri(&state.project_dir));
     // Admins additionally read the operational keys (registration policy etc.)
     // so the settings UI can display current values; they stay hidden from
-    // everyone else. In dev mode every request already acts as the __dev__
-    // admin on the write paths, so the read path matches — hiding the keys
-    // there would only desync the settings UI.
-    let is_admin = auth_user.as_ref().is_some_and(|u| u.role == "admin") || state.dev_mode;
+    // everyone else. Tokenless development grants the synthetic admin on write
+    // paths too; configured API authentication must not widen anonymous reads.
+    let is_admin = auth_user
+        .as_ref()
+        .is_some_and(|u| u.role == "admin" && u.id != 0)
+        || (state.dev_mode && state.api_token_hash.is_none());
 
     Ok(Json(SettingsResponse {
         config: public_config,
