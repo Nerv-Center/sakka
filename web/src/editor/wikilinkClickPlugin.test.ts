@@ -6,8 +6,9 @@ import { extractSlugAt } from './wikilinkClickPlugin'
 // tested here because happy-dom's synthetic MouseEvents don't produce
 // meaningful coordinate values for posAtCoords(). The slug-extraction logic
 // is the load-bearing function — it is fully covered below. The integration
-// (plugin wired into CodeMirror + EditorPage click-through) is verified
-// manually in Task 3.7's smoke test.
+// (plugin wired into CodeMirror + EditorPage click-through) is covered by the
+// Playwright test "Ctrl/Meta+click on [[slug]] wikilink navigates to target
+// note" in web/e2e/notes-editor.spec.ts.
 // ---------------------------------------------------------------------------
 
 describe('extractSlugAt', () => {

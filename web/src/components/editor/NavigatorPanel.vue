@@ -329,7 +329,7 @@ const TreeNode: Component = defineComponent({
     toggle:      { type: Function as unknown as () => (slug: string) => void, required: true },
     onSelect:    { type: Function as unknown as () => (n: WikiTreeNode) => void, required: true },
 
-    // Drag-and-drop props (new — Task 2).
+    // Drag-and-drop props.
     dragSource:  { type: Object as () => DragKey | null, default: null },
     hoverTarget: { type: [Object, String] as unknown as () => DragKey | 'top-level' | null, default: null },
     onDragStart: { type: Function as unknown as () => (e: DragEvent, post: PostLight) => void, required: true },

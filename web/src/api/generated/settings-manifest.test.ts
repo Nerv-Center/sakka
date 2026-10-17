@@ -60,11 +60,10 @@ describe('SETTINGS_MANIFEST (generated from the engine settings manifest)', () =
     expect(entry?.type.max).toBe(100)
   })
 
-  // Task 12 (the frontend client migration) builds a legacy-field -> key map
-  // and a Secret-flag routing table straight off this array - these two
-  // checks pin the exact generic-iteration patterns that migration needs,
-  // since a narrower-than-intended TS type here would only surface as a
-  // build failure in that later, unrelated change.
+  // web/src/api/client.ts builds a legacy-field -> key map and a Secret-flag
+  // routing table straight off this array. The checks below pin the generic
+  // iteration patterns it needs, since a narrower-than-intended TS type here
+  // would otherwise only surface as a build failure in client.ts.
   it('supports building a legacy_field -> key map generically', () => {
     const byLegacyField = new Map(
       SETTINGS_MANIFEST.filter(e => e.legacy_field !== undefined).map(e => [e.legacy_field, e.key]),

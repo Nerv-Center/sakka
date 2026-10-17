@@ -2400,7 +2400,7 @@ mod tests {
         }
     }
 
-    // --- Task 11: space-scoped invite grants per-space role + redemption audit ---
+    // --- Space-scoped invite grants per-space role + redemption audit ---
 
     /// Register a user via an optional invitation token and return the
     /// AuthResponse. Uses loopback IP and assumes a first user has already been

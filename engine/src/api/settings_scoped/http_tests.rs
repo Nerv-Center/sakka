@@ -469,11 +469,10 @@ async fn patch_user_settings_never_audits() {
     );
 }
 
-/// Security invariant carried over from Task 4's review: `secrets_set` is
-/// an existence-fingerprint of which secret keys are configured. It must
-/// only ever be served from the Admin-gated instance GET — never from the
-/// user scope, which any authenticated caller (not just an admin) can
-/// reach.
+/// Security invariant: `secrets_set` is an existence-fingerprint of which
+/// secret keys are configured. It must only ever be served from the
+/// Admin-gated instance GET — never from the user scope, which any
+/// authenticated caller (not just an admin) can reach.
 #[tokio::test]
 async fn user_scope_responses_never_populate_secrets_set() {
     let tmp = tempfile::TempDir::new().unwrap();

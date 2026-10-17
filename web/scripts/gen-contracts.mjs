@@ -97,7 +97,7 @@ try {
 // `entry.type.max` and `entry.legacy_field` error "does not exist" for
 // whichever union members don't happen to carry that key. All of these
 // failure modes were reproduced against this exact generator's output
-// before this fix landed - see settings-manifest.test.ts's Task-12-shaped
+// before this fix landed - see settings-manifest.test.ts's generic-iteration
 // cases (legacy_field -> key map, secret-flag filter, inherits_instance
 // filter). Casting these four fields to fixed shapes keeps `key`/`scope`/
 // `section` precisely literal-typed per entry - still narrowed by the

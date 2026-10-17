@@ -154,7 +154,7 @@ describe('buildEditorIndex', () => {
     }
   })
 
-  // The parity gate that motivated this task: EditorSettingsDialog's old
+  // The parity gate this index exists for: EditorSettingsDialog's old
   // hand-rolled settingsIndex (23 entries) predates `editor_fab_visible`
   // (a ProfilePage.vue preference added to the manifest afterwards) and
   // never covered it. Any user-scope manifest key without an entry fails

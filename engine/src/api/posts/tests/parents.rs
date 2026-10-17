@@ -441,8 +441,8 @@ async fn cycle_check_does_not_false_positive_on_cross_category_slug_collision() 
 
 /// Updating a post to point at a nonexistent parent must be rejected (404).
 ///
-/// Exercises the validate_parent_assignment call that was wired into the
-/// update handler in Task 7.
+/// Exercises the `validate_parent_assignment` call in the post `update`
+/// handler (`posts/mutations.rs`).
 #[tokio::test]
 async fn update_validates_parent_change() {
     let tmp = TempDir::new().unwrap();

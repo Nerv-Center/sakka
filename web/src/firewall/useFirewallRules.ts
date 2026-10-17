@@ -1,7 +1,7 @@
 /**
  * Data layer for the Rules tab — one unified, lazily-loaded, recency-sorted
  * list over the allow and block tables, windowed 200 rows at a time from
- * each of `listAllowlist`/`listBlocklist` (Task 5). No Vue component
+ * each of `listAllowlist`/`listBlocklist`. No Vue component
  * dependency: this composable owns fetching, merge-sorting, and the cache
  * mutations that back optimistic add/remove/flip, so it's testable without
  * mounting anything.

@@ -14,8 +14,14 @@
 //!    filters.
 //!
 //! It runs on save (the author sees the lint + perf report) and is enforced on
-//! serve (validated/scoped CSS is cached). See
-//! `docs/superpowers/specs/2026-06-01-css-extensions-design.md`.
+//! serve (validated/scoped CSS is cached).
+//!
+//! The caller chooses the container the CSS is confined to: addon CSS goes
+//! under its slot's container, page and section CSS under that page's or
+//! section's root. This crate knows nothing about themes or pages.
+//! [`minify`] is a separate entry point for trusted first-party and theme CSS;
+//! it neither rejects nor scopes anything, so it never replaces [`scan`] for
+//! author-supplied CSS.
 //!
 //! Defence in depth: because a third-party parser may disagree with a browser
 //! about edge-case syntax (a classic sanitiser-bypass vector), the final
