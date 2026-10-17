@@ -69,33 +69,10 @@ fn effective_burst(dev_mode: bool, base: u32) -> u32 {
 }
 
 #[cfg(test)]
-mod rate_limit_burst_tests {
-    use super::{DEV_MODE_BURST, effective_burst};
-
-    #[test]
-    fn effective_burst_inflates_only_under_dev_mode() {
-        // Production (dev_mode off) keeps the base budget unchanged.
-        assert_eq!(effective_burst(false, 60), 60);
-        assert_eq!(effective_burst(false, 600), 600);
-        // dev_mode inflates to the relaxed budget so the e2e suite (one shared
-        // loopback bucket) isn't throttled on write-heavy flows.
-        assert_eq!(effective_burst(true, 60), DEV_MODE_BURST);
-        assert_eq!(effective_burst(true, 600), DEV_MODE_BURST);
-        assert!(DEV_MODE_BURST > 60);
-    }
-}
+mod rate_limit_burst_tests;
 
 #[cfg(test)]
-mod token_scope_tests {
-    use super::token_authenticates_user_routes;
-
-    #[test]
-    fn only_user_scope_authenticates_user_routes() {
-        assert!(token_authenticates_user_routes("user"));
-        assert!(!token_authenticates_user_routes("baitai"));
-        assert!(!token_authenticates_user_routes("anything-else"));
-    }
-}
+mod token_scope_tests;
 
 pub mod access;
 pub mod addons;
@@ -906,33 +883,7 @@ mod capability_matrix_test;
 mod rbac_http_test;
 
 #[cfg(test)]
-mod local_identity_tests {
-    use super::*;
-
-    #[test]
-    fn local_identity_combines_username_and_host() {
-        assert_eq!(
-            local_identity("alice", "my-sakka.example.com"),
-            "alice@my-sakka.example.com"
-        );
-    }
-
-    #[test]
-    fn local_identity_lowercases_host_only() {
-        // Local part is case-sensitive (some email systems care);
-        // host part normalized to lowercase per RFC-ish convention.
-        assert_eq!(
-            local_identity("Alice", "MyInstance.Example.COM"),
-            "Alice@myinstance.example.com"
-        );
-    }
-
-    #[test]
-    fn local_identity_uses_localhost_when_host_empty() {
-        // Empty / unset config should not silently produce "alice@".
-        assert_eq!(local_identity("alice", ""), "alice@localhost");
-    }
-}
+mod local_identity_tests;
 
 #[cfg(all(test, feature = "sqlite"))]
 mod crawler_http_tests;
