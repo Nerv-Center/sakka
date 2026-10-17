@@ -222,7 +222,7 @@ pub async fn get_preview(
 }
 
 fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String) {
-    let (body, sources) = match entry.script_sources {
+    let (mut body, sources) = match entry.script_sources {
         Some(sources) => (
             entry
                 .html
@@ -243,6 +243,19 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
             "'self'".into(),
         ),
     };
+    // Only successful preview responses can acknowledge this navigation. A
+    // failed/expired token also fires iframe load, but has no readiness script.
+    // The channel identifies a navigation, never a session or permission.
+    let ready = format!(
+        r#"<script nonce="{nonce}">(()=>{{
+const channel=new URLSearchParams(location.hash.slice(1)).get('sakka-preview-channel');
+if(!channel||!/^[0-9a-f]{{8}}-[0-9a-f]{{4}}-4[0-9a-f]{{3}}-[89ab][0-9a-f]{{3}}-[0-9a-f]{{12}}$/i.test(channel))return;
+const ready=()=>parent.postMessage({{type:'sakka:preview-ready',channel}},'*');
+if(document.readyState==='complete')ready();else window.addEventListener('load',ready,{{once:true}});
+}})()</script>"#
+    );
+    let end = body.rfind("</body>").unwrap_or(body.len());
+    body.insert_str(end, &ready);
     let csp = format!(
         "default-src 'self'; script-src {sources} 'nonce-{nonce}'; \
          frame-src 'self' https://www.youtube-nocookie.com; \
@@ -266,6 +279,25 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
+    fn successful_previews_authorize_readiness_without_widening_script_sources() {
+        for script_sources in [None, Some(vec![])] {
+            let entry = PreviewEntry {
+                html: "<html><body>Preview</body></html>".into(),
+                created_at: Instant::now(),
+                script_sources,
+            };
+            let (body, csp) = render_preview_response(entry, "ready-nonce");
+            assert!(body.contains("sakka:preview-ready"));
+            assert!(body.contains("sakka-preview-channel"));
+            assert!(body.contains("<script nonce=\"ready-nonce\">"));
+            assert!(csp.contains("'nonce-ready-nonce'"));
+            assert!(csp.contains("sandbox allow-scripts;"));
+            assert!(!csp.contains("allow-same-origin"));
+            assert!(!csp.contains("script-src 'unsafe-inline'"));
+        }
+    }
+
+    #[test]
     fn scoped_editor_bridge_receives_nonce_without_authorizing_custom_code() {
         let html = sakka_content::render::pages::document_editor_preview(
             "<html><body><script>custom()</script></body></html>".into(),
@@ -280,7 +312,7 @@ mod tests {
         let (body, csp) = render_preview_response(entry, "test-nonce");
         assert!(body.contains("<script nonce=\"test-nonce\" data-editor-root=\"sidebar-news\">"));
         assert!(body.contains("<script>custom()</script>"));
-        assert_eq!(body.matches("nonce=").count(), 1);
+        assert_eq!(body.matches("nonce=").count(), 2);
         assert!(csp.contains("sandbox allow-scripts;"));
     }
 
@@ -333,7 +365,7 @@ mod tests {
         assert!(scripts.contains("https://example.com/static/search.js"));
         assert!(body.contains("<script>staleInline()</script>"));
         assert!(body.contains("<script nonce=\"test-nonce\">bridge()</script>"));
-        assert_eq!(body.matches("nonce=").count(), 1);
+        assert_eq!(body.matches("nonce=").count(), 2);
         assert!(csp.contains("sandbox allow-scripts;"));
     }
 

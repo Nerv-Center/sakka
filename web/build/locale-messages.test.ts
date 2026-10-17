@@ -66,7 +66,7 @@ describe('locale precompilation', () => {
       }
     }
     visit(source, compiled)
-    expect(leaves).toBe(2852)
+    expect(leaves).toBe(2857)
   })
 
   it.each(['invalid @literal', '<script>alert(1)</script>'])('rejects unsafe or invalid messages: %s', message => {

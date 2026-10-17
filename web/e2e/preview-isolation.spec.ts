@@ -34,18 +34,74 @@ test('layout controls and measurements work while the preview stays opaque', asy
   expect(errors).toEqual([])
 })
 
-test('failed preview storage remains isolated when CSP blocks the blob fallback', async ({ page }) => {
-  const messages: string[] = []
-  page.on('console', message => messages.push(message.text()))
-  await page.route('**/api/preview/html', route => route.fulfill({ status: 503, body: 'unavailable' }))
+for (const mode of ['light', 'dark'] as const) for (const width of [1440, 390]) {
+  test(`initial preview failure recovers with Retry at ${width}px in ${mode}`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.emulateMedia({ colorScheme: mode })
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/preview/html', route => route.fulfill({ status: 503, body: 'unavailable' }))
+    await page.goto('/_kanri/admin/layout')
+    if (width === 390) await page.getByRole('group', { name: 'Editor view', exact: true }).getByRole('button', { name: 'Preview', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Preview unavailable')
+    await expect(page.locator('iframe[src^="blob:"]')).toHaveCount(0)
+    await page.getByRole('alert').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath(`initial-error-${width}-${mode}.png`) })
+    await page.unroute('**/api/preview/html')
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
+    await expect(frame.contentFrame().locator('.post-body')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+    expect(await frame.evaluate((el: HTMLIFrameElement) => el.contentDocument)).toBeNull()
+    expect(errors).toEqual([])
+  })
+}
+
+test('failed update keeps the last preview and Retry renders the latest draft', async ({ page }) => {
   await page.goto('/_kanri/admin/layout')
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
-  // The existing production CSP blocks blob navigation. This pins the denial,
-  // not successful fallback rendering; recovery remains an availability limitation.
-  await expect(frame).toHaveAttribute('src', /^blob:/)
-  await expect.poll(() => messages.some(message => message.includes('blob:') && message.includes('frame-src'))).toBe(true)
-  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
-  expect(await frame.evaluate((el: HTMLIFrameElement) => el.contentDocument)).toBeNull()
+  await expect(frame.contentFrame().locator('.post-body')).toBeVisible()
+  const oldUrl = await frame.getAttribute('src')
+  await page.route('**/api/preview/html', route => route.fulfill({ status: 503, body: 'unavailable' }))
+  await page.getByRole('button', { name: 'Wiki Page', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Showing the previous preview.')
+  await expect(frame).toHaveAttribute('src', oldUrl!)
+  await expect(frame.contentFrame().locator('.post-body')).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('retained-preview.png') })
+  await page.unroute('**/api/preview/html')
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(frame.contentFrame().locator('.wiki-content')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('a missing preview token cannot replace the last good document', async ({ page }) => {
+  test.setTimeout(45000)
+  await page.goto('/_kanri/admin/layout')
+  const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
+  await expect(frame.contentFrame().locator('.post-body')).toBeVisible()
+  const oldUrl = await frame.getAttribute('src')
+  await page.route('**/api/preview/html/*', route => route.fulfill({ status: 404, body: 'Not found' }))
+  await page.getByRole('button', { name: 'Wiki Page', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Showing the previous preview.', { timeout: 20000 })
+  await expect(frame).toHaveAttribute('src', oldUrl!)
+  await page.unroute('**/api/preview/html/*')
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(frame.contentFrame().locator('.wiki-content')).toBeVisible()
+})
+
+test('portal preparation failure offers Retry without an unhandled error', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.route('**/api/home-sections/render', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }))
+  await page.goto('/_kanri/admin/portal')
+  await expect(page.getByRole('alert')).toContainText('Preview unavailable')
+  await page.unroute('**/api/home-sections/render')
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.locator('iframe.preview-frame:not(.preview-frame-hidden)')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(errors).toEqual([])
 })
 
 test('theme mode and visibility controls reach the isolated preview', async ({ page }) => {

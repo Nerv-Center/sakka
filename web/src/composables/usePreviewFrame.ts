@@ -36,15 +36,6 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-/** True for the rejection fetch() produces when its AbortSignal fires — a
- *  deliberate supersede, not a real network/backend failure, so it must NOT
- *  fall through to the blob fallback. Duck-typed on `.name` rather than
- *  `instanceof DOMException`/`Error` since that prototype chain isn't
- *  consistent across browser/Node/test-DOM implementations. */
-function isAbortError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError'
-}
-
 export function buildPreviewDoc(doc: PreviewDoc, channel?: string): string {
   const { theme, body, bodyClass = '', bodyAttrs, headExtra = '', themeJs = true, title = 'Preview', mode } = doc
   const extraAttrs = bodyAttrs
@@ -75,133 +66,106 @@ ${themeJs ? `<script src="/static/themes/${theme}/theme.js?v=${previewVersion}" 
 </html>`
 }
 
-/** Double-buffered preview host: the caller supplies two iframe refs; structural
- *  renders build into the hidden (back) iframe, then swap on load (flash-free).
- *  Mirrors FixturePreview's proven flow; blob fallback when the backend is down.
- *
- *  Overlapping calls are safe: render()/renderToken() share one back buffer, and
- *  callers (FixturePreview has no debounce; SectionsEditor bypasses its debounce
- *  on discrete picks) can fire calls faster than a render resolves. A monotonic
- *  `renderSeq` marks the latest call — a superseded call's in-flight fetch is
- *  aborted (and, if it still resolves anyway, its result is ignored), and its
- *  promise settles cleanly without flipping the front/back buffers, so no caller
- *  ever hangs and stale content never gets promoted over newer content. */
+export type PreviewStatus = 'idle' | 'loading' | 'ready' | 'error'
+export type PreviewResult = 'loaded' | 'failed' | 'superseded'
+type Prepare<T> = T | ((signal: AbortSignal) => Promise<T>)
+const RENDER_TIMEOUT_MS = 15_000
+
+/** Keep the visible document until its replacement reports readiness from an
+ * opaque frame. One generation owns preparation, navigation and cancellation. */
 export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref<HTMLIFrameElement | null> }): {
-  render(doc: PreviewDoc): Promise<void>
-  renderToken(token: string): Promise<void>
+  render(doc: Prepare<PreviewDoc>): Promise<PreviewResult>
+  renderToken(token: Prepare<string>): Promise<PreviewResult>
   frontIframe: ComputedRef<HTMLIFrameElement | null>
   frontIs: Ref<'A' | 'B'>
+  status: Ref<PreviewStatus>
+  hasPreview: Ref<boolean>
 } {
   const frontIs = ref<'A' | 'B'>('A')
-  const frontIframe = computed(() => (frontIs.value === 'A' ? refs.a.value : refs.b.value))
-  const backIframe = computed(() => (frontIs.value === 'A' ? refs.b.value : refs.a.value))
+  const frontIframe = computed(() => frontIs.value === 'A' ? refs.a.value : refs.b.value)
+  const status = ref<PreviewStatus>('idle')
+  const hasPreview = ref(false)
+  let cancel: (() => void) | undefined
+  let disposed = false
 
-  // Identifies the latest render()/renderToken() call. A stale call's onload
-  // handler checks this before flipping buffers; a stale call's post-await
-  // continuation checks this before ever touching `back.src`.
-  let renderSeq = 0
-  // The in-flight render()'s fetch controller — aborted when a newer render
-  // starts so a slow/stuck backend request doesn't linger.
-  let currentAbort: AbortController | null = null
-  // The most recently assigned blob-fallback URL. Revoked once superseded (or
-  // on scope dispose) so fallback renders don't leak one blob per call.
-  let currentObjectUrl: string | null = null
-  // Removal functions for still-pending ('load' not yet fired) listeners, so a
-  // scope dispose mid-render removes them instead of leaving them dangling.
-  const pendingListenerCleanups = new Set<() => void>()
-
-  function revokeCurrentObjectUrl(): void {
-    if (currentObjectUrl) {
-      URL.revokeObjectURL(currentObjectUrl)
-      currentObjectUrl = null
-    }
-  }
-
-  function abortInFlight(): void {
-    currentAbort?.abort()
-    currentAbort = null
-  }
-
-  /** Resolves once `back` fires `load`. Each call registers its OWN listener
-   *  (rather than clobbering a shared `back.onload`), so an earlier, superseded
-   *  call's listener still fires and settles ITS OWN promise when the (single)
-   *  load event lands for the winning navigation — it just skips the buffer
-   *  flip because `seq` is no longer the latest. */
-  function swapOnLoad(back: HTMLIFrameElement, seq: number): Promise<void> {
-    return new Promise<void>((resolve) => {
-      const handler = (): void => {
-        pendingListenerCleanups.delete(cleanup)
-        if (seq === renderSeq) {
+  function navigate(prepare: (signal: AbortSignal, channel: string) => Promise<string>): Promise<PreviewResult> {
+    cancel?.()
+    if (disposed) return Promise.resolve('superseded')
+    const back = frontIs.value === 'A' ? refs.b.value : refs.a.value
+    if (!back) { status.value = 'error'; return Promise.resolve('failed') }
+    status.value = 'loading'
+    const channel = registerPreviewFrame(back)
+    const controller = new AbortController()
+    return new Promise(resolve => {
+      let settled = false
+      let navigated = false
+      const finish = (result: PreviewResult): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(deadline)
+        window.removeEventListener('message', onReady)
+        controller.abort()
+        cancel = undefined
+        if (result === 'loaded') {
           frontIs.value = frontIs.value === 'A' ? 'B' : 'A'
+          hasPreview.value = true
+          status.value = 'ready'
+        } else {
+          forgetPreviewFrame(back)
+          if (navigated) back.removeAttribute('src')
+          if (result === 'failed') status.value = 'error'
         }
-        resolve()
+        resolve(result)
       }
-      const cleanup = (): void => back.removeEventListener('load', handler)
-      pendingListenerCleanups.add(cleanup)
-      back.addEventListener('load', handler, { once: true })
+      const onReady = (event: MessageEvent): void => {
+        if (!navigated || !back.contentWindow || event.source !== back.contentWindow || event.origin !== 'null') return
+        const data: unknown = event.data
+        if (typeof data !== 'object' || data === null || !('type' in data) || !('channel' in data)) return
+        if (data.type === 'sakka:preview-ready' && data.channel === channel) finish('loaded')
+      }
+      const deadline = setTimeout(() => finish('failed'), RENDER_TIMEOUT_MS)
+      cancel = () => finish('superseded')
+      window.addEventListener('message', onReady)
+      void (async () => {
+        try {
+          const token = await prepare(controller.signal, channel)
+          if (settled) return
+          // Production response validation logs drift; never trust it as a URL.
+          if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(token)) throw new Error('Invalid preview token')
+          navigated = true
+          back.src = `/api/preview/html/${token}#sakka-preview-channel=${channel}`
+        } catch {
+          finish('failed')
+        }
+      })()
     })
   }
 
-  async function render(doc: PreviewDoc): Promise<void> {
-    const back = backIframe.value
-    if (!back) return
-    const seq = ++renderSeq
-    abortInFlight()
-    const controller = new AbortController()
-    currentAbort = controller
-    const channel = registerPreviewFrame(back)
-    const html = buildPreviewDoc(doc, channel)
-    try {
+  function render(doc: Prepare<PreviewDoc>): Promise<PreviewResult> {
+    return navigate(async (signal, channel) => {
+      const prepared = typeof doc === 'function' ? await doc(signal) : doc
+      signal.throwIfAborted()
       const res = await fetch('/api/preview/html', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html }),
-        signal: controller.signal,
+        body: JSON.stringify({ html: buildPreviewDoc(prepared, channel) }), signal,
       })
-      if (seq !== renderSeq) return             // superseded while the POST was in flight
-      if (res.ok) {
-        const json = await res.json()
-        if (seq !== renderSeq) return           // superseded while parsing the response
-        // A validation failure (dev: throws; prod: logs and continues with the
-        // payload) is caught below like any other network hiccup and falls
-        // through to the blob-URL fallback — the same graceful degradation a
-        // fetch failure already gets.
-        const { token } = validateResponse<StorePreviewResponse>(StorePreviewResponseSchema, json, '/preview/html')
-        back.src = `/api/preview/html/${token}`
-        await swapOnLoad(back, seq)
-        return
-      }
-    } catch (err) {
-      if (isAbortError(err)) return             // deliberately superseded — settle cleanly, no fallback
-      /* fall through to the blob fallback */
-    }
-    if (seq !== renderSeq) return                // superseded before reaching the fallback
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-    revokeCurrentObjectUrl()
-    currentObjectUrl = url
-    back.src = url
-    await swapOnLoad(back, seq)
+      if (!res.ok) throw new Error(`Preview storage failed: ${res.status}`)
+      const json: unknown = await res.json()
+      return validateResponse<StorePreviewResponse>(StorePreviewResponseSchema, json, '/preview/html').token
+    })
   }
 
-  async function renderToken(token: string): Promise<void> {
-    const back = backIframe.value
-    if (!back) return
-    const seq = ++renderSeq
-    abortInFlight()
-    forgetPreviewFrame(back)
-    back.setAttribute('sandbox', 'allow-scripts')
-    back.src = `/api/preview/html/${token}`
-    await swapOnLoad(back, seq)
+  function renderToken(token: Prepare<string>): Promise<PreviewResult> {
+    return navigate(async signal => typeof token === 'function' ? token(signal) : token)
   }
 
   onScopeDispose(() => {
-    abortInFlight()
-    revokeCurrentObjectUrl()
-    pendingListenerCleanups.forEach((cleanup) => cleanup())
-    pendingListenerCleanups.clear()
+    disposed = true
+    cancel?.()
     forgetPreviewFrame(refs.a.value)
     forgetPreviewFrame(refs.b.value)
   }, true)
 
-  return { render, renderToken, frontIframe, frontIs }
+  return { render, renderToken, frontIframe, frontIs, status, hasPreview }
 }

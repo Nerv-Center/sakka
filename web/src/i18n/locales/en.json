@@ -3528,6 +3528,13 @@
     }
   },
   "ui": {
+    "previewStatus": {
+      "unavailable": "Preview unavailable",
+      "updateFailed": "Preview could not be updated",
+      "previous": "Showing the previous preview.",
+      "loading": "Loading preview…",
+      "retry": "Retry"
+    },
     "colorScopeDetail": {
       "backLabel": "Colors"
     },

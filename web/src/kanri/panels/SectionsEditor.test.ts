@@ -269,6 +269,7 @@ describe('SectionsEditor', () => {
         expect.objectContaining({
           hero_style: 'focus', decorator: 'rune', source: 'recent', top_bar: false,
         }),
+        expect.any(AbortSignal),
       ])
 
       // The fragment HTML must appear in the preview body posted to /api/preview/html

@@ -12,11 +12,11 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 // path relative to src/ (forward slashes) -> why raw fetch is legitimate
 const ALLOWED: Record<string, string> = {
   'api/http-request.ts': 'hosts the canonical request() cookie-auth and response-validation boundary',
-  'api/hero-preview.ts': 'server-rendered HTML fragment response, not JSON',
+  'api/hero-preview.ts': 'validates the HTML-fragment JSON response while preserving preview-local HTTP failure handling without redirecting the editor',
   'api/client.ts': 'its raw sites (FormData uploads, blob/text downloads, and endpoints that read the error body directly) all validate any JSON response via validateResponse',
   'composables/useAuth.ts': 'avoids the request()<->router circular dependency; request() redirects to /login on 401, which the login flow itself must not do',
   'editor/lspClient.ts': 'provisions a short-lived WS auth ticket for the LSP socket; the empty catch swallows any failure so LSP support silently stays off instead of request()\'s 401 handler redirecting the open editor away to /login',
-  'composables/usePreviewFrame.ts': 'the double-buffer renderer must fall back to a client-only Blob URL when the preview backend fails or is unreachable; request() always throws on a non-ok response and redirects on 401, leaving no path back to build that fallback',
+  'composables/usePreviewFrame.ts': 'bounded preview requests validate JSON and report failures in place without redirecting the editor on 401',
   'components/ui/FixturePreview.vue': 'best-effort load of the server-rendered home-spaces partial for the theme preview fixture; any failure must silently leave the cache empty so the fixture falls back to static markup, not throw or redirect the admin out of the theme editor via request()\'s 401 handling',
 }
 

@@ -23,7 +23,7 @@
  * props this editor has no controls for (full_bleed, background_image,
  * background_color on the section wrapper) survive a round-trip.
  */
-import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorPanes } from '@/composables/useEditorPanes'
 import EditorViewSwitch from '@/components/ui/EditorViewSwitch.vue'
@@ -31,6 +31,7 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
 import { heroPreview, renderHomePreview } from '@/api/client'
 import { escHtml } from '@/kanri/portal/esc'
+import PreviewStatus from '@/components/ui/PreviewStatus.vue'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
 import PostsSectionBody, { postsSummary } from '@/kanri/panels/PostsSectionBody.vue'
@@ -320,7 +321,7 @@ const iframeA = ref<HTMLIFrameElement | null>(null)
 const iframeB = ref<HTMLIFrameElement | null>(null)
 const frame = usePreviewFrame({ a: iframeA, b: iframeB })
 // Destructure so the template can auto-unwrap as a top-level ref.
-const { frontIs: frameFrontIs } = frame
+const { frontIs: frameFrontIs, status: previewStatus, hasPreview } = frame
 
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 // Set to true by discrete-pick mutators (card_style, section_style, hero_*,
@@ -383,7 +384,7 @@ function heroProps(sec: SpaceSection): Record<string, unknown> {
 
 /** Fetch any missing hero fragments (one per unique props-hash). Awaited at
  *  the start of renderPreview so the cache is populated before building the body. */
-async function ensureHeroFragments() {
+async function ensureHeroFragments(signal: AbortSignal) {
   const heros = props.modelValue.filter(s => s.type === 'hero')
   await Promise.all(heros.map(async sec => {
     const key = JSON.stringify(heroProps(sec))
@@ -391,8 +392,8 @@ async function ensureHeroFragments() {
     // result is cached, so a transient backend hiccup self-heals on the next
     // render instead of sticking as a blank hero.
     if (!heroFragments.value[key]) {
-      const html = await heroPreview(props.theme, heroProps(sec))
-      if (html) heroFragments.value[key] = html
+      const html = await heroPreview(props.theme, heroProps(sec), signal)
+      if (html && !signal.aborted) heroFragments.value[key] = html
     }
   }))
 }
@@ -495,29 +496,34 @@ async function renderPreview() {
   if (props.scope === null && props.homeChrome) {
     // Server path: let the backend render the full home page 1:1 so card
     // styles, theme tokens, and chrome all match exactly what visitors see.
-    const { token } = await renderHomePreview({
-      sections: props.modelValue,
-      nav_links: props.homeChrome.nav_links,
-      header: props.homeChrome.header,
-      footer: props.homeChrome.footer,
-      theme: props.theme,
-      mode: props.mode ?? 'light',
+    await frame.renderToken(async signal => {
+      const { token } = await renderHomePreview({
+        sections: props.modelValue,
+        nav_links: props.homeChrome!.nav_links,
+        header: props.homeChrome!.header,
+        footer: props.homeChrome!.footer,
+        theme: props.theme,
+        mode: props.mode ?? 'light',
+      }, signal)
+      return token
     })
-    await frame.renderToken(token)
     return
   }
   // Client path: the space portal's only path (it has no server-render
   // endpoint). The home only falls through here if homeChrome is omitted,
   // which HomeSectionsPage never does in production; renderSection is
   // space-only, so home sections render nothing in that (test-only) case.
-  await ensureHeroFragments()
-  await frame.render(buildPreviewHtml())
+  await frame.render(async signal => {
+    await ensureHeroFragments(signal)
+    return buildPreviewHtml()
+  })
 }
 
 onMounted(() => {
   // First paint once the iframe is mounted.
-  setTimeout(() => renderPreview(), 0)
+  previewTimer = setTimeout(() => renderPreview(), 0)
 })
+onBeforeUnmount(() => clearTimeout(previewTimer))
 </script>
 
 <template>
@@ -620,21 +626,24 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-show="showPreview" class="preview-col" data-testid="editor-preview">
+    <div v-show="showPreview" class="preview-col" :aria-busy="previewStatus === 'loading'" data-testid="editor-preview">
       <div class="preview-bar">
         <span>{{ t('kanri.panels.sectionsEditor.preview') }}</span>
         <span class="preview-theme">{{ theme }}</span>
       </div>
+      <PreviewStatus :status="previewStatus" :has-preview="hasPreview" @retry="renderPreview" />
       <iframe
         ref="iframeA"
+        sandbox="allow-scripts"
         class="preview-frame"
-        :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
+        :class="{ 'preview-frame-hidden': !hasPreview || frameFrontIs !== 'A' }"
         :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"
       ></iframe>
       <iframe
         ref="iframeB"
+        sandbox="allow-scripts"
         class="preview-frame"
-        :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
+        :class="{ 'preview-frame-hidden': !hasPreview || frameFrontIs !== 'B' }"
         :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"
       ></iframe>
     </div>

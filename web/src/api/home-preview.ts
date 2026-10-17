@@ -26,8 +26,9 @@ export function renderHomePreview(body: {
   footer: { text: string }
   theme: string
   mode: 'light' | 'dark'
-}): Promise<{ token: string }> {
+}, signal?: AbortSignal): Promise<{ token: string }> {
   return request('/home-sections/render', {
+    signal,
     method: 'POST',
     body: JSON.stringify(body),
   }, RenderTokenResponseSchema)

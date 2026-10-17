@@ -77,6 +77,7 @@ onBeforeUnmount(() => observer?.disconnect())
         <span v-if="scale < 1" data-testid="preview-scale">{{ t('ui.previewViewport.scaled', { percent: Math.round(scale * 100) }) }}</span>
       </div>
     </div>
+    <slot name="status" />
     <div ref="host" class="viewport-host" :class="{ 'viewport-scroll': enabled && !overview }">
       <div class="viewport-stage" :style="stageStyle"><slot /></div>
     </div>

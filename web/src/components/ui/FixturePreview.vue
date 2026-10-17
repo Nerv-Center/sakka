@@ -13,6 +13,7 @@ import {
 } from './fixtureContent'
 import { ref, computed, watch, onMounted } from 'vue'
 import PreviewViewport from './PreviewViewport.vue'
+import PreviewStatus from './PreviewStatus.vue'
 
 import { domDecoLayers, type DecorationLayer } from '@/types/decoration'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
@@ -82,14 +83,14 @@ const emit = defineEmits<{
 
 // --- Double-buffer iframes ---
 // Two iframes: one visible (front), one hidden (back).
-// Structural changes build into the back iframe, then swap on load.
+// Structural changes build into the back iframe, then swap after readiness.
 // CSS-only changes inject directly into the front iframe (no rebuild).
 const iframeA = ref<HTMLIFrameElement | null>(null)
 const iframeB = ref<HTMLIFrameElement | null>(null)
 
 const frame = usePreviewFrame({ a: iframeA, b: iframeB })
 // Destructure so the template can auto-unwrap these as top-level refs
-const { frontIs: frameFrontIs } = frame
+const { frontIs: frameFrontIs, status: previewStatus, hasPreview } = frame
 
 const activeTab = ref(props.tab || 'blog')
 
@@ -97,6 +98,7 @@ const activeTab = ref(props.tab || 'blog')
 // home_spaces.html partial) so they stay byte-identical to production. Cached
 // per theme; the home fixture falls back to static markup until/unless this loads.
 const homeSpacesHtml = ref('')
+let homeSpacesTheme = ''
 
 const showHeader = ref(true)
 const showBody = ref(true)
@@ -131,7 +133,7 @@ watch(activeTab, (tab) => {
   emit('update:tab', tab)
   renderPreview()
 })
-watch(() => props.theme, async () => { await loadHomeSpaces(); renderPreview() })
+watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 watch(() => props.cardStyle, () => renderPreview())
@@ -158,10 +160,7 @@ watch(() => props.decoLayers, (layers) => {
 watch(() => props.bgImage, () => injectBgStyle(), { deep: true })
 watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
 
-onMounted(async () => {
-  await loadHomeSpaces()
-  renderPreview()
-})
+onMounted(() => renderPreview())
 
 defineExpose({ previewRef: frame.frontIframe, renderPreview, activeTab, contentContained })
 
@@ -169,8 +168,12 @@ const API_BASE = '/api'
 
 /** Structural rebuild: delegate to the shared double-buffer composable. */
 async function renderPreview() {
-  await frame.render(buildPage(activeTab.value))
-  emit('loaded')
+  const result = await frame.render(async signal => {
+    if (activeTab.value === 'home' || activeTab.value === 'cards') await loadHomeSpaces(signal)
+    signal.throwIfAborted()
+    return buildPage(activeTab.value)
+  })
+  if (result === 'loaded') emit('loaded')
 }
 
 /**
@@ -179,19 +182,26 @@ async function renderPreview() {
  * leaves the cache empty, and the fixture falls back to static markup — the
  * preview never breaks on this.
  */
-async function loadHomeSpaces() {
-  if (!props.theme) { homeSpacesHtml.value = ''; return }
+async function loadHomeSpaces(signal: AbortSignal) {
+  const theme = props.theme
+  if (homeSpacesTheme === theme && homeSpacesHtml.value) return
+  let html = ''
   try {
-    const res = await fetch(
-      `${API_BASE}/themes/${encodeURIComponent(props.theme)}/home-spaces-preview`,
-      { credentials: 'include' },
-    )
-    if (!res.ok) { homeSpacesHtml.value = ''; return }
-    const data = await res.json()
-    homeSpacesHtml.value = typeof data?.html === 'string' ? data.html : ''
-  } catch {
-    homeSpacesHtml.value = ''
-  }
+    if (theme) {
+      const res = await fetch(
+        `${API_BASE}/themes/${encodeURIComponent(theme)}/home-spaces-preview`,
+        { credentials: 'include', signal },
+      )
+      if (res.ok) {
+        const data: unknown = await res.json()
+        if (typeof data === 'object' && data !== null && 'html' in data && typeof data.html === 'string') html = data.html
+      }
+    }
+  } catch { /* Settled failures use the existing static sample. */ }
+  // Superseded/expired preparation must not overwrite a newer theme's cache.
+  signal.throwIfAborted()
+  homeSpacesHtml.value = html
+  homeSpacesTheme = theme
 }
 
 /** Inject bg image properties into the live front iframe without rebuilding. */
@@ -445,7 +455,7 @@ function fixtureHome(): string {
 </script>
 
 <template>
-  <div class="theme-preview-container">
+  <div class="theme-preview-container" :aria-busy="previewStatus === 'loading'">
     <div class="preview-toolbar">
       <div class="preview-tabs">
         <button
@@ -492,19 +502,20 @@ function fixtureHome(): string {
       </div>
     </div>
     <PreviewViewport :enabled="viewportControls" @resize="emit('viewport-resize')">
+    <template #status><PreviewStatus :status="previewStatus" :has-preview="hasPreview" @retry="renderPreview" /></template>
     <iframe
       ref="iframeA"
       title="Page preview"
       sandbox="allow-scripts"
       class="preview-frame"
-      :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
+      :class="{ 'preview-frame-hidden': !hasPreview || frameFrontIs !== 'A' }"
     ></iframe>
     <iframe
       ref="iframeB"
       title="Page preview"
       sandbox="allow-scripts"
       class="preview-frame"
-      :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
+      :class="{ 'preview-frame-hidden': !hasPreview || frameFrontIs !== 'B' }"
     ></iframe>
     </PreviewViewport>
   </div>
