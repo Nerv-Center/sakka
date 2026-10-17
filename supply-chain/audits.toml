@@ -33,6 +33,25 @@ issue found in the delta. Full upstream suites were not run. Historical baseline
 exemptions remain exemptions, not retrospective whole-crate certification.
 """
 
+[[audits.ammonia]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "4.1.7 -> 4.1.8"
+notes = """
+Reviewed the complete published source delta; archive checksum verified against
+crates.io and Cargo.lock. The only production change matches quoted CSS url()
+function names case-insensitively, applying the existing URL scheme and relative
+URL policies instead of falling through to generic function serialization.
+Reviewed the added upstream regression. No dependency, feature, build-script or
+unsafe-code changes. Sakka's regression fails on 4.1.7 for mixed-case Url with
+a denied HTTP URL. On 4.1.8 it passes across all eight ASCII case variants,
+denied schemes, denied relative URLs and allowed HTTPS URLs. All 25 sanitizer
+tests pass. No blocking issue found in the delta.
+Sakka does not enable this optional CSS filter in production; unrestricted
+inline CSS is not certified as a sandbox. The full upstream suite was not run,
+and the historical baseline remains an exemption rather than a whole-crate audit.
+"""
+
 [[audits.aws-lc-rs]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"

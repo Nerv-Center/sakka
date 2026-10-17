@@ -120,6 +120,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dependency_css_url_policy_is_case_insensitive() {
+        // Characterize the dependency's optional CSS filter so a downgrade
+        // cannot bypass its URL policy through a mixed-case function name.
+        let mut builder = Builder::new();
+        builder.add_generic_attributes(&["style"]);
+        builder.filter_style_properties(set(&["background-image"]));
+        builder.url_schemes(set(&["https"]));
+        builder.url_relative(ammonia::UrlRelative::Deny);
+
+        for function in ["url", "Url", "uRl", "urL", "URl", "UrL", "uRL", "URL"] {
+            for url in ["http://example.test/pixel", "/pixel"] {
+                let html = format!(r#"<p style='background-image:{function}("{url}")'>Image</p>"#);
+                assert_eq!(
+                    builder.clean(&html).to_string(),
+                    r#"<p style="">Image</p>"#,
+                    "{function} must reject {url}"
+                );
+            }
+            let html = format!(
+                r#"<p style='background-image:{function}("https://example.test/image")'>Image</p>"#
+            );
+            assert_eq!(
+                builder.clean(&html).to_string(),
+                r#"<p style="background-image:url(&quot;https://example.test/image&quot;)">Image</p>"#,
+                "{function} must preserve allowed URLs"
+            );
+        }
+    }
+
+    #[test]
     fn dependency_css_url_quotes_stay_inside_the_url() {
         // Exercise Ammonia's optional CSS filter even though Sakka preserves
         // inline styles. A dependency downgrade must not reintroduce injection.
