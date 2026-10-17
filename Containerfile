@@ -25,6 +25,21 @@
 # All Cargo features (s3, analytics, monitor) are compiled into the binary
 # at CI build time. Features are activated at runtime via sakka.toml.
 
+# Select the pre-built executable outside the runtime image. Removing staged
+# binaries in a later runtime layer would still retain their original bytes.
+# A single-arch context needs only its matching dist/sakka-linux-* file.
+FROM docker.io/library/almalinux:10-minimal AS binary-select
+ARG TARGETARCH
+COPY dist/sakka-linux-* /tmp/bins/
+RUN ARCH="${TARGETARCH:-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')}" && \
+    case "$ARCH" in \
+      amd64) BIN_NAME=sakka-linux-x86_64 ;; \
+      arm64) BIN_NAME=sakka-linux-aarch64 ;; \
+      *) echo "unsupported arch: $ARCH (TARGETARCH=${TARGETARCH:-unset})" >&2; exit 1 ;; \
+    esac && \
+    cp "/tmp/bins/${BIN_NAME}" /sakka && \
+    chmod 0755 /sakka
+
 # ── Offline Tinymist LSP (native build for the image platform) ────────────
 # Use the same pinned source, patch, tests and version check as development.
 # Only the executable enters the runtime image. Buildx runs this stage for
@@ -43,7 +58,6 @@ RUN python3 scripts/_tinymist.py --build-dir /build/tinymist --output /out/tinym
 FROM docker.io/library/almalinux:10-minimal AS runtime
 
 ARG MEDIA_TOOLS=false
-ARG TARGETARCH
 
 # Core runtime deps
 RUN microdnf install -y \
@@ -79,21 +93,7 @@ RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
 
 # The binary is pre-built by CI (web/dist + scaffold are already embedded via
 # RustEmbed + include_dir at compile time, so no separate COPYs needed).
-# Both arch binaries get COPYd into staging; the RUN below selects the one
-# matching the buildx-set TARGETARCH and discards the other. For single-arch
-# builds (local podman build), only one of the dist/sakka-linux-* paths needs
-# to exist — the missing one becomes a COPY of an empty glob, which Docker/
-# Podman tolerates with the wildcard form.
-COPY dist/sakka-linux-* /tmp/bins/
-RUN ARCH="${TARGETARCH:-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')}" && \
-    case "$ARCH" in \
-      amd64) BIN_NAME=sakka-linux-x86_64 ;; \
-      arm64) BIN_NAME=sakka-linux-aarch64 ;; \
-      *) echo "unsupported arch: $ARCH (TARGETARCH=${TARGETARCH:-unset})" >&2; exit 1 ;; \
-    esac && \
-    cp "/tmp/bins/${BIN_NAME}" /usr/local/bin/sakka && \
-    chmod 0755 /usr/local/bin/sakka && \
-    rm -rf /tmp/bins
+COPY --from=binary-select /sakka /usr/local/bin/sakka
 
 # Tinymist LSP for the kanri editor (syntax/hover/completion/diagnostics).
 # The authenticated editor starts it through the confined worker launcher.

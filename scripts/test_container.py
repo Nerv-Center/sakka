@@ -1,11 +1,13 @@
-"""Container packaging regressions; opt into real Podman context checks."""
+"""Container packaging regressions; opt into image, encoder and context checks."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 import uuid
@@ -15,6 +17,39 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ContainerPackagingTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("SAKKA_CONTAINER_TEST_IMAGE"), "set SAKKA_CONTAINER_TEST_IMAGE for layer checks")
+    def test_runtime_layers_contain_only_one_matching_application_binary(self):
+        # Inspect every immutable layer, including files hidden by later deletions.
+        # Build the image with both release binaries in dist/ to catch unused-arch copies.
+        engine = os.environ.get("SAKKA_CONTAINER_ENGINE", "podman")
+        image = os.environ["SAKKA_CONTAINER_TEST_IMAGE"]
+        inspected = subprocess.run(
+            [engine, "image", "inspect", image], check=True, capture_output=True, text=True,
+        )
+        architecture = json.loads(inspected.stdout)[0]["Architecture"]
+        expected_machine = {"amd64": 62, "arm64": 183}[architecture]
+        with tempfile.TemporaryDirectory() as raw:
+            archive = Path(raw) / "image.tar"
+            subprocess.run(
+                [engine, "save", "-o", str(archive), image], check=True, capture_output=True,
+            )
+            binaries = []
+            with tarfile.open(archive) as saved:
+                manifest = json.load(saved.extractfile("manifest.json"))
+                self.assertEqual(len(manifest), 1)
+                for layer in manifest[0]["Layers"]:
+                    with tarfile.open(fileobj=saved.extractfile(layer), mode="r|*") as contents:
+                        for member in contents:
+                            name = member.name.removeprefix("./").lstrip("/")
+                            if Path(name).name == "sakka" or Path(name).name.startswith("sakka-linux-"):
+                                self.assertTrue(member.isfile(), f"Unexpected binary entry: {name}")
+                                header = contents.extractfile(member).read(20)
+                                binaries.append((name, header))
+            self.assertEqual([name for name, _ in binaries], ["usr/local/bin/sakka"])
+            header = binaries[0][1]
+            self.assertEqual(header[:6], b"\x7fELF\x02\x01", "Expected a 64-bit little-endian ELF")
+            self.assertEqual(int.from_bytes(header[18:20], "little"), expected_machine)
+
     @unittest.skipUnless(os.environ.get("SAKKA_MEDIA_TEST_IMAGE"), "set SAKKA_MEDIA_TEST_IMAGE for encoder checks")
     def test_media_image_can_encode_every_supported_format(self):
         # Exercise the exact encoders selected by sakka-media, not just tool presence.
