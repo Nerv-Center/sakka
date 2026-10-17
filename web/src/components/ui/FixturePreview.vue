@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { patchPreview } from '@/composables/previewBridge'
 import {
   FIXTURE_BLOG,
   FIXTURE_WIKI,
@@ -195,64 +196,36 @@ async function loadHomeSpaces() {
 
 /** Inject bg image properties into the live front iframe without rebuilding. */
 function injectBgStyle() {
-  try {
-    const doc = frame.frontIframe.value?.contentDocument
-    if (!doc) return
-    const pageBg = doc.querySelector('.page-bg') as HTMLElement | null
-    if (!pageBg) return
-
-    const bg = props.bgImage
-    if (!bg || bg.url === 'none') {
-      pageBg.style.backgroundImage = 'none'
-      return
-    }
-
-    pageBg.style.backgroundColor = 'var(--bg)'
-    pageBg.style.backgroundImage = bg.url
-    pageBg.style.backgroundSize = bg.size === 'custom' ? 'auto' : bg.size
-    pageBg.style.backgroundPosition = bg.position
-    pageBg.style.backgroundRepeat = bg.repeat
-    pageBg.style.backgroundAttachment = bg.attachment
-    pageBg.style.opacity = bg.opacity
-    pageBg.style.mixBlendMode = bg.blend
-  } catch { /* iframe not ready */ }
+  const bg = props.bgImage
+  const background: Record<string, string> = !bg || bg.url === 'none' ? { 'background-image': 'none' } : {
+    'background-color': 'var(--bg)', 'background-image': bg.url,
+    'background-size': bg.size === 'custom' ? 'auto' : bg.size,
+    'background-position': bg.position, 'background-repeat': bg.repeat,
+    'background-attachment': bg.attachment, opacity: bg.opacity, 'mix-blend-mode': bg.blend,
+  }
+  patchPreview(frame.frontIframe.value, { background })
 }
 
 /** Inject decoration layer styles into the live front iframe without rebuilding. */
 function injectDecoStyles() {
-  try {
-    const doc = frame.frontIframe.value?.contentDocument
-    if (!doc) return
-    const container = doc.querySelector('.sakka-deco-container')
-    if (!container) return
-
-    const layerEls = container.querySelectorAll('.sakka-deco-wallpaper, .sakka-deco-floating') as NodeListOf<HTMLElement>
-    // Same set + order as buildDecoLayersHTML emits — grain produces no deco
-    // div, so it must not shift the element/layer index pairing here.
-    const visibleLayers = domDecoLayers(props.decoLayers)
-
-    for (let i = 0; i < layerEls.length && i < visibleLayers.length; i++) {
-      const el = layerEls[i]!
-      const layer = visibleLayers[i]!
-
-      el.style.zIndex = String(i)
-      el.style.opacity = String((layer.opacity ?? 100) / 100)
-      el.style.mixBlendMode = layer.blend || 'normal'
-
-      if (layer.placement === 'wallpaper') {
-        el.style.backgroundImage = `url(${layer.url})`
-        el.style.backgroundSize = layer.size || 'cover'
-        el.style.backgroundPosition = layer.position || 'center center'
-        el.style.backgroundRepeat = layer.repeat || 'no-repeat'
-        el.style.backgroundAttachment = layer.attachment || 'scroll'
-      } else if (layer.placement === 'floating') {
-        el.style.left = `${layer.x ?? 50}%`
-        el.style.top = `${layer.y ?? 50}%`
-        el.style.width = `${layer.width || 300}px`
-        el.style.transform = `translate(-50%,-50%) scale(${layer.scale ?? 1}) rotate(${layer.rotate || 0}deg)`
-      }
+  const decorations = domDecoLayers(props.decoLayers).map((layer, i) => {
+    const styles: Record<string, string> = {
+      'z-index': String(i), opacity: String((layer.opacity ?? 100) / 100),
+      'mix-blend-mode': layer.blend || 'normal',
     }
-  } catch { /* iframe not ready */ }
+    if (layer.placement === 'wallpaper') {
+      Object.assign(styles, {
+        'background-image': `url(${layer.url})`, 'background-size': layer.size || 'cover',
+        'background-position': layer.position || 'center center',
+        'background-repeat': layer.repeat || 'no-repeat', 'background-attachment': layer.attachment || 'scroll',
+      })
+    } else if (layer.placement === 'floating') {
+      Object.assign(styles, { left: `${layer.x ?? 50}%`, top: `${layer.y ?? 50}%`, width: `${layer.width || 300}px`,
+        transform: `translate(-50%,-50%) scale(${layer.scale ?? 1}) rotate(${layer.rotate || 0}deg)` })
+    }
+    return styles
+  })
+  patchPreview(frame.frontIframe.value, { decorations })
 }
 
 function buildPage(tab: string): PreviewDoc {
@@ -341,17 +314,7 @@ function visibilityCSS(): string {
 
 /** Inject visibility CSS into existing iframe without rebuilding */
 function syncVisibilityCSS() {
-  try {
-    const doc = frame.frontIframe.value?.contentDocument
-    if (!doc) return
-    let style = doc.getElementById('sakka-visibility')
-    if (!style) {
-      style = doc.createElement('style')
-      style.id = 'sakka-visibility'
-      doc.head.appendChild(style)
-    }
-    style.textContent = visibilityCSS()
-  } catch { /* iframe not ready */ }
+  patchPreview(frame.frontIframe.value, { styles: { visibility: visibilityCSS() } })
 }
 
 function buildCardScript(): string {
@@ -532,12 +495,14 @@ function fixtureHome(): string {
     <iframe
       ref="iframeA"
       title="Page preview"
+      sandbox="allow-scripts"
       class="preview-frame"
       :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
     ></iframe>
     <iframe
       ref="iframeB"
       title="Page preview"
+      sandbox="allow-scripts"
       class="preview-frame"
       :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
     ></iframe>

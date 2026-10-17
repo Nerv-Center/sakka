@@ -35,7 +35,7 @@ test('column cap fits the real grid, saves, and returns to Automatic', async ({ 
   const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await built).ok()).toBe(true)
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await page.getByRole('button', { name: 'Cards', exact: true }).click()
   await expect(page.getByRole('radio', { name: '3', exact: true })).toBeChecked()
@@ -43,9 +43,9 @@ test('column cap fits the real grid, saves, and returns to Automatic', async ({ 
   await expect.poll(columns).toBe(3)
   // Verify the published stylesheet, independently of the editor's injected
   // preview rules. A later edit must then recreate the live preview layer.
-  await frame.evaluate((el: HTMLIFrameElement) => {
-    el.contentDocument!.getElementById('sakka-layout-toggles')?.remove()
-    el.contentDocument!.documentElement.removeAttribute('style')
+  await frame.contentFrame().locator('html').evaluate(() => {
+    document.getElementById('sakka-layout-toggles')?.remove()
+    document.documentElement.removeAttribute('style')
   })
   await expect.poll(columns).toBe(3)
   await page.getByRole('radio', { name: 'Automatic', exact: true }).check()
@@ -66,10 +66,10 @@ test('large minimums yield one fitting column on a phone', async ({ page }) => {
   await min.fill('28'); await min.press('Tab')
   await page.getByRole('button', { name: 'Mobile · 375px', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
-  await expect.poll(() => frame.evaluate((el: HTMLIFrameElement) => {
-    const doc = el.contentDocument!
+  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => {
+    const doc = document
     const grid = doc.querySelector('.space-grid')!
-    return { columns: el.contentWindow!.getComputedStyle(grid).gridTemplateColumns.split(' ').length, overflow: doc.documentElement.scrollWidth > doc.documentElement.clientWidth }
+    return { columns: window.getComputedStyle(grid).gridTemplateColumns.split(' ').length, overflow: doc.documentElement.scrollWidth > doc.documentElement.clientWidth }
   })).toEqual({ columns: 1, overflow: false })
 })
 
@@ -84,8 +84,8 @@ test('body linking survives reload and regions never change geometry', async ({ 
   await expect(body).toBeHidden()
   await page.getByRole('button', { name: 'Desktop · 1280px', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
-  const measure = () => frame.evaluate((el: HTMLIFrameElement) => {
-    const doc = el.contentDocument!, win = el.contentWindow!
+  const measure = () => frame.contentFrame().locator('html').evaluate(() => {
+    const doc = document, win = window
     const content = doc.querySelector('.content-wrap')!, body = doc.querySelector('.post-body')!
     const rect = body.getBoundingClientRect()
     return { width: rect.width, height: rect.height, screenColor: win.getComputedStyle(doc.body).backgroundColor, pageColor: win.getComputedStyle(content).backgroundColor, bodyColor: win.getComputedStyle(body).backgroundColor }
@@ -102,11 +102,12 @@ test('body linking survives reload and regions never change geometry', async ({ 
   const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await built).ok()).toBe(true)
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(page.getByRole('checkbox', { name: 'Body follows page' })).toBeChecked()
   await page.getByRole('checkbox', { name: 'Body follows page' }).uncheck()
   await expect(body).toHaveValue('30')
+  await expect(frame.contentFrame().locator('.post-body')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('page-desktop.png') })
   await page.getByRole('button', { name: 'Cards', exact: true }).click()
   await expect(frame.contentFrame().getByRole('heading', { name: 'Space cards', exact: true })).toBeVisible()

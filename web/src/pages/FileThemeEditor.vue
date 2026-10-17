@@ -16,6 +16,7 @@ export function isBgOverridden(effect: string, backdrop: BackdropConfig | null):
 </script>
 
 <script setup lang="ts">
+import { patchPreview } from '@/composables/previewBridge'
 import { ref, reactive, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChromePicker } from 'vue-color'
@@ -137,9 +138,7 @@ const isStructureDirty = computed(
 
 /** Set `data-<key>` on the preview body so the theme's neutralizers respond. */
 function applyStructure(key: string, val: string) {
-  try {
-    previewRef.value?.contentDocument?.body?.setAttribute('data-' + key, val)
-  } catch { /* iframe not ready */ }
+  patchPreview(previewRef.value, { bodyData: { [key]: val } })
 }
 
 function injectAllStructure() {

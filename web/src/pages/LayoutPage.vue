@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, type Ref } from 'vue'
+import { ref, computed, watch, onScopeDispose, type Ref } from 'vue'
+import { patchPreview, measurePreviewFrame, type PreviewHighlight } from '@/composables/previewBridge'
 import { useI18n } from 'vue-i18n'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { getLayout, updateLayout, triggerBuild } from '@/api/client'
@@ -50,9 +51,9 @@ const rootRem = ref(16)
 const previewOverflow = ref(0)
 type WidthField = 'max_width' | 'post_width' | 'grid_min_width'
 const widthControls = computed(() => [
-  { field: 'max_width' as WidthField, label: 'contentMaxWidth', min: 20, max: 120, target: 'max-width' },
-  { field: 'post_width' as WidthField, label: 'readingWidth', min: 20, max: 120, target: 'post-width' },
-  { field: 'grid_min_width' as WidthField, label: 'cardGridDensity', min: 10, max: 28, target: 'grid-min-width' },
+  { field: 'max_width' as WidthField, label: 'contentMaxWidth', min: 20, max: 120, target: 'max-width' as const },
+  { field: 'post_width' as WidthField, label: 'readingWidth', min: 20, max: 120, target: 'post-width' as const },
+  { field: 'grid_min_width' as WidthField, label: 'cardGridDensity', min: 10, max: 28, target: 'grid-min-width' as const },
 ])
 function _onValidity(field: Field, valid: boolean) {
   const next = new Set(invalidFields.value)
@@ -162,46 +163,25 @@ function resetField(f: Field) {
 const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
 
 function syncLayoutPreview() {
-  try {
-    const doc = fixtureRef.value?.previewRef?.contentDocument
-    if (!doc) return
-    doc.documentElement.style.setProperty('--max-width', `${maxWidth.value}rem`)
-    doc.documentElement.style.setProperty('--grid-min-width', `${gridMinWidth.value}rem`)
-    doc.documentElement.style.setProperty('--post-width', postFollowsPage.value ? '100%' : `${postWidth.value}rem`)
-    // Sticky nav — target the header (the nav's parent), matching the builder:
-    // sticky on .site-nav has zero travel inside its own-height parent.
-    let style = doc.getElementById('sakka-sticky-nav')
-    if (stickyNav.value) {
-      if (!style) {
-        style = doc.createElement('style')
-        style.id = 'sakka-sticky-nav'
-        doc.head.appendChild(style)
-      }
-      style.textContent = '.site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
-    } else if (style) {
-      style.remove()
-    }
-    // Metadata + TOC toggles — mirror the builder's hide rules live, so the
-    // preview responds immediately instead of only after Save + rebuild.
-    let toggles = doc.getElementById('sakka-layout-toggles')
-    if (!toggles) {
-      toggles = doc.createElement('style')
-      toggles.id = 'sakka-layout-toggles'
-      doc.head.appendChild(toggles)
-    }
-    const rules: string[] = ['.post-body { max-width: var(--post-width); }']
-    // Explicitly restore Automatic too: the loaded built stylesheet may
-    // contain the previously saved cap until the next build completes.
-    const columnFloor = gridMaxColumns.value > 0
-      ? `calc((100% - ${gridMaxColumns.value - 1} * var(--grid-gap, 1rem)) / ${gridMaxColumns.value})` : '0px'
-    rules.push(`.space-grid:not(.space-grid--minimal):not([data-layout]), .space-grid:not(.space-grid--minimal)[data-layout="cards"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--grid-min-width, 16rem), ${columnFloor})), 1fr)); }`)
-    if (!showTags.value) rules.push('.post-header .tags { display: none !important; }')
-    if (!showDate.value) rules.push('.post-header .post-meta time { display: none !important; }')
-    if (toc.value === 'none') rules.push('.toc-float { display: none !important; }')
-    toggles.textContent = rules.join('\n')
-    setHighlight(highlightTarget.value)
-    measurePreview()
-  } catch { /* iframe not ready */ }
+  const rules: string[] = ['.post-body { max-width: var(--post-width); }']
+  // Explicitly restore Automatic too: the loaded built stylesheet may
+  // contain the previously saved cap until the next build completes.
+  const columnFloor = gridMaxColumns.value > 0
+    ? `calc((100% - ${gridMaxColumns.value - 1} * var(--grid-gap, 1rem)) / ${gridMaxColumns.value})` : '0px'
+  rules.push(`.space-grid:not(.space-grid--minimal):not([data-layout]), .space-grid:not(.space-grid--minimal)[data-layout="cards"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--grid-min-width, 16rem), ${columnFloor})), 1fr)); }`)
+  if (!showTags.value) rules.push('.post-header .tags { display: none !important; }')
+  if (!showDate.value) rules.push('.post-header .post-meta time { display: none !important; }')
+  if (toc.value === 'none') rules.push('.toc-float { display: none !important; }')
+  patchPreview(fixtureRef.value?.previewRef, {
+    variables: { '--max-width': `${maxWidth.value}rem`, '--grid-min-width': `${gridMinWidth.value}rem`,
+      '--post-width': postFollowsPage.value ? '100%' : `${postWidth.value}rem` },
+    styles: {
+      'sticky-nav': stickyNav.value ? '.site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }' : '',
+      'layout-toggles': rules.join('\n'),
+    },
+  })
+  setHighlight(highlightTarget.value)
+  measurePreview()
 }
 
 watch([maxWidth, stickyNav, gridMinWidth, gridMaxColumns, postFollowsPage, postWidth, toc, showTags, showDate], () => {
@@ -261,58 +241,32 @@ function save() {
 }
 
 // Preview measurements use the theme's root font size, not the admin font.
-function measurePreview() {
-  const win = fixtureRef.value?.previewRef?.contentWindow
-  if (!win) return
-  win.requestAnimationFrame(() => {
-    const root = win.document.documentElement
-    rootRem.value = parseFloat(win.getComputedStyle(root).fontSize) || 16
-    previewOverflow.value = Math.max(0, root.scrollWidth - root.clientWidth)
-    const grid = win.document.querySelector('.space-grid:not(.space-grid--minimal):not([data-layout]), .space-grid:not(.space-grid--minimal)[data-layout="cards"]')
-    const tracks = grid ? win.getComputedStyle(grid).gridTemplateColumns : ''
-    previewColumns.value = tracks && tracks !== 'none' ? tracks.split(' ').length : null
-  })
+let measurementSequence = 0
+onScopeDispose(() => { measurementSequence++ })
+async function measurePreview() {
+  const sequence = ++measurementSequence
+  const frame = fixtureRef.value?.previewRef
+  const metrics = await measurePreviewFrame(frame)
+  if (!metrics || sequence !== measurementSequence || frame !== fixtureRef.value?.previewRef) return
+  rootRem.value = metrics.rootRem
+  previewOverflow.value = metrics.overflow
+  previewColumns.value = metrics.columns
 }
 
-const highlightTarget = ref<string | null>('max-width')
+const highlightTarget = ref<PreviewHighlight | null>('max-width')
 watch(showGuides, () => setHighlight(highlightTarget.value))
 // --- Preview highlight ---
-const HIGHLIGHT_SELECTORS: Record<string, string> = {
-  'max-width': '.content-wrap',
-  'sticky-nav': '.site-header',
-  'grid-min-width': '.space-grid',
-  'post-width': '.post-body',
-  'toc': '.toc-float',
-}
-
-function setHighlight(setting: string | null) {
+function setHighlight(setting: PreviewHighlight | null) {
   if (setting) highlightTarget.value = setting
-  try {
-    const doc = fixtureRef.value?.previewRef?.contentDocument
-    if (!doc) return
-    doc.querySelectorAll('[data-sakka-hl]').forEach(el => {
-      el.removeAttribute('data-sakka-hl')
-    })
-    let style = doc.getElementById('sakka-hl-style')
-    if (!style) {
-      style = doc.createElement('style')
-      style.id = 'sakka-hl-style'
-      doc.head.appendChild(style)
-    }
-    style.textContent = showGuides.value ? `
+  patchPreview(fixtureRef.value?.previewRef, {
+    styles: { highlight: showGuides.value ? `
       body { background-color: color-mix(in srgb, var(--bg, white) 88%, var(--fg, black) 12%) !important; }
       .content-wrap { background-color: var(--bg, white); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg, black) 25%, transparent); }
       .post-body { background-color: color-mix(in srgb, #527fc3 15%, var(--bg, white)); box-shadow: inset 0 0 0 1px #527fc3; }
       [data-sakka-hl] { outline: 2px dashed #527fc3 !important; outline-offset: 4px !important; }
-    ` : ''
-    if (showGuides.value && setting && HIGHLIGHT_SELECTORS[setting]) {
-      doc.querySelectorAll(HIGHLIGHT_SELECTORS[setting]).forEach(el => {
-        el.setAttribute('data-sakka-hl', '')
-      })
-    }
-  } catch {
-    // cross-origin
-  }
+    ` : '' },
+    highlight: showGuides.value ? setting : null,
+  })
 }
 </script>
 

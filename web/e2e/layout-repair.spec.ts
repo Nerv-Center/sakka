@@ -12,7 +12,7 @@ test('manual widths below 30rem save, invalid drafts cannot save stale values', 
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await saved).ok()).toBe(true)
   expect((await built).ok()).toBe(true)
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(input).toHaveValue('24')
   await input.fill('19')
@@ -55,9 +55,9 @@ test('large card minimums fit mobile instead of overflowing the real theme grid'
   await page.getByRole('button', { name: 'Homepage', exact: true }).click()
   await page.getByRole('button', { name: 'Mobile · 375px', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
-  await expect.poll(() => frame.evaluate((el: HTMLIFrameElement) => el.contentWindow?.innerWidth)).toBe(375)
-  await expect.poll(() => frame.evaluate((el: HTMLIFrameElement) => {
-    const doc = el.contentDocument!
+  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(375)
+  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => {
+    const doc = document
     const width = doc.documentElement.clientWidth
     return { width, scroll: doc.documentElement.scrollWidth, grid: doc.querySelector('.space-grid')?.getBoundingClientRect().width }
   })).toMatchObject({ width: 375, scroll: 375 })
@@ -126,7 +126,7 @@ test('keyboard save commits the focused numeric draft', async ({ page }) => {
   expect(response.ok()).toBe(true)
   expect(response.request().postDataJSON().max_width).toBe(36)
   expect((await built).ok()).toBe(true)
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(input).toHaveValue('36')
 })

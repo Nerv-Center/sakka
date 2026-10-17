@@ -2,6 +2,7 @@ import { ref, computed, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { StorePreviewResponse as StorePreviewResponseSchema } from '@/api/generated'
 import { validateResponse } from '@/api/validate'
 import type { StorePreviewResponse } from '@/api/types'
+import { registerPreviewFrame, forgetPreviewFrame, previewBridgeScript } from './previewBridge'
 
 export interface PreviewDoc {
   theme: string
@@ -16,8 +17,8 @@ export interface PreviewDoc {
   title?: string
   /** Force the previewed page into light/dark, authoritatively (beats the
    *  visitor's stored `theme`). Used by the portal editor so the preview
-   *  follows the admin's working mode; omit to fall back to localStorage
-   *  (a fresh-visitor default). The in-preview theme toggle still flips it
+   *  follows the admin's working mode; omit to use the parent's stored visitor
+   *  preference. The in-preview theme toggle still flips it
    *  live; the forced value re-asserts on the next render. */
   mode?: 'light' | 'dark'
 }
@@ -44,15 +45,18 @@ function isAbortError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError'
 }
 
-export function buildPreviewDoc(doc: PreviewDoc): string {
+export function buildPreviewDoc(doc: PreviewDoc, channel?: string): string {
   const { theme, body, bodyClass = '', bodyAttrs, headExtra = '', themeJs = true, title = 'Preview', mode } = doc
   const extraAttrs = bodyAttrs
     ? Object.entries(bodyAttrs).map(([k, v]) => ` ${k}="${escapeHtml(v)}"`).join('')
     : ''
-  // Forced mode (trusted code-literal enum) wins; otherwise fall back to the
-  // visitor's stored `theme`. JSON.stringify yields a safe "dark"/"light"/null.
+  // Resolve storage in the parent: opaque preview documents cannot read it.
+  // The explicit mode wins; only light/dark/null are embedded in the document.
   const forced = mode === 'light' || mode === 'dark' ? mode : null
-  const themeInit = `(()=>{var a=document.documentElement;var m=${JSON.stringify(forced)};var b=m||localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()`
+  let visitorMode: string | null = null
+  try { visitorMode = localStorage.getItem('theme') } catch { /* storage may be disabled */ }
+  if (visitorMode !== 'light' && visitorMode !== 'dark') visitorMode = null
+  const themeInit = `(()=>{var a=document.documentElement;var m=${JSON.stringify(forced)};var b=m||${JSON.stringify(visitorMode)};b&&a.setAttribute('data-theme',b)})()`
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -61,6 +65,7 @@ export function buildPreviewDoc(doc: PreviewDoc): string {
   <title>${escapeHtml(title)}</title>
   <link rel="stylesheet" href="/static/themes/${theme}/style.css?v=${previewVersion}">
   <script>${themeInit}</` + `script>
+  ${channel ? `<script>${previewBridgeScript(channel, window.location.origin)}</` + 'script>' : ''}
   ${headExtra}
 </head>
 <body${bodyClass ? ` class="${escapeHtml(bodyClass)}"` : ''}${extraAttrs}>
@@ -144,7 +149,8 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
     abortInFlight()
     const controller = new AbortController()
     currentAbort = controller
-    const html = buildPreviewDoc(doc)
+    const channel = registerPreviewFrame(back)
+    const html = buildPreviewDoc(doc, channel)
     try {
       const res = await fetch('/api/preview/html', {
         method: 'POST', credentials: 'include',
@@ -182,6 +188,8 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
     if (!back) return
     const seq = ++renderSeq
     abortInFlight()
+    forgetPreviewFrame(back)
+    back.setAttribute('sandbox', 'allow-scripts')
     back.src = `/api/preview/html/${token}`
     await swapOnLoad(back, seq)
   }
@@ -191,6 +199,8 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
     revokeCurrentObjectUrl()
     pendingListenerCleanups.forEach((cleanup) => cleanup())
     pendingListenerCleanups.clear()
+    forgetPreviewFrame(refs.a.value)
+    forgetPreviewFrame(refs.b.value)
   }, true)
 
   return { render, renderToken, frontIframe, frontIs }

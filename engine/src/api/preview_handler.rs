@@ -1,8 +1,8 @@
 //! Theme editor preview: POST-then-GET with short-lived tokens.
 //!
-//! The theme editor builds preview HTML client-side and needs to load it
-//! in a same-origin iframe. Blob URLs break relative URL resolution, so
-//! instead:
+//! The editor loads draft HTML from a same-host URL so relative assets resolve.
+//! CSP gives the document an opaque origin; scripts cannot access the editor's
+//! document or storage. The transport is:
 //!
 //! 1. `POST /api/preview/html` — stores HTML, returns a token.
 //! 2. `GET /api/preview/html/{token}` — serves the HTML while the token
@@ -29,7 +29,7 @@ const MAX_ENTRIES: usize = 50;
 const TTL: Duration = Duration::from_secs(60);
 
 /// A stored preview and its optional restricted section-page script policy.
-/// Generic theme previews retain their existing same-origin script behavior.
+/// Every preview has an opaque origin, including generic theme previews.
 #[derive(Clone)]
 pub struct PreviewEntry {
     pub html: String,
@@ -222,7 +222,6 @@ pub async fn get_preview(
 }
 
 fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String) {
-    let restricted = entry.script_sources.is_some();
     let (body, sources) = match entry.script_sources {
         Some(sources) => (
             entry
@@ -249,11 +248,10 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
          frame-src 'self' https://www.youtube-nocookie.com; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"
     );
-    let csp = if restricted {
-        format!("{csp}; sandbox allow-scripts; object-src 'none'; base-uri 'none'")
-    } else {
-        csp
-    };
+    // Origin isolation for EVERY preview, generic included. A nonce authorizes
+    // script execution but does not isolate origin: without sandbox, a stored
+    // preview script runs same-origin with the visitor's authority.
+    let csp = format!("{csp}; sandbox allow-scripts; object-src 'none'; base-uri 'none'");
     (body, csp)
 }
 
@@ -365,16 +363,51 @@ mod tests {
         );
     }
 
+    /// Generic theme previews must not run their
+    /// scripts with the visitor's authority. A nonce only authorizes
+    /// *execution*, it does not isolate the *origin*. Without
+    /// `sandbox allow-scripts` (and crucially WITHOUT `allow-same-origin`) the
+    /// injected script keeps a same-origin handle on the preview document and
+    /// can call credentialed APIs as whoever opened the preview.
     #[test]
-    fn generic_theme_previews_keep_their_existing_script_policy() {
+    fn generic_preview_scripts_run_in_sandboxed_opaque_origin() {
         let entry = PreviewEntry {
             html: "<script>themePreview()</script>".into(),
             created_at: Instant::now(),
             script_sources: None,
         };
         let (body, csp) = render_preview_response(entry, "test-nonce");
+
+        // The script is still executed (nonce is intact) ...
         assert!(body.contains("<script nonce=\"test-nonce\">themePreview()</script>"));
         assert!(csp.contains("script-src 'self' 'nonce-test-nonce'"));
+        // ... but from an opaque origin: sandboxed with scripts allowed and
+        // same-origin DENIED, so it cannot read or write visitor-authority state.
+        assert!(
+            csp.contains("sandbox allow-scripts"),
+            "generic preview CSP must sandbox the document, got: {csp}"
+        );
+        assert!(
+            !csp.contains("allow-same-origin"),
+            "allow-same-origin would restore the visitor's authority, got: {csp}"
+        );
+        // object/base sinks stay closed regardless of theme branch.
+        assert!(csp.contains("object-src 'none'"), "got: {csp}");
+        assert!(csp.contains("base-uri 'none'"), "got: {csp}");
+    }
+
+    /// The sandbox policy must be identical for the restricted (theme-authored
+    /// script_sources) branch — no preview path may escape to a live origin.
+    #[test]
+    fn restricted_previews_are_sandboxed_too() {
+        let entry = PreviewEntry {
+            html: "<script data-sakka-preview-script>themePreview()</script>".into(),
+            created_at: Instant::now(),
+            script_sources: Some(vec!["'self'".to_string()]),
+        };
+        let (_body, csp) = render_preview_response(entry, "test-nonce");
+        assert!(csp.contains("sandbox allow-scripts"), "got: {csp}");
+        assert!(!csp.contains("allow-same-origin"), "got: {csp}");
     }
 
     #[test]

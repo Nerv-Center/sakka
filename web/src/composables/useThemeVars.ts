@@ -1,3 +1,4 @@
+import { patchPreview } from './previewBridge'
 import { ref, computed, type Ref, type ComputedRef } from 'vue'
 import { parseCssVars, classifyValue, replaceVarInBlock, varLabel, RANGE_META, VAR_GROUPS, KIND_OVERRIDES, ensureRequiredVars } from '@/utils/css-vars'
 import type { BaseCssVar } from '@/utils/css-vars'
@@ -130,19 +131,14 @@ export function useThemeVars(
 
   // --- Inject a CSS var into the preview iframe ---
   function injectCssVar(name: string, value: string) {
-    try {
-      const doc = previewRef.value?.contentDocument
-      doc?.documentElement.style.setProperty(`--${name}`, previewValue(name, value))
-    } catch {
-      // Cross-origin or iframe not ready
-    }
+    patchPreview(previewRef.value, { variables: { [`--${name}`]: previewValue(name, value) } })
   }
 
   /** Inject all current-mode vars into the preview. */
   function injectAllVars() {
-    for (const v of cssVars.value) {
-      injectCssVar(v.name, v.value)
-    }
+    patchPreview(previewRef.value, {
+      variables: Object.fromEntries(cssVars.value.map(v => [`--${v.name}`, previewValue(v.name, v.value)])),
+    })
   }
 
   // --- Seed palette ---
@@ -172,23 +168,10 @@ export function useThemeVars(
 
   // --- Preview mode sync ---
   function syncPreviewMode() {
-    try {
-      const doc = previewRef.value?.contentDocument
-      if (!doc) return
-      if (editMode.value === 'dark') {
-        doc.documentElement.setAttribute('data-theme', 'dark')
-      } else {
-        // Force explicit light rather than unsetting — otherwise the preview
-        // falls through to the OS prefers-color-scheme:dark (dark --code-bg etc.)
-        // while we inject light-mode vars, which reads as black-on-black code.
-        doc.documentElement.setAttribute('data-theme', 'light')
-      }
-      for (const v of cssVars.value) {
-        doc.documentElement.style.setProperty(`--${v.name}`, previewValue(v.name, v.value))
-      }
-    } catch {
-      // Cross-origin or iframe not ready
-    }
+    patchPreview(previewRef.value, {
+      mode: editMode.value,
+      variables: Object.fromEntries(cssVars.value.map(v => [`--${v.name}`, previewValue(v.name, v.value)])),
+    })
   }
 
   /** Resolve var(--x) references to actual color values from the current vars. */

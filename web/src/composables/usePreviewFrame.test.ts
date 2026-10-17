@@ -3,10 +3,17 @@ import { ref, effectScope } from 'vue'
 import { buildPreviewDoc, usePreviewFrame } from './usePreviewFrame'
 
 describe('buildPreviewDoc', () => {
+  it('initializes a preview even when opaque-origin storage is denied', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '' })
+    const script = html.match(/<script>(.*?)<\/script>/s)![1]!
+    expect(() => new Function('document', 'localStorage', script)(document, {
+      getItem() { throw new DOMException('Opaque origin', 'SecurityError') },
+    })).not.toThrow()
+  })
   it('builds the doc shell with the theme stylesheet + theme-init + theme.js', () => {
     const html = buildPreviewDoc({ theme: 'vanilla-base', body: '<main>x</main>' })
     expect(html).toContain('<link rel="stylesheet" href="/static/themes/vanilla-base/style.css?v=')
-    expect(html).toContain("localStorage.getItem('theme')")        // theme-init
+    expect(html).toContain("setAttribute('data-theme'")
     expect(html).toContain('<script src="/static/themes/vanilla-base/theme.js?v=')
     expect(html).toContain('<main>x</main>')
   })
@@ -35,9 +42,9 @@ describe('buildPreviewDoc', () => {
   })
 
   // mode: authoritative light/dark seed (preview follows the admin's mode)
-  it('without mode, the preview seeds data-theme from localStorage (unchanged default)', () => {
+  it('without mode, the preview embeds the parent storage choice', () => {
     const html = buildPreviewDoc({ theme: 't', body: '' })
-    expect(html).toContain("localStorage.getItem('theme')")
+    expect(html).not.toContain("localStorage.getItem")
     // No authoritative override embedded.
     expect(html).toMatch(/var m\s*=\s*null/)
   })
@@ -45,8 +52,8 @@ describe('buildPreviewDoc', () => {
     const html = buildPreviewDoc({ theme: 't', body: '', mode: 'dark' })
     expect(html).toMatch(/var m\s*=\s*"dark"/)
     expect(html).toContain("setAttribute('data-theme'")
-    // localStorage stays as the fallback path but the forced mode is what wins.
-    expect(html).toContain("localStorage.getItem('theme')")
+    // The parent supplies the fallback; opaque frames cannot read storage.
+    expect(html).not.toContain("localStorage.getItem")
   })
   it('mode:"light" forces the preview to render light', () => {
     const html = buildPreviewDoc({ theme: 't', body: '', mode: 'light' })
@@ -83,6 +90,7 @@ describe('usePreviewFrame', () => {
     const p = render({ theme: 't', body: 'b' })
     await new Promise<void>((r) => setTimeout(r, 0))   // flush the fetch chain → onload registered + src set
     expect(b.value!.src).toContain('/api/preview/html/TK')
+    expect(b.value!.getAttribute('sandbox')).toBe('allow-scripts')
     b.value!.dispatchEvent(new Event('load'))                // simulate the iframe finishing load
     await p
     expect(frontIs.value).toBe('B')                    // swapped: back (b) is now front
@@ -113,6 +121,7 @@ describe('usePreviewFrame', () => {
     const p = render({ theme: 't', body: 'b' })
     await new Promise<void>((r) => setTimeout(r, 0))
     expect(b.value!.src).toContain('blob:x')
+    expect(b.value!.getAttribute('sandbox')).toBe('allow-scripts')
     b.value!.dispatchEvent(new Event('load'))
     await p
   })
