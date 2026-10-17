@@ -48,7 +48,10 @@ fn unauthorized() -> Response {
 fn too_many_requests(retry_after_secs: u64) -> Response {
     (
         StatusCode::TOO_MANY_REQUESTS,
-        [(axum::http::header::RETRY_AFTER, retry_after_secs.to_string())],
+        [(
+            axum::http::header::RETRY_AFTER,
+            retry_after_secs.to_string(),
+        )],
         serde_json::json!({
             "error": "baitai API rate limit exceeded for this key",
             "retry_after_secs": retry_after_secs,
@@ -92,17 +95,29 @@ async fn auth_role(
 }
 
 /// Require a `submit`-role key (control plane).
-pub async fn submit_auth(State(s): State<Arc<HubState>>, req: Request<axum::body::Body>, next: Next) -> Response {
+pub async fn submit_auth(
+    State(s): State<Arc<HubState>>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     auth_role("submit", false, s, req, next).await
 }
 
 /// Require a `worker`-role key (worker plane), then enforce the per-key rate
 /// limit so every worker route (claim, progress, complete, fail) is covered.
-pub async fn worker_auth(State(s): State<Arc<HubState>>, req: Request<axum::body::Body>, next: Next) -> Response {
+pub async fn worker_auth(
+    State(s): State<Arc<HubState>>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     auth_role("worker", true, s, req, next).await
 }
 
 /// Require an `admin`-role key (admin plane).
-pub async fn admin_auth(State(s): State<Arc<HubState>>, req: Request<axum::body::Body>, next: Next) -> Response {
+pub async fn admin_auth(
+    State(s): State<Arc<HubState>>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     auth_role("admin", false, s, req, next).await
 }

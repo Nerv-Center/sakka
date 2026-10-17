@@ -26,9 +26,9 @@ use std::convert::Infallible;
 use std::sync::{Arc, RwLock};
 
 use lightningcss::error::{Error as LcssError, ParserError};
+use lightningcss::properties::Property;
 use lightningcss::properties::effects::{Filter, FilterList};
 use lightningcss::properties::position::Position;
-use lightningcss::properties::Property;
 use lightningcss::rules::keyframes::KeyframesName;
 use lightningcss::rules::{CssRule, CssRuleList};
 use lightningcss::selector::{Combinator, Component, Selector};
@@ -37,7 +37,7 @@ use lightningcss::values::ident::CustomIdent;
 use lightningcss::values::image::Image;
 use lightningcss::values::url::Url;
 use lightningcss::visit_types;
-use lightningcss::visitor::{Visit, Visitor, VisitTypes};
+use lightningcss::visitor::{Visit, VisitTypes, Visitor};
 
 /// Why a finding was raised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,12 +61,20 @@ pub struct Finding {
 
 impl Finding {
     pub(crate) fn reject(rule: &'static str, message: impl Into<String>) -> Self {
-        Self { severity: Severity::Reject, rule, message: message.into() }
+        Self {
+            severity: Severity::Reject,
+            rule,
+            message: message.into(),
+        }
     }
 
     #[allow(dead_code)]
     pub(crate) fn warn(rule: &'static str, message: impl Into<String>) -> Self {
-        Self { severity: Severity::Warn, rule, message: message.into() }
+        Self {
+            severity: Severity::Warn,
+            rule,
+            message: message.into(),
+        }
     }
 }
 
@@ -97,7 +105,11 @@ pub struct ScanResult {
 impl ScanResult {
     /// A rejection carrying the findings that caused it; no CSS is emitted.
     pub(crate) fn rejected(findings: Vec<Finding>) -> Self {
-        Self { scoped_css: None, findings, rejected: true }
+        Self {
+            scoped_css: None,
+            findings,
+            rejected: true,
+        }
     }
 
     /// True if any finding is a `Reject`.
@@ -156,18 +168,30 @@ pub fn minify(css: &str) -> MinifyResult {
         .read()
         .map(|w| w.iter().map(format_parse_warning).collect())
         .unwrap_or_default();
-    match sheet.to_css(PrinterOptions { minify: true, ..PrinterOptions::default() }) {
+    match sheet.to_css(PrinterOptions {
+        minify: true,
+        ..PrinterOptions::default()
+    }) {
         // A non-empty input minifying to nothing means recovery dropped
         // EVERYTHING — keep the source (browser recovery may disagree with
         // ours in edge cases; never destroy a file on a parse disagreement).
         Ok(out) if out.code.trim().is_empty() && !css.trim().is_empty() => {
             warnings.push("recovery dropped every rule; file left unminified".into());
-            MinifyResult { css: css.to_string(), warnings }
+            MinifyResult {
+                css: css.to_string(),
+                warnings,
+            }
         }
-        Ok(out) => MinifyResult { css: out.code, warnings },
+        Ok(out) => MinifyResult {
+            css: out.code,
+            warnings,
+        },
         Err(e) => {
             warnings.push(format!("serialize failed ({e}); file left unminified"));
-            MinifyResult { css: css.to_string(), warnings }
+            MinifyResult {
+                css: css.to_string(),
+                warnings,
+            }
         }
     }
 }
@@ -201,9 +225,15 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
     // Security pass: hard-reject unsafe constructs before anything is emitted.
     // The visitor is infallible — it accumulates findings rather than erroring —
     // so the traversal itself never fails.
-    let mut security = SecurityVisitor { findings: Vec::new() };
+    let mut security = SecurityVisitor {
+        findings: Vec::new(),
+    };
     let _ = stylesheet.visit(&mut security);
-    if security.findings.iter().any(|f| f.severity == Severity::Reject) {
+    if security
+        .findings
+        .iter()
+        .any(|f| f.severity == Severity::Reject)
+    {
         return ScanResult::rejected(security.findings);
     }
 
@@ -248,7 +278,11 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
     }
 
     // Success — emit the scoped CSS along with any advisory performance warnings.
-    ScanResult { scoped_css: Some(scoped), findings: warnings, rejected: false }
+    ScanResult {
+        scoped_css: Some(scoped),
+        findings: warnings,
+        rejected: false,
+    }
 }
 
 /// Bind every selector beneath `ctx.scope_selector` and lift `@keyframes` to the
@@ -264,14 +298,18 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
 /// Refinement: the wrapped body keeps CSS-nesting syntax (resolved by every
 /// 2023+ browser). Flattening to plain `<scope> <selector>` for maximum reach
 /// is a `minify`-with-targets pass deferred to a later slice.
-fn scope_stylesheet(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) -> Result<String, String> {
+fn scope_stylesheet(
+    stylesheet: &mut StyleSheet<'_, '_>,
+    ctx: &ScanContext,
+) -> Result<String, String> {
     // Namespace @keyframes (and the animation-name references to them) so two
     // addons can't collide on a shared name like `blink`.
     namespace_keyframes(stylesheet, ctx);
 
     let rules = std::mem::take(&mut stylesheet.rules.0);
-    let (keyframes, body): (Vec<_>, Vec<_>) =
-        rules.into_iter().partition(|r| matches!(r, CssRule::Keyframes(_)));
+    let (keyframes, body): (Vec<_>, Vec<_>) = rules
+        .into_iter()
+        .partition(|r| matches!(r, CssRule::Keyframes(_)));
 
     let body_css = serialize_rules(body)?;
     let keyframes_css = serialize_rules(keyframes)?;
@@ -288,11 +326,13 @@ fn scope_stylesheet(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) -> R
             .code
     };
 
-    Ok(match (keyframes_css.trim().is_empty(), scoped_body.is_empty()) {
-        (true, _) => scoped_body,
-        (false, true) => keyframes_css,
-        (false, false) => format!("{keyframes_css}\n{scoped_body}"),
-    })
+    Ok(
+        match (keyframes_css.trim().is_empty(), scoped_body.is_empty()) {
+            (true, _) => scoped_body,
+            (false, true) => keyframes_css,
+            (false, false) => format!("{keyframes_css}\n{scoped_body}"),
+        },
+    )
 }
 
 /// Rename every `@keyframes` this addon defines to `<addon_id>-<name>`, and
@@ -322,7 +362,10 @@ fn namespace_keyframes(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) {
     // Rewrite references. The definitions were already renamed above, so their
     // (now-prefixed) idents no longer match `original_names` and won't double-
     // prefix; only the still-original `animation-name` references are rewritten.
-    let mut namer = KeyframeNamespacer { original_names, prefix };
+    let mut namer = KeyframeNamespacer {
+        original_names,
+        prefix,
+    };
     let _ = stylesheet.visit(&mut namer);
 }
 
@@ -685,13 +728,36 @@ impl<'i> Visitor<'i> for PerfVisitor {
 fn is_layout_animated_prop(name: &str) -> bool {
     matches!(
         name,
-        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
-            | "top" | "right" | "bottom" | "left" | "inset"
-            | "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left"
-            | "padding" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left"
-            | "border-width" | "border-top-width" | "border-right-width"
-            | "border-bottom-width" | "border-left-width"
-            | "font-size" | "line-height" | "flex-basis" | "gap"
+        "width"
+            | "height"
+            | "min-width"
+            | "max-width"
+            | "min-height"
+            | "max-height"
+            | "top"
+            | "right"
+            | "bottom"
+            | "left"
+            | "inset"
+            | "margin"
+            | "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "margin-left"
+            | "padding"
+            | "padding-top"
+            | "padding-right"
+            | "padding-bottom"
+            | "padding-left"
+            | "border-width"
+            | "border-top-width"
+            | "border-right-width"
+            | "border-bottom-width"
+            | "border-left-width"
+            | "font-size"
+            | "line-height"
+            | "flex-basis"
+            | "gap"
     )
 }
 

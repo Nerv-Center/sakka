@@ -8,48 +8,72 @@ use std::sync::LazyLock;
 use tera::Context;
 
 use crate::content::graph::{
-    type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
+    CategoryId, ContentData, ContentGraph, ContentId, SpaceId, type_prefix,
 };
-use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
+use crate::content::space::{
+    CardVisual, resolve_card_visual, resolve_sections, section_post_demand,
+};
 
-use super::manifest::{CardSource, CardSpec, HeroDecoratorSpec, HeroSpec, SectionSlot, SectionSpec, ThemeManifest};
+use super::manifest::{
+    CardSource, CardSpec, HeroDecoratorSpec, HeroSpec, SectionSlot, SectionSpec, ThemeManifest,
+};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
 
 mod cards;
-use cards::{PostCard, post_card, all_public_posts};
+use cards::{PostCard, all_public_posts, post_card};
 
 mod articles;
-use articles::{PostView, post_view_from_content};
 pub use articles::render_post_page;
+use articles::{PostView, post_view_from_content};
 
 mod catalogs;
-pub use catalogs::{theme_card_styles, theme_card_spec, read_card_css, theme_section_spec, theme_section_styles, read_section_css, theme_hero_spec, theme_hero_styles, theme_hero_decorators, read_hero_css, read_hero_deco_css};
-use catalogs::{build_card_specs, build_card_catalog, theme_default_card_style, build_section_catalog, build_hero_catalog, build_hero_decorator_catalog};
+use catalogs::{
+    build_card_catalog, build_card_specs, build_hero_catalog, build_hero_decorator_catalog,
+    build_section_catalog, theme_default_card_style,
+};
+pub use catalogs::{
+    read_card_css, read_hero_css, read_hero_deco_css, read_section_css, theme_card_spec,
+    theme_card_styles, theme_hero_decorators, theme_hero_spec, theme_hero_styles,
+    theme_section_spec, theme_section_styles,
+};
 
 mod previews;
-pub use previews::{render_card_style_preview, render_card_preview_adhoc, render_section_style_preview, render_section_preview_adhoc, render_hero_fragment, render_hero_style_preview, render_hero_decorator_preview, render_home_spaces_preview};
-use previews::{normalize_media_src, normalize_hero_image_prop};
 #[cfg(test)]
 use previews::wrap_card_preview_page;
+use previews::{normalize_hero_image_prop, normalize_media_src};
+pub use previews::{
+    render_card_preview_adhoc, render_card_style_preview, render_hero_decorator_preview,
+    render_hero_fragment, render_hero_style_preview, render_home_spaces_preview,
+    render_section_preview_adhoc, render_section_style_preview,
+};
 
 mod home;
-pub use home::{PreviewChrome, render_home_preview, render_home};
-use home::{find_post_by_path, build_spaces_list, resolve_home_sections, resolve_hero, allocate_posts_to_sections};
+pub use home::{PreviewChrome, render_home, render_home_preview};
+use home::{
+    allocate_posts_to_sections, build_spaces_list, find_post_by_path, resolve_hero,
+    resolve_home_sections,
+};
 #[cfg(test)]
-use home::{home_hero_feed,resolve_section_style};
+use home::{home_hero_feed, resolve_section_style};
 
 mod archives;
-pub use archives::{render_blogs_directory, render_wikis_directory, render_notes_directory, render_space_index, render_category_index, render_tag_index};
+pub use archives::{
+    render_blogs_directory, render_category_index, render_notes_directory, render_space_index,
+    render_tag_index, render_wikis_directory,
+};
 
+mod navigation;
 mod section_page;
 mod sidebars;
-mod navigation;
-pub use sidebars::{SharedSidebars, SidebarRoute};
-pub use section_page::{SectionPageRenderer, render_section_page_number, section_page_count, render_section_page, page_editor_preview, section_page_scripts};
-pub use section_page::{collection_bylines, document_editor_preview};
 pub use section_page::portal_collection_posts;
+pub use section_page::{
+    SectionPageRenderer, page_editor_preview, render_section_page, render_section_page_number,
+    section_page_count, section_page_scripts,
+};
+pub use section_page::{collection_bylines, document_editor_preview};
+pub use sidebars::{SharedSidebars, SidebarRoute};
 
 #[derive(Serialize)]
 struct SiteView {
@@ -424,15 +448,47 @@ fn insert_nav(ctx: &mut Context, graph: &ContentGraph) {
 /// Returns `(display_name, badge_filename, deed_url)` for a license slug.
 fn license_meta(slug: &str) -> (&'static str, &'static str, &'static str) {
     match slug {
-        "CC-BY-4.0"       => ("CC BY 4.0",       "by.svg",       "https://creativecommons.org/licenses/by/4.0/"),
-        "CC-BY-SA-4.0"    => ("CC BY-SA 4.0",    "by-sa.svg",    "https://creativecommons.org/licenses/by-sa/4.0/"),
-        "CC-BY-NC-4.0"    => ("CC BY-NC 4.0",    "by-nc.svg",    "https://creativecommons.org/licenses/by-nc/4.0/"),
-        "CC-BY-NC-SA-4.0" => ("CC BY-NC-SA 4.0", "by-nc-sa.svg", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
-        "CC-BY-ND-4.0"    => ("CC BY-ND 4.0",    "by-nd.svg",    "https://creativecommons.org/licenses/by-nd/4.0/"),
-        "CC-BY-NC-ND-4.0" => ("CC BY-NC-ND 4.0", "by-nc-nd.svg", "https://creativecommons.org/licenses/by-nc-nd/4.0/"),
-        "CC0-1.0"         => ("CC0 1.0",          "cc-zero.svg",  "https://creativecommons.org/publicdomain/zero/1.0/"),
-        "GFDL-1.3"        => ("GFDL 1.3",         "gfdl.svg",     "https://www.gnu.org/licenses/fdl-1.3.html"),
-        _                 => ("", "", ""),
+        "CC-BY-4.0" => (
+            "CC BY 4.0",
+            "by.svg",
+            "https://creativecommons.org/licenses/by/4.0/",
+        ),
+        "CC-BY-SA-4.0" => (
+            "CC BY-SA 4.0",
+            "by-sa.svg",
+            "https://creativecommons.org/licenses/by-sa/4.0/",
+        ),
+        "CC-BY-NC-4.0" => (
+            "CC BY-NC 4.0",
+            "by-nc.svg",
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+        ),
+        "CC-BY-NC-SA-4.0" => (
+            "CC BY-NC-SA 4.0",
+            "by-nc-sa.svg",
+            "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        ),
+        "CC-BY-ND-4.0" => (
+            "CC BY-ND 4.0",
+            "by-nd.svg",
+            "https://creativecommons.org/licenses/by-nd/4.0/",
+        ),
+        "CC-BY-NC-ND-4.0" => (
+            "CC BY-NC-ND 4.0",
+            "by-nc-nd.svg",
+            "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+        ),
+        "CC0-1.0" => (
+            "CC0 1.0",
+            "cc-zero.svg",
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+        ),
+        "GFDL-1.3" => (
+            "GFDL 1.3",
+            "gfdl.svg",
+            "https://www.gnu.org/licenses/fdl-1.3.html",
+        ),
+        _ => ("", "", ""),
     }
 }
 
@@ -451,15 +507,26 @@ fn read_time(html: &str) -> usize {
 /// Turn "2026-03-10" into "March 2026". Returns the raw string on parse failure.
 fn month_label(date: &str) -> String {
     const MONTHS: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
     ];
     let parts: Vec<&str> = date.split('-').collect();
     if parts.len() >= 2
         && let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<usize>())
-            && (1..=12).contains(&month) {
-                return format!("{} {}", MONTHS[month - 1], year);
-            }
+        && (1..=12).contains(&month)
+    {
+        return format!("{} {}", MONTHS[month - 1], year);
+    }
     date.to_string()
 }
 
@@ -469,10 +536,11 @@ fn group_notes_by_month(notes: Vec<NoteView>) -> Vec<NoteGroup> {
     for note in notes {
         let label = month_label(&note.date);
         if let Some(last) = groups.last_mut()
-            && last.label == label {
-                last.notes.push(note);
-                continue;
-            }
+            && last.label == label
+        {
+            last.notes.push(note);
+            continue;
+        }
         groups.push(NoteGroup {
             label,
             notes: vec![note],
@@ -532,7 +600,12 @@ fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
 
 /// Sort posts sticky-first, then by date descending.
 fn sort_sticky_then_date(posts: &mut [PostView]) {
-    posts.sort_by_cached_key(|post| (std::cmp::Reverse(post.sticky), std::cmp::Reverse(crate::publication_date::sort_key(&post.date))));
+    posts.sort_by_cached_key(|post| {
+        (
+            std::cmp::Reverse(post.sticky),
+            std::cmp::Reverse(crate::publication_date::sort_key(&post.date)),
+        )
+    });
 }
 
 fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPreview> {
@@ -627,10 +700,7 @@ fn wiki_sidebar(
 
 /// Build category cards for wiki index page.
 /// Each card shows category name, description, page count, and a preview of up to 3 pages.
-fn wiki_category_cards(
-    graph: &ContentGraph,
-    space: SpaceId,
-) -> Vec<WikiCategoryCardView> {
+fn wiki_category_cards(graph: &ContentGraph, space: SpaceId) -> Vec<WikiCategoryCardView> {
     use crate::content::category::CATEGORY_PALETTE;
 
     let base_url = &graph.config().base_url;
@@ -667,9 +737,11 @@ fn wiki_category_cards(
                 .filter(|s| s.contains('.'))
                 .unwrap_or_default()
                 .to_string();
-            let color = cat_data.config.color.clone().unwrap_or_else(|| {
-                CATEGORY_PALETTE[idx % CATEGORY_PALETTE.len()].to_string()
-            });
+            let color = cat_data
+                .config
+                .color
+                .clone()
+                .unwrap_or_else(|| CATEGORY_PALETTE[idx % CATEGORY_PALETTE.len()].to_string());
             idx += 1;
             Some(WikiCategoryCardView {
                 name: cat_data.config.name.clone(),
@@ -789,12 +861,12 @@ fn escape_attr(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
-            '"'  => out.push_str("&quot;"),
+            '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#x27;"),
-            '&'  => out.push_str("&amp;"),
-            '<'  => out.push_str("&lt;"),
-            '>'  => out.push_str("&gt;"),
-            _    => out.push(c),
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(c),
         }
     }
     out
@@ -803,7 +875,9 @@ fn escape_attr(s: &str) -> String {
 /// Validate and sanitize a CSS dimension value (e.g. "100px", "50%", "auto").
 /// Returns the value if valid, or an empty string if it contains suspicious chars.
 fn sanitize_css_dimension(s: &str) -> &str {
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '%' || c == '-') {
+    if s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '%' || c == '-')
+    {
         s
     } else {
         ""
@@ -812,18 +886,17 @@ fn sanitize_css_dimension(s: &str) -> &str {
 
 /// Render block-mode page body from JSON blocks to HTML.
 pub fn render_blocks(blocks_json: &str) -> String {
-    let blocks: Vec<serde_json::Value> = serde_json::from_str(blocks_json)
-        .unwrap_or_default();
+    let blocks: Vec<serde_json::Value> = serde_json::from_str(blocks_json).unwrap_or_default();
 
     let mut html = String::new();
     for block in &blocks {
         let block_type = block["type"].as_str().unwrap_or("");
         match block_type {
-            "text"   => render_block_text(&mut html, block),
-            "image"  => render_block_image(&mut html, block),
-            "links"  => render_block_links(&mut html, block),
+            "text" => render_block_text(&mut html, block),
+            "image" => render_block_image(&mut html, block),
+            "links" => render_block_links(&mut html, block),
             "spacer" => render_block_spacer(&mut html, block),
-            "embed"  => render_block_embed(&mut html, block),
+            "embed" => render_block_embed(&mut html, block),
             _ => {} // skip unknown block types
         }
     }
@@ -848,7 +921,9 @@ fn render_block_text(out: &mut String, block: &serde_json::Value) {
 
 fn render_block_image(out: &mut String, block: &serde_json::Value) {
     let src = block["src"].as_str().unwrap_or("");
-    if src.is_empty() { return; }
+    if src.is_empty() {
+        return;
+    }
     let alt = block["alt"].as_str().unwrap_or("");
     let caption = block["caption"].as_str().unwrap_or("");
 
@@ -880,7 +955,9 @@ fn render_block_links(out: &mut String, block: &serde_json::Value) {
         Some(arr) => arr,
         None => return,
     };
-    if items.is_empty() { return; }
+    if items.is_empty() {
+        return;
+    }
 
     out.push_str("<div class=\"page-block page-block--links contacts-links\">");
     for item in items {
@@ -917,7 +994,7 @@ fn render_block_spacer(out: &mut String, block: &serde_json::Value) {
     let class = match size {
         "sm" => "page-spacer--sm",
         "lg" => "page-spacer--lg",
-        _    => "page-spacer--md",
+        _ => "page-spacer--md",
     };
     out.push_str("<div class=\"page-block ");
     out.push_str(class);

@@ -25,7 +25,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, criterion_group, criterion_main};
 use sakka_security::ip_reputation::{
     CarriedState, IpReputationChecker, IpReputationConfig, LocalVerdict, TorExitList,
 };

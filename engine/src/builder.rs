@@ -3,24 +3,24 @@
 mod assets;
 #[cfg(feature = "serve")]
 mod enrichment;
-mod markup;
-mod og_images;
-#[cfg(feature = "serve")]
-mod queue;
 #[cfg(feature = "serve")]
 mod jobs;
+mod markup;
+mod og_images;
+mod pipeline;
 #[cfg(feature = "serve")]
 mod publications;
-mod render;
-mod pipeline;
-
 #[cfg(feature = "serve")]
-pub use queue::BuildQueue;
+mod queue;
+mod render;
+
 #[cfg(feature = "serve")]
 pub use jobs::BuildOperation;
 #[cfg(all(test, feature = "serve"))]
 pub use jobs::BuildStatus;
 pub use pipeline::build;
+#[cfg(feature = "serve")]
+pub use queue::BuildQueue;
 
 #[cfg(all(test, feature = "serve"))]
 mod tests;

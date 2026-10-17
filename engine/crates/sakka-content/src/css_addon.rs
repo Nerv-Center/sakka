@@ -130,8 +130,7 @@ pub fn load(id: &str, dir: &Path) -> Result<Addon> {
     let manifest = if manifest_path.exists() {
         let text = std::fs::read_to_string(&manifest_path)
             .with_context(|| format!("reading {}", manifest_path.display()))?;
-        toml::from_str(&text)
-            .with_context(|| format!("parsing {}", manifest_path.display()))?
+        toml::from_str(&text).with_context(|| format!("parsing {}", manifest_path.display()))?
     } else {
         AddonManifest::default()
     };
@@ -140,7 +139,11 @@ pub fn load(id: &str, dir: &Path) -> Result<Addon> {
     let css = std::fs::read_to_string(&style_path)
         .with_context(|| format!("reading {}", style_path.display()))?;
 
-    Ok(Addon { id: id.to_string(), manifest, css })
+    Ok(Addon {
+        id: id.to_string(),
+        manifest,
+        css,
+    })
 }
 
 /// Load an addon by id from an addons root directory (`<root>/<id>/`).
@@ -226,7 +229,10 @@ version = "1.0.0"
         assert_eq!(addon.manifest.name.as_deref(), Some("CRT Scanlines"));
         assert_eq!(addon.manifest.slots, vec!["page-background"]);
         assert_eq!(addon.manifest.params["opacity"].default, "0.2");
-        assert_eq!(addon.manifest.meta.unwrap().author.as_deref(), Some("Flynn"));
+        assert_eq!(
+            addon.manifest.meta.unwrap().author.as_deref(),
+            Some("Flynn")
+        );
         assert!(addon.css.contains("opacity"));
     }
 
@@ -250,15 +256,26 @@ version = "1.0.0"
     #[test]
     fn unknown_manifest_key_is_rejected() {
         let tmp = TempDir::new().unwrap();
-        write_addon(tmp.path(), "weird", Some("name = \"x\"\nbogus = 1\n"), ".a {}");
-        assert!(load_from_root(tmp.path(), "weird").is_err(), "deny_unknown_fields must reject");
+        write_addon(
+            tmp.path(),
+            "weird",
+            Some("name = \"x\"\nbogus = 1\n"),
+            ".a {}",
+        );
+        assert!(
+            load_from_root(tmp.path(), "weird").is_err(),
+            "deny_unknown_fields must reject"
+        );
     }
 
     #[test]
     fn rejects_path_traversal_ids() {
         let tmp = TempDir::new().unwrap();
         for bad in ["../etc", "a/b", "a\\b", "..", ".hidden", ""] {
-            assert!(load_from_root(tmp.path(), bad).is_err(), "must reject id `{bad}`");
+            assert!(
+                load_from_root(tmp.path(), bad).is_err(),
+                "must reject id `{bad}`"
+            );
         }
     }
 
@@ -266,13 +283,22 @@ version = "1.0.0"
     fn list_installed_enumerates_packages() {
         let tmp = TempDir::new().unwrap();
         write_addon(tmp.path(), "alpha", None, ".a { color: red; }");
-        write_addon(tmp.path(), "beta", Some("name = \"Beta\"\n"), ".b { color: blue; }");
+        write_addon(
+            tmp.path(),
+            "beta",
+            Some("name = \"Beta\"\n"),
+            ".b { color: blue; }",
+        );
         // A directory without a style.css is skipped, not an error.
         fs::create_dir_all(tmp.path().join("broken")).unwrap();
 
         let addons = list_installed(tmp.path());
         let ids: Vec<&str> = addons.iter().map(|a| a.id.as_str()).collect();
-        assert_eq!(ids, vec!["alpha", "beta"], "sorted by id; broken package skipped");
+        assert_eq!(
+            ids,
+            vec!["alpha", "beta"],
+            "sorted by id; broken package skipped"
+        );
         assert_eq!(addons[1].manifest.name.as_deref(), Some("Beta"));
     }
 

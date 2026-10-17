@@ -70,24 +70,54 @@ pub fn resolve_layout(
     ov: &LayoutOverrides,
     theme: Option<&LayoutDefaults>,
 ) -> (EffectiveLayout, LayoutSources) {
-    let (max_width, s_mw) = leg(ov.max_width, theme.and_then(|l| l.max_width), BUILTIN_MAX_WIDTH);
-    let (sticky_nav, s_sn) = leg(ov.sticky_nav, theme.and_then(|l| l.sticky_nav), BUILTIN_STICKY_NAV);
-    let (grid_min_width, s_gw) =
-        leg(ov.grid_min_width, theme.and_then(|l| l.grid_min_width), BUILTIN_GRID_MIN_WIDTH);
+    let (max_width, s_mw) = leg(
+        ov.max_width,
+        theme.and_then(|l| l.max_width),
+        BUILTIN_MAX_WIDTH,
+    );
+    let (sticky_nav, s_sn) = leg(
+        ov.sticky_nav,
+        theme.and_then(|l| l.sticky_nav),
+        BUILTIN_STICKY_NAV,
+    );
+    let (grid_min_width, s_gw) = leg(
+        ov.grid_min_width,
+        theme.and_then(|l| l.grid_min_width),
+        BUILTIN_GRID_MIN_WIDTH,
+    );
     // Keep existing uncapped grids and independent body widths unchanged.
     let (grid_max_columns, s_gc) = leg(
         ov.grid_max_columns.filter(|v| (0..=6).contains(v)),
-        theme.and_then(|l| l.grid_max_columns).filter(|v| (0..=6).contains(v)), 0);
+        theme
+            .and_then(|l| l.grid_max_columns)
+            .filter(|v| (0..=6).contains(v)),
+        0,
+    );
     let (post_follows_page, s_pf) = leg(
-        ov.post_follows_page, theme.and_then(|l| l.post_follows_page), false);
-    let (post_width, s_pw) = leg(ov.post_width, theme.and_then(|l| l.post_width), BUILTIN_POST_WIDTH);
+        ov.post_follows_page,
+        theme.and_then(|l| l.post_follows_page),
+        false,
+    );
+    let (post_width, s_pw) = leg(
+        ov.post_width,
+        theme.and_then(|l| l.post_width),
+        BUILTIN_POST_WIDTH,
+    );
     let (toc, s_toc) = leg(
         ov.toc.clone(),
         theme.and_then(|l| l.toc.clone()),
         BUILTIN_TOC.to_string(),
     );
-    let (show_tags, s_tags) = leg(ov.show_tags, theme.and_then(|l| l.show_tags), BUILTIN_SHOW_TAGS);
-    let (show_date, s_date) = leg(ov.show_date, theme.and_then(|l| l.show_date), BUILTIN_SHOW_DATE);
+    let (show_tags, s_tags) = leg(
+        ov.show_tags,
+        theme.and_then(|l| l.show_tags),
+        BUILTIN_SHOW_TAGS,
+    );
+    let (show_date, s_date) = leg(
+        ov.show_date,
+        theme.and_then(|l| l.show_date),
+        BUILTIN_SHOW_DATE,
+    );
     // show_author has no theme leg: no theme renders an author (dormant key).
     let (show_author, s_author) = leg(ov.show_author, None, BUILTIN_SHOW_AUTHOR);
 
@@ -122,7 +152,11 @@ pub fn resolve_layout(
 /// The CSS block the builder appends for one theme — extracted pure so the
 /// emission is testable without a filesystem.
 pub fn layout_css(l: &EffectiveLayout) -> String {
-    let body_width = if l.post_follows_page { "100%".to_owned() } else { format!("{}rem", l.post_width) };
+    let body_width = if l.post_follows_page {
+        "100%".to_owned()
+    } else {
+        format!("{}rem", l.post_width)
+    };
     let mut css = format!(
         "\n/* layout vars — auto-generated */\n\
          :root {{\n\
@@ -143,7 +177,9 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
     if l.sticky_nav {
         // Stick the HEADER, not the nav: .site-nav is .site-header's only
         // child, so sticky on it has zero travel and never engages.
-        css.push_str(".site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
+        css.push_str(
+            ".site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n",
+        );
     }
     css.push_str(&format!(
         ".post-body {{ max-width: var(--post-width, {}rem); }}\n",
@@ -205,7 +241,10 @@ mod tests {
 
     #[test]
     fn instance_override_wins_over_theme() {
-        let ov = LayoutOverrides { max_width: Some(72), ..Default::default() };
+        let ov = LayoutOverrides {
+            max_width: Some(72),
+            ..Default::default()
+        };
         let (l, s) = resolve_layout(&ov, Some(&theme_posture()));
         assert_eq!(l.max_width, 72);
         assert_eq!(s.max_width, Source::Instance);

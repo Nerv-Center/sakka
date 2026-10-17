@@ -497,28 +497,28 @@ impl Default for EditorConfig {
 /// Fields are `None` when no DB value is set (empty string stored in DB).
 #[derive(Debug, Clone, Default)]
 pub struct SiteOverrides {
-    pub title:          Option<String>,
-    pub description:    Option<String>,
-    pub default_theme:  Option<String>,
-    pub locale:         Option<String>,
-    pub date_format:    Option<String>,
-    pub posts_per_page:  Option<usize>,
-    pub default_license:     Option<String>,
-    pub default_visibility:  Option<String>,
-    pub footer_text:         Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub default_theme: Option<String>,
+    pub locale: Option<String>,
+    pub date_format: Option<String>,
+    pub posts_per_page: Option<usize>,
+    pub default_license: Option<String>,
+    pub default_visibility: Option<String>,
+    pub footer_text: Option<String>,
     pub admin_bar_style: Option<String>,
-    pub homepage_theme:  Option<String>,
+    pub homepage_theme: Option<String>,
     pub show_license_footer: Option<bool>,
-    pub show_license_badge:  Option<bool>,
-    pub nav_links:           Option<Vec<NavLink>>,
+    pub show_license_badge: Option<bool>,
+    pub nav_links: Option<Vec<NavLink>>,
     /// Logo image URL (relative to /media/). Empty = no logo.
-    pub logo_url:         Option<String>,
+    pub logo_url: Option<String>,
     /// Logo position relative to title: "left" (default) or "right".
-    pub logo_position:    Option<String>,
+    pub logo_position: Option<String>,
     /// Logo size: "small" (24px), "medium" (32px, default), or "large" (48px).
-    pub logo_size:        Option<String>,
+    pub logo_size: Option<String>,
     /// Whether to show the site title text alongside the logo. Default true.
-    pub show_title:       Option<bool>,
+    pub show_title: Option<bool>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -672,20 +672,31 @@ impl SecretsConfig {
     }
 
     fn from_config(config: &SiteConfig) -> Self {
-        let oidc = config.oidc.iter()
-            .filter_map(|p| p.client_secret.as_ref().map(|s| OidcSecretsEntry {
-                name: p.name.clone(),
-                client_secret: s.clone(),
-            }))
+        let oidc = config
+            .oidc
+            .iter()
+            .filter_map(|p| {
+                p.client_secret.as_ref().map(|s| OidcSecretsEntry {
+                    name: p.name.clone(),
+                    client_secret: s.clone(),
+                })
+            })
             .collect();
         // Extract per-backend secrets
-        let backend_secrets: HashMap<String, MediaBackendSecrets> = config.media.backends.iter()
+        let backend_secrets: HashMap<String, MediaBackendSecrets> = config
+            .media
+            .backends
+            .iter()
             .filter_map(|(name, b)| {
                 let s = MediaBackendSecrets {
                     access_key: b.access_key.clone(),
                     secret_key: b.secret_key.clone(),
                 };
-                if s.is_empty() { None } else { Some((name.clone(), s)) }
+                if s.is_empty() {
+                    None
+                } else {
+                    Some((name.clone(), s))
+                }
             })
             .collect();
         SecretsConfig {
@@ -715,9 +726,10 @@ impl SiteConfig {
         // Overlay secrets from .secrets.toml (if it exists)
         let secrets_path = project_dir.join(".secrets.toml");
         if let Ok(secrets_content) = std::fs::read_to_string(&secrets_path)
-            && let Ok(secrets) = toml::from_str::<SecretsConfig>(&secrets_content) {
-                secrets.apply_to(&mut config);
-            }
+            && let Ok(secrets) = toml::from_str::<SecretsConfig>(&secrets_content)
+        {
+            secrets.apply_to(&mut config);
+        }
 
         Ok(config)
     }
@@ -765,7 +777,8 @@ impl SiteConfig {
 
     /// Theme for the homepage. Falls back to default_theme → "vanilla-base".
     pub fn home_theme(&self) -> &str {
-        self.homepage_theme.as_deref()
+        self.homepage_theme
+            .as_deref()
             .unwrap_or_else(|| self.theme())
     }
 
@@ -776,23 +789,57 @@ impl SiteConfig {
     /// Overlay mutable site settings from the DB onto this config.
     /// Only applies `Some` values; `None` means "keep TOML value".
     pub fn apply_overrides(&mut self, o: &SiteOverrides) {
-        if let Some(v) = &o.title         { self.title         = v.clone(); }
-        if let Some(v) = &o.description   { self.description   = Some(v.clone()); }
-        if let Some(v) = &o.default_theme { self.default_theme = Some(v.clone()); }
-        if let Some(v) = &o.locale        { self.locale        = Some(v.clone()); }
-        if let Some(v) = &o.date_format   { self.date_format   = Some(v.clone()); }
-        if let Some(v) = o.posts_per_page  { self.posts_per_page  = Some(v); }
-        if let Some(v) = &o.default_license { self.default_license = Some(v.clone()); }
-        if let Some(v) = &o.footer_text      { self.footer_text      = Some(v.clone()); }
-        if let Some(v) = &o.admin_bar_style  { self.admin_bar_style  = Some(v.clone()); }
-        if let Some(v) = &o.homepage_theme   { self.homepage_theme   = Some(v.clone()); }
-        if let Some(v) = o.show_license_footer { self.show_license_footer = v; }
-        if let Some(v) = o.show_license_badge  { self.show_license_badge  = v; }
-        if let Some(v) = &o.nav_links          { self.nav_links = v.clone(); }
-        if let Some(v) = &o.logo_url          { self.logo_url = v.clone(); }
-        if let Some(v) = &o.logo_position     { self.logo_position = v.clone(); }
-        if let Some(v) = &o.logo_size         { self.logo_size = v.clone(); }
-        if let Some(v) = o.show_title         { self.show_title = v; }
+        if let Some(v) = &o.title {
+            self.title = v.clone();
+        }
+        if let Some(v) = &o.description {
+            self.description = Some(v.clone());
+        }
+        if let Some(v) = &o.default_theme {
+            self.default_theme = Some(v.clone());
+        }
+        if let Some(v) = &o.locale {
+            self.locale = Some(v.clone());
+        }
+        if let Some(v) = &o.date_format {
+            self.date_format = Some(v.clone());
+        }
+        if let Some(v) = o.posts_per_page {
+            self.posts_per_page = Some(v);
+        }
+        if let Some(v) = &o.default_license {
+            self.default_license = Some(v.clone());
+        }
+        if let Some(v) = &o.footer_text {
+            self.footer_text = Some(v.clone());
+        }
+        if let Some(v) = &o.admin_bar_style {
+            self.admin_bar_style = Some(v.clone());
+        }
+        if let Some(v) = &o.homepage_theme {
+            self.homepage_theme = Some(v.clone());
+        }
+        if let Some(v) = o.show_license_footer {
+            self.show_license_footer = v;
+        }
+        if let Some(v) = o.show_license_badge {
+            self.show_license_badge = v;
+        }
+        if let Some(v) = &o.nav_links {
+            self.nav_links = v.clone();
+        }
+        if let Some(v) = &o.logo_url {
+            self.logo_url = v.clone();
+        }
+        if let Some(v) = &o.logo_position {
+            self.logo_position = v.clone();
+        }
+        if let Some(v) = &o.logo_size {
+            self.logo_size = v.clone();
+        }
+        if let Some(v) = o.show_title {
+            self.show_title = v;
+        }
     }
 }
 

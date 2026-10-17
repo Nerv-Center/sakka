@@ -2,7 +2,11 @@
 use super::*;
 
 /// Render the /blogs/ directory page listing all blog spaces.
-pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
+pub fn render_blogs_directory(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
@@ -39,12 +43,19 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("spaces", &spaces);
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    ctx.insert(
+        "card_style_default",
+        &theme_default_card_style(themes_dir, theme),
+    );
     engine.render(theme, "blogs_directory.html", &ctx)
 }
 
 /// Render the /wikis/ directory page listing all wiki spaces.
-pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
+pub fn render_wikis_directory(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
@@ -81,12 +92,19 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("spaces", &spaces);
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    ctx.insert(
+        "card_style_default",
+        &theme_default_card_style(themes_dir, theme),
+    );
     engine.render(theme, "wikis_directory.html", &ctx)
 }
 
 /// Render the /notes/ directory page listing all notes spaces.
-pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
+pub fn render_notes_directory(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
@@ -123,7 +141,10 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("spaces", &spaces);
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    ctx.insert(
+        "card_style_default",
+        &theme_default_card_style(themes_dir, theme),
+    );
     engine.render(theme, "notes_directory.html", &ctx)
 }
 
@@ -160,7 +181,19 @@ pub(super) fn render_blog_space_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,space,theme,&format!("{}/{}/{}/",graph.config().base_url.trim_end_matches('/'),type_prefix(&graph.space(space).config.space_type),graph.space(space).slug))?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        space,
+        theme,
+        &format!(
+            "{}/{}/{}/",
+            graph.config().base_url.trim_end_matches('/'),
+            type_prefix(&graph.space(space).config.space_type),
+            graph.space(space).slug
+        ),
+    )?;
     let prefix = type_prefix(&space_data.config.space_type);
     let base_path = format!("/{}/{}", prefix, space_data.slug);
     ctx.insert(
@@ -215,13 +248,21 @@ pub(super) fn render_blog_space_index(
     // render through the generic partials/section.html.
     let section_catalog = build_section_catalog(themes_dir, &theme);
     let hero_catalog = build_hero_catalog(themes_dir, &theme);
-    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog, &hero_catalog);
+    let section_views =
+        allocate_posts_to_sections(&sections, posts, &section_catalog, &hero_catalog);
     ctx.insert("sections", &section_views);
 
     // Admin bar: link to space editor
     ctx.insert("admin_path", &format!("spaces/{}", space_data.slug));
 
-    sidebars::render(engine,graph,theme,"space_index.html",&ctx,SidebarRoute::Archive(&graph.space(space).slug))
+    sidebars::render(
+        engine,
+        graph,
+        theme,
+        "space_index.html",
+        &ctx,
+        SidebarRoute::Archive(&graph.space(space).slug),
+    )
 }
 
 pub(super) fn render_wiki_index(
@@ -248,7 +289,9 @@ pub(super) fn render_wiki_index(
 
     // Recent pages sorted by date descending (for "Recent changes" feed)
     let mut recent_pages: Vec<&PostView> = pages.iter().collect();
-    recent_pages.sort_by_cached_key(|post| std::cmp::Reverse(crate::publication_date::sort_key(&post.date)));
+    recent_pages.sort_by_cached_key(|post| {
+        std::cmp::Reverse(crate::publication_date::sort_key(&post.date))
+    });
     let recent_pages: Vec<&PostView> = recent_pages.into_iter().take(5).collect();
 
     let categories = wiki_category_cards(graph, space);
@@ -257,7 +300,19 @@ pub(super) fn render_wiki_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,space,theme,&format!("{}/{}/{}/",graph.config().base_url.trim_end_matches('/'),type_prefix(&graph.space(space).config.space_type),graph.space(space).slug))?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        space,
+        theme,
+        &format!(
+            "{}/{}/{}/",
+            graph.config().base_url.trim_end_matches('/'),
+            type_prefix(&graph.space(space).config.space_type),
+            graph.space(space).slug
+        ),
+    )?;
     let base_path = format!("/wikis/{}", space_data.slug);
     ctx.insert(
         "space",
@@ -285,7 +340,14 @@ pub(super) fn render_wiki_index(
     ctx.insert("recent_pages", &recent_pages);
     ctx.insert("admin_path", &format!("spaces/{}", space_data.slug));
 
-    sidebars::render(engine,graph,theme,"wiki_index.html",&ctx,SidebarRoute::Archive(&graph.space(space).slug))
+    sidebars::render(
+        engine,
+        graph,
+        theme,
+        "wiki_index.html",
+        &ctx,
+        SidebarRoute::Archive(&graph.space(space).slug),
+    )
 }
 
 pub(super) fn render_notes_index(
@@ -309,7 +371,9 @@ pub(super) fn render_notes_index(
                 .map(|(cid, _)| (cid, post_view_from_content(graph, cid)))
         })
         .collect();
-    note_ids.sort_by_cached_key(|(_, post)| std::cmp::Reverse(crate::publication_date::sort_key(&post.date)));
+    note_ids.sort_by_cached_key(|(_, post)| {
+        std::cmp::Reverse(crate::publication_date::sort_key(&post.date))
+    });
 
     // Build NoteViews with backlinks
     let notes: Vec<NoteView> = note_ids
@@ -365,7 +429,19 @@ pub(super) fn render_notes_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,space,theme,&format!("{}/{}/{}/",graph.config().base_url.trim_end_matches('/'),type_prefix(&graph.space(space).config.space_type),graph.space(space).slug))?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        space,
+        theme,
+        &format!(
+            "{}/{}/{}/",
+            graph.config().base_url.trim_end_matches('/'),
+            type_prefix(&graph.space(space).config.space_type),
+            graph.space(space).slug
+        ),
+    )?;
     let base_path = format!("/notes/{}", space_data.slug);
     ctx.insert(
         "space",
@@ -409,7 +485,14 @@ pub(super) fn render_notes_index(
     ctx.insert("recent_notes", &recent_notes);
     ctx.insert("admin_path", &format!("spaces/{}", space_data.slug));
 
-    sidebars::render(engine,graph,theme,"notes_index.html",&ctx,SidebarRoute::Archive(&graph.space(space).slug))
+    sidebars::render(
+        engine,
+        graph,
+        theme,
+        "notes_index.html",
+        &ctx,
+        SidebarRoute::Archive(&graph.space(space).slug),
+    )
 }
 
 pub fn render_category_index(
@@ -449,7 +532,18 @@ pub fn render_category_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,space,theme,&if page==1 {pagination_base.clone()} else {format!("{}page/{page}/",pagination_base)})?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        space,
+        theme,
+        &if page == 1 {
+            pagination_base.clone()
+        } else {
+            format!("{}page/{page}/", pagination_base)
+        },
+    )?;
     ctx.insert(
         "space",
         &SpaceNav {
@@ -485,7 +579,14 @@ pub fn render_category_index(
     );
     ctx.insert("admin_path", &format!("spaces/{}", sub_data.slug));
 
-    sidebars::render(engine,graph,theme,"category_index.html",&ctx,SidebarRoute::Archive(&sub_data.slug))
+    sidebars::render(
+        engine,
+        graph,
+        theme,
+        "category_index.html",
+        &ctx,
+        SidebarRoute::Archive(&sub_data.slug),
+    )
 }
 
 pub fn render_tag_index(
@@ -524,7 +625,18 @@ pub fn render_tag_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,space,theme,&if page==1 {pagination_base.clone()} else {format!("{}page/{page}/",pagination_base)})?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        space,
+        theme,
+        &if page == 1 {
+            pagination_base.clone()
+        } else {
+            format!("{}page/{page}/", pagination_base)
+        },
+    )?;
     ctx.insert(
         "space",
         &SpaceNav {

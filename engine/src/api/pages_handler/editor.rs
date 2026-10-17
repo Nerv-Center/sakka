@@ -10,8 +10,8 @@ use axum::{
     http::StatusCode,
 };
 use sakka_content::page_document::{PageDocument, PageDraft, PageEditorState, PageSection};
-use serde::Deserialize;
 use sakka_content::publication_operation::PublicationOperation;
+use serde::Deserialize;
 use std::sync::{Arc, LazyLock};
 
 static PUBLISH_LOCK: LazyLock<tokio::sync::Mutex<()>> =
@@ -72,30 +72,54 @@ pub async fn publish(
     // A disconnected requester cannot leave a committed job without waking
     // its worker. This task awaits acceptance only, never site rendering.
     tokio::spawn(async move { accept_publication(state, slug, body).await })
-        .await.map_err(|e| ApiError::internal(format!("Publication request failed: {e}")))?
+        .await
+        .map_err(|e| ApiError::internal(format!("Publication request failed: {e}")))?
 }
 
 async fn accept_publication(
-    state: Arc<AppState>, slug: String, body: PublishRequest,
+    state: Arc<AppState>,
+    slug: String,
+    body: PublishRequest,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     let _guard = PUBLISH_LOCK.lock().await;
     let current = load(&state, &slug).await?;
     validate_draft(&state, &slug, &current.draft, Some(&current.draft)).await?;
-    let request_id = body.request_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    if request_id.len() > 64 || request_id.is_empty() || !request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+    let request_id = body
+        .request_id
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    if request_id.len() > 64
+        || request_id.is_empty()
+        || !request_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
         return Err(ApiError::bad_request("Invalid publication request ID"));
     }
-    let operation = sakka_db::publications::enqueue_page(&state.pool, &slug, body.expected_revision, &request_id).await
-        .map_err(crate::api::space_pages::errors::mutation)?
-        .ok_or_else(|| ApiError::conflict("Page changed or publication is already pending. Reload before publishing."))?;
-    if matches!(operation.status.as_str(), "queued" | "building") { state.build_queue.build_background(); }
+    let operation = sakka_db::publications::enqueue_page(
+        &state.pool,
+        &slug,
+        body.expected_revision,
+        &request_id,
+    )
+    .await
+    .map_err(crate::api::space_pages::errors::mutation)?
+    .ok_or_else(|| {
+        ApiError::conflict(
+            "Page changed or publication is already pending. Reload before publishing.",
+        )
+    })?;
+    if matches!(operation.status.as_str(), "queued" | "building") {
+        state.build_queue.build_background();
+    }
     Ok((StatusCode::ACCEPTED, Json(operation.response()?)))
 }
 
 pub async fn publication(
-    State(state): State<Arc<AppState>>, Path(id): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
 ) -> Result<Json<PublicationOperation>, ApiError> {
-    let operation = sakka_db::publications::get(&state.pool, &id).await?
+    let operation = sakka_db::publications::get(&state.pool, &id)
+        .await?
         .ok_or_else(|| ApiError::not_found("Publication not found"))?;
     Ok(Json(operation.response()?))
 }
@@ -124,7 +148,11 @@ pub(super) async fn validate_draft(
             if let Some(id) = &draft.document.script {
                 items.push(("page".into(), id.clone()));
             }
-            for section in draft.document.all_sections().map_err(|e| ApiError::bad_request(e.to_string()))? {
+            for section in draft
+                .document
+                .all_sections()
+                .map_err(|e| ApiError::bad_request(e.to_string()))?
+            {
                 if let Some(id) = &section.script {
                     items.push((section.id.clone(), id.clone()));
                 }

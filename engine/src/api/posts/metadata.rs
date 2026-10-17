@@ -5,12 +5,12 @@ use crate::api::posts::*;
 /// and the contributors endpoint.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Contributor {
-    pub identity:     String,
-    pub user_id:      Option<i64>,
+    pub identity: String,
+    pub user_id: Option<i64>,
     pub display_name: String,
-    pub edit_count:   i64,
-    pub last_seen:    i64,
-    pub is_local:     bool,
+    pub edit_count: i64,
+    pub last_seen: i64,
+    pub is_local: bool,
 }
 
 impl Contributor {
@@ -20,12 +20,12 @@ impl Contributor {
     /// `post_contributors_handler` (which returns the full filtered list).
     pub fn from_row(row: sakka_db::post_contributors::ContributorRow) -> Self {
         Self {
-            identity:     row.identity,
-            user_id:      row.user_id,
+            identity: row.identity,
+            user_id: row.user_id,
             display_name: row.display_name.unwrap_or_default(),
-            edit_count:   row.edit_count,
-            last_seen:    row.last_seen,
-            is_local:     row.user_id.is_some(),
+            edit_count: row.edit_count,
+            last_seen: row.last_seen,
+            is_local: row.user_id.is_some(),
         }
     }
 }
@@ -139,7 +139,7 @@ pub(crate) fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         visibility: fm.visibility.clone(),
         sticky: fm.sticky,
         parent_category: fm.parent_category.clone(),
-        parent_slug:     fm.parent_slug.clone(),
+        parent_slug: fm.parent_slug.clone(),
         license: fm.license.clone(),
         cover: fm.cover.clone(),
         modified: None,
@@ -164,10 +164,14 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 visibility: row.visibility,
                 sticky: row.sticky,
                 parent_category: row.parent_category,
-                parent_slug:     row.parent_slug,
+                parent_slug: row.parent_slug,
                 license: row.license,
                 cover: row.cover,
-                modified: if row.file_mtime > 0 { Some(row.file_mtime) } else { None },
+                modified: if row.file_mtime > 0 {
+                    Some(row.file_mtime)
+                } else {
+                    None
+                },
                 last_editor: None,
             },
             space: row.space,
@@ -175,4 +179,3 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
         }
     }
 }
-

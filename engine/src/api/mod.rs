@@ -1,16 +1,14 @@
 use std::sync::Arc;
 
+use axum::RequestExt;
+use axum::Router;
 use axum::extract::{MatchedPath, RawPathParams, State};
 use axum::http::{Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::Router;
-use axum::RequestExt;
 use sakka_security::ip_reputation::LocalVerdict;
 use tower_governor::{
-    governor::GovernorConfigBuilder,
-    key_extractor::KeyExtractor,
-    GovernorError, GovernorLayer,
+    GovernorError, GovernorLayer, governor::GovernorConfigBuilder, key_extractor::KeyExtractor,
 };
 
 use crate::serve::AppState;
@@ -72,7 +70,7 @@ fn effective_burst(dev_mode: bool, base: u32) -> u32 {
 
 #[cfg(test)]
 mod rate_limit_burst_tests {
-    use super::{effective_burst, DEV_MODE_BURST};
+    use super::{DEV_MODE_BURST, effective_burst};
 
     #[test]
     fn effective_burst_inflates_only_under_dev_mode() {
@@ -105,68 +103,68 @@ pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
 pub mod auth_core;
-pub mod client_ip;
-pub mod crawlers_handler;
-pub mod honeypot_handler;
-pub mod invitations_handler;
-pub mod oidc;
-pub mod permissions_handler;
-pub mod profile_handler;
-pub mod totp_handler;
-pub mod users_handler;
-pub mod webauthn_handler;
+pub mod baitai_admin_handler;
+#[cfg(feature = "serve")]
+pub mod baitai_client;
+pub mod baitai_control_handler;
+pub mod baitai_handler;
+pub mod baitai_submit;
 pub mod build_handler;
 pub mod bundles;
-pub mod components;
-pub mod snippets;
 pub mod categories;
-pub mod home_sections;
+pub mod client_ip;
+pub mod components;
+pub mod crawlers_handler;
+mod encoding_handler;
+pub mod firewall_handler;
 pub mod git_handler;
 pub mod git_remotes_handler;
+pub mod home_sections;
+pub mod honeypot_handler;
+pub mod invitations_handler;
 pub mod layout;
 pub mod lib_handler;
 pub mod lsp;
-pub mod pages_handler;
-pub mod remix_handler;
 pub mod media;
-pub mod media_config;
-pub mod baitai_handler;
-pub mod baitai_admin_handler;
-mod encoding_handler;
-pub mod baitai_control_handler;
-pub mod baitai_submit;
-#[cfg(feature = "serve")]
-pub mod baitai_client;
 pub mod media_cap_handler;
+pub mod media_config;
+pub mod oidc;
 pub mod packages;
-pub mod posts;
-pub mod settings;
-pub mod settings_manifest;
-pub mod settings_scoped;
-pub mod stats;
-pub mod spaces;
-pub mod space_portals;
-pub mod space_pages;
-pub mod space_navigation;
-pub mod tags;
-pub mod themes;
-pub mod trash;
-pub mod preview_handler;
-pub mod firewall_handler;
+pub mod pages_handler;
+pub mod pagination;
 pub mod password_handler;
+pub mod permissions_handler;
+mod policy;
 pub mod post_access_handler;
 pub mod post_contributors_handler;
 pub mod post_shares_handler;
+pub mod posts;
+pub mod preview_handler;
+pub mod profile_handler;
+pub mod remix_handler;
+pub mod responses;
+mod routes;
+pub mod settings;
+pub mod settings_manifest;
+pub mod settings_scoped;
+pub mod snippets;
 pub mod space_customization_policy_handler;
 pub mod space_invite_policy_handler;
+pub mod space_navigation;
+pub mod space_pages;
+pub mod space_portals;
 pub mod space_role_handler;
+pub mod spaces;
+pub mod stats;
+pub mod tags;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
+pub mod themes;
+pub mod totp_handler;
+pub mod trash;
 pub mod user_profile_handler;
-pub mod responses;
-pub mod pagination;
-mod policy;
-mod routes;
+pub mod users_handler;
+pub mod webauthn_handler;
 pub use routes::router;
 mod schema_export;
 
@@ -197,7 +195,10 @@ pub(crate) async fn commit_for_space(
         .and_then(|s| s.git_remote);
 
     if let Some(cn) = codename {
-        state.commit_queue.commit_to_codename(cn, changed_files, message).await;
+        state
+            .commit_queue
+            .commit_to_codename(cn, changed_files, message)
+            .await;
     }
 }
 
@@ -257,11 +258,12 @@ async fn rate_limit_middleware(
     // Inject ClientIp for handlers that need it (e.g. audit logging).
     // Store None for the unspecified sentinel so handlers don't log a
     // meaningless "0.0.0.0" address.
-    req.extensions_mut().insert(ClientIp(if ip.is_unspecified() {
-        None
-    } else {
-        Some(ip.to_string())
-    }));
+    req.extensions_mut()
+        .insert(ClientIp(if ip.is_unspecified() {
+            None
+        } else {
+            Some(ip.to_string())
+        }));
 
     // Genuinely-local admin traffic bypasses firewall + reputation. See
     // `is_local_bypass` for why both the peer and the resolved IP must be loopback.
@@ -335,7 +337,9 @@ async fn rate_limit_middleware(
                 match tokio::task::spawn_blocking(move || checker.check_provider(ip)).await {
                     Ok(allowed) => allowed,
                     Err(e) => {
-                        tracing::warn!("IP reputation provider check failed ({e}), allowing request through");
+                        tracing::warn!(
+                            "IP reputation provider check failed ({e}), allowing request through"
+                        );
                         true
                     }
                 }
@@ -412,23 +416,28 @@ async fn auth_middleware(
             if let Some(user) = state.session_cache.get(&token_hash).await {
                 req.extensions_mut().insert(user);
                 identified = true;
-            } else if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
-                && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
-                    let auth_user = auth::AuthUser {
-                        id:       user.id,
-                        username: user.username,
-                        role:     user.role,
-                    };
-                    state.session_cache.insert(token_hash, auth_user.clone()).await;
-                    req.extensions_mut().insert(auth_user);
-                    identified = true;
-                }
+            } else if let Ok(Some(uid)) =
+                sakka_db::sessions::find_for_user(&state.pool, token).await
+                && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
+            {
+                let auth_user = auth::AuthUser {
+                    id: user.id,
+                    username: user.username,
+                    role: user.role,
+                };
+                state
+                    .session_cache
+                    .insert(token_hash, auth_user.clone())
+                    .await;
+                req.extensions_mut().insert(auth_user);
+                identified = true;
+            }
         }
         if !identified {
             req.extensions_mut().insert(auth::AuthUser {
-                id:       0,
+                id: 0,
                 username: "__dev__".to_string(),
-                role:     "admin".to_string(),
+                role: "admin".to_string(),
             });
         }
         return next.run(req).await;
@@ -450,34 +459,39 @@ async fn auth_middleware(
 
     // 2. Session token → DB lookup → cache + inject AuthUser
     if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
-        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
-            let auth_user = auth::AuthUser {
-                id:       user.id,
-                username: user.username,
-                role:     user.role,
-            };
-            state.session_cache.insert(token_hash, auth_user.clone()).await;
-            req.extensions_mut().insert(auth_user);
-            return next.run(req).await;
-        }
+        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
+    {
+        let auth_user = auth::AuthUser {
+            id: user.id,
+            username: user.username,
+            role: user.role,
+        };
+        state
+            .session_cache
+            .insert(token_hash, auth_user.clone())
+            .await;
+        req.extensions_mut().insert(auth_user);
+        return next.run(req).await;
+    }
 
     // 2. Personal API token: sha256 DB lookup → inject AuthUser + touch last_used.
     {
         let hash = auth::sha256_hex(token);
         if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await
             && token_authenticates_user_routes(&tok.scope)
-            && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
-                let pool = state.pool.clone();
-                tokio::spawn(async move {
-                    let _ = sakka_db::api_tokens::touch_last_used(&pool, tok.id).await;
-                });
-                req.extensions_mut().insert(auth::AuthUser {
-                    id:       user.id,
-                    username: user.username,
-                    role:     user.role,
-                });
-                return next.run(req).await;
-            }
+            && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await
+        {
+            let pool = state.pool.clone();
+            tokio::spawn(async move {
+                let _ = sakka_db::api_tokens::touch_last_used(&pool, tok.id).await;
+            });
+            req.extensions_mut().insert(auth::AuthUser {
+                id: user.id,
+                username: user.username,
+                role: user.role,
+            });
+            return next.run(req).await;
+        }
     }
 
     // 3. Slow path: global API token (for CLI/scripting only).
@@ -488,7 +502,8 @@ async fn auth_middleware(
     //    Rate-limited via auth_rate_limiter to prevent CPU exhaustion from
     //    brute-force attempts against the argon2id-verified global token.
     if let Some(ref hash) = state.api_token_hash {
-        let ua = req.headers()
+        let ua = req
+            .headers()
             .get("user-agent")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
@@ -520,9 +535,9 @@ async fn auth_middleware(
 
             if ok {
                 req.extensions_mut().insert(auth::AuthUser {
-                    id:       0,
+                    id: 0,
                     username: "__machine__".to_string(),
-                    role:     "admin".to_string(),
+                    role: "admin".to_string(),
                 });
                 return next.run(req).await;
             }
@@ -571,15 +586,15 @@ async fn enforce_policy(
         // Public routes may not even have AuthUser injected; Auth routes have
         // it injected by auth_middleware which already verified the token.
         // HandlerGated gates are bespoke — the handler handles them.
-        AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => {
-            next.run(req).await
-        }
+        AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => next.run(req).await,
 
         // Admin: require system-admin role.
         AuthLevel::Admin => {
             let user = match req.extensions().get::<auth::AuthUser>().cloned() {
                 Some(u) => u,
-                None => return ApiError::forbidden("not authenticated".to_string()).into_response(),
+                None => {
+                    return ApiError::forbidden("not authenticated".to_string()).into_response();
+                }
             };
             match require_admin(&user) {
                 Ok(()) => next.run(req).await,
@@ -591,14 +606,19 @@ async fn enforce_policy(
         level @ (AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite | AuthLevel::SpaceRead) => {
             let user = match req.extensions().get::<auth::AuthUser>().cloned() {
                 Some(u) => u,
-                None => return ApiError::forbidden("not authenticated".to_string()).into_response(),
+                None => {
+                    return ApiError::forbidden("not authenticated".to_string()).into_response();
+                }
             };
 
             // RawPathParams is FromRequestParts — consumes from parts but does
             // not consume the body, so the subsequent next.run(req) still works.
             let path_params = match req.extract_parts::<RawPathParams>().await {
                 Ok(p) => p,
-                Err(_) => return ApiError::forbidden("could not extract path params".to_string()).into_response(),
+                Err(_) => {
+                    return ApiError::forbidden("could not extract path params".to_string())
+                        .into_response();
+                }
             };
 
             let space_slug = path_params
@@ -606,16 +626,13 @@ async fn enforce_policy(
                 .find(|(k, _)| *k == "space")
                 .map(|(_, v)| v.to_owned());
             let Some(space) = space_slug else {
-                return ApiError::forbidden("missing {space} path param".to_string()).into_response();
+                return ApiError::forbidden("missing {space} path param".to_string())
+                    .into_response();
             };
 
             let result = match level {
-                AuthLevel::SpaceAdmin => {
-                    require_space_admin(&state.pool, &user, &space).await
-                }
-                AuthLevel::SpaceWrite => {
-                    require_space_write(&state.pool, &user, &space).await
-                }
+                AuthLevel::SpaceAdmin => require_space_admin(&state.pool, &user, &space).await,
+                AuthLevel::SpaceWrite => require_space_write(&state.pool, &user, &space).await,
                 AuthLevel::SpaceRead => {
                     // require_space_read returns 404 for private spaces — pass through unchanged.
                     access::require_space_read(&state, Some(&user), &space).await
@@ -643,7 +660,7 @@ pub(crate) fn apply_global_limits(app: Router, state: ApiState) -> Router {
     let general_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
             .key_extractor(RealClientIp)
-            .per_millisecond(100)   // 10 tokens/sec replenish
+            .per_millisecond(100) // 10 tokens/sec replenish
             .burst_size(effective_burst(state.dev_mode, GENERAL_BURST))
             .finish()
             .expect("governor general config: non-zero quota"),
@@ -690,7 +707,10 @@ impl ApiError {
     }
 
     pub fn too_many_requests() -> Self {
-        ApiError(StatusCode::TOO_MANY_REQUESTS, "too many requests, try again later".to_string())
+        ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many requests, try again later".to_string(),
+        )
     }
 
     pub fn service_unavailable(msg: impl std::fmt::Display) -> Self {
@@ -701,14 +721,16 @@ impl ApiError {
     /// with the appropriate HTTP status code.
     pub fn from_auth(e: auth_core::AuthError) -> Self {
         match e {
-            auth_core::AuthError::InvalidCredentials =>
-                ApiError(StatusCode::UNAUTHORIZED, e.to_string()),
-            auth_core::AuthError::InsufficientRole(_) =>
-                ApiError(StatusCode::FORBIDDEN, e.to_string()),
-            auth_core::AuthError::Validation(_) =>
-                ApiError(StatusCode::BAD_REQUEST, e.to_string()),
-            auth_core::AuthError::Internal(_) =>
-                ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            auth_core::AuthError::InvalidCredentials => {
+                ApiError(StatusCode::UNAUTHORIZED, e.to_string())
+            }
+            auth_core::AuthError::InsufficientRole(_) => {
+                ApiError(StatusCode::FORBIDDEN, e.to_string())
+            }
+            auth_core::AuthError::Validation(_) => ApiError(StatusCode::BAD_REQUEST, e.to_string()),
+            auth_core::AuthError::Internal(_) => {
+                ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            }
         }
     }
 
@@ -719,11 +741,7 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> axum::response::Response {
-        (
-            self.0,
-            serde_json::json!({ "error": self.1 }).to_string(),
-        )
-            .into_response()
+        (self.0, serde_json::json!({ "error": self.1 }).to_string()).into_response()
     }
 }
 
@@ -771,8 +789,8 @@ pub(crate) fn require_owner_or_admin(
 /// A system admin does NOT auto-pass — per the model they need an explicit
 /// per-space role too (space creators are auto-granted `space-admin`).
 pub(crate) async fn require_space_write(
-    pool:       &sakka_db::Pool,
-    user:       &auth::AuthUser,
+    pool: &sakka_db::Pool,
+    user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
     let perms = sakka_db::permissions::list_for_user(pool, user.id).await?;
@@ -794,9 +812,7 @@ pub(crate) async fn require_any_space_writer(
     pool: &sakka_db::Pool,
     user: &auth::AuthUser,
 ) -> Result<(), ApiError> {
-    if user.role == "admin"
-        || sakka_db::permissions::has_any_write_role(pool, user.id).await?
-    {
+    if user.role == "admin" || sakka_db::permissions::has_any_write_role(pool, user.id).await? {
         Ok(())
     } else {
         Err(ApiError::forbidden(
@@ -810,8 +826,8 @@ pub(crate) async fn require_any_space_writer(
 /// below cannot manage roles. Space-admins can only ever set per-space roles —
 /// the system tier is untouchable from here — and only within their own space.
 pub(crate) async fn require_space_admin(
-    pool:       &sakka_db::Pool,
-    user:       &auth::AuthUser,
+    pool: &sakka_db::Pool,
+    user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
     if user.role == "admin"
@@ -853,7 +869,9 @@ pub(crate) fn validate_media_filename(s: &str) -> Result<(), ApiError> {
 pub(crate) fn validate_style_key(s: &str) -> Result<(), ApiError> {
     if s.is_empty()
         || s.len() > 64
-        || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         return Err(ApiError::bad_request(format!("Invalid style key: '{s}'")));
     }
@@ -893,16 +911,20 @@ mod local_identity_tests {
 
     #[test]
     fn local_identity_combines_username_and_host() {
-        assert_eq!(local_identity("alice", "my-sakka.example.com"),
-                   "alice@my-sakka.example.com");
+        assert_eq!(
+            local_identity("alice", "my-sakka.example.com"),
+            "alice@my-sakka.example.com"
+        );
     }
 
     #[test]
     fn local_identity_lowercases_host_only() {
         // Local part is case-sensitive (some email systems care);
         // host part normalized to lowercase per RFC-ish convention.
-        assert_eq!(local_identity("Alice", "MyInstance.Example.COM"),
-                   "Alice@myinstance.example.com");
+        assert_eq!(
+            local_identity("Alice", "MyInstance.Example.COM"),
+            "Alice@myinstance.example.com"
+        );
     }
 
     #[test]

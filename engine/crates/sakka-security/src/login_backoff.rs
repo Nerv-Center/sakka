@@ -90,7 +90,10 @@ impl LoginBackoff {
         }
         map.insert(
             username.to_string(),
-            Entry { failures: 1, last_failure: now },
+            Entry {
+                failures: 1,
+                last_failure: now,
+            },
         );
     }
 

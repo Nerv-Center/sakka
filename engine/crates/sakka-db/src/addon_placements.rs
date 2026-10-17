@@ -99,9 +99,15 @@ mod tests {
     #[tokio::test]
     async fn place_and_list_round_trip() {
         let pool = test_database().await;
-        place(&pool, "space.blog", "page-background", "scanlines", &serde_json::json!({"opacity": 0.2}))
-            .await
-            .unwrap();
+        place(
+            &pool,
+            "space.blog",
+            "page-background",
+            "scanlines",
+            &serde_json::json!({"opacity": 0.2}),
+        )
+        .await
+        .unwrap();
 
         let rows = list_for_scope(&pool, "space.blog").await.unwrap();
         assert_eq!(rows.len(), 1);
@@ -113,8 +119,24 @@ mod tests {
     #[tokio::test]
     async fn place_upserts_params() {
         let pool = test_database().await;
-        place(&pool, "default", "card", "glow", &serde_json::json!({"r": 1})).await.unwrap();
-        place(&pool, "default", "card", "glow", &serde_json::json!({"r": 5})).await.unwrap();
+        place(
+            &pool,
+            "default",
+            "card",
+            "glow",
+            &serde_json::json!({"r": 1}),
+        )
+        .await
+        .unwrap();
+        place(
+            &pool,
+            "default",
+            "card",
+            "glow",
+            &serde_json::json!({"r": 5}),
+        )
+        .await
+        .unwrap();
 
         let rows = list_for_scope(&pool, "default").await.unwrap();
         assert_eq!(rows.len(), 1, "same (scope,slot,addon) is one row");
@@ -125,9 +147,33 @@ mod tests {
     async fn distinct_addons_and_slots_coexist() {
         let pool = test_database().await;
         // Two addons on one slot, and one addon across two slots.
-        place(&pool, "default", "page-background", "scanlines", &serde_json::json!({})).await.unwrap();
-        place(&pool, "default", "page-background", "vignette",  &serde_json::json!({})).await.unwrap();
-        place(&pool, "default", "card",            "scanlines", &serde_json::json!({})).await.unwrap();
+        place(
+            &pool,
+            "default",
+            "page-background",
+            "scanlines",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+        place(
+            &pool,
+            "default",
+            "page-background",
+            "vignette",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+        place(
+            &pool,
+            "default",
+            "card",
+            "scanlines",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
 
         let rows = list_for_scope(&pool, "default").await.unwrap();
         assert_eq!(rows.len(), 3);
@@ -140,21 +186,38 @@ mod tests {
     #[tokio::test]
     async fn list_for_scope_is_scoped() {
         let pool = test_database().await;
-        place(&pool, "default",   "card", "a", &serde_json::json!({})).await.unwrap();
-        place(&pool, "space.x",   "card", "b", &serde_json::json!({})).await.unwrap();
+        place(&pool, "default", "card", "a", &serde_json::json!({}))
+            .await
+            .unwrap();
+        place(&pool, "space.x", "card", "b", &serde_json::json!({}))
+            .await
+            .unwrap();
 
         assert_eq!(list_for_scope(&pool, "default").await.unwrap().len(), 1);
-        assert_eq!(list_for_scope(&pool, "space.x").await.unwrap()[0].addon_id, "b");
-        assert!(list_for_scope(&pool, "space.other").await.unwrap().is_empty());
+        assert_eq!(
+            list_for_scope(&pool, "space.x").await.unwrap()[0].addon_id,
+            "b"
+        );
+        assert!(
+            list_for_scope(&pool, "space.other")
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
     async fn remove_deletes_placement() {
         let pool = test_database().await;
-        place(&pool, "default", "card", "glow", &serde_json::json!({})).await.unwrap();
+        place(&pool, "default", "card", "glow", &serde_json::json!({}))
+            .await
+            .unwrap();
 
         assert!(remove(&pool, "default", "card", "glow").await.unwrap());
-        assert!(!remove(&pool, "default", "card", "glow").await.unwrap(), "second remove is a no-op");
+        assert!(
+            !remove(&pool, "default", "card", "glow").await.unwrap(),
+            "second remove is a no-op"
+        );
         assert!(list_for_scope(&pool, "default").await.unwrap().is_empty());
     }
 }

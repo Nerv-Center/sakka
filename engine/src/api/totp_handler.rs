@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
-use axum::extract::State;
-use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Secret, TOTP};
@@ -19,10 +19,10 @@ use sakka_auth::{classify_ip, mac::MacDecision};
 static USED_CODES: LazyLock<tokio::sync::Mutex<HashMap<(i64, String), Instant>>> =
     LazyLock::new(|| tokio::sync::Mutex::new(HashMap::new()));
 
-use axum::http::{header, HeaderValue};
-use axum::response::IntoResponse;
-use super::auth::{generate_token, SESSION_TTL_SECS, build_auth_response, session_cookie};
+use super::auth::{SESSION_TTL_SECS, build_auth_response, generate_token, session_cookie};
 use super::{ApiError, ClientIp, auth::AuthUser};
+use axum::http::{HeaderValue, header};
+use axum::response::IntoResponse;
 
 // ---------------------------------------------------------------------------
 // Request types
@@ -31,7 +31,7 @@ use super::{ApiError, ClientIp, auth::AuthUser};
 #[derive(Deserialize)]
 pub struct VerifyRequest {
     mfa_token: String,
-    code:      String,
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -49,7 +49,7 @@ pub struct TotpStatusResponse {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct TotpSetupResponse {
-    pub secret:      String,
+    pub secret: String,
     pub otpauth_uri: String,
 }
 
@@ -181,7 +181,9 @@ pub async fn verify(
         })?;
 
     // --- MAC zone check (re-evaluate in case policy changed since login) ---
-    let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
+    let mac_config = sakka_db::mac::load_config(&state.pool)
+        .await
+        .unwrap_or_default();
     let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
     if let MacDecision::Deny = mac_config.evaluate(user.id, &user.role, zone) {
         return Err(ApiError(
@@ -197,7 +199,8 @@ pub async fn verify(
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
         Json(build_auth_response(token, &user)),
-    ).into_response())
+    )
+        .into_response())
 }
 
 /// `GET /auth/totp/status`
@@ -209,7 +212,10 @@ pub async fn status(
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<TotpStatusResponse>, ApiError> {
     let enrolled_at = sakka_db::totp::enrolled_at(&state.pool, auth_user.id).await?;
-    Ok(Json(TotpStatusResponse { enabled: enrolled_at.is_some(), enrolled_at }))
+    Ok(Json(TotpStatusResponse {
+        enabled: enrolled_at.is_some(),
+        enrolled_at,
+    }))
 }
 
 /// `POST /auth/totp/setup/start`
@@ -254,11 +260,16 @@ pub async fn setup_start(
         let mut map = state.totp_pending.lock().await;
         let now = Instant::now();
         map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(600));
-        if map.len() >= 100 { return Err(ApiError::too_many_requests()); }
+        if map.len() >= 100 {
+            return Err(ApiError::too_many_requests());
+        }
         map.insert(auth_user.id, (zeroize::Zeroizing::new(base32.clone()), now));
     }
 
-    Ok(Json(TotpSetupResponse { secret: base32, otpauth_uri }))
+    Ok(Json(TotpSetupResponse {
+        secret: base32,
+        otpauth_uri,
+    }))
 }
 
 /// `POST /auth/totp/setup/confirm`
@@ -335,11 +346,10 @@ pub async fn delete_totp(
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "user not found".into()))?;
     let password_hash = user.password_hash.clone();
     let pw = body.password.clone();
-    let valid = tokio::task::spawn_blocking(move || {
-        super::auth::verify_password(&pw, &password_hash)
-    })
-    .await
-    .unwrap_or(false);
+    let valid =
+        tokio::task::spawn_blocking(move || super::auth::verify_password(&pw, &password_hash))
+            .await
+            .unwrap_or(false);
     if !valid {
         return Err(ApiError(
             StatusCode::UNAUTHORIZED,
@@ -354,9 +364,13 @@ pub async fn delete_totp(
     let uid = auth_user.id;
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             "user.totp.remove",
-            Some("totp"), None, None, None,
+            Some("totp"),
+            None,
+            None,
+            None,
         )
         .await;
     });
@@ -381,7 +395,11 @@ mod tests {
     }
 
     fn make_auth_user(id: i64) -> AuthUser {
-        AuthUser { id, username: "testuser".to_string(), role: "admin".to_string() }
+        AuthUser {
+            id,
+            username: "testuser".to_string(),
+            role: "admin".to_string(),
+        }
     }
 
     async fn create_user(state: &AppState) -> i64 {
@@ -401,7 +419,7 @@ mod tests {
             Extension(crate::api::ClientIp(None)),
             Json(VerifyRequest {
                 mfa_token: "nonexistent".to_string(),
-                code:      "000000".to_string(),
+                code: "000000".to_string(),
             }),
         )
         .await
@@ -418,14 +436,18 @@ mod tests {
         let past = Instant::now()
             .checked_sub(Duration::from_secs(400))
             .unwrap_or(Instant::now());
-        state.mfa_pending.lock().await.insert("expired_token".to_string(), (42, past));
+        state
+            .mfa_pending
+            .lock()
+            .await
+            .insert("expired_token".to_string(), (42, past));
 
         let err = verify(
             State(state),
             Extension(crate::api::ClientIp(None)),
             Json(VerifyRequest {
                 mfa_token: "expired_token".to_string(),
-                code:      "000000".to_string(),
+                code: "000000".to_string(),
             }),
         )
         .await
@@ -443,7 +465,10 @@ mod tests {
             .await
             .unwrap();
         assert!(!resp.0.enabled);
-        assert_eq!(resp.0.enrolled_at, None, "disabled must not report a timestamp");
+        assert_eq!(
+            resp.0.enrolled_at, None,
+            "disabled must not report a timestamp"
+        );
     }
 
     #[tokio::test]
@@ -461,7 +486,10 @@ mod tests {
             .await
             .unwrap();
         assert!(resp.0.enabled);
-        let ts = resp.0.enrolled_at.expect("enabled user must report an enrolment timestamp");
+        let ts = resp
+            .0
+            .enrolled_at
+            .expect("enabled user must report an enrolment timestamp");
         assert!(ts >= before && ts <= after);
     }
 
@@ -490,7 +518,9 @@ mod tests {
         let err = setup_confirm(
             State(state),
             Extension(make_auth_user(uid)),
-            Json(ConfirmRequest { code: "000000".to_string() }),
+            Json(ConfirmRequest {
+                code: "000000".to_string(),
+            }),
         )
         .await
         .unwrap_err();
@@ -509,7 +539,9 @@ mod tests {
         let status_code = delete_totp(
             State(state.clone()),
             Extension(make_auth_user(uid)),
-            Json(DeleteTotpRequest { password: "password12345".to_string() }),
+            Json(DeleteTotpRequest {
+                password: "password12345".to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -529,7 +561,9 @@ mod tests {
         let err = delete_totp(
             State(state.clone()),
             Extension(make_auth_user(uid)),
-            Json(DeleteTotpRequest { password: "wrong-password".to_string() }),
+            Json(DeleteTotpRequest {
+                password: "wrong-password".to_string(),
+            }),
         )
         .await
         .unwrap_err();

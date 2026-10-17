@@ -36,12 +36,19 @@ pub(super) fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<Cont
     }
     let (space_slug, cat_slug, post_slug) = (parts[0], parts[1], parts[2]);
     // Find space by slug (few spaces, linear scan is fine)
-    let (space_id, _) = graph.spaces().into_iter().find(|(_, s)| s.slug == space_slug)?;
+    let (space_id, _) = graph
+        .spaces()
+        .into_iter()
+        .find(|(_, s)| s.slug == space_slug)?;
     // O(1) slug lookup within the space
     let cid = graph.find_by_slug_in_space(space_id, post_slug)?;
     // Verify the post is in the expected category
     let (_, cat) = graph.parent_category(cid);
-    if cat.slug == cat_slug { Some(cid) } else { None }
+    if cat.slug == cat_slug {
+        Some(cid)
+    } else {
+        None
+    }
 }
 
 pub(super) fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
@@ -100,10 +107,19 @@ pub(super) fn resolve_home_sections(
         .filter_map(|sec| {
             let section_type = sec.get("type")?.as_str()?.to_string();
             // Common layout props available on all section types
-            let bg_color = sec.get("bg_color").and_then(|v| v.as_str()).map(String::from);
-            let full_bleed = sec.get("full_bleed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let bg_color = sec
+                .get("bg_color")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            let full_bleed = sec
+                .get("full_bleed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let sticky = sec.get("sticky").and_then(|v| v.as_bool()).unwrap_or(false);
-            let sticky_height = sec.get("sticky_height").and_then(|v| v.as_str()).map(String::from);
+            let sticky_height = sec
+                .get("sticky_height")
+                .and_then(|v| v.as_str())
+                .map(String::from);
             match section_type.as_str() {
                 "hero" => {
                     let requested = sec.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
@@ -111,21 +127,37 @@ pub(super) fn resolve_home_sections(
                         Some((s, m, sl)) => (Some(s), Some(m), sl),
                         None => (None, None, vec![]),
                     };
-                    let source = sec.get("source").and_then(|v| v.as_str()).unwrap_or("spaces");
+                    let source = sec
+                        .get("source")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("spaces");
                     let limit = sec.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
                     let items = home_hero_feed(graph, all_posts, spaces_list, source, limit);
-                    let mut props: HashMap<String, serde_json::Value> = sec.as_object()
+                    let mut props: HashMap<String, serde_json::Value> = sec
+                        .as_object()
                         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                         .unwrap_or_default();
                     normalize_hero_image_prop(&mut props);
                     Some(HomeSectionView {
                         section_type,
-                        title: None, subtitle: None, cta_text: None, cta_url: None,
-                        bg_image: None, bg_color, full_bleed, sticky,
+                        title: None,
+                        subtitle: None,
+                        cta_text: None,
+                        cta_url: None,
+                        bg_image: None,
+                        bg_color,
+                        full_bleed,
+                        sticky,
                         sticky_height: sticky_height.clone(),
-                        body: None, posts: vec![], spaces: vec![], card_style: String::new(),
+                        body: None,
+                        posts: vec![],
+                        spaces: vec![],
+                        card_style: String::new(),
                         layout: String::new(),
-                        style, mode, props, items,
+                        style,
+                        mode,
+                        props,
+                        items,
                         posts_source: None,
                     })
                 }
@@ -146,7 +178,8 @@ pub(super) fn resolve_home_sections(
                     };
 
                     let posts: Vec<PostCard> = if effective_source == "featured" {
-                        let slugs: Vec<&str> = sec.get("slugs")
+                        let slugs: Vec<&str> = sec
+                            .get("slugs")
                             .and_then(|v| v.as_array())
                             .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
                             .unwrap_or_default();
@@ -157,11 +190,8 @@ pub(super) fn resolve_home_sections(
                             .map(|cid| post_card(graph, cid))
                             .collect()
                     } else {
-                        let count = sec.get("count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(6) as usize;
-                        let space_filter = sec.get("space")
-                            .and_then(|v| v.as_str());
+                        let count = sec.get("count").and_then(|v| v.as_u64()).unwrap_or(6) as usize;
+                        let space_filter = sec.get("space").and_then(|v| v.as_str());
 
                         all_posts
                             .iter()
@@ -198,7 +228,10 @@ pub(super) fn resolve_home_sections(
                         spaces: vec![],
                         card_style: String::new(),
                         layout: resolve_home_layout(&sec),
-                        style: None, mode: None, props: HashMap::new(), items: vec![],
+                        style: None,
+                        mode: None,
+                        props: HashMap::new(),
+                        items: vec![],
                         posts_source: Some(effective_source.to_string()),
                     })
                 }
@@ -223,12 +256,16 @@ pub(super) fn resolve_home_sections(
                     // theme default. Pre-filtering here against a hardcoded list
                     // only drops catalog styles the list never enumerated (glass,
                     // dominant) before the template can resolve them.
-                    card_style: sec.get("card_style")
+                    card_style: sec
+                        .get("card_style")
                         .and_then(|v| v.as_str())
                         .unwrap_or("standard")
                         .to_string(),
                     layout: resolve_home_layout(&sec),
-                    style: None, mode: None, props: HashMap::new(), items: vec![],
+                    style: None,
+                    mode: None,
+                    props: HashMap::new(),
+                    items: vec![],
                     posts_source: None,
                 }),
                 "text" => Some(HomeSectionView {
@@ -247,7 +284,10 @@ pub(super) fn resolve_home_sections(
                     spaces: vec![],
                     card_style: String::new(),
                     layout: String::new(),
-                    style: None, mode: None, props: HashMap::new(), items: vec![],
+                    style: None,
+                    mode: None,
+                    props: HashMap::new(),
+                    items: vec![],
                     posts_source: None,
                 }),
                 _ => None,
@@ -308,7 +348,14 @@ pub(super) fn render_home_inner(
     // for the back-compat `spaces` context — avoids re-walking the graph per use.
     let all_posts = all_public_posts(graph);
     let spaces_list = build_spaces_list(graph);
-    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme, &all_posts, &spaces_list);
+    let sections = resolve_home_sections(
+        graph,
+        sections_json,
+        themes_dir,
+        theme,
+        &all_posts,
+        &spaces_list,
+    );
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
     ctx.insert("spaces", &spaces_list);
@@ -320,10 +367,16 @@ pub(super) fn render_home_inner(
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
     // The cascade root: a section with no card_style falls back to the theme's
     // declared default (home_spaces resolves it).
-    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    ctx.insert(
+        "card_style_default",
+        &theme_default_card_style(themes_dir, theme),
+    );
     // The shared hero partial reads `space.name` (brand) + `categories` (band nav).
     // The home has neither, so provide the site as the brand and no category nav.
-    ctx.insert("space", &serde_json::json!({ "name": graph.config().title, "base_path": "" }));
+    ctx.insert(
+        "space",
+        &serde_json::json!({ "name": graph.config().title, "base_path": "" }),
+    );
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
 
     let html = engine.render(theme, "home.html", &ctx)?;
@@ -352,7 +405,14 @@ pub fn render_home_preview(
     chrome: &PreviewChrome,
     mode: &str,
 ) -> Result<String> {
-    render_home_inner(engine, graph, themes_dir, sections_json, Some(chrome), Some(mode))
+    render_home_inner(
+        engine,
+        graph,
+        themes_dir,
+        sections_json,
+        Some(chrome),
+        Some(mode),
+    )
 }
 
 /// Render the homepage. Always the production `home.html` template — the
@@ -373,9 +433,7 @@ pub(super) fn toml_props_to_json(
 ) -> HashMap<String, serde_json::Value> {
     props
         .iter()
-        .filter_map(|(k, v)| {
-            serde_json::to_value(v).ok().map(|jv| (k.clone(), jv))
-        })
+        .filter_map(|(k, v)| serde_json::to_value(v).ok().map(|jv| (k.clone(), jv)))
         .collect()
 }
 
@@ -414,7 +472,10 @@ pub(super) fn resolve_section_style(
     } else {
         catalog.keys().next().cloned()?
     };
-    let slots = catalog.get(&key).map(|s| s.slots.clone()).unwrap_or_default();
+    let slots = catalog
+        .get(&key)
+        .map(|s| s.slots.clone())
+        .unwrap_or_default();
     Some((key, slots))
 }
 
@@ -455,7 +516,11 @@ pub(super) fn allocate_posts_to_sections(
             let demand = section_post_demand(sec);
             let allocated = take_posts(&mut posts, demand);
             let (style, mode, slots, items) = if sec.section_type == "hero" {
-                let requested = sec.props.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+                let requested = sec
+                    .props
+                    .get("hero_style")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 match resolve_hero(requested, hero_catalog) {
                     Some((s, m, sl)) => {
                         let items = allocated.iter().map(featured_from_post).collect();
@@ -490,7 +555,10 @@ pub(super) fn allocate_posts_to_sections(
 /// layouts and authored collections use this count contract.
 pub(super) fn take_posts<T>(posts: &mut Vec<T>, demand: Option<usize>) -> Vec<T> {
     match demand {
-        Some(n) => { let take = n.min(posts.len()); posts.drain(..take).collect() }
+        Some(n) => {
+            let take = n.min(posts.len());
+            posts.drain(..take).collect()
+        }
         None => std::mem::take(posts),
     }
 }

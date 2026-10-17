@@ -15,8 +15,15 @@ fn nested_theme_assets_overlay_all_ancestors() {
     fs::write(themes.join("child/theme.toml"), "inherits = \"middle\"\n").unwrap();
     copy_theme_static_assets(&themes, &output, "child").unwrap();
     for target in [output.join("static"), output.join("static/themes/child")] {
-        assert_eq!(fs::read_to_string(target.join("components.js")).unwrap(), "base script");
-        assert!(fs::read_to_string(target.join("style.css")).unwrap().contains("middle {}"));
+        assert_eq!(
+            fs::read_to_string(target.join("components.js")).unwrap(),
+            "base script"
+        );
+        assert!(
+            fs::read_to_string(target.join("style.css"))
+                .unwrap()
+                .contains("middle {}")
+        );
     }
 }
 
@@ -59,7 +66,10 @@ fn build_survives_a_broken_non_default_theme() {
         &std::collections::HashMap::new(),
         Default::default(),
     );
-    assert!(result.is_ok(), "a broken non-default theme must not fail the build: {result:?}");
+    assert!(
+        result.is_ok(),
+        "a broken non-default theme must not fail the build: {result:?}"
+    );
 
     let index_html = fs::read_to_string(out_dir.join("blogs").join("kernel").join("index.html"))
         .expect("the space assigned to the broken theme must still render");
@@ -67,13 +77,24 @@ fn build_survives_a_broken_non_default_theme() {
         !index_html.contains("/static/themes/broken"),
         "the space must fall back to the default theme's static assets, not the excluded theme's:\n{index_html}"
     );
-    assert!(index_html.contains("Kernel"), "the space's own content must still render:\n{index_html}");
+    assert!(
+        index_html.contains("Kernel"),
+        "the space's own content must still render:\n{index_html}"
+    );
 
     let post_html = fs::read_to_string(
-        out_dir.join("blogs").join("kernel").join("notes").join("hello").join("index.html"),
+        out_dir
+            .join("blogs")
+            .join("kernel")
+            .join("notes")
+            .join("hello")
+            .join("index.html"),
     )
     .expect("a post in the affected space must still render on the default theme");
-    assert!(post_html.contains("Hello"), "the post content must still render:\n{post_html}");
+    assert!(
+        post_html.contains("Hello"),
+        "the post content must still render:\n{post_html}"
+    );
 }
 
 /// The other real-world bug: a `theme_assignments` row whose slug has no
@@ -99,24 +120,48 @@ async fn build_async_survives_a_dangling_theme_assignment() {
     .unwrap();
 
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::spaces::insert(&pool, &sakka_db::spaces::SpaceRow {
-        slug: "kernel".into(), name: "Kernel".into(), description: None,
-        theme: None, space_type: "blog".into(),
-        layout: None, sections_json: None, cover: None,
-        cover_remix_id: None,
-        visibility: "public".into(), default_visibility: None,
-        default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-        cover_video: None, card_label: None, accent_color: None,
-        card_source: None, card_animation: None,
-    }).await.unwrap();
+    sakka_db::spaces::insert(
+        &pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: "kernel".into(),
+            name: "Kernel".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
 
     // Dangling: "ghost" has no directory under themes/ at all — e.g. the
     // theme was deleted after this space was assigned to it.
-    sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost").await.unwrap();
+    sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost")
+        .await
+        .unwrap();
 
     let out_dir = tmp.path().join("public");
-    let result = crate::builder::BuildQueue::new(tmp.path().to_path_buf(), out_dir.clone(), pool).build().await;
-    assert!(result.is_ok(), "a dangling theme_assignments row must not fail the build: {result:?}");
+    let result = crate::builder::BuildQueue::new(tmp.path().to_path_buf(), out_dir.clone(), pool)
+        .build()
+        .await;
+    assert!(
+        result.is_ok(),
+        "a dangling theme_assignments row must not fail the build: {result:?}"
+    );
 
     let snapshot = crate::publication::Snapshot::open(&out_dir).unwrap();
     let out_dir = snapshot.path();
@@ -126,7 +171,10 @@ async fn build_async_survives_a_dangling_theme_assignment() {
         !index_html.contains("/static/themes/ghost"),
         "the space must fall back to the default theme's (vanilla-base) static assets:\n{index_html}"
     );
-    assert!(index_html.contains("Kernel"), "the space's own content must still render:\n{index_html}");
+    assert!(
+        index_html.contains("Kernel"),
+        "the space's own content must still render:\n{index_html}"
+    );
 }
 
 // ── resolve_space_theme: the dangling-assignment fallback in isolation ─
@@ -152,25 +200,40 @@ async fn resolve_space_theme_dangling_assignment_falls_back_card_default_too() {
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let themes_dir = tmp.path().join("themes");
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost").await.unwrap();
+    sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost")
+        .await
+        .unwrap();
 
     let mut cache = std::collections::HashMap::new();
-    let (theme, card_default, notice) =
-        resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await.unwrap();
+    let (theme, card_default, notice) = resolve_space_theme(
+        &pool,
+        &themes_dir,
+        "space.kernel",
+        "vanilla-base",
+        &mut cache,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
-        theme.as_deref(), Some("vanilla-base"),
+        theme.as_deref(),
+        Some("vanilla-base"),
         "a dangling assignment must fall back to the default theme"
     );
     // vanilla-base's theme.toml declares [components.cards] image_style = "dominant".
     assert_eq!(
-        card_default.as_deref(), Some("dominant"),
+        card_default.as_deref(),
+        Some("dominant"),
         "the card-default fallback must resolve against the DEFAULT theme's manifest, \
          not silently disappear because the dangling slug has no manifest of its own"
     );
     let notice = notice.expect("a dangling assignment must produce an exclusion notice");
     assert_eq!(notice.theme, "ghost");
-    assert!(notice.reason.contains("space.kernel"), "the reason must name the scope: {}", notice.reason);
+    assert!(
+        notice.reason.contains("space.kernel"),
+        "the reason must name the scope: {}",
+        notice.reason
+    );
 }
 
 /// The healthy case: a live assignment is used as-is, its own card
@@ -181,15 +244,27 @@ async fn resolve_space_theme_live_assignment_is_used_as_is() {
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let themes_dir = tmp.path().join("themes");
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_assignments::set(&pool, "space.kernel", "vanilla-base").await.unwrap();
+    sakka_db::theme_assignments::set(&pool, "space.kernel", "vanilla-base")
+        .await
+        .unwrap();
 
     let mut cache = std::collections::HashMap::new();
-    let (theme, card_default, notice) =
-        resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await.unwrap();
+    let (theme, card_default, notice) = resolve_space_theme(
+        &pool,
+        &themes_dir,
+        "space.kernel",
+        "vanilla-base",
+        &mut cache,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(theme.as_deref(), Some("vanilla-base"));
     assert_eq!(card_default.as_deref(), Some("dominant"));
-    assert!(notice.is_none(), "a live assignment must not produce an exclusion notice");
+    assert!(
+        notice.is_none(),
+        "a live assignment must not produce an exclusion notice"
+    );
 }
 
 #[test]
@@ -200,24 +275,35 @@ fn inject_theme_tokens_appends_identity_vars() {
         "/scaffold/themes/vanilla-base/tokens.json"
     ));
     let original_css = ":root{--bg:#fff;}";
-    let (themes_dir, out_dir) =
-        setup_base_only_theme(&tmp, tokens_json, original_css);
+    let (themes_dir, out_dir) = setup_base_only_theme(&tmp, tokens_json, original_css);
 
     inject_theme_identity(&themes_dir, "mybase", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
 
     // Original content is preserved (we append, not replace)
-    assert!(result.contains("--bg:#fff;"), "original css must be preserved: {result}");
+    assert!(
+        result.contains("--bg:#fff;"),
+        "original css must be preserved: {result}"
+    );
 
     // Light identity token appended
-    assert!(result.contains("--bg: #fafafa;"), "light --bg must be appended: {result}");
+    assert!(
+        result.contains("--bg: #fafafa;"),
+        "light --bg must be appended: {result}"
+    );
 
     // Dark identity token appended
-    assert!(result.contains("--bg: #141414;"), "dark --bg must be appended: {result}");
+    assert!(
+        result.contains("--bg: #141414;"),
+        "dark --bg must be appended: {result}"
+    );
 
     // Separator comment is present
-    assert!(result.contains("/* identity */"), "sentinel comment must be present: {result}");
+    assert!(
+        result.contains("/* identity */"),
+        "sentinel comment must be present: {result}"
+    );
 }
 
 #[test]
@@ -235,7 +321,10 @@ fn inject_theme_tokens_noop_when_no_tokens_json() {
     inject_theme_identity(&themes_dir, "bare", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
-    assert_eq!(result, original_css, "style.css must be unchanged when no tokens.json");
+    assert_eq!(
+        result, original_css,
+        "style.css must be unchanged when no tokens.json"
+    );
 }
 
 #[test]
@@ -248,8 +337,7 @@ fn inject_theme_tokens_emitted_block_comes_after_existing() {
         "/scaffold/themes/vanilla-base/tokens.json"
     ));
     let original_css = ":root{--bg:#fff;}";
-    let (themes_dir, out_dir) =
-        setup_base_only_theme(&tmp, tokens_json, original_css);
+    let (themes_dir, out_dir) = setup_base_only_theme(&tmp, tokens_json, original_css);
 
     inject_theme_identity(&themes_dir, "mybase", &out_dir).unwrap();
 
@@ -281,14 +369,17 @@ fn inject_theme_tokens_output_survives_minify() {
         env!("CARGO_MANIFEST_DIR"),
         "/scaffold/themes/vanilla-base/tokens.json"
     ));
-    let (themes_dir, out_dir) =
-        setup_base_only_theme(&tmp, tokens_json, ":root{--bg:#fff;}");
+    let (themes_dir, out_dir) = setup_base_only_theme(&tmp, tokens_json, ":root{--bg:#fff;}");
 
     inject_theme_identity(&themes_dir, "mybase", &out_dir).unwrap();
 
     let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
     let result = sakka_css::minify(&css);
-    assert!(result.warnings.is_empty(), "injected css parses clean: {:?}", result.warnings);
+    assert!(
+        result.warnings.is_empty(),
+        "injected css parses clean: {:?}",
+        result.warnings
+    );
     let minified = result.css;
 
     assert!(!minified.is_empty(), "minified output must be non-empty");
@@ -418,15 +509,20 @@ fn static_build_emits_stylesheet_for_unused_theme() {
 
     // The unused theme still has a namespaced stylesheet built from its source.
     let unused = out_dir
-        .join("static").join("themes").join("terminal").join("style.css");
-    let unused_css = fs::read_to_string(&unused).unwrap_or_else(|_| {
-        panic!("unused theme must get a stylesheet at {}", unused.display())
-    });
+        .join("static")
+        .join("themes")
+        .join("terminal")
+        .join("style.css");
+    let unused_css = fs::read_to_string(&unused)
+        .unwrap_or_else(|_| panic!("unused theme must get a stylesheet at {}", unused.display()));
     assert!(unused_css.contains("--unused:1"), "got:\n{unused_css}");
 
     // The default theme is built both namespaced and at the /static root.
     let used = out_dir
-        .join("static").join("themes").join("vanilla-base").join("style.css");
+        .join("static")
+        .join("themes")
+        .join("vanilla-base")
+        .join("style.css");
     assert!(fs::read_to_string(&used).unwrap().contains("--used:1"));
     let root = out_dir.join("static").join("style.css");
     assert!(fs::read_to_string(&root).unwrap().contains("--used:1"));
@@ -462,31 +558,43 @@ async fn structure_resolution_overlays_default_scope_override() {
     let pool = sakka_db::test_support::pool().await;
 
     // No override yet → manifest defaults surface (chrome=on, scanlines=on).
-    let resolved = resolve_structure_by_theme(project_dir, &pool).await.unwrap();
+    let resolved = resolve_structure_by_theme(project_dir, &pool)
+        .await
+        .unwrap();
     let termo = resolved.get("termo").expect("structured theme present");
     assert_eq!(termo.get("chrome").map(String::as_str), Some("on"));
     assert_eq!(termo.get("scanlines").map(String::as_str), Some("on"));
-    assert!(!resolved.contains_key("plain"), "theme without structure is absent");
+    assert!(
+        !resolved.contains_key("plain"),
+        "theme without structure is absent"
+    );
 
     // Persist a site-wide override flipping chrome off; the resolved map
     // must reflect it while leaving the un-overridden variant at its default.
     let delta: std::collections::BTreeMap<String, String> =
         [("chrome".to_string(), "off".to_string())].into();
     sakka_db::theme_configs::set(
-        &pool, "termo", "default", "structure",
+        &pool,
+        "termo",
+        "default",
+        "structure",
         &serde_json::to_value(&delta).unwrap(),
     )
     .await
     .unwrap();
 
-    let resolved = resolve_structure_by_theme(project_dir, &pool).await.unwrap();
+    let resolved = resolve_structure_by_theme(project_dir, &pool)
+        .await
+        .unwrap();
     let termo = resolved.get("termo").unwrap();
     assert_eq!(
-        termo.get("chrome").map(String::as_str), Some("off"),
+        termo.get("chrome").map(String::as_str),
+        Some("off"),
         "default-scope override must win over the manifest default"
     );
     assert_eq!(
-        termo.get("scanlines").map(String::as_str), Some("on"),
+        termo.get("scanlines").map(String::as_str),
+        Some("on"),
         "un-overridden variant keeps its manifest default"
     );
 }

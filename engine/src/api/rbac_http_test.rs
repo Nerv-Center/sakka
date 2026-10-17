@@ -55,9 +55,9 @@ pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppSt
 /// Create a user with `role` and return `(user_id, raw_session_token)`.
 /// The raw token is used as `sakka_session=<token>` in the Cookie header.
 pub(super) async fn create_test_user(
-    pool:     &sakka_db::Pool,
+    pool: &sakka_db::Pool,
     username: &str,
-    role:     sakka_db::users::Role,
+    role: sakka_db::users::Role,
 ) -> (i64, String) {
     let hash = auth::hash_password("test-password-xyz").expect("hash");
     let id = sakka_db::users::create(pool, username, &hash, role)
@@ -71,7 +71,11 @@ pub(super) async fn create_test_user(
 }
 
 /// Build a POST request with a JSON body, optionally with a session cookie.
-pub(super) fn post_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+pub(super) fn post_request(
+    uri: &str,
+    token: Option<&str>,
+    body: serde_json::Value,
+) -> Request<Body> {
     let bytes = serde_json::to_vec(&body).unwrap();
     let mut builder = Request::builder()
         .method("POST")
@@ -85,9 +89,7 @@ pub(super) fn post_request(uri: &str, token: Option<&str>, body: serde_json::Val
 
 /// Build a GET request, optionally with a session cookie.
 pub(super) fn get_request(uri: &str, token: Option<&str>) -> Request<Body> {
-    let mut builder = Request::builder()
-        .method("GET")
-        .uri(uri);
+    let mut builder = Request::builder().method("GET").uri(uri);
     if let Some(t) = token {
         builder = builder.header("cookie", format!("sakka_session={t}"));
     }
@@ -101,34 +103,37 @@ pub(super) fn get_request(uri: &str, token: Option<&str>) -> Request<Body> {
 /// filesystem structure the graph silently skips the space and handlers
 /// return 404 even after the DB-based space gate passes.
 pub(super) async fn seed_space(
-    pool:        &sakka_db::Pool,
+    pool: &sakka_db::Pool,
     project_dir: &std::path::Path,
-    slug:        &str,
-    visibility:  &str,
+    slug: &str,
+    visibility: &str,
 ) {
     // DB row
-    sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
-        slug:              slug.to_string(),
-        name:              slug.to_string(),
-        description:       None,
-        theme:             None,
-        space_type:        "blog".to_string(),
-        layout:            None,
-        sections_json:     None,
-        cover:             None,
-        cover_remix_id:    None,
-        visibility:        visibility.to_string(),
-        default_visibility: None,
-        default_license:   None,
-        sort_order:        0,
-        backend_name:      None,
-        git_remote:        None,
-        cover_video:       None,
-        card_label:        None,
-        accent_color:      None,
-        card_source:       None,
-        card_animation:    None,
-    })
+    sakka_db::spaces::insert(
+        pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: slug.to_string(),
+            name: slug.to_string(),
+            description: None,
+            theme: None,
+            space_type: "blog".to_string(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: visibility.to_string(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
     .await
     .expect("seed_space DB insert");
 
@@ -144,10 +149,10 @@ pub(super) async fn seed_space(
 
 /// Grant a per-space role to a user.
 pub(super) async fn grant_space_role(
-    pool:       &sakka_db::Pool,
-    user_id:    i64,
+    pool: &sakka_db::Pool,
+    user_id: i64,
     space_slug: &str,
-    role:       &str,
+    role: &str,
 ) {
     sakka_db::permissions::set(pool, user_id, space_slug, role)
         .await
@@ -155,7 +160,11 @@ pub(super) async fn grant_space_role(
 }
 
 /// Build a PUT request with a JSON body, optionally with a session cookie.
-pub(super) fn put_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+pub(super) fn put_request(
+    uri: &str,
+    token: Option<&str>,
+    body: serde_json::Value,
+) -> Request<Body> {
     let bytes = serde_json::to_vec(&body).unwrap();
     let mut builder = Request::builder()
         .method("PUT")
@@ -168,7 +177,11 @@ pub(super) fn put_request(uri: &str, token: Option<&str>, body: serde_json::Valu
 }
 
 /// Build a PATCH request with a JSON body, optionally with a session cookie.
-pub(super) fn patch_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+pub(super) fn patch_request(
+    uri: &str,
+    token: Option<&str>,
+    body: serde_json::Value,
+) -> Request<Body> {
     let bytes = serde_json::to_vec(&body).unwrap();
     let mut builder = Request::builder()
         .method("PATCH")
@@ -187,71 +200,80 @@ pub(super) fn patch_request(uri: &str, token: Option<&str>, body: serde_json::Va
 /// `seed_post_with_file` (defined below) should be used instead.
 /// This variant is suitable for auth-gate tests that only check status codes.
 async fn seed_post(
-    pool:       &sakka_db::Pool,
-    space:      &str,
-    category:   &str,
-    slug:       &str,
-    author_id:  i64,
-    draft:      bool,
+    pool: &sakka_db::Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    author_id: i64,
+    draft: bool,
     visibility: &str,
 ) {
     // Ensure the space exists (INSERT OR IGNORE equivalent via spaces::insert).
-    let _ = sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
-        slug:              space.to_string(),
-        name:              space.to_string(),
-        description:       None,
-        theme:             None,
-        space_type:        "blog".to_string(),
-        layout:            None,
-        sections_json:     None,
-        cover:             None,
-        cover_remix_id:    None,
-        visibility:        visibility.to_string(),
-        default_visibility: None,
-        default_license:   None,
-        sort_order:        0,
-        backend_name:      None,
-        git_remote:        None,
-        cover_video:       None,
-        card_label:        None,
-        accent_color:      None,
-        card_source:       None,
-        card_animation:    None,
-    })
+    let _ = sakka_db::spaces::insert(
+        pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: space.to_string(),
+            name: space.to_string(),
+            description: None,
+            theme: None,
+            space_type: "blog".to_string(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: visibility.to_string(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
     .await; // ignore conflict — space may already exist from seed_space()
 
     // Ensure the category exists.
-    let _ = sakka_db::categories::insert(pool, &sakka_db::categories::CategoryRow {
-        space:       space.to_string(),
-        slug:        category.to_string(),
-        name:        category.to_string(),
-        description: None,
-        icon:        None,
-        color:       None,
-        sort_order:  0,
-    })
+    let _ = sakka_db::categories::insert(
+        pool,
+        &sakka_db::categories::CategoryRow {
+            space: space.to_string(),
+            slug: category.to_string(),
+            name: category.to_string(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
     .await; // ignore conflict
 
-    sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
-        space:        space.to_string(),
-        category:     category.to_string(),
-        slug:         slug.to_string(),
-        title:        slug.to_string(),
-        date:         "2026-01-01".to_string(),
-        summary:      None,
-        draft,
-        sticky:       false,
-        visibility:   visibility.to_string(),
-        publish_at:   None,
-        content_type:    "note".to_string(),
-        parent_category: None,
-        parent_slug:     None,
-        tags:            "[]".to_string(),
-        file_mtime:   0,
-        author_id:    Some(author_id),
-        license:      None,
-        cover:        None,
-    })
+    sakka_db::posts::upsert(
+        pool,
+        &sakka_db::posts::PostRow {
+            space: space.to_string(),
+            category: category.to_string(),
+            slug: slug.to_string(),
+            title: slug.to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft,
+            sticky: false,
+            visibility: visibility.to_string(),
+            publish_at: None,
+            content_type: "note".to_string(),
+            parent_category: None,
+            parent_slug: None,
+            tags: "[]".to_string(),
+            file_mtime: 0,
+            author_id: Some(author_id),
+            license: None,
+            cover: None,
+        },
+    )
     .await
     .expect("seed_post");
 }
@@ -260,14 +282,14 @@ async fn seed_post(
 /// graph can find the post. Use this for tests that verify post visibility
 /// in `list_lightweight` responses (not just auth-gate status codes).
 pub(super) async fn seed_post_with_file(
-    pool:        &sakka_db::Pool,
+    pool: &sakka_db::Pool,
     project_dir: &std::path::Path,
-    space:       &str,
-    category:    &str,
-    slug:        &str,
-    author_id:   i64,
-    draft:       bool,
-    visibility:  &str,
+    space: &str,
+    category: &str,
+    slug: &str,
+    author_id: i64,
+    draft: bool,
+    visibility: &str,
 ) {
     // DB row (reuse seed_post logic)
     seed_post(pool, space, category, slug, author_id, draft, visibility).await;
@@ -275,10 +297,7 @@ pub(super) async fn seed_post_with_file(
     // Filesystem .typ file so ContentGraph::load picks it up.
     // Uses the TOML frontmatter format between --- delimiters.
     let draft_str = if draft { "true" } else { "false" };
-    let category_dir = project_dir
-        .join("content")
-        .join(space)
-        .join(category);
+    let category_dir = project_dir.join("content").join(space).join(category);
     std::fs::create_dir_all(&category_dir).expect("create category dir");
     std::fs::write(
         category_dir.join(format!("{slug}.typ")),
@@ -343,8 +362,7 @@ async fn light_reader_role_private_space_gets_200() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-reader", "private").await;
-    let (uid, token) =
-        create_test_user(&state.pool, "reader2", sakka_db::users::Role::User).await;
+    let (uid, token) = create_test_user(&state.pool, "reader2", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "priv-reader", "reader").await;
 
     let app = router(state);
@@ -369,8 +387,7 @@ async fn light_public_space_auth_user_gets_200() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "pub-space", "public").await;
-    let (_, token) =
-        create_test_user(&state.pool, "reader3", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "reader3", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -402,7 +419,7 @@ async fn light_author_sees_own_draft() {
         "general",
         "my-draft",
         author_id,
-        true,  // draft=true
+        true, // draft=true
         "private",
     )
     .await;
@@ -458,7 +475,10 @@ async fn light_non_author_does_not_see_others_draft() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-noread/posts/light", Some(&other_token)))
+        .oneshot(get_request(
+            "/spaces/priv-noread/posts/light",
+            Some(&other_token),
+        ))
         .await
         .unwrap();
 
@@ -517,7 +537,10 @@ async fn light_shared_draft_visible_to_share_recipient() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-share/posts/light", Some(&reader_token)))
+        .oneshot(get_request(
+            "/spaces/priv-share/posts/light",
+            Some(&reader_token),
+        ))
         .await
         .unwrap();
 
@@ -550,7 +573,10 @@ async fn light_system_admin_no_space_role_gets_404() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-admin/posts/light", Some(&admin_token)))
+        .oneshot(get_request(
+            "/spaces/priv-admin/posts/light",
+            Some(&admin_token),
+        ))
         .await
         .unwrap();
 
@@ -589,7 +615,10 @@ async fn light_system_admin_with_role_sees_no_others_drafts() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-admin2/posts/light", Some(&admin_token)))
+        .oneshot(get_request(
+            "/spaces/priv-admin2/posts/light",
+            Some(&admin_token),
+        ))
         .await
         .unwrap();
 
@@ -632,8 +661,7 @@ async fn backlinks_no_role_private_space_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-bl", "private").await;
-    let (_, token) =
-        create_test_user(&state.pool, "reader5", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "reader5", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -655,8 +683,7 @@ async fn backlinks_reader_role_private_space_passes_space_gate() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-bl2", "private").await;
-    let (uid, token) =
-        create_test_user(&state.pool, "reader6", sakka_db::users::Role::User).await;
+    let (uid, token) = create_test_user(&state.pool, "reader6", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "priv-bl2", "reader").await;
 
     let app = router(state);
@@ -687,8 +714,7 @@ async fn backlinks_system_admin_no_space_role_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-bl3", "private").await;
-    let (_, token) =
-        create_test_user(&state.pool, "sysadmin3", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(&state.pool, "sysadmin3", sakka_db::users::Role::Admin).await;
     // No per-space role granted
 
     let app = router(state);
@@ -749,11 +775,14 @@ async fn light_response_shape_matches_post_light() {
     // there is at least one item.
     for post in &posts {
         // Required fields
-        assert!(post.contains_key("slug"),          "missing 'slug'");
-        assert!(post.contains_key("title"),         "missing 'title'");
-        assert!(post.contains_key("category_slug"), "missing 'category_slug'");
-        assert!(post.contains_key("updated_at"),    "missing 'updated_at'");
-        assert!(post.contains_key("tags"),          "missing 'tags'");
+        assert!(post.contains_key("slug"), "missing 'slug'");
+        assert!(post.contains_key("title"), "missing 'title'");
+        assert!(
+            post.contains_key("category_slug"),
+            "missing 'category_slug'"
+        );
+        assert!(post.contains_key("updated_at"), "missing 'updated_at'");
+        assert!(post.contains_key("tags"), "missing 'tags'");
 
         // Fields that must NOT be leaked
         let forbidden = ["body", "draft", "author_id", "password_hash", "visibility"];
@@ -773,8 +802,7 @@ async fn light_404_response_is_json_error() {
     let state = make_state(tmp.path()).await;
 
     // Do NOT seed any space — the space does not exist.
-    let (_, token) =
-        create_test_user(&state.pool, "reader7", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "reader7", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -788,8 +816,7 @@ async fn light_404_response_is_json_error() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     let body = body_bytes(resp).await;
     // Must be parseable JSON containing an "error" field
-    let v: serde_json::Value =
-        serde_json::from_slice(&body).expect("404 body must be valid JSON");
+    let v: serde_json::Value = serde_json::from_slice(&body).expect("404 body must be valid JSON");
     assert!(
         v.get("error").is_some() || v.get("message").is_some(),
         "404 JSON body must have 'error' or 'message' field; got: {v}"
@@ -809,9 +836,27 @@ async fn global_feed_excludes_drafts() {
         create_test_user(&state.pool, "feed-author1", sakka_db::users::Role::User).await;
 
     // Seed a draft post in the public space
-    seed_post(&state.pool, "pub-feed", "general", "draft-post", author_id, true, "public").await;
+    seed_post(
+        &state.pool,
+        "pub-feed",
+        "general",
+        "draft-post",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
     // Seed a public (non-draft) post
-    seed_post(&state.pool, "pub-feed", "general", "public-post", author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "pub-feed",
+        "general",
+        "public-post",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app.oneshot(get_request("/posts", None)).await.unwrap();
@@ -820,12 +865,19 @@ async fn global_feed_excludes_drafts() {
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let slugs: Vec<&str> = posts
-        .as_array().unwrap()
+        .as_array()
+        .unwrap()
         .iter()
         .filter_map(|p| p["slug"].as_str())
         .collect();
-    assert!(!slugs.contains(&"draft-post"), "global feed must not expose drafts");
-    assert!(slugs.contains(&"public-post"), "global feed must include public posts");
+    assert!(
+        !slugs.contains(&"draft-post"),
+        "global feed must not expose drafts"
+    );
+    assert!(
+        slugs.contains(&"public-post"),
+        "global feed must include public posts"
+    );
 }
 
 /// Unauthenticated global feed must not return posts from private spaces.
@@ -839,7 +891,16 @@ async fn global_feed_excludes_private_space_posts() {
         create_test_user(&state.pool, "feed-author2", sakka_db::users::Role::User).await;
 
     // Seed a non-draft public post in a private space
-    seed_post(&state.pool, "priv-feed", "general", "secret-post", author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "priv-feed",
+        "general",
+        "secret-post",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app.oneshot(get_request("/posts", None)).await.unwrap();
@@ -848,7 +909,8 @@ async fn global_feed_excludes_private_space_posts() {
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let slugs: Vec<&str> = posts
-        .as_array().unwrap()
+        .as_array()
+        .unwrap()
         .iter()
         .filter_map(|p| p["slug"].as_str())
         .collect();
@@ -868,8 +930,26 @@ async fn global_feed_excludes_unlisted_posts() {
     let (author_id, _) =
         create_test_user(&state.pool, "feed-author3", sakka_db::users::Role::User).await;
 
-    seed_post(&state.pool, "pub-feed3", "general", "unlisted-post", author_id, false, "unlisted").await;
-    seed_post(&state.pool, "pub-feed3", "general", "public-post3", author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "pub-feed3",
+        "general",
+        "unlisted-post",
+        author_id,
+        false,
+        "unlisted",
+    )
+    .await;
+    seed_post(
+        &state.pool,
+        "pub-feed3",
+        "general",
+        "public-post3",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app.oneshot(get_request("/posts", None)).await.unwrap();
@@ -878,7 +958,8 @@ async fn global_feed_excludes_unlisted_posts() {
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let slugs: Vec<&str> = posts
-        .as_array().unwrap()
+        .as_array()
+        .unwrap()
         .iter()
         .filter_map(|p| p["slug"].as_str())
         .collect();
@@ -886,7 +967,10 @@ async fn global_feed_excludes_unlisted_posts() {
         !slugs.contains(&"unlisted-post"),
         "global feed must not expose unlisted posts; got: {slugs:?}"
     );
-    assert!(slugs.contains(&"public-post3"), "global feed must include public posts");
+    assert!(
+        slugs.contains(&"public-post3"),
+        "global feed must include public posts"
+    );
 }
 
 // ── Tests: GET /spaces/{space}/posts (per-space management list) ───────────────
@@ -923,8 +1007,7 @@ async fn space_posts_no_role_private_space_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "sp-priv-norole", "private").await;
-    let (_, token) =
-        create_test_user(&state.pool, "sp-user1", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "sp-user1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -951,20 +1034,35 @@ async fn space_posts_reader_private_space_sees_content() {
         create_test_user(&state.pool, "sp-reader-a", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "sp-priv-read", "reader").await;
 
-    seed_post(&state.pool, "sp-priv-read", "general", "published-1",
-        author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "sp-priv-read",
+        "general",
+        "published-1",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/sp-priv-read/posts", Some(&reader_token)))
+        .oneshot(get_request(
+            "/spaces/sp-priv-read/posts",
+            Some(&reader_token),
+        ))
         .await
         .unwrap();
 
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = posts.as_array().unwrap()
-        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    let slugs: Vec<&str> = posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
     assert!(
         slugs.contains(&"published-1"),
         "reader of a private space must see its published content; got: {slugs:?}"
@@ -985,10 +1083,26 @@ async fn space_posts_author_sees_own_draft_with_draft_field() {
         create_test_user(&state.pool, "sp-author-b", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, author_id, "sp-draft", "author").await;
 
-    seed_post(&state.pool, "sp-draft", "general", "my-draft",
-        author_id, true, "public").await;
-    seed_post(&state.pool, "sp-draft", "general", "my-published",
-        author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "sp-draft",
+        "general",
+        "my-draft",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
+    seed_post(
+        &state.pool,
+        "sp-draft",
+        "general",
+        "my-published",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1001,15 +1115,25 @@ async fn space_posts_author_sees_own_draft_with_draft_field() {
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let arr = posts.as_array().unwrap();
 
-    let draft = arr.iter().find(|p| p["slug"] == "my-draft")
+    let draft = arr
+        .iter()
+        .find(|p| p["slug"] == "my-draft")
         .expect("author must see their own draft in the per-space list");
-    assert_eq!(draft["draft"], serde_json::json!(true),
-        "draft field must be present and true for a draft post");
+    assert_eq!(
+        draft["draft"],
+        serde_json::json!(true),
+        "draft field must be present and true for a draft post"
+    );
 
-    let published = arr.iter().find(|p| p["slug"] == "my-published")
+    let published = arr
+        .iter()
+        .find(|p| p["slug"] == "my-published")
         .expect("published post must be present");
-    assert_eq!(published["draft"], serde_json::json!(false),
-        "draft field must be present and false for a published post");
+    assert_eq!(
+        published["draft"],
+        serde_json::json!(false),
+        "draft field must be present and false for a published post"
+    );
 }
 
 /// A reader (non-author) must NOT see another author's draft, even within a
@@ -1027,8 +1151,16 @@ async fn space_posts_non_author_does_not_see_others_draft() {
         create_test_user(&state.pool, "sp-reader-c", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "sp-noleak", "reader").await;
 
-    seed_post(&state.pool, "sp-noleak", "general", "authors-draft",
-        author_id, true, "private").await;
+    seed_post(
+        &state.pool,
+        "sp-noleak",
+        "general",
+        "authors-draft",
+        author_id,
+        true,
+        "private",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1039,8 +1171,12 @@ async fn space_posts_non_author_does_not_see_others_draft() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = posts.as_array().unwrap()
-        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    let slugs: Vec<&str> = posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
     assert!(
         !slugs.contains(&"authors-draft"),
         "reader must NOT see another author's draft; got: {slugs:?}"
@@ -1060,7 +1196,10 @@ async fn space_posts_system_admin_no_role_gets_404() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/sp-admin-norole/posts", Some(&admin_token)))
+        .oneshot(get_request(
+            "/spaces/sp-admin-norole/posts",
+            Some(&admin_token),
+        ))
         .await
         .unwrap();
 
@@ -1108,10 +1247,26 @@ async fn readable_author_sees_own_drafts_across_spaces() {
     let (author_id, token) =
         create_test_user(&state.pool, "rd-author-multi", sakka_db::users::Role::User).await;
 
-    seed_post(&state.pool, "rd-multi-a", "general", "draft-in-a",
-        author_id, true, "public").await;
-    seed_post(&state.pool, "rd-multi-b", "general", "draft-in-b",
-        author_id, true, "public").await;
+    seed_post(
+        &state.pool,
+        "rd-multi-a",
+        "general",
+        "draft-in-a",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
+    seed_post(
+        &state.pool,
+        "rd-multi-b",
+        "general",
+        "draft-in-b",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1124,8 +1279,12 @@ async fn readable_author_sees_own_drafts_across_spaces() {
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let arr = posts.as_array().unwrap();
 
-    let in_a = arr.iter().any(|p| p["slug"] == "draft-in-a" && p["space"] == "rd-multi-a");
-    let in_b = arr.iter().any(|p| p["slug"] == "draft-in-b" && p["space"] == "rd-multi-b");
+    let in_a = arr
+        .iter()
+        .any(|p| p["slug"] == "draft-in-a" && p["space"] == "rd-multi-a");
+    let in_b = arr
+        .iter()
+        .any(|p| p["slug"] == "draft-in-b" && p["space"] == "rd-multi-b");
     assert!(
         in_a && in_b,
         "author must see their own drafts across all readable spaces; got: {arr:?}"
@@ -1147,8 +1306,16 @@ async fn readable_excludes_other_authors_draft() {
         create_test_user(&state.pool, "rd-caller-x", sakka_db::users::Role::User).await;
 
     // Draft authored by someone else, in a space the caller CAN read (public).
-    seed_post(&state.pool, "rd-noleak", "general", "others-draft",
-        author_id, true, "public").await;
+    seed_post(
+        &state.pool,
+        "rd-noleak",
+        "general",
+        "others-draft",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1159,8 +1326,12 @@ async fn readable_excludes_other_authors_draft() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = posts.as_array().unwrap()
-        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    let slugs: Vec<&str> = posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
     assert!(
         !slugs.contains(&"others-draft"),
         "caller must NOT see another author's draft; got: {slugs:?}"
@@ -1183,8 +1354,16 @@ async fn readable_excludes_private_space_not_joined() {
         create_test_user(&state.pool, "rd-caller-p", sakka_db::users::Role::User).await;
     // caller has NO role on rd-priv-out.
 
-    seed_post(&state.pool, "rd-priv-out", "general", "private-space-post",
-        author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "rd-priv-out",
+        "general",
+        "private-space-post",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1195,8 +1374,12 @@ async fn readable_excludes_private_space_not_joined() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = posts.as_array().unwrap()
-        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    let slugs: Vec<&str> = posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
     assert!(
         !slugs.contains(&"private-space-post"),
         "caller must NOT see content from a private space they have no role in; got: {slugs:?}"
@@ -1219,8 +1402,16 @@ async fn readable_includes_joined_private_space() {
         create_test_user(&state.pool, "rd-reader-j", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "rd-priv-in", "reader").await;
 
-    seed_post(&state.pool, "rd-priv-in", "general", "joined-private-post",
-        author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "rd-priv-in",
+        "general",
+        "joined-private-post",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1231,8 +1422,11 @@ async fn readable_includes_joined_private_space() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let found = posts.as_array().unwrap().iter().any(|p|
-        p["slug"] == "joined-private-post" && p["space"] == "rd-priv-in");
+    let found = posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["slug"] == "joined-private-post" && p["space"] == "rd-priv-in");
     assert!(
         found,
         "member of a private space must see its published content in the cross-space list"
@@ -1306,10 +1500,28 @@ async fn category_posts_excludes_drafts() {
     let (author_id, _) =
         create_test_user(&state.pool, "cat-author1", sakka_db::users::Role::User).await;
 
-    seed_post_with_file(&state.pool, tmp.path(), "pub-cat2", "general", "my-draft",
-        author_id, true, "public").await;
-    seed_post_with_file(&state.pool, tmp.path(), "pub-cat2", "general", "my-published",
-        author_id, false, "public").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "pub-cat2",
+        "general",
+        "my-draft",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "pub-cat2",
+        "general",
+        "my-published",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1320,10 +1532,20 @@ async fn category_posts_excludes_drafts() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = posts.as_array().unwrap()
-        .iter().filter_map(|p| p["slug"].as_str()).collect();
-    assert!(!slugs.contains(&"my-draft"), "category listing must not expose drafts");
-    assert!(slugs.contains(&"my-published"), "category listing must include published posts");
+    let slugs: Vec<&str> = posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    assert!(
+        !slugs.contains(&"my-draft"),
+        "category listing must not expose drafts"
+    );
+    assert!(
+        slugs.contains(&"my-published"),
+        "category listing must include published posts"
+    );
 }
 
 // ── Tests: GET /spaces/{space}/{category}/posts/{slug} ───────────────────────
@@ -1337,8 +1559,17 @@ async fn get_one_author_can_read_own_draft() {
     seed_space(&state.pool, tmp.path(), "pub-getone1", "public").await;
     let (author_id, author_token) =
         create_test_user(&state.pool, "getone-author1", sakka_db::users::Role::User).await;
-    seed_post_with_file(&state.pool, tmp.path(), "pub-getone1", "general", "my-draft",
-        author_id, true, "public").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "pub-getone1",
+        "general",
+        "my-draft",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     // Draft on public sub-router but try_extract_auth should pull the session.
@@ -1351,8 +1582,11 @@ async fn get_one_author_can_read_own_draft() {
         .unwrap();
 
     // Author can see their own draft.
-    assert_eq!(resp.status(), StatusCode::OK,
-        "author must be able to read their own draft");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "author must be able to read their own draft"
+    );
 }
 
 /// Draft post: different user cannot read someone else's draft.
@@ -1366,8 +1600,17 @@ async fn get_one_non_author_cannot_read_draft() {
         create_test_user(&state.pool, "getone-author2", sakka_db::users::Role::User).await;
     let (_, other_token) =
         create_test_user(&state.pool, "getone-other1", sakka_db::users::Role::User).await;
-    seed_post_with_file(&state.pool, tmp.path(), "pub-getone2", "general", "their-draft",
-        author_id, true, "public").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "pub-getone2",
+        "general",
+        "their-draft",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1379,8 +1622,11 @@ async fn get_one_non_author_cannot_read_draft() {
         .unwrap();
 
     // Non-author sees 404 (do not reveal draft exists).
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "non-author must not be able to read another user's draft");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "non-author must not be able to read another user's draft"
+    );
 }
 
 /// Draft post: system admin without authorship cannot read draft.
@@ -1394,8 +1640,17 @@ async fn get_one_system_admin_cannot_read_others_draft() {
         create_test_user(&state.pool, "getone-author3", sakka_db::users::Role::User).await;
     let (_, admin_token) =
         create_test_user(&state.pool, "getone-admin1", sakka_db::users::Role::Admin).await;
-    seed_post_with_file(&state.pool, tmp.path(), "pub-getone3", "general", "admin-test-draft",
-        author_id, true, "public").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "pub-getone3",
+        "general",
+        "admin-test-draft",
+        author_id,
+        true,
+        "public",
+    )
+    .await;
 
     let app = router(state);
     let resp = app
@@ -1407,8 +1662,11 @@ async fn get_one_system_admin_cannot_read_others_draft() {
         .unwrap();
 
     // System admin must NOT be able to read another user's draft.
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "system admin must not bypass draft-author rule");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "system admin must not bypass draft-author rule"
+    );
 }
 
 // ── Tests: GET /spaces/{space}/categories ────────────────────────────────────
@@ -1442,7 +1700,10 @@ async fn categories_no_role_private_space_gets_404() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-cat-list2/categories", Some(&token)))
+        .oneshot(get_request(
+            "/spaces/priv-cat-list2/categories",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -1462,7 +1723,10 @@ async fn categories_reader_role_private_space_gets_200() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-cat-list3/categories", Some(&token)))
+        .oneshot(get_request(
+            "/spaces/priv-cat-list3/categories",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -1486,12 +1750,20 @@ async fn spaces_list_hides_private_spaces_from_anon() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let spaces: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = spaces.as_array().unwrap()
-        .iter().filter_map(|s| s["slug"].as_str()).collect();
-    assert!(!slugs.contains(&"priv-space-list1"),
-        "anonymous must not see private spaces in /spaces listing; got: {slugs:?}");
-    assert!(slugs.contains(&"pub-space-list1"),
-        "anonymous must see public spaces; got: {slugs:?}");
+    let slugs: Vec<&str> = spaces
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["slug"].as_str())
+        .collect();
+    assert!(
+        !slugs.contains(&"priv-space-list1"),
+        "anonymous must not see private spaces in /spaces listing; got: {slugs:?}"
+    );
+    assert!(
+        slugs.contains(&"pub-space-list1"),
+        "anonymous must see public spaces; got: {slugs:?}"
+    );
 }
 
 /// GET /spaces: unlisted spaces are URL-only and must not appear in the
@@ -1510,12 +1782,20 @@ async fn spaces_list_hides_unlisted_spaces_from_anon() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let spaces: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let slugs: Vec<&str> = spaces.as_array().unwrap()
-        .iter().filter_map(|s| s["slug"].as_str()).collect();
-    assert!(!slugs.contains(&"unlisted-space-u1"),
-        "anonymous must not discover unlisted spaces in /spaces; got: {slugs:?}");
-    assert!(slugs.contains(&"pub-space-u1"),
-        "anonymous must see public spaces; got: {slugs:?}");
+    let slugs: Vec<&str> = spaces
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["slug"].as_str())
+        .collect();
+    assert!(
+        !slugs.contains(&"unlisted-space-u1"),
+        "anonymous must not discover unlisted spaces in /spaces; got: {slugs:?}"
+    );
+    assert!(
+        slugs.contains(&"pub-space-u1"),
+        "anonymous must see public spaces; got: {slugs:?}"
+    );
 }
 
 /// An author can share their draft and list the shares; a non-author gets 404
@@ -1530,29 +1810,56 @@ async fn draft_author_can_share_non_author_cannot() {
     grant_space_role(&state.pool, author_id, "share-notes", "author").await;
     let (_, friend_token) =
         create_test_user(&state.pool, "share-friend", sakka_db::users::Role::User).await;
-    seed_post(&state.pool, "share-notes", "general", "my-draft", author_id, true, "private").await;
+    seed_post(
+        &state.pool,
+        "share-notes",
+        "general",
+        "my-draft",
+        author_id,
+        true,
+        "private",
+    )
+    .await;
 
     let app = router(state);
 
     // Author shares the draft with share-friend.
-    let resp = app.clone().oneshot(post_request(
-        "/spaces/share-notes/general/posts/my-draft/shares",
-        Some(&author_token),
-        serde_json::json!({ "username": "share-friend" }),
-    )).await.unwrap();
+    let resp = app
+        .clone()
+        .oneshot(post_request(
+            "/spaces/share-notes/general/posts/my-draft/shares",
+            Some(&author_token),
+            serde_json::json!({ "username": "share-friend" }),
+        ))
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK, "author may share own draft");
     let body = body_bytes(resp).await;
     let shares: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let names: Vec<&str> = shares.as_array().unwrap().iter()
-        .filter_map(|s| s["username"].as_str()).collect();
-    assert!(names.contains(&"share-friend"), "share recorded; got {names:?}");
+    let names: Vec<&str> = shares
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["username"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"share-friend"),
+        "share recorded; got {names:?}"
+    );
 
     // A non-author cannot even list the shares → 404 (no existence leak).
-    let resp = app.oneshot(get_request(
-        "/spaces/share-notes/general/posts/my-draft/shares",
-        Some(&friend_token),
-    )).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND, "non-author must not manage shares");
+    let resp = app
+        .oneshot(get_request(
+            "/spaces/share-notes/general/posts/my-draft/shares",
+            Some(&friend_token),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "non-author must not manage shares"
+    );
 }
 
 /// GET /spaces/{space}: anonymous caller on private space → 404.
@@ -1606,33 +1913,46 @@ async fn tags_exclude_private_space_tags() {
         create_test_user(&state.pool, "tag-author1", sakka_db::users::Role::User).await;
 
     // Post in public space with tag "public-tag"
-    seed_post(&state.pool, "pub-tag-space", "general", "pub-tagged",
-        author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "pub-tag-space",
+        "general",
+        "pub-tagged",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
     // We can't easily set tags via seed_post; let's just check that
     // posts from private spaces don't leak. The DB row has tags="[]" in
     // seed_post, so the tag listing check is structural (join filters space visibility).
 
     // Post in private space with a non-empty tag (use direct upsert)
-    sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
-        space:        "priv-tag-space".into(),
-        category:     "general".into(),
-        slug:         "priv-tagged".into(),
-        title:        "Private Tagged".into(),
-        date:         "2026-01-01".into(),
-        summary:      None,
-        draft:        false,
-        sticky:       false,
-        visibility:   "public".into(),
-        publish_at:   None,
-        content_type:    "post".into(),
-        parent_category: None,
-        parent_slug:     None,
-        tags:            r#"["secret-tag"]"#.into(),
-        file_mtime:   0,
-        author_id:    Some(author_id),
-        license:      None,
-        cover:        None,
-    }).await.unwrap();
+    sakka_db::posts::upsert(
+        &state.pool,
+        &sakka_db::posts::PostRow {
+            space: "priv-tag-space".into(),
+            category: "general".into(),
+            slug: "priv-tagged".into(),
+            title: "Private Tagged".into(),
+            date: "2026-01-01".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".into(),
+            publish_at: None,
+            content_type: "post".into(),
+            parent_category: None,
+            parent_slug: None,
+            tags: r#"["secret-tag"]"#.into(),
+            file_mtime: 0,
+            author_id: Some(author_id),
+            license: None,
+            cover: None,
+        },
+    )
+    .await
+    .unwrap();
 
     let app = router(state);
     let resp = app.oneshot(get_request("/tags", None)).await.unwrap();
@@ -1640,8 +1960,12 @@ async fn tags_exclude_private_space_tags() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let tags: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let tag_names: Vec<&str> = tags.as_array().unwrap()
-        .iter().filter_map(|t| t["name"].as_str()).collect();
+    let tag_names: Vec<&str> = tags
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
     assert!(
         !tag_names.contains(&"secret-tag"),
         "tags from private-space posts must not appear in /tags; got: {tag_names:?}"
@@ -1672,17 +1996,22 @@ async fn git_history_no_role_private_space_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-git1", "private").await;
-    let (_, token) =
-        create_test_user(&state.pool, "git-user1", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "git-user1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/git/history/priv-git1/general/some-post", Some(&token)))
+        .oneshot(get_request(
+            "/git/history/priv-git1/general/some-post",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "git history on private space must return 404 for user without space role");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "git history on private space must return 404 for user without space role"
+    );
 }
 
 /// System admin with NO per-space role on private space → 404 on git history.
@@ -1698,12 +2027,18 @@ async fn git_history_system_admin_no_space_role_gets_404() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/git/history/priv-git2/general/some-post", Some(&admin_token)))
+        .oneshot(get_request(
+            "/git/history/priv-git2/general/some-post",
+            Some(&admin_token),
+        ))
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "system admin without per-space role must get 404 on private space git history");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "system admin without per-space role must get 404 on private space git history"
+    );
 }
 
 // ── Tests: GET /trash ────────────────────────────────────────────────────────
@@ -1728,7 +2063,10 @@ async fn trash_author_user_gets_403() {
         create_test_user(&state.pool, "trash-author1", sakka_db::users::Role::User).await;
 
     let app = router(state);
-    let resp = app.oneshot(get_request("/trash", Some(&token))).await.unwrap();
+    let resp = app
+        .oneshot(get_request("/trash", Some(&token)))
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
 }
 
@@ -1742,7 +2080,10 @@ async fn trash_admin_sees_all_spaces() {
         create_test_user(&state.pool, "trash-admin1", sakka_db::users::Role::Admin).await;
 
     let app = router(state);
-    let resp = app.oneshot(get_request("/trash", Some(&admin_token))).await.unwrap();
+    let resp = app
+        .oneshot(get_request("/trash", Some(&admin_token)))
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let v: serde_json::Value = serde_json::from_slice(&body).expect("trash must return JSON");
@@ -1784,9 +2125,9 @@ async fn write_no_space_role_post_create_denied() {
     );
 
     // Confirm auto-grant: admin's space-admin row must exist.
-    let perm = sakka_db::permissions::get(
-        &state.pool, admin_id, "write-test-space-01",
-    ).await.unwrap();
+    let perm = sakka_db::permissions::get(&state.pool, admin_id, "write-test-space-01")
+        .await
+        .unwrap();
     assert!(
         perm.is_some(),
         "creator must have an auto-granted space-admin row after space creation"
@@ -1799,8 +2140,12 @@ async fn write_no_space_role_post_create_denied() {
 
     // Ensure the content directory exists so the handler doesn't fail on fs.
     std::fs::create_dir_all(
-        tmp.path().join("content").join("write-test-space-01").join("general"),
-    ).unwrap();
+        tmp.path()
+            .join("content")
+            .join("write-test-space-01")
+            .join("general"),
+    )
+    .unwrap();
 
     let post_resp = router(state)
         .oneshot(post_request(
@@ -1846,13 +2191,18 @@ async fn write_space_creator_can_write() {
     assert_eq!(create_resp.status(), StatusCode::OK);
 
     // The creator must now have a space-admin row.
-    let perm = sakka_db::permissions::get(
-        &state.pool, admin_id, "write-creator-space",
-    ).await.unwrap();
-    assert!(perm.is_some(), "creator must have auto-granted space-admin row");
+    let perm = sakka_db::permissions::get(&state.pool, admin_id, "write-creator-space")
+        .await
+        .unwrap();
+    assert!(
+        perm.is_some(),
+        "creator must have auto-granted space-admin row"
+    );
 
     // Verify the admin can use require_space_write (indirectly via DB helper).
-    let all_perms = sakka_db::permissions::list_for_user(&state.pool, admin_id).await.unwrap();
+    let all_perms = sakka_db::permissions::list_for_user(&state.pool, admin_id)
+        .await
+        .unwrap();
     assert!(
         sakka_db::permissions::can_write_to_space("admin", &all_perms, "write-creator-space"),
         "creator with space-admin per-space role must pass can_write_to_space"
@@ -1884,12 +2234,14 @@ async fn permissions_me_no_role_public_space_can_read_not_write() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "pub-perm1", "public").await;
-    let (_, token) =
-        create_test_user(&state.pool, "perm-user1", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "perm-user1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/pub-perm1/permissions/me", Some(&token)))
+        .oneshot(get_request(
+            "/spaces/pub-perm1/permissions/me",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -1897,8 +2249,16 @@ async fn permissions_me_no_role_public_space_can_read_not_write() {
     let body = body_bytes(resp).await;
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert!(v["role"].is_null(), "no role row → role must be null");
-    assert_eq!(v["can_read"], serde_json::json!(true), "public space must be readable");
-    assert_eq!(v["can_write"], serde_json::json!(false), "no role → cannot write");
+    assert_eq!(
+        v["can_read"],
+        serde_json::json!(true),
+        "public space must be readable"
+    );
+    assert_eq!(
+        v["can_write"],
+        serde_json::json!(false),
+        "no role → cannot write"
+    );
     assert_eq!(v["space_visibility"], serde_json::json!("public"));
 }
 
@@ -1916,7 +2276,10 @@ async fn permissions_me_reader_role_private_space() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-perm1/permissions/me", Some(&token)))
+        .oneshot(get_request(
+            "/spaces/priv-perm1/permissions/me",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -1941,7 +2304,10 @@ async fn permissions_me_author_role_can_write() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/pub-perm2/permissions/me", Some(&token)))
+        .oneshot(get_request(
+            "/spaces/pub-perm2/permissions/me",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -1965,7 +2331,10 @@ async fn permissions_me_no_role_private_space_gets_404() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-perm2/permissions/me", Some(&token)))
+        .oneshot(get_request(
+            "/spaces/priv-perm2/permissions/me",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -1990,7 +2359,10 @@ async fn permissions_me_system_admin_no_role_private_gets_404() {
 
     let app = router(state);
     let resp = app
-        .oneshot(get_request("/spaces/priv-perm3/permissions/me", Some(&admin_token)))
+        .oneshot(get_request(
+            "/spaces/priv-perm3/permissions/me",
+            Some(&admin_token),
+        ))
         .await
         .unwrap();
 
@@ -2011,11 +2383,9 @@ async fn permissions_me_system_admin_no_role_private_gets_404() {
 async fn permissions_space_admin_manages_own_space_via_http() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (sa_id, sa_token) =
-        create_test_user(&state.pool, "sa", sakka_db::users::Role::User).await;
+    let (sa_id, sa_token) = create_test_user(&state.pool, "sa", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, sa_id, "team", "space-admin").await;
-    let (target_id, _) =
-        create_test_user(&state.pool, "target", sakka_db::users::Role::User).await;
+    let (target_id, _) = create_test_user(&state.pool, "target", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -2039,8 +2409,7 @@ async fn permissions_space_admin_manages_own_space_via_http() {
 async fn permissions_non_space_admin_blocked_via_http() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (uid, token) =
-        create_test_user(&state.pool, "nobody", sakka_db::users::Role::User).await;
+    let (uid, token) = create_test_user(&state.pool, "nobody", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "team2", "author").await; // author, not space-admin
     let (target_id, _) =
         create_test_user(&state.pool, "target2", sakka_db::users::Role::User).await;
@@ -2063,11 +2432,9 @@ async fn permissions_non_space_admin_blocked_via_http() {
 async fn space_members_writer_lists_co_members_anon_401() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (wid, wtoken) =
-        create_test_user(&state.pool, "writer", sakka_db::users::Role::User).await;
+    let (wid, wtoken) = create_test_user(&state.pool, "writer", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, wid, "team3", "author").await;
-    let (oid, _) =
-        create_test_user(&state.pool, "other", sakka_db::users::Role::User).await;
+    let (oid, _) = create_test_user(&state.pool, "other", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, oid, "team3", "reader").await;
 
     let resp = router(state.clone())
@@ -2084,10 +2451,15 @@ async fn space_members_writer_lists_co_members_anon_401() {
     let body = body_bytes(resp).await;
     let members: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let names: Vec<&str> = members
-        .as_array().unwrap().iter()
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|m| m["username"].as_str())
         .collect();
-    assert!(names.contains(&"other"), "writer sees co-member; got {names:?}");
+    assert!(
+        names.contains(&"other"),
+        "writer sees co-member; got {names:?}"
+    );
     assert!(!names.contains(&"writer"), "excludes self; got {names:?}");
 }
 
@@ -2102,8 +2474,7 @@ async fn admin_git_remotes_route_is_wired_and_admin_gated() {
     let state = make_state(tmp.path()).await;
     let (_aid, atoken) =
         create_test_user(&state.pool, "gradmin", sakka_db::users::Role::Admin).await;
-    let (_uid, utoken) =
-        create_test_user(&state.pool, "gruser", sakka_db::users::Role::User).await;
+    let (_uid, utoken) = create_test_user(&state.pool, "gruser", sakka_db::users::Role::User).await;
 
     let resp = router(state.clone())
         .oneshot(get_request("/admin/git-remotes", None))
@@ -2121,10 +2492,17 @@ async fn admin_git_remotes_route_is_wired_and_admin_gated() {
         .oneshot(get_request("/admin/git-remotes", Some(&atoken)))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "admin → 200 (route must be wired)");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "admin → 200 (route must be wired)"
+    );
     let body = body_bytes(resp).await;
     let remotes: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(remotes.as_array().unwrap().is_empty(), "no remotes configured yet");
+    assert!(
+        remotes.as_array().unwrap().is_empty(),
+        "no remotes configured yet"
+    );
 }
 
 // ── Tests: GET /spaces/{space}/media (readable-scoped media listing) ──────────
@@ -2148,17 +2526,20 @@ async fn seed_media(pool: &sakka_db::Pool, space: &str, name: &str, is_private: 
     } else {
         format!("{space}/{name}")
     };
-    sakka_db::media::upsert(pool, &sakka_db::media::MediaRow {
-        filename,
-        content_type: "image/png".into(),
-        size:         123,
-        sha256:       "deadbeef".into(),
-        uploaded_at:  1000,
-        uploaded_by:  None,
-        backend:      "local".into(),
-        is_private,
-        probe_json:   None,
-    })
+    sakka_db::media::upsert(
+        pool,
+        &sakka_db::media::MediaRow {
+            filename,
+            content_type: "image/png".into(),
+            size: 123,
+            sha256: "deadbeef".into(),
+            uploaded_at: 1000,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private,
+            probe_json: None,
+        },
+    )
     .await
     .expect("seed_media upsert");
 }
@@ -2172,19 +2553,18 @@ async fn space_media_reader_sees_own_space_not_others() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
-    seed_space(&state.pool, &state.project_dir, "beta",  "public").await;
+    seed_space(&state.pool, &state.project_dir, "beta", "public").await;
 
     // alpha's files (one public, one private — the private one must stay hidden
     // from a role-less caller) plus a beta file that must NOT surface, and an
     // unscoped root file.
-    seed_media(&state.pool, "alpha", "cover.png",  false).await;
+    seed_media(&state.pool, "alpha", "cover.png", false).await;
     seed_media(&state.pool, "alpha", "secret.png", true).await;
-    seed_media(&state.pool, "beta",  "other.png",  false).await;
-    seed_media(&state.pool, "",      "global.png", false).await;
+    seed_media(&state.pool, "beta", "other.png", false).await;
+    seed_media(&state.pool, "", "global.png", false).await;
 
     // A plain authenticated user with no per-space role still reads a PUBLIC space.
-    let (_uid, token) =
-        create_test_user(&state.pool, "viewer", sakka_db::users::Role::User).await;
+    let (_uid, token) = create_test_user(&state.pool, "viewer", sakka_db::users::Role::User).await;
 
     let resp = router(state)
         .oneshot(get_request("/spaces/alpha/media", Some(&token)))
@@ -2195,25 +2575,45 @@ async fn space_media_reader_sees_own_space_not_others() {
     let body = body_bytes(resp).await;
     let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let names: Vec<&str> = entries
-        .as_array().unwrap().iter()
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|e| e["filename"].as_str())
         .collect();
 
-    assert!(names.contains(&"alpha/cover.png"),  "own-space file must list; got {names:?}");
-    assert!(!names.contains(&"alpha/secret.png"),
-        "private row must be hidden from a caller below write role; got {names:?}");
-    assert!(!names.contains(&"beta/other.png"),  "must NOT leak sibling space's file; got {names:?}");
-    assert!(!names.contains(&"global.png"),       "unscoped root file is not space-scoped; got {names:?}");
+    assert!(
+        names.contains(&"alpha/cover.png"),
+        "own-space file must list; got {names:?}"
+    );
+    assert!(
+        !names.contains(&"alpha/secret.png"),
+        "private row must be hidden from a caller below write role; got {names:?}"
+    );
+    assert!(
+        !names.contains(&"beta/other.png"),
+        "must NOT leak sibling space's file; got {names:?}"
+    );
+    assert!(
+        !names.contains(&"global.png"),
+        "unscoped root file is not space-scoped; got {names:?}"
+    );
 
     // Confirm the slim response shape the contributor endpoint promises:
     // filename/url/size/content_type/is_private and nothing else (no uploader).
-    let cover = entries.as_array().unwrap().iter()
-        .find(|e| e["filename"] == "alpha/cover.png").unwrap();
+    let cover = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["filename"] == "alpha/cover.png")
+        .unwrap();
     let obj = cover.as_object().unwrap();
     let mut keys: Vec<&str> = obj.keys().map(|k| k.as_str()).collect();
     keys.sort();
-    assert_eq!(keys, ["content_type", "filename", "is_private", "size", "url"],
-        "SpaceMediaEntry must expose exactly these fields (no uploader leak)");
+    assert_eq!(
+        keys,
+        ["content_type", "filename", "is_private", "size", "url"],
+        "SpaceMediaEntry must expose exactly these fields (no uploader leak)"
+    );
     assert_eq!(cover["url"], "/media/alpha/cover.png");
 }
 
@@ -2228,7 +2628,7 @@ async fn space_media_public_space_private_row_hidden_from_non_writer() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
-    seed_media(&state.pool, "alpha", "cover.png",  false).await;
+    seed_media(&state.pool, "alpha", "cover.png", false).await;
     seed_media(&state.pool, "alpha", "secret.png", true).await;
 
     // Plain authenticated user, no per-space role anywhere.
@@ -2239,20 +2639,29 @@ async fn space_media_public_space_private_row_hidden_from_non_writer() {
         .oneshot(get_request("/spaces/alpha/media", Some(&token)))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK,
-        "a public space still lists (200) for any authenticated caller");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "a public space still lists (200) for any authenticated caller"
+    );
 
     let body = body_bytes(resp).await;
     let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let names: Vec<&str> = entries
-        .as_array().unwrap().iter()
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|e| e["filename"].as_str())
         .collect();
 
-    assert!(names.contains(&"alpha/cover.png"),
-        "public row must still list; got {names:?}");
-    assert!(!names.contains(&"alpha/secret.png"),
-        "private row must be ABSENT for a caller with no role; got {names:?}");
+    assert!(
+        names.contains(&"alpha/cover.png"),
+        "public row must still list; got {names:?}"
+    );
+    assert!(
+        !names.contains(&"alpha/secret.png"),
+        "private row must be ABSENT for a caller with no role; got {names:?}"
+    );
 }
 
 /// The flip side of the leak fix: a write-role member (author) of the same
@@ -2263,7 +2672,7 @@ async fn space_media_public_space_private_row_visible_to_writer() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
-    seed_media(&state.pool, "alpha", "cover.png",  false).await;
+    seed_media(&state.pool, "alpha", "cover.png", false).await;
     seed_media(&state.pool, "alpha", "secret.png", true).await;
 
     let (uid, token) =
@@ -2279,12 +2688,16 @@ async fn space_media_public_space_private_row_visible_to_writer() {
     let body = body_bytes(resp).await;
     let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let names: Vec<&str> = entries
-        .as_array().unwrap().iter()
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|e| e["filename"].as_str())
         .collect();
 
-    assert!(names.contains(&"alpha/cover.png") && names.contains(&"alpha/secret.png"),
-        "write-role member sees public AND private rows; got {names:?}");
+    assert!(
+        names.contains(&"alpha/cover.png") && names.contains(&"alpha/secret.png"),
+        "write-role member sees public AND private rows; got {names:?}"
+    );
 }
 
 /// A non-member of a PRIVATE space gets 404 (not 403, not an empty 200) — the
@@ -2303,8 +2716,11 @@ async fn space_media_private_non_member_gets_404() {
         .oneshot(get_request("/spaces/vault/media", Some(&token)))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "non-member of a private space must get 404, not 403 or empty 200");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "non-member of a private space must get 404, not 403 or empty 200"
+    );
 }
 
 /// A member (reader role) of a PRIVATE space DOES get its media.
@@ -2315,8 +2731,7 @@ async fn space_media_private_member_sees_media() {
     seed_space(&state.pool, &state.project_dir, "vault", "private").await;
     seed_media(&state.pool, "vault", "ledger.png", true).await;
 
-    let (mid, token) =
-        create_test_user(&state.pool, "member", sakka_db::users::Role::User).await;
+    let (mid, token) = create_test_user(&state.pool, "member", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, mid, "vault", "reader").await;
 
     let resp = router(state)
@@ -2328,11 +2743,15 @@ async fn space_media_private_member_sees_media() {
     let body = body_bytes(resp).await;
     let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let names: Vec<&str> = entries
-        .as_array().unwrap().iter()
+        .as_array()
+        .unwrap()
+        .iter()
         .filter_map(|e| e["filename"].as_str())
         .collect();
-    assert!(names.contains(&"vault/ledger.png"),
-        "private-space member must see the space's media; got {names:?}");
+    assert!(
+        names.contains(&"vault/ledger.png"),
+        "private-space member must see the space's media; got {names:?}"
+    );
 }
 
 /// Anonymous caller → 401 (route is on the protected sub-router; the auth
@@ -2455,8 +2874,7 @@ async fn space_invitations_create_space_admin_reaches_handler() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
 
-    let (uid, token) =
-        create_test_user(&state.pool, "sa-inv", sakka_db::users::Role::User).await;
+    let (uid, token) = create_test_user(&state.pool, "sa-inv", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "myinvspace", "space-admin").await;
 
     let resp = router(state)
@@ -2538,10 +2956,15 @@ async fn get_card_returns_spec_and_css() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::OK, "get_card must return 200 for a known card style");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "get_card must return 200 for a known card style"
+    );
 
     let body = body_bytes(resp).await;
-    let parsed: serde_json::Value = serde_json::from_slice(&body).expect("response must be valid JSON");
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&body).expect("response must be valid JSON");
 
     assert_eq!(
         parsed["spec"]["style"].as_str(),
@@ -2565,8 +2988,7 @@ async fn get_card_unknown_key_gets_404() {
     // Theme dir with no cards in its manifest.
     let theme_dir = tmp.path().join("themes").join("empty-theme");
     std::fs::create_dir_all(&theme_dir).expect("create theme dir");
-    std::fs::write(theme_dir.join("theme.toml"), "name = \"Empty\"\n")
-        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Empty\"\n").expect("write theme.toml");
 
     let state = make_state(tmp.path()).await;
     let app = router(state);
@@ -2638,7 +3060,8 @@ async fn put_card_upserts_structure_and_css() {
     );
 
     // Verify the CSS landed in style.css via the CSS reader.
-    let css = sakka_content::render::pages::read_card_css(&themes_dir, "writable-theme", "mychapter");
+    let css =
+        sakka_content::render::pages::read_card_css(&themes_dir, "writable-theme", "mychapter");
     assert!(
         css.contains("color: red"),
         "read_card_css must contain 'color: red' after PUT; got {css:?}"
@@ -2655,8 +3078,7 @@ async fn put_card_rejects_unknown_source() {
     std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
     std::fs::write(theme_dir.join("theme.toml"), "name = \"Writable2\"\n")
         .expect("write theme.toml");
-    std::fs::write(theme_dir.join("static").join("style.css"), "")
-        .expect("write style.css");
+    std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
     let (_, token) =
@@ -2698,8 +3120,7 @@ async fn put_card_rejects_marker_in_css() {
     std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
     std::fs::write(theme_dir.join("theme.toml"), "name = \"Writable3\"\n")
         .expect("write theme.toml");
-    std::fs::write(theme_dir.join("static").join("style.css"), "")
-        .expect("write style.css");
+    std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
     let (_, token) =
@@ -2740,8 +3161,7 @@ async fn delete_card_removes_both_blocks() {
 
     let theme_dir = tmp.path().join("themes").join("del-theme");
     std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
-    std::fs::write(theme_dir.join("theme.toml"), "name = \"Del\"\n")
-        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Del\"\n").expect("write theme.toml");
     std::fs::write(theme_dir.join("static").join("style.css"), "/* base */\n")
         .expect("write style.css");
 
@@ -2775,10 +3195,7 @@ async fn delete_card_removes_both_blocks() {
         .header("content-type", "application/json")
         .body(Body::from("{}"))
         .unwrap();
-    let del_resp = router(state.clone())
-        .oneshot(del_req)
-        .await
-        .unwrap();
+    let del_resp = router(state.clone()).oneshot(del_req).await.unwrap();
     assert_eq!(
         del_resp.status(),
         StatusCode::OK,
@@ -2808,8 +3225,7 @@ async fn space_invitations_list_space_admin_gets_200() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
 
-    let (uid, token) =
-        create_test_user(&state.pool, "sa-list", sakka_db::users::Role::User).await;
+    let (uid, token) = create_test_user(&state.pool, "sa-list", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "listspace", "space-admin").await;
 
     let resp = router(state)
@@ -2844,8 +3260,12 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-card-preview", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-card-preview",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     let app = router(state);
 
     let distinctive = ".space-card--wip{outline:7px dashed #ff00aa}";
@@ -2870,7 +3290,11 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::OK, "admin card-preview must return 200");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "admin card-preview must return 200"
+    );
 
     // Restrictive CSP keeps the iframe inert (no scripts).
     let csp = resp
@@ -2879,13 +3303,21 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    assert!(csp.contains("default-src 'none'"), "card-preview must set a restrictive CSP; got {csp:?}");
-    assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "no script allowance in the preview CSP");
+    assert!(
+        csp.contains("default-src 'none'"),
+        "card-preview must set a restrictive CSP; got {csp:?}"
+    );
+    assert!(
+        !csp.contains("script-src 'self' 'unsafe-inline'"),
+        "no script allowance in the preview CSP"
+    );
 
     // The ad-hoc preview reflects UNSAVED editor state — it must never carry the
     // catalog tiles' Cache-Control, or a stale render could mask live edits.
     assert!(
-        resp.headers().get(axum::http::header::CACHE_CONTROL).is_none(),
+        resp.headers()
+            .get(axum::http::header::CACHE_CONTROL)
+            .is_none(),
         "ad-hoc card-preview must not be cacheable"
     );
 
@@ -2899,7 +3331,10 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
         html.contains(distinctive),
         "preview must inline the supplied in-progress CSS"
     );
-    assert!(html.contains("Sample Space"), "preview renders the sample card content");
+    assert!(
+        html.contains("Sample Space"),
+        "preview renders the sample card content"
+    );
 }
 
 /// A viewer (non-admin) POST to card-preview must be denied (non-2xx). The editor
@@ -2910,8 +3345,12 @@ async fn card_preview_viewer_denied() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "viewer-card-preview", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "viewer-card-preview",
+        sakka_db::users::Role::User,
+    )
+    .await;
     let app = router(state);
 
     let body = serde_json::json!({
@@ -2950,8 +3389,12 @@ async fn catalog_preview_tiles_are_browser_cacheable() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-tile-cache", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-tile-cache",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let tiles = [
         "/themes/vanilla-base/card-styles/dominant/preview",
@@ -3028,10 +3471,15 @@ async fn get_section_returns_spec_and_css() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::OK, "get_section must return 200 for a known section style");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "get_section must return 200 for a known section style"
+    );
 
     let body = body_bytes(resp).await;
-    let parsed: serde_json::Value = serde_json::from_slice(&body).expect("response must be valid JSON");
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&body).expect("response must be valid JSON");
 
     assert_eq!(
         parsed["spec"]["style"].as_str(),
@@ -3061,7 +3509,10 @@ async fn get_section_unknown_key_gets_404() {
     let app = router(state);
 
     let resp = app
-        .oneshot(get_request("/themes/empty-section-theme/sections/nonexistent", None))
+        .oneshot(get_request(
+            "/themes/empty-section-theme/sections/nonexistent",
+            None,
+        ))
         .await
         .unwrap();
 
@@ -3087,8 +3538,12 @@ async fn put_section_upserts_structure_and_css() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-section", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-put-section",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     let app = router(state.clone());
 
     let body = serde_json::json!({
@@ -3120,14 +3575,19 @@ async fn put_section_upserts_structure_and_css() {
 
     // Verify the spec landed in theme.toml via the catalog reader.
     let themes_dir = state.project_dir.join("themes");
-    let styles = sakka_content::render::pages::theme_section_styles(&themes_dir, "writable-section-theme");
+    let styles =
+        sakka_content::render::pages::theme_section_styles(&themes_dir, "writable-section-theme");
     assert!(
         styles.iter().any(|k| k == "myeditorial"),
         "theme_section_styles must list 'myeditorial' after PUT; got {styles:?}"
     );
 
     // Verify the CSS landed in style.css via the CSS reader.
-    let css = sakka_content::render::pages::read_section_css(&themes_dir, "writable-section-theme", "myeditorial");
+    let css = sakka_content::render::pages::read_section_css(
+        &themes_dir,
+        "writable-section-theme",
+        "myeditorial",
+    );
     assert!(
         css.contains("color: blue"),
         "read_section_css must contain 'color: blue' after PUT; got {css:?}"
@@ -3142,14 +3602,20 @@ async fn put_section_rejects_unknown_post_source() {
 
     let theme_dir = tmp.path().join("themes").join("writable-section-theme2");
     std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
-    std::fs::write(theme_dir.join("theme.toml"), "name = \"WritableSection2\"\n")
-        .expect("write theme.toml");
-    std::fs::write(theme_dir.join("static").join("style.css"), "")
-        .expect("write style.css");
+    std::fs::write(
+        theme_dir.join("theme.toml"),
+        "name = \"WritableSection2\"\n",
+    )
+    .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-section2", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-put-section2",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let body = serde_json::json!({
         "spec": {
@@ -3185,14 +3651,20 @@ async fn put_section_rejects_marker_in_css() {
 
     let theme_dir = tmp.path().join("themes").join("writable-section-theme3");
     std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
-    std::fs::write(theme_dir.join("theme.toml"), "name = \"WritableSection3\"\n")
-        .expect("write theme.toml");
-    std::fs::write(theme_dir.join("static").join("style.css"), "")
-        .expect("write style.css");
+    std::fs::write(
+        theme_dir.join("theme.toml"),
+        "name = \"WritableSection3\"\n",
+    )
+    .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-section3", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-put-section3",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let body = serde_json::json!({
         "spec": {
@@ -3235,8 +3707,12 @@ async fn delete_section_removes_both_blocks() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-del-section", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-del-section",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     // First PUT the section so it exists.
     let put_body = serde_json::json!({
@@ -3264,10 +3740,7 @@ async fn delete_section_removes_both_blocks() {
         .header("content-type", "application/json")
         .body(Body::from("{}"))
         .unwrap();
-    let del_resp = router(state.clone())
-        .oneshot(del_req)
-        .await
-        .unwrap();
+    let del_resp = router(state.clone()).oneshot(del_req).await.unwrap();
     assert_eq!(
         del_resp.status(),
         StatusCode::OK,
@@ -3277,14 +3750,19 @@ async fn delete_section_removes_both_blocks() {
 
     // Verify the spec is gone from the catalog.
     let themes_dir = state.project_dir.join("themes");
-    let styles = sakka_content::render::pages::theme_section_styles(&themes_dir, "del-section-theme");
+    let styles =
+        sakka_content::render::pages::theme_section_styles(&themes_dir, "del-section-theme");
     assert!(
         !styles.iter().any(|k| k == "gone-section"),
         "theme_section_styles must NOT list 'gone-section' after DELETE; got {styles:?}"
     );
 
     // Verify the CSS block is gone.
-    let css = sakka_content::render::pages::read_section_css(&themes_dir, "del-section-theme", "gone-section");
+    let css = sakka_content::render::pages::read_section_css(
+        &themes_dir,
+        "del-section-theme",
+        "gone-section",
+    );
     assert!(
         css.is_empty(),
         "read_section_css for 'gone-section' must be empty after DELETE; got {css:?}"
@@ -3303,8 +3781,12 @@ async fn section_preview_admin_renders_inprogress_spec_and_css() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-section-preview", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-section-preview",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     let app = router(state);
 
     let distinctive = ".section--wip{outline:7px dashed #00aaff}";
@@ -3329,7 +3811,11 @@ async fn section_preview_admin_renders_inprogress_spec_and_css() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::OK, "admin section-preview must return 200");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "admin section-preview must return 200"
+    );
 
     // Restrictive CSP keeps the iframe inert (no scripts).
     let csp = resp
@@ -3353,7 +3839,10 @@ async fn section_preview_admin_renders_inprogress_spec_and_css() {
         html.contains(distinctive),
         "preview must inline the supplied in-progress CSS"
     );
-    assert!(html.contains("Hello World"), "preview renders sample post content");
+    assert!(
+        html.contains("Hello World"),
+        "preview renders sample post content"
+    );
 }
 
 /// A viewer (non-admin) POST to section-preview must be denied (non-2xx).
@@ -3363,8 +3852,12 @@ async fn section_preview_viewer_denied() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "viewer-section-preview", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "viewer-section-preview",
+        sakka_db::users::Role::User,
+    )
+    .await;
     let app = router(state);
 
     let body = serde_json::json!({
@@ -3409,8 +3902,12 @@ async fn get_section_styles_lists_catalog_keys() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-catalog-section", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-catalog-section",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     // Author a style so the catalog has something to list.
     let put_body = serde_json::json!({
@@ -3428,11 +3925,18 @@ async fn get_section_styles_lists_catalog_keys() {
         ))
         .await
         .unwrap();
-    assert_eq!(put_resp.status(), StatusCode::OK, "PUT section must succeed");
+    assert_eq!(
+        put_resp.status(),
+        StatusCode::OK,
+        "PUT section must succeed"
+    );
 
     // The catalog GET is Public — no token — and lists the authored key.
     let resp = router(state)
-        .oneshot(get_request("/themes/catalog-section-theme/section-styles", None))
+        .oneshot(get_request(
+            "/themes/catalog-section-theme/section-styles",
+            None,
+        ))
         .await
         .unwrap();
     assert_eq!(
@@ -3512,8 +4016,12 @@ async fn section_style_preview_tile_renders_with_restrictive_csp() {
 async fn put_section_builtin_theme_is_403() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-section-builtin", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-put-section-builtin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let body = serde_json::json!({
         "spec": { "style": "editorial", "slots": [] },
@@ -3522,7 +4030,10 @@ async fn put_section_builtin_theme_is_403() {
 
     let resp = router(state)
         .oneshot(put_request(
-            &format!("/themes/{}/sections/editorial", sakka_db::theme_assignments::BUILTIN_THEME),
+            &format!(
+                "/themes/{}/sections/editorial",
+                sakka_db::theme_assignments::BUILTIN_THEME
+            ),
             Some(&token),
             body,
         ))
@@ -3567,10 +4078,7 @@ async fn hero_styles_endpoint_is_public_and_lists_builtins() {
     let body: serde_json::Value =
         serde_json::from_slice(&body_bytes(resp).await).expect("json array");
     assert!(
-        body.as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e[0] == "focus"),
+        body.as_array().unwrap().iter().any(|e| e[0] == "focus"),
         "hero-styles must list 'focus'; got {body:?}"
     );
 }
@@ -3599,10 +4107,7 @@ async fn hero_decorators_endpoint_is_public_and_lists_builtins() {
     let body: serde_json::Value =
         serde_json::from_slice(&body_bytes(resp).await).expect("json array");
     assert!(
-        body.as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e[0] == "rune"),
+        body.as_array().unwrap().iter().any(|e| e[0] == "rune"),
         "hero-decorators must list 'rune'; got {body:?}"
     );
 }
@@ -3717,7 +4222,16 @@ async fn update_post_non_owner_non_editor_denied() {
     let (reader_id, reader_token) =
         create_test_user(&state.pool, "po-reader", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "po-up", "reader").await;
-    seed_post(&state.pool, "po-up", "general", "the-post", author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "po-up",
+        "general",
+        "the-post",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let resp = router(state)
         .oneshot(put_request(
@@ -3747,7 +4261,16 @@ async fn delete_post_non_owner_non_editor_denied() {
     let (reader_id, reader_token) =
         create_test_user(&state.pool, "po-del-reader", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "po-del", "reader").await;
-    seed_post(&state.pool, "po-del", "general", "victim", author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "po-del",
+        "general",
+        "victim",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let del_req = axum::http::Request::builder()
         .method("DELETE")
@@ -3777,7 +4300,16 @@ async fn move_post_non_owner_non_editor_denied() {
     let (reader_id, reader_token) =
         create_test_user(&state.pool, "po-mv-reader", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "po-mv", "reader").await;
-    seed_post(&state.pool, "po-mv", "general", "moveable", author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "po-mv",
+        "general",
+        "moveable",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let resp = router(state)
         .oneshot(post_request(
@@ -3905,17 +4437,20 @@ async fn media_delete_non_owner_denied() {
 
     // Seed a media row owned by uploader_id (not in the default backend, so
     // the handler will hit require_owner_or_admin before doing any fs work).
-    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-        filename:     "owned-file.jpg".to_string(),
-        content_type: "image/jpeg".to_string(),
-        size:         100,
-        sha256:       "abc".to_string(),
-        uploaded_at:  1000,
-        uploaded_by:  Some(uploader_id),
-        backend:      "local".to_string(),
-        is_private:   false,
-        probe_json:   None,
-    })
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: "owned-file.jpg".to_string(),
+            content_type: "image/jpeg".to_string(),
+            size: 100,
+            sha256: "abc".to_string(),
+            uploaded_at: 1000,
+            uploaded_by: Some(uploader_id),
+            backend: "local".to_string(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
     .await
     .expect("seed media row");
 
@@ -3964,17 +4499,20 @@ async fn media_visibility_non_owner_denied() {
     let (_, other_token) =
         create_test_user(&state.pool, "vis-other", sakka_db::users::Role::User).await;
 
-    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-        filename:     "vis-file.jpg".to_string(),
-        content_type: "image/jpeg".to_string(),
-        size:         50,
-        sha256:       "def".to_string(),
-        uploaded_at:  2000,
-        uploaded_by:  Some(owner_id),
-        backend:      "local".to_string(),
-        is_private:   false,
-        probe_json:   None,
-    })
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: "vis-file.jpg".to_string(),
+            content_type: "image/jpeg".to_string(),
+            size: 50,
+            sha256: "def".to_string(),
+            uploaded_at: 2000,
+            uploaded_by: Some(owner_id),
+            backend: "local".to_string(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
     .await
     .expect("seed media for visibility test");
 
@@ -4004,8 +4542,7 @@ async fn git_version_no_role_private_space_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-gitv1", "private").await;
-    let (_, token) =
-        create_test_user(&state.pool, "gitv-user1", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "gitv-user1", sakka_db::users::Role::User).await;
 
     let resp = router(state)
         .oneshot(get_request(
@@ -4015,8 +4552,11 @@ async fn git_version_no_role_private_space_gets_404() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "git version on private space must return 404 for user without space role");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "git version on private space must return 404 for user without space role"
+    );
 }
 
 /// System admin with NO per-space role on a private space → 404 on git version.
@@ -4037,8 +4577,11 @@ async fn git_version_system_admin_no_space_role_gets_404() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "system admin without per-space role must get 404 on private space git version");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "system admin without per-space role must get 404 on private space git version"
+    );
 }
 
 /// Authenticated user with NO per-space role on a private space → 404 on git diff.
@@ -4049,8 +4592,7 @@ async fn git_diff_no_role_private_space_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-gitd1", "private").await;
-    let (_, token) =
-        create_test_user(&state.pool, "gitd-user1", sakka_db::users::Role::User).await;
+    let (_, token) = create_test_user(&state.pool, "gitd-user1", sakka_db::users::Role::User).await;
 
     let resp = router(state)
         .oneshot(get_request(
@@ -4060,8 +4602,11 @@ async fn git_diff_no_role_private_space_gets_404() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "git diff on private space must return 404 for user without space role");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "git diff on private space must return 404 for user without space role"
+    );
 }
 
 // ── Tests: POST /git/restore (owner-or-admin + space-write) ──────────────────
@@ -4080,8 +4625,16 @@ async fn git_restore_no_space_role_denied() {
         create_test_user(&state.pool, "restore-outsider", sakka_db::users::Role::User).await;
     // outsider has no space role at all
 
-    seed_post(&state.pool, "restore-space", "general", "target-post",
-        author_id, false, "public").await;
+    seed_post(
+        &state.pool,
+        "restore-space",
+        "general",
+        "target-post",
+        author_id,
+        false,
+        "public",
+    )
+    .await;
 
     let resp = router(state)
         .oneshot(post_request(
@@ -4143,7 +4696,16 @@ async fn remove_share_non_author_gets_404() {
     grant_space_role(&state.pool, author_id, "rs-space", "author").await;
     let (_, non_author_token) =
         create_test_user(&state.pool, "rs-nonauthor", sakka_db::users::Role::User).await;
-    seed_post(&state.pool, "rs-space", "general", "my-draft", author_id, true, "private").await;
+    seed_post(
+        &state.pool,
+        "rs-space",
+        "general",
+        "my-draft",
+        author_id,
+        true,
+        "private",
+    )
+    .await;
 
     let req = axum::http::Request::builder()
         .method("DELETE")
@@ -4154,8 +4716,11 @@ async fn remove_share_non_author_gets_404() {
         .unwrap();
     let resp = router(state).oneshot(req).await.unwrap();
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
-        "non-author must get 404 when trying to remove a share (no existence leak)");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "non-author must get 404 when trying to remove a share (no existence leak)"
+    );
 }
 
 // ── Tests: GET /media private-file filter (route-level behavioral witness) ──────
@@ -4179,9 +4744,9 @@ async fn remove_share_non_author_gets_404() {
 /// with `is_private` set, so both halves of the `list` pipeline (filesystem +
 /// DB) observe the entry. Mirrors the helper of the same name in media::tests.
 async fn seed_media_file(
-    state:      &crate::serve::AppState,
-    filename:   &str,
-    bytes:      &[u8],
+    state: &crate::serve::AppState,
+    filename: &str,
+    bytes: &[u8],
     is_private: bool,
     uploaded_by: Option<i64>,
 ) {
@@ -4196,22 +4761,27 @@ async fn seed_media_file(
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect::<String>();
-    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-        filename:     filename.to_string(),
-        content_type: "image/png".into(),
-        size:         bytes.len() as i64,
-        sha256:       sha,
-        uploaded_at:  1_700_000_000,
-        uploaded_by,
-        backend:      "local".into(),
-        is_private,
-        probe_json:   None,
-    })
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: filename.to_string(),
+            content_type: "image/png".into(),
+            size: bytes.len() as i64,
+            sha256: sha,
+            uploaded_at: 1_700_000_000,
+            uploaded_by,
+            backend: "local".into(),
+            is_private,
+            probe_json: None,
+        },
+    )
     .await
     .unwrap();
     // Persist the flag — upsert preserves it on conflict, but this call is the
     // authoritative write for `is_private` on first insert.
-    sakka_db::media::set_visibility(&state.pool, filename, is_private).await.unwrap();
+    sakka_db::media::set_visibility(&state.pool, filename, is_private)
+        .await
+        .unwrap();
 }
 
 /// GET /media: a non-member of a private space sees 200 but the private space's
@@ -4235,7 +4805,14 @@ async fn media_list_non_member_omits_private_space_files() {
     // Seed a public file (should appear for everyone) and a private-space file
     // (should be filtered out for non-members).
     seed_media_file(&state, "public-logo.png", b"pub", false, Some(owner_id)).await;
-    seed_media_file(&state, "ml-private/secret.png", b"sec", true, Some(owner_id)).await;
+    seed_media_file(
+        &state,
+        "ml-private/secret.png",
+        b"sec",
+        true,
+        Some(owner_id),
+    )
+    .await;
 
     // Non-member: authenticated but holds NO role on ml-private.
     let (_, visitor_token) =
@@ -4246,8 +4823,11 @@ async fn media_list_non_member_omits_private_space_files() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::OK,
-        "GET /media must return 200 for authenticated non-member (filter, not denial)");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "GET /media must return 200 for authenticated non-member (filter, not denial)"
+    );
 
     let body = body_bytes(resp).await;
     let entries: serde_json::Value =
@@ -4310,19 +4890,21 @@ async fn lsp_ticket_no_write_role_gets_403() {
 mod enforce_policy_tests {
     use super::*;
     use axum::{
+        Router,
         http::StatusCode,
         middleware,
         routing::{get, patch, post},
-        Router,
     };
-    use tower::ServiceExt;
     use tempfile::TempDir;
+    use tower::ServiceExt;
 
     /// Build a small test app with dummy 200 handlers mounted at REAL policied
     /// paths, protected by enforce_policy + auth_middleware, nested under /api
     /// like prod.
     async fn enforce_app(state: ApiState) -> Router {
-        async fn ok() -> StatusCode { StatusCode::OK }
+        async fn ok() -> StatusCode {
+            StatusCode::OK
+        }
 
         let inner = Router::new()
             // Admin-level: POST /home-sections/preview
@@ -4337,8 +4919,14 @@ mod enforce_policy_tests {
             .route("/spaces/{space}/categories", post(ok))
             // SpaceRead-level: GET /spaces/{space}/posts/light
             .route("/spaces/{space}/posts/light", get(ok))
-            .layer(middleware::from_fn_with_state(state.clone(), enforce_policy))
-            .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                enforce_policy,
+            ))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth_middleware,
+            ));
 
         Router::new().nest("/api", inner)
     }
@@ -4347,17 +4935,19 @@ mod enforce_policy_tests {
     async fn non_admin_on_admin_route_gets_403() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let (_, token) = create_test_user(
-            &state.pool, "user_nonadmin", sakka_db::users::Role::User,
-        ).await;
+        let (_, token) =
+            create_test_user(&state.pool, "user_nonadmin", sakka_db::users::Role::User).await;
         let app = enforce_app(state).await;
 
         let req = post_request(
-            "/api/home-sections/preview", Some(&token), serde_json::json!({}),
+            "/api/home-sections/preview",
+            Some(&token),
+            serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "non-admin must be denied Admin route",
         );
     }
@@ -4366,17 +4956,19 @@ mod enforce_policy_tests {
     async fn admin_on_admin_route_gets_200() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let (_, token) = create_test_user(
-            &state.pool, "admin_enforce", sakka_db::users::Role::Admin,
-        ).await;
+        let (_, token) =
+            create_test_user(&state.pool, "admin_enforce", sakka_db::users::Role::Admin).await;
         let app = enforce_app(state).await;
 
         let req = post_request(
-            "/api/home-sections/preview", Some(&token), serde_json::json!({}),
+            "/api/home-sections/preview",
+            Some(&token),
+            serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::OK,
+            resp.status(),
+            StatusCode::OK,
             "admin must pass Admin route to dummy handler",
         );
     }
@@ -4386,17 +4978,19 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "myspace", "public").await;
-        let (_, token) = create_test_user(
-            &state.pool, "outsider_sa", sakka_db::users::Role::User,
-        ).await;
+        let (_, token) =
+            create_test_user(&state.pool, "outsider_sa", sakka_db::users::Role::User).await;
         let app = enforce_app(state).await;
 
         let req = patch_request(
-            "/api/settings/space/myspace", Some(&token), serde_json::json!({}),
+            "/api/settings/space/myspace",
+            Some(&token),
+            serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "non-member must be denied SpaceAdmin route",
         );
     }
@@ -4406,18 +5000,20 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "myspace2", "public").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "spadmin_enforce", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "spadmin_enforce", sakka_db::users::Role::User).await;
         grant_space_role(&state.pool, uid, "myspace2", "space-admin").await;
         let app = enforce_app(state).await;
 
         let req = patch_request(
-            "/api/settings/space/myspace2", Some(&token), serde_json::json!({}),
+            "/api/settings/space/myspace2",
+            Some(&token),
+            serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::OK,
+            resp.status(),
+            StatusCode::OK,
             "space-admin must pass SpaceAdmin route to dummy handler",
         );
     }
@@ -4427,17 +5023,19 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "wspace", "public").await;
-        let (_, token) = create_test_user(
-            &state.pool, "outsider_sw", sakka_db::users::Role::User,
-        ).await;
+        let (_, token) =
+            create_test_user(&state.pool, "outsider_sw", sakka_db::users::Role::User).await;
         let app = enforce_app(state).await;
 
         let req = post_request(
-            "/api/spaces/wspace/categories", Some(&token), serde_json::json!({}),
+            "/api/spaces/wspace/categories",
+            Some(&token),
+            serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "non-member must be denied SpaceWrite route",
         );
     }
@@ -4447,18 +5045,20 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "wspace2", "public").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "author_enforce", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "author_enforce", sakka_db::users::Role::User).await;
         grant_space_role(&state.pool, uid, "wspace2", "author").await;
         let app = enforce_app(state).await;
 
         let req = post_request(
-            "/api/spaces/wspace2/categories", Some(&token), serde_json::json!({}),
+            "/api/spaces/wspace2/categories",
+            Some(&token),
+            serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::OK,
+            resp.status(),
+            StatusCode::OK,
             "space author must pass SpaceWrite route to dummy handler",
         );
     }
@@ -4468,15 +5068,15 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "priv_space", "private").await;
-        let (_, token) = create_test_user(
-            &state.pool, "outsider_sr", sakka_db::users::Role::User,
-        ).await;
+        let (_, token) =
+            create_test_user(&state.pool, "outsider_sr", sakka_db::users::Role::User).await;
         let app = enforce_app(state).await;
 
         let req = get_request("/api/spaces/priv_space/posts/light", Some(&token));
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::NOT_FOUND,
+            resp.status(),
+            StatusCode::NOT_FOUND,
             "non-member on private space must get 404 (disclosure invariant)",
         );
     }
@@ -4486,16 +5086,16 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "priv_space2", "private").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "reader_enforce", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "reader_enforce", sakka_db::users::Role::User).await;
         grant_space_role(&state.pool, uid, "priv_space2", "reader").await;
         let app = enforce_app(state).await;
 
         let req = get_request("/api/spaces/priv_space2/posts/light", Some(&token));
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::OK,
+            resp.status(),
+            StatusCode::OK,
             "space reader on private space must pass SpaceRead route to dummy handler",
         );
     }
@@ -4513,9 +5113,8 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "tech", "public").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "editor_inv", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "editor_inv", sakka_db::users::Role::User).await;
         grant_space_role(&state.pool, uid, "tech", "editor").await;
         let app = enforce_app(state).await;
 
@@ -4526,7 +5125,8 @@ mod enforce_policy_tests {
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "editor (below space-admin) must be denied the invitations create route",
         );
     }
@@ -4538,9 +5138,8 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "tech2", "public").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "editor_mem", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "editor_mem", sakka_db::users::Role::User).await;
         grant_space_role(&state.pool, uid, "tech2", "editor").await;
         // Create the target user so the request is otherwise valid.
         create_test_user(&state.pool, "newbie", sakka_db::users::Role::User).await;
@@ -4553,7 +5152,8 @@ mod enforce_policy_tests {
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "editor (below space-admin) must be denied the members invite route",
         );
     }
@@ -4565,9 +5165,8 @@ mod enforce_policy_tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "myspace2", "public").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "reader_settings", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "reader_settings", sakka_db::users::Role::User).await;
         grant_space_role(&state.pool, uid, "myspace2", "reader").await;
         let app = enforce_app(state).await;
 
@@ -4578,7 +5177,8 @@ mod enforce_policy_tests {
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "reader (below space-admin) must be denied the settings update route",
         );
     }
@@ -4592,9 +5192,8 @@ mod enforce_policy_tests {
         let state = make_state(tmp.path()).await;
         seed_space(&state.pool, tmp.path(), "space-a", "public").await;
         seed_space(&state.pool, tmp.path(), "space-b", "public").await;
-        let (uid, token) = create_test_user(
-            &state.pool, "sa_cross", sakka_db::users::Role::User,
-        ).await;
+        let (uid, token) =
+            create_test_user(&state.pool, "sa_cross", sakka_db::users::Role::User).await;
         // Grant space-admin only for space-a.
         grant_space_role(&state.pool, uid, "space-a", "space-admin").await;
         let app = enforce_app(state).await;
@@ -4607,7 +5206,8 @@ mod enforce_policy_tests {
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
-            resp.status(), StatusCode::FORBIDDEN,
+            resp.status(),
+            StatusCode::FORBIDDEN,
             "space-admin of space-a must not be able to modify space-b settings",
         );
     }
@@ -4654,7 +5254,8 @@ async fn render_home_endpoint_anonymous_gets_401() {
 async fn render_home_endpoint_non_admin_gets_403() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(&state.pool, "render-nonadmin", sakka_db::users::Role::User).await;
+    let (_, token) =
+        create_test_user(&state.pool, "render-nonadmin", sakka_db::users::Role::User).await;
     let app = router(state);
     let resp = app
         .oneshot(post_request(
@@ -4676,13 +5277,12 @@ async fn render_home_endpoint_admin_returns_token() {
     let tmp = TempDir::new().unwrap();
 
     // Seed the scaffold themes so TemplateEngine::load can find vanilla-base.
-    let scaffold_themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("scaffold/themes");
-    copy_dir_recursive(&scaffold_themes, &tmp.path().join("themes"))
-        .expect("copy scaffold themes");
+    let scaffold_themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scaffold/themes");
+    copy_dir_recursive(&scaffold_themes, &tmp.path().join("themes")).expect("copy scaffold themes");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(&state.pool, "render-admin", sakka_db::users::Role::Admin).await;
+    let (_, token) =
+        create_test_user(&state.pool, "render-admin", sakka_db::users::Role::Admin).await;
     let app = router(state);
 
     let resp = app
@@ -4924,7 +5524,6 @@ async fn locked_space_admin_keeps_space_settings_read_access() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-
 #[tokio::test]
 async fn admin_space_inventory_lists_private_targets_without_granting_member_discovery() {
     let tmp = TempDir::new().unwrap();
@@ -4936,18 +5535,10 @@ async fn admin_space_inventory_lists_private_targets_without_granting_member_dis
     ] {
         seed_space(&state.pool, tmp.path(), slug, visibility).await;
     }
-    let (_, admin_token) = create_test_user(
-        &state.pool,
-        "inventory-admin",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
-    let (_, ordinary_token) = create_test_user(
-        &state.pool,
-        "inventory-user",
-        sakka_db::users::Role::User,
-    )
-    .await;
+    let (_, admin_token) =
+        create_test_user(&state.pool, "inventory-admin", sakka_db::users::Role::Admin).await;
+    let (_, ordinary_token) =
+        create_test_user(&state.pool, "inventory-user", sakka_db::users::Role::User).await;
     let app = router(state);
 
     let admin_response = app
@@ -4995,33 +5586,41 @@ async fn robots_preview_returns_effective_flags_for_default_and_preset_policies(
     let app = router(state.clone());
 
     let cases = [
-        ("standard", serde_json::json!({
-            "seo_index": true, "ai_robots": true, "ai_403": false,
-            "ai_x_robots": true, "honeypot": false, "tarpit": false,
-        })),
-        ("open", serde_json::json!({
-            "seo_index": true, "ai_robots": false, "ai_403": false,
-            "ai_x_robots": false, "honeypot": false, "tarpit": false,
-        })),
-        ("restrictive", serde_json::json!({
-            "seo_index": true, "ai_robots": true, "ai_403": true,
-            "ai_x_robots": true, "honeypot": true, "tarpit": false,
-        })),
-        ("lockdown", serde_json::json!({
-            "seo_index": false, "ai_robots": true, "ai_403": true,
-            "ai_x_robots": true, "honeypot": true, "tarpit": true,
-        })),
+        (
+            "standard",
+            serde_json::json!({
+                "seo_index": true, "ai_robots": true, "ai_403": false,
+                "ai_x_robots": true, "honeypot": false, "tarpit": false,
+            }),
+        ),
+        (
+            "open",
+            serde_json::json!({
+                "seo_index": true, "ai_robots": false, "ai_403": false,
+                "ai_x_robots": false, "honeypot": false, "tarpit": false,
+            }),
+        ),
+        (
+            "restrictive",
+            serde_json::json!({
+                "seo_index": true, "ai_robots": true, "ai_403": true,
+                "ai_x_robots": true, "honeypot": true, "tarpit": false,
+            }),
+        ),
+        (
+            "lockdown",
+            serde_json::json!({
+                "seo_index": false, "ai_robots": true, "ai_403": true,
+                "ai_x_robots": true, "honeypot": true, "tarpit": true,
+            }),
+        ),
     ];
 
     for (policy, expected_flags) in cases {
         if policy != "standard" {
-            sakka_db::settings::set(
-                &state.pool,
-                sakka_db::settings::CRAWLER_POLICY,
-                policy,
-            )
-            .await
-            .unwrap();
+            sakka_db::settings::set(&state.pool, sakka_db::settings::CRAWLER_POLICY, policy)
+                .await
+                .unwrap();
         }
         let response = app
             .clone()
@@ -5032,11 +5631,14 @@ async fn robots_preview_returns_effective_flags_for_default_and_preset_policies(
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let body: serde_json::Value =
-            serde_json::from_slice(&body_bytes(response).await).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body_bytes(response).await).unwrap();
         assert_eq!(body["policy"], policy);
         assert_eq!(body["effective"], expected_flags);
-        assert!(body["robots_txt"].as_str().is_some_and(|text| !text.is_empty()));
+        assert!(
+            body["robots_txt"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
     }
 }
 
@@ -5069,16 +5671,22 @@ async fn robots_preview_custom_policy_returns_saved_flags_and_missing_key_defaul
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let body: serde_json::Value =
-        serde_json::from_slice(&body_bytes(response).await).unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body_bytes(response).await).unwrap();
     assert_eq!(body["policy"], "custom");
-    assert_eq!(body["effective"], serde_json::json!({
-        "seo_index": false,
-        "ai_robots": true,
-        "ai_403": true,
-        "ai_x_robots": true,
-        "honeypot": false,
-        "tarpit": true,
-    }));
-    assert!(body["robots_txt"].as_str().is_some_and(|text| text.contains("Disallow: /")));
+    assert_eq!(
+        body["effective"],
+        serde_json::json!({
+            "seo_index": false,
+            "ai_robots": true,
+            "ai_403": true,
+            "ai_x_robots": true,
+            "honeypot": false,
+            "tarpit": true,
+        })
+    );
+    assert!(
+        body["robots_txt"]
+            .as_str()
+            .is_some_and(|text| text.contains("Disallow: /"))
+    );
 }

@@ -128,14 +128,11 @@ pub fn clear_due_publish_at(project_dir: &Path) -> Option<usize> {
         // Due — clear publish_at and rewrite the file
         fm.publish_at = None;
         if let Ok(content) = fm.serialize_with_body(&body)
-            && std::fs::write(path, content).is_ok() {
-                count += 1;
-            }
+            && std::fs::write(path, content).is_ok()
+        {
+            count += 1;
+        }
     }
 
-    if count > 0 {
-        Some(count)
-    } else {
-        None
-    }
+    if count > 0 { Some(count) } else { None }
 }

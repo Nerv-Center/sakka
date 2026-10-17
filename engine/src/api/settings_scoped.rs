@@ -19,19 +19,19 @@
 //! lenient toward.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
-use super::settings_manifest::{
-    find, validate_patch, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST,
-};
+use super::ApiError;
 use super::access::{can_customize_space, user_space_role};
 use super::auth::AuthUser;
-use super::ApiError;
+use super::settings_manifest::{
+    MANIFEST, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find, validate_patch,
+};
 use crate::serve::AppState;
 
 /// Which settings scope to assemble a response for.
@@ -94,7 +94,10 @@ async fn read_instance(state: &AppState, include_private: bool) -> Result<ScopeS
     let mut values = serde_json::Map::new();
     let mut secrets_set = HashMap::new();
 
-    for def in MANIFEST.iter().filter(|d| d.scope == SettingScope::Instance) {
+    for def in MANIFEST
+        .iter()
+        .filter(|d| d.scope == SettingScope::Instance)
+    {
         if def.has(SettingFlag::Internal) {
             continue;
         }
@@ -118,7 +121,10 @@ async fn read_instance(state: &AppState, include_private: bool) -> Result<ScopeS
         }
     }
 
-    Ok(ScopeSettings { values, secrets_set: Some(secrets_set) })
+    Ok(ScopeSettings {
+        values,
+        secrets_set: Some(secrets_set),
+    })
 }
 
 /// The two `Store::Toml` instance keys, read off `SiteConfig` and reduced to
@@ -154,13 +160,20 @@ async fn read_space(state: &AppState, slug: &str) -> Result<ScopeSettings, ApiEr
 
     let mut values = serde_json::Map::new();
     for def in MANIFEST.iter().filter(|d| d.scope == SettingScope::Space) {
-        let raw = if def.key == "theme" { theme.clone() } else { space_column(def.key, &row) };
+        let raw = if def.key == "theme" {
+            theme.clone()
+        } else {
+            space_column(def.key, &row)
+        };
         if let Some(raw) = raw {
             values.insert(def.key.to_string(), decode(&def.ty, &raw));
         }
     }
 
-    Ok(ScopeSettings { values, secrets_set: None })
+    Ok(ScopeSettings {
+        values,
+        secrets_set: None,
+    })
 }
 
 /// A space row's column value by manifest key, reduced to its canonical
@@ -201,7 +214,10 @@ async fn read_user(state: &AppState, user_id: i64) -> Result<ScopeSettings, ApiE
         }
     }
 
-    Ok(ScopeSettings { values, secrets_set: None })
+    Ok(ScopeSettings {
+        values,
+        secrets_set: None,
+    })
 }
 
 /// Decode a canonical stored string back to its JSON-typed value per `ty` —
@@ -277,21 +293,28 @@ async fn apply_instance(
     // allowed. Ports `settings.rs`'s `update_settings` JS-filtering
     // verbatim, so a patch through the new API produces the exact stored
     // result the legacy handler did.
-    if let Some(entry) = entries.iter_mut().find(|e| e.def.key == "site.custom_snippets") {
-        let raw = entry.value.as_deref()
-            .expect("site.custom_snippets is Instance-scope: validate_patch only emits None for Space");
+    if let Some(entry) = entries
+        .iter_mut()
+        .find(|e| e.def.key == "site.custom_snippets")
+    {
+        let raw = entry.value.as_deref().expect(
+            "site.custom_snippets is Instance-scope: validate_patch only emits None for Space",
+        );
         let parsed: Vec<serde_json::Value> = serde_json::from_str(raw)
             .map_err(|e| ApiError::bad_request(format!("invalid snippets JSON: {e}")))?;
         let config = SiteConfig::load(&state.project_dir)?;
         let filtered: Vec<&serde_json::Value> = if config.security.allow_custom_js {
             parsed.iter().collect()
         } else {
-            parsed.iter().filter(|s| s["type"].as_str() != Some("js")).collect()
+            parsed
+                .iter()
+                .filter(|s| s["type"].as_str() != Some("js"))
+                .collect()
         };
-        entry.value = Some(
-            serde_json::to_string(&filtered)
-                .map_err(|e| ApiError::bad_request(format!("failed to serialize snippets: {e}")))?,
-        );
+        entry.value =
+            Some(serde_json::to_string(&filtered).map_err(|e| {
+                ApiError::bad_request(format!("failed to serialize snippets: {e}"))
+            })?);
     }
 
     let mut restart_keys = Vec::new();
@@ -304,7 +327,9 @@ async fn apply_instance(
         match entry.def.store {
             Store::Kv => kv_entries.push((
                 entry.def.key,
-                entry.value.as_deref()
+                entry
+                    .value
+                    .as_deref()
                     .expect("Instance-scope entries are never None — null-clears is Space-only"),
             )),
             Store::Toml => toml_entries.push(entry),
@@ -321,14 +346,19 @@ async fn apply_instance(
     if !toml_entries.is_empty() {
         let mut config = SiteConfig::load(&state.project_dir)?;
         for entry in &toml_entries {
-            let value = entry.value.as_deref()
+            let value = entry
+                .value
+                .as_deref()
                 .expect("Instance-scope entries are never None — null-clears is Space-only");
             apply_toml_field(entry.def.key, value, &mut config);
         }
         config.save(&state.project_dir)?;
     }
 
-    if entries.iter().any(|e| e.def.key.starts_with("crawler.observation_")) {
+    if entries
+        .iter()
+        .any(|e| e.def.key.starts_with("crawler.observation_"))
+    {
         if let Err(error) = crate::serve::crawler_observer::refresh_config(state).await {
             tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
         }
@@ -343,18 +373,33 @@ async fn apply_instance(
 /// validation contract): the six custom enforcement flags require
 /// `crawler.policy == "custom"`, either set in the same patch or already
 /// stored. Observation settings are independent of the enforcement preset.
-async fn check_crawler_cross_field(state: &AppState, entries: &[ValidatedEntry]) -> Result<(), ApiError> {
-    let has_other_flag = entries.iter()
-        .any(|e| matches!(e.def.key, "crawler.seo_index" | "crawler.ai_robots" | "crawler.ai_403" | "crawler.ai_xrobots" | "crawler.honeypot" | "crawler.tarpit"));
+async fn check_crawler_cross_field(
+    state: &AppState,
+    entries: &[ValidatedEntry],
+) -> Result<(), ApiError> {
+    let has_other_flag = entries.iter().any(|e| {
+        matches!(
+            e.def.key,
+            "crawler.seo_index"
+                | "crawler.ai_robots"
+                | "crawler.ai_403"
+                | "crawler.ai_xrobots"
+                | "crawler.honeypot"
+                | "crawler.tarpit"
+        )
+    });
     if !has_other_flag {
         return Ok(());
     }
-    let patch_sets_custom = entries.iter()
+    let patch_sets_custom = entries
+        .iter()
         .any(|e| e.def.key == "crawler.policy" && e.value.as_deref() == Some("custom"));
     if patch_sets_custom || sakka_db::settings::crawler_policy(&state.pool).await == "custom" {
         return Ok(());
     }
-    Err(ApiError::bad_request("crawler flags require crawler.policy = custom"))
+    Err(ApiError::bad_request(
+        "crawler flags require crawler.policy = custom",
+    ))
 }
 
 /// Apply one `Store::Toml` entry's canonical string onto a loaded
@@ -382,7 +427,14 @@ async fn apply_space(
     slug: &str,
     entries: Vec<ValidatedEntry>,
 ) -> Result<Vec<&'static str>, ApiError> {
-    crate::api::space_portals::check_legacy_write(state,slug,entries.iter().any(|entry|matches!(entry.def.key,"layout"|"sections"))).await?;
+    crate::api::space_portals::check_legacy_write(
+        state,
+        slug,
+        entries
+            .iter()
+            .any(|entry| matches!(entry.def.key, "layout" | "sections")),
+    )
+    .await?;
     let mut row = sakka_db::spaces::get(&state.pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
@@ -398,7 +450,9 @@ async fn apply_space(
                 let scope = format!("space.{slug}");
                 match value {
                     Some(v) => sakka_db::theme_assignments::set(&state.pool, &scope, v).await?,
-                    None => { sakka_db::theme_assignments::delete(&state.pool, &scope).await?; }
+                    None => {
+                        sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
+                    }
                 }
             }
             // `name`/`visibility` are non-`Option` `String` columns (`NOT
@@ -409,26 +463,35 @@ async fn apply_space(
             // suspenders), not the primary gate: it only fires if a `None`
             // ever reaches `apply_space` by some path other than
             // `validate_patch`.
-            "name" => row.name = value.clone()
-                .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?,
-            "visibility" => row.visibility = value.clone()
-                .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?,
+            "name" => {
+                row.name = value
+                    .clone()
+                    .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?
+            }
+            "visibility" => {
+                row.visibility = value
+                    .clone()
+                    .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?
+            }
             "description" => row.description = value.clone(),
             "default_visibility" => row.default_visibility = value.clone(),
             "default_license" => row.default_license = value.clone(),
             "layout" => row.layout = value.clone(),
             "sections" => row.sections_json = value.clone(),
             "cover" => row.cover = value.clone(),
-            "cover_remix_id" => row.cover_remix_id = match value {
-                Some(v) => {
-                    let rid = v.parse::<i64>()
-                        .map_err(|_| ApiError::bad_request("'cover_remix_id': not a valid integer"))?;
-                    // 0-or-negative = clear, matching the legacy wire contract
-                    // (`spaces.rs`'s `update_settings`: `rid <= 0 => None`).
-                    if rid <= 0 { None } else { Some(rid) }
+            "cover_remix_id" => {
+                row.cover_remix_id = match value {
+                    Some(v) => {
+                        let rid = v.parse::<i64>().map_err(|_| {
+                            ApiError::bad_request("'cover_remix_id': not a valid integer")
+                        })?;
+                        // 0-or-negative = clear, matching the legacy wire contract
+                        // (`spaces.rs`'s `update_settings`: `rid <= 0 => None`).
+                        if rid <= 0 { None } else { Some(rid) }
+                    }
+                    None => None,
                 }
-                None => None,
-            },
+            }
             "cover_video" => row.cover_video = value.clone(),
             "card_label" => row.card_label = value.clone(),
             "accent_color" => row.accent_color = value.clone(),
@@ -613,13 +676,19 @@ pub(crate) async fn rebuild_ip_reputation(state: &AppState) {
     // request landing *during* this loop's own read-build-swap sets it
     // again and buys one more pass instead of being lost.
     while state.rebuild_requested.swap(false, Ordering::AcqRel) {
-        let carried = state.ip_reputation.read().await.as_ref()
+        let carried = state
+            .ip_reputation
+            .read()
+            .await
+            .as_ref()
             .map(|c| c.carry_state())
             .unwrap_or_default();
         match crate::serve::build_ip_reputation_checker_with_carried(&state.pool, carried).await {
             Ok(rebuilt) => *state.ip_reputation.write().await = rebuilt.map(Arc::new),
             Err(e) => {
-                tracing::warn!("IP reputation hot-apply: settings read failed, keeping the current checker: {e}");
+                tracing::warn!(
+                    "IP reputation hot-apply: settings read failed, keeping the current checker: {e}"
+                );
                 // This pass's consumed flag might have covered a DIFFERENT
                 // caller's already-committed write, not just this call's
                 // own — re-assert it before giving up so that write is
@@ -657,10 +726,15 @@ pub async fn patch_instance_settings(
     }
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        None, None, None, None,
-    ).await;
+        None,
+        None,
+        None,
+        None,
+    )
+    .await;
 
     let settings = read_scope(&state, ScopeRef::Instance, true).await?;
     Ok(Json(PatchResponse {
@@ -726,10 +800,15 @@ pub async fn put_instance_secret(
     }
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"), Some(&key), None, None,
-    ).await;
+        Some("setting"),
+        Some(&key),
+        None,
+        None,
+    )
+    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -758,10 +837,15 @@ pub async fn delete_instance_secret(
     }
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"), Some(&key), None, None,
-    ).await;
+        Some("setting"),
+        Some(&key),
+        None,
+        None,
+    )
+    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -773,7 +857,9 @@ pub async fn get_user_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
-    Ok(Json(read_scope(&state, ScopeRef::User(auth_user.id), false).await?))
+    Ok(Json(
+        read_scope(&state, ScopeRef::User(auth_user.id), false).await?,
+    ))
 }
 
 /// `PATCH /api/settings/user` — no audit entry, matching the legacy
@@ -807,7 +893,9 @@ pub async fn get_space_settings(
     Extension(_auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
-    Ok(Json(read_scope(&state, ScopeRef::Space(&space), false).await?))
+    Ok(Json(
+        read_scope(&state, ScopeRef::Space(&space), false).await?,
+    ))
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
@@ -828,7 +916,10 @@ pub async fn patch_space_settings(
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
-    if entries.iter().any(|entry| entry.def.has(SettingFlag::Presentation)) {
+    if entries
+        .iter()
+        .any(|entry| entry.def.has(SettingFlag::Presentation))
+    {
         let role = user_space_role(&state, &auth_user, &space).await?;
         if !can_customize_space(&state, &auth_user, &space, role).await {
             return Err(ApiError::forbidden(
@@ -842,14 +933,22 @@ pub async fn patch_space_settings(
     // static site — persisting them to the DB alone would leave the public
     // site stale. Mirrors `spaces.rs`'s `update_settings` legacy handler:
     // commit the change, then kick a background rebuild, before auditing.
-    state.commit_queue.commit(format!("Update space settings {}", space)).await;
+    state
+        .commit_queue
+        .commit(format!("Update space settings {}", space))
+        .await;
     state.build_queue.build_background();
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SPACE_UPDATE,
-        Some("space"), Some(&space), None, None,
-    ).await;
+        Some("space"),
+        Some(&space),
+        None,
+        None,
+    )
+    .await;
 
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
     Ok(Json(PatchResponse {

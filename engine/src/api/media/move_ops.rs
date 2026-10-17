@@ -1,16 +1,16 @@
 use std::path::Path as StdPath;
 use std::sync::Arc;
 
-use axum::extract::State;
 use axum::Extension;
 use axum::Json;
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
-use sakka_media::MediaEntry;
 use crate::serve::AppState;
+use sakka_media::MediaEntry;
 
 use super::super::ApiError;
 use super::BulkDeleteFailure;
@@ -86,21 +86,23 @@ fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str
         match filename {
             "_space.toml" | "_category.toml" => {
                 if let Ok(content) = std::fs::read_to_string(path)
-                    && content.contains(&old_quoted) {
-                        let updated = content.replace(&old_quoted, &new_quoted);
-                        if let Err(e) = std::fs::write(path, &updated) {
-                            tracing::warn!("Failed to update {}: {}", path.display(), e);
-                        }
+                    && content.contains(&old_quoted)
+                {
+                    let updated = content.replace(&old_quoted, &new_quoted);
+                    if let Err(e) = std::fs::write(path, &updated) {
+                        tracing::warn!("Failed to update {}: {}", path.display(), e);
                     }
+                }
             }
             _ if filename.ends_with(".typ") => {
                 if let Ok(content) = std::fs::read_to_string(path)
-                    && content.contains(&old_quoted) {
-                        let updated = content.replace(&old_quoted, &new_quoted);
-                        if let Err(e) = std::fs::write(path, &updated) {
-                            tracing::warn!("Failed to update {}: {}", path.display(), e);
-                        }
+                    && content.contains(&old_quoted)
+                {
+                    let updated = content.replace(&old_quoted, &new_quoted);
+                    if let Err(e) = std::fs::write(path, &updated) {
+                        tracing::warn!("Failed to update {}: {}", path.display(), e);
                     }
+                }
             }
             _ => {}
         }
@@ -139,8 +141,8 @@ fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]
             None => continue,
         };
 
-        let dominated = matches!(filename, "_space.toml" | "_category.toml")
-            || filename.ends_with(".typ");
+        let dominated =
+            matches!(filename, "_space.toml" | "_category.toml") || filename.ends_with(".typ");
         if !dominated {
             continue;
         }
@@ -158,10 +160,9 @@ fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]
                 changed = true;
             }
         }
-        if changed
-            && let Err(e) = std::fs::write(path, &updated) {
-                tracing::warn!("Failed to update {}: {}", path.display(), e);
-            }
+        if changed && let Err(e) = std::fs::write(path, &updated) {
+            tracing::warn!("Failed to update {}: {}", path.display(), e);
+        }
     }
 }
 
@@ -174,15 +175,20 @@ pub async fn move_file(
     Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
-
     if body.from == body.to {
-        return Err(ApiError::bad_request("Source and destination are the same".to_string()));
+        return Err(ApiError::bad_request(
+            "Source and destination are the same".to_string(),
+        ));
     }
 
     // Look up which backend holds this file
     let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
-    let backend_name = db_row.as_ref().map(|r| r.backend.as_str()).unwrap_or(&state.default_backend);
-    let media_backend = state.backend(backend_name)
+    let backend_name = db_row
+        .as_ref()
+        .map(|r| r.backend.as_str())
+        .unwrap_or(&state.default_backend);
+    let media_backend = state
+        .backend(backend_name)
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     let entry = media_backend.rename(&body.from, &body.to).await?;
@@ -191,17 +197,21 @@ pub async fn move_file(
     if let Some(old_row) = db_row {
         let probe = old_row.probe_json.clone();
         sakka_db::media::delete(&state.pool, &body.from).await?;
-        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename:     body.to.clone(),
-            content_type: old_row.content_type,
-            size:         old_row.size,
-            sha256:       old_row.sha256,
-            uploaded_at:  old_row.uploaded_at,
-            uploaded_by:  old_row.uploaded_by,
-            backend:      old_row.backend,
-            is_private:   old_row.is_private,
-            probe_json:   None,
-        }).await?;
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: body.to.clone(),
+                content_type: old_row.content_type,
+                size: old_row.size,
+                sha256: old_row.sha256,
+                uploaded_at: old_row.uploaded_at,
+                uploaded_by: old_row.uploaded_by,
+                backend: old_row.backend,
+                is_private: old_row.is_private,
+                probe_json: None,
+            },
+        )
+        .await?;
         // Carry probe_json to the destination: upsert deliberately omits this
         // column (to avoid clobbering it on re-upload), so we set it explicitly.
         if let Some(probe) = probe {
@@ -219,11 +229,15 @@ pub async fn move_file(
         .ok();
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::MEDIA_DELETE, // reuse closest action
-        Some("media"), Some(&body.to),
-        Some(&format!("moved from {}", body.from)), None,
-    ).await;
+        Some("media"),
+        Some(&body.to),
+        Some(&format!("moved from {}", body.from)),
+        None,
+    )
+    .await;
 
     Ok(Json(MoveMediaResponse { entry }))
 }
@@ -235,20 +249,27 @@ pub async fn bulk_move(
     State(state): State<Arc<AppState>>,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<Json<BulkMoveResponse>, ApiError> {
-
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
     if body.filenames.len() > 100 {
-        return Err(ApiError::bad_request("Cannot move more than 100 files at once".to_string()));
+        return Err(ApiError::bad_request(
+            "Cannot move more than 100 files at once".to_string(),
+        ));
     }
 
     // Validate target space
     if !body.target_space.is_empty()
         && (body.target_space.starts_with('_')
-            || !body.target_space.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            || !body
+                .target_space
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
     {
-        return Err(ApiError::bad_request(format!("Invalid target space: '{}'", body.target_space)));
+        return Err(ApiError::bad_request(format!(
+            "Invalid target space: '{}'",
+            body.target_space
+        )));
     }
 
     let mut moved = Vec::new();
@@ -277,13 +298,17 @@ pub async fn bulk_move(
 
         if new_name == *filename {
             // Already in the right place
-            moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
+            moved.push(BulkMoveEntry {
+                from: filename.clone(),
+                to: new_name,
+            });
             continue;
         }
 
         // Look up which backend holds this file
         let db_row = rows.get(filename).cloned();
-        let backend_name = db_row.as_ref()
+        let backend_name = db_row
+            .as_ref()
             .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let Some(media_backend) = state.backend(&backend_name) else {
@@ -298,19 +323,25 @@ pub async fn bulk_move(
             Ok(_entry) => {
                 // Defer the DB row migration to the single post-loop transaction.
                 if let Some(old_row) = db_row {
-                    db_moves.push((filename.clone(), sakka_db::media::MediaRow {
-                        filename:     new_name.clone(),
-                        content_type: old_row.content_type,
-                        size:         old_row.size,
-                        sha256:       old_row.sha256,
-                        uploaded_at:  old_row.uploaded_at,
-                        uploaded_by:  old_row.uploaded_by,
-                        backend:      old_row.backend,
-                        is_private:   old_row.is_private,
-                        probe_json:   old_row.probe_json,
-                    }));
+                    db_moves.push((
+                        filename.clone(),
+                        sakka_db::media::MediaRow {
+                            filename: new_name.clone(),
+                            content_type: old_row.content_type,
+                            size: old_row.size,
+                            sha256: old_row.sha256,
+                            uploaded_at: old_row.uploaded_at,
+                            uploaded_by: old_row.uploaded_by,
+                            backend: old_row.backend,
+                            is_private: old_row.is_private,
+                            probe_json: old_row.probe_json,
+                        },
+                    ));
                 }
-                moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
+                moved.push(BulkMoveEntry {
+                    from: filename.clone(),
+                    to: new_name,
+                });
             }
             Err(e) => {
                 failed.push(BulkDeleteFailure {
@@ -350,9 +381,9 @@ pub async fn bulk_move(
             // apply it as a follow-up UPDATE for every moved file that had it.
             for (_, new_row) in &db_moves {
                 if let Some(probe) = &new_row.probe_json {
-                    if let Err(e) = sakka_db::media::set_probe_json(
-                        &state.pool, &new_row.filename, probe,
-                    ).await {
+                    if let Err(e) =
+                        sakka_db::media::set_probe_json(&state.pool, &new_row.filename, probe).await
+                    {
                         tracing::warn!(
                             filename = %new_row.filename,
                             "bulk move: failed to carry probe_json to destination: {e}"
@@ -372,7 +403,11 @@ pub async fn bulk_move(
             .ok();
     }
 
-    Ok(Json(BulkMoveResponse { moved, failed, db_sync_error }))
+    Ok(Json(BulkMoveResponse {
+        moved,
+        failed,
+        db_sync_error,
+    }))
 }
 
 // ── Backend migration ────────────────────────────────────────────────────────
@@ -411,29 +446,42 @@ pub async fn migrate(
     Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<MigrateRequest>,
 ) -> Result<Json<MigrateResponse>, ApiError> {
-
     if body.source == body.destination {
-        return Err(ApiError::bad_request("Source and destination backends must be different"));
+        return Err(ApiError::bad_request(
+            "Source and destination backends must be different",
+        ));
     }
 
-    let src = state.backend(&body.source)
-        .ok_or_else(|| ApiError::bad_request(format!("Source backend '{}' not found", body.source)))?
+    let src = state
+        .backend(&body.source)
+        .ok_or_else(|| {
+            ApiError::bad_request(format!("Source backend '{}' not found", body.source))
+        })?
         .clone();
-    let dst = state.backend(&body.destination)
-        .ok_or_else(|| ApiError::bad_request(format!("Destination backend '{}' not found", body.destination)))?
+    let dst = state
+        .backend(&body.destination)
+        .ok_or_else(|| {
+            ApiError::bad_request(format!(
+                "Destination backend '{}' not found",
+                body.destination
+            ))
+        })?
         .clone();
 
     // Determine which files to migrate
     let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
-        sakka_db::media::list_by_backend(&state.pool, &body.source).await
+        sakka_db::media::list_by_backend(&state.pool, &body.source)
+            .await
             .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?
     } else {
         // One query for all requested filenames instead of a `find` per name.
-        let found = sakka_db::media::find_many(&state.pool, &body.filenames).await
+        let found = sakka_db::media::find_many(&state.pool, &body.filenames)
+            .await
             .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))?;
         // Preserve request order; keep only rows actually on the source backend.
         // Files missing or on a different backend are silently skipped.
-        body.filenames.iter()
+        body.filenames
+            .iter()
             .filter_map(|name| found.get(name))
             .filter(|row| row.backend == body.source)
             .cloned()
@@ -469,7 +517,10 @@ pub async fn migrate(
         };
 
         // Verify checksum
-        let hash: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+        let hash: String = Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         if hash != row.sha256 {
             failed.push(BulkDeleteFailure {
                 filename: row.filename.clone(),
@@ -491,9 +542,13 @@ pub async fn migrate(
         if sakka_media::convert::is_image_convertible(&row.filename) {
             for path in sakka_media::convert::image_variant_paths(&row.filename).all() {
                 if let Ok(vdata) = src.get(path).await {
-                    let ct = mime_guess::from_path(path).first_or_octet_stream().to_string();
+                    let ct = mime_guess::from_path(path)
+                        .first_or_octet_stream()
+                        .to_string();
                     let _ = dst.upload(path, &vdata, &ct).await;
-                    if body.delete_source { let _ = src.delete(path).await; }
+                    if body.delete_source {
+                        let _ = src.delete(path).await;
+                    }
                 }
             }
         }
@@ -502,22 +557,29 @@ pub async fn migrate(
             let thumb = sakka_media::convert::video::thumbnail_path(&row.filename);
             if let Ok(tdata) = src.get(&thumb).await {
                 let _ = dst.upload(&thumb, &tdata, "image/jpeg").await;
-                if body.delete_source { let _ = src.delete(&thumb).await; }
+                if body.delete_source {
+                    let _ = src.delete(&thumb).await;
+                }
             }
         }
 
         // Update DB to point to new backend
-        if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename:     row.filename.clone(),
-            content_type: row.content_type.clone(),
-            size:         row.size,
-            sha256:       row.sha256.clone(),
-            uploaded_at:  row.uploaded_at,
-            uploaded_by:  row.uploaded_by,
-            backend:      body.destination.clone(),
-            is_private:   row.is_private,
-            probe_json:   None,
-        }).await {
+        if let Err(e) = sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: row.filename.clone(),
+                content_type: row.content_type.clone(),
+                size: row.size,
+                sha256: row.sha256.clone(),
+                uploaded_at: row.uploaded_at,
+                uploaded_by: row.uploaded_by,
+                backend: body.destination.clone(),
+                is_private: row.is_private,
+                probe_json: None,
+            },
+        )
+        .await
+        {
             // Uploaded but DB update failed — try to clean up
             let _ = dst.delete(&row.filename).await;
             failed.push(BulkDeleteFailure {
@@ -530,9 +592,8 @@ pub async fn migrate(
         // this column (to avoid clobbering it on re-upload), so we restore it
         // as a follow-up UPDATE when the source row had it.
         if let Some(probe) = &row.probe_json {
-            if let Err(e) = sakka_db::media::set_probe_json(
-                &state.pool, &row.filename, probe,
-            ).await {
+            if let Err(e) = sakka_db::media::set_probe_json(&state.pool, &row.filename, probe).await
+            {
                 tracing::warn!(
                     filename = %row.filename,
                     "migrate: failed to carry probe_json to destination: {e}"
@@ -542,27 +603,43 @@ pub async fn migrate(
 
         // Delete from source if requested
         if body.delete_source
-            && let Err(e) = src.delete(&row.filename).await {
-                // File is migrated and DB updated — source delete is best-effort
-                eprintln!("migrate: source delete failed for {}: {e}", row.filename);
-            }
+            && let Err(e) = src.delete(&row.filename).await
+        {
+            // File is migrated and DB updated — source delete is best-effort
+            eprintln!("migrate: source delete failed for {}: {e}", row.filename);
+        }
 
         migrated += 1;
     }
 
     let detail = format!(
         "migrated {} files from {} to {}{}",
-        migrated, body.source, body.destination,
-        if body.delete_source { " (source deleted)" } else { "" },
+        migrated,
+        body.source,
+        body.destination,
+        if body.delete_source {
+            " (source deleted)"
+        } else {
+            ""
+        },
     );
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("media"), None,
-        Some(&detail), None,
-    ).await;
+        Some("media"),
+        None,
+        Some(&detail),
+        None,
+    )
+    .await;
 
-    Ok(Json(MigrateResponse { migrated, skipped, failed, total_bytes: None }))
+    Ok(Json(MigrateResponse {
+        migrated,
+        skipped,
+        failed,
+        total_bytes: None,
+    }))
 }
 
 #[cfg(test)]
@@ -584,7 +661,13 @@ mod tests {
     }
 
     /// Helper: write a .typ file under content/<space>/<cat>/<slug>.typ
-    fn write_typ_in_project(project_dir: &std::path::Path, space: &str, cat: &str, slug: &str, body: &str) {
+    fn write_typ_in_project(
+        project_dir: &std::path::Path,
+        space: &str,
+        cat: &str,
+        slug: &str,
+        body: &str,
+    ) {
         let dir = project_dir.join("content").join(space).join(cat);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{slug}.typ")), body).unwrap();
@@ -593,54 +676,81 @@ mod tests {
     #[test]
     fn move_updates_space_cover() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_space_toml(tmp.path(), "wiki", "name = \"Wiki\"\ncover = \"banner.jpg\"\n");
+        write_space_toml(
+            tmp.path(),
+            "wiki",
+            "name = \"Wiki\"\ncover = \"banner.jpg\"\n",
+        );
 
         update_media_references(tmp.path(), "banner.jpg", "wiki/banner.jpg");
 
         let result = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
-        assert!(result.contains("cover = \"wiki/banner.jpg\""), "cover should be updated: {}", result);
-        assert!(!result.contains("\"banner.jpg\""), "old reference should be gone");
+        assert!(
+            result.contains("cover = \"wiki/banner.jpg\""),
+            "cover should be updated: {}",
+            result
+        );
+        assert!(
+            !result.contains("\"banner.jpg\""),
+            "old reference should be gone"
+        );
     }
 
     #[test]
     fn move_updates_category_icon() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_category_toml(tmp.path(), "blog", "general",
-            "name = \"General\"\nicon = \"_meta/categories/general.svg\"\n");
+        write_category_toml(
+            tmp.path(),
+            "blog",
+            "general",
+            "name = \"General\"\nicon = \"_meta/categories/general.svg\"\n",
+        );
 
-        update_media_references(tmp.path(), "_meta/categories/general.svg", "_meta/categories/general.png");
+        update_media_references(
+            tmp.path(),
+            "_meta/categories/general.svg",
+            "_meta/categories/general.png",
+        );
 
-        let result = std::fs::read_to_string(
-            tmp.path().join("content/blog/general/_category.toml")
-        ).unwrap();
+        let result =
+            std::fs::read_to_string(tmp.path().join("content/blog/general/_category.toml"))
+                .unwrap();
         assert!(result.contains("\"_meta/categories/general.png\""));
     }
 
     #[test]
     fn move_updates_typ_frontmatter_cover() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_typ_in_project(tmp.path(), "blog", "posts", "hello",
-            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ncover = \"hero.jpg\"\n---\n\nContent here.");
+        write_typ_in_project(
+            tmp.path(),
+            "blog",
+            "posts",
+            "hello",
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ncover = \"hero.jpg\"\n---\n\nContent here.",
+        );
 
         update_media_references(tmp.path(), "hero.jpg", "blog/hero.jpg");
 
-        let result = std::fs::read_to_string(
-            tmp.path().join("content/blog/posts/hello.typ")
-        ).unwrap();
+        let result =
+            std::fs::read_to_string(tmp.path().join("content/blog/posts/hello.typ")).unwrap();
         assert!(result.contains("cover = \"blog/hero.jpg\""));
     }
 
     #[test]
     fn move_updates_inline_typst_helpers() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_typ_in_project(tmp.path(), "blog", "posts", "gallery",
-            "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.jpg\")\n#web-img(\"photo.jpg\")");
+        write_typ_in_project(
+            tmp.path(),
+            "blog",
+            "posts",
+            "gallery",
+            "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.jpg\")\n#web-img(\"photo.jpg\")",
+        );
 
         update_media_references(tmp.path(), "photo.jpg", "blog/photo.jpg");
 
-        let result = std::fs::read_to_string(
-            tmp.path().join("content/blog/posts/gallery.typ")
-        ).unwrap();
+        let result =
+            std::fs::read_to_string(tmp.path().join("content/blog/posts/gallery.typ")).unwrap();
         assert!(result.contains("#media(\"blog/photo.jpg\")"));
         assert!(result.contains("#web-img(\"blog/photo.jpg\")"));
         assert!(!result.contains("\"photo.jpg\""));
@@ -649,51 +759,87 @@ mod tests {
     #[test]
     fn move_leaves_unrelated_files_unchanged() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_space_toml(tmp.path(), "wiki", "name = \"Wiki\"\ncover = \"other.jpg\"\n");
-        write_typ_in_project(tmp.path(), "wiki", "guides", "intro",
-            "---\ntitle = \"Intro\"\ndate = \"2026-01-01\"\n---\n\nNo reference here.");
+        write_space_toml(
+            tmp.path(),
+            "wiki",
+            "name = \"Wiki\"\ncover = \"other.jpg\"\n",
+        );
+        write_typ_in_project(
+            tmp.path(),
+            "wiki",
+            "guides",
+            "intro",
+            "---\ntitle = \"Intro\"\ndate = \"2026-01-01\"\n---\n\nNo reference here.",
+        );
 
         update_media_references(tmp.path(), "banner.jpg", "wiki/banner.jpg");
 
         let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
         assert!(space.contains("cover = \"other.jpg\""));
 
-        let post = std::fs::read_to_string(tmp.path().join("content/wiki/guides/intro.typ")).unwrap();
+        let post =
+            std::fs::read_to_string(tmp.path().join("content/wiki/guides/intro.typ")).unwrap();
         assert!(post.contains("No reference here."));
     }
 
     #[test]
     fn bulk_move_updates_multiple_references() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_space_toml(tmp.path(), "blog", "name = \"Blog\"\ncover = \"hero.jpg\"\n");
-        write_typ_in_project(tmp.path(), "blog", "posts", "gallery",
-            "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.png\")");
+        write_space_toml(
+            tmp.path(),
+            "blog",
+            "name = \"Blog\"\ncover = \"hero.jpg\"\n",
+        );
+        write_typ_in_project(
+            tmp.path(),
+            "blog",
+            "posts",
+            "gallery",
+            "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.png\")",
+        );
 
         let renames = vec![
-            BulkMoveEntry { from: "hero.jpg".into(), to: "blog/hero.jpg".into() },
-            BulkMoveEntry { from: "photo.png".into(), to: "blog/photo.png".into() },
+            BulkMoveEntry {
+                from: "hero.jpg".into(),
+                to: "blog/hero.jpg".into(),
+            },
+            BulkMoveEntry {
+                from: "photo.png".into(),
+                to: "blog/photo.png".into(),
+            },
         ];
         bulk_update_media_references(tmp.path(), &renames);
 
         let space = std::fs::read_to_string(tmp.path().join("content/blog/_space.toml")).unwrap();
         assert!(space.contains("cover = \"blog/hero.jpg\""));
 
-        let post = std::fs::read_to_string(tmp.path().join("content/blog/posts/gallery.typ")).unwrap();
+        let post =
+            std::fs::read_to_string(tmp.path().join("content/blog/posts/gallery.typ")).unwrap();
         assert!(post.contains("#media(\"blog/photo.png\")"));
     }
 
     #[test]
     fn bulk_move_skips_no_ops() {
         let tmp = tempfile::TempDir::new().unwrap();
-        write_space_toml(tmp.path(), "wiki", "name = \"Wiki\"\ncover = \"banner.jpg\"\n");
+        write_space_toml(
+            tmp.path(),
+            "wiki",
+            "name = \"Wiki\"\ncover = \"banner.jpg\"\n",
+        );
 
         let renames = vec![
-            BulkMoveEntry { from: "banner.jpg".into(), to: "banner.jpg".into() }, // no-op
+            BulkMoveEntry {
+                from: "banner.jpg".into(),
+                to: "banner.jpg".into(),
+            }, // no-op
         ];
         bulk_update_media_references(tmp.path(), &renames);
 
         let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
-        assert!(space.contains("cover = \"banner.jpg\""), "no-op should leave file unchanged");
+        assert!(
+            space.contains("cover = \"banner.jpg\""),
+            "no-op should leave file unchanged"
+        );
     }
 
     // ── Regression: probe_json preserved on move/bulk-move/migrate ────────────
@@ -705,15 +851,15 @@ mod tests {
 
     fn base_row(filename: &str) -> sakka_db::media::MediaRow {
         sakka_db::media::MediaRow {
-            filename:     filename.to_string(),
+            filename: filename.to_string(),
             content_type: "video/mp4".into(),
-            size:         1024,
-            sha256:       "deadbeef".into(),
-            uploaded_at:  1_700_000_000,
-            uploaded_by:  None,
-            backend:      "local".into(),
-            is_private:   false,
-            probe_json:   None,
+            size: 1024,
+            sha256: "deadbeef".into(),
+            uploaded_at: 1_700_000_000,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
         }
     }
 
@@ -723,28 +869,55 @@ mod tests {
         let pool = sakka_db::test_support::pool().await;
 
         // Insert source row and set probe_json on it.
-        sakka_db::media::upsert(&pool, &base_row("clip.mp4")).await.unwrap();
-        sakka_db::media::set_probe_json(&pool, "clip.mp4",
+        sakka_db::media::upsert(&pool, &base_row("clip.mp4"))
+            .await
+            .unwrap();
+        sakka_db::media::set_probe_json(
+            &pool,
+            "clip.mp4",
             r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":42.0}"#,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         // Simulate move_file DB sequence (as fixed: carries probe then sets it).
-        let old_row = sakka_db::media::find(&pool, "clip.mp4").await.unwrap().unwrap();
+        let old_row = sakka_db::media::find(&pool, "clip.mp4")
+            .await
+            .unwrap()
+            .unwrap();
         let probe = old_row.probe_json.clone();
         sakka_db::media::delete(&pool, "clip.mp4").await.unwrap();
-        sakka_db::media::upsert(&pool, &sakka_db::media::MediaRow {
-            filename: "films/clip.mp4".to_string(),
-            ..base_row("films/clip.mp4")
-        }).await.unwrap();
+        sakka_db::media::upsert(
+            &pool,
+            &sakka_db::media::MediaRow {
+                filename: "films/clip.mp4".to_string(),
+                ..base_row("films/clip.mp4")
+            },
+        )
+        .await
+        .unwrap();
         if let Some(p) = probe {
-            sakka_db::media::set_probe_json(&pool, "films/clip.mp4", &p).await.unwrap();
+            sakka_db::media::set_probe_json(&pool, "films/clip.mp4", &p)
+                .await
+                .unwrap();
         }
 
         // Source is gone.
-        assert!(sakka_db::media::find(&pool, "clip.mp4").await.unwrap().is_none());
+        assert!(
+            sakka_db::media::find(&pool, "clip.mp4")
+                .await
+                .unwrap()
+                .is_none()
+        );
         // Destination has probe_json.
-        let dest = sakka_db::media::find(&pool, "films/clip.mp4").await.unwrap().unwrap();
-        assert!(dest.probe_json.is_some(), "probe_json must survive move_file");
+        let dest = sakka_db::media::find(&pool, "films/clip.mp4")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            dest.probe_json.is_some(),
+            "probe_json must survive move_file"
+        );
         assert!(dest.probe_json.unwrap().contains("h264"));
     }
 
@@ -754,12 +927,21 @@ mod tests {
     async fn bulk_move_preserves_probe_json() {
         let pool = sakka_db::test_support::pool().await;
 
-        sakka_db::media::upsert(&pool, &base_row("video.mp4")).await.unwrap();
-        sakka_db::media::set_probe_json(&pool, "video.mp4",
+        sakka_db::media::upsert(&pool, &base_row("video.mp4"))
+            .await
+            .unwrap();
+        sakka_db::media::set_probe_json(
+            &pool,
+            "video.mp4",
             r#"{"codec":"h264","width":1280,"height":720,"fps":24.0,"duration_secs":90.0}"#,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
-        let old_row = sakka_db::media::find(&pool, "video.mp4").await.unwrap().unwrap();
+        let old_row = sakka_db::media::find(&pool, "video.mp4")
+            .await
+            .unwrap()
+            .unwrap();
         let new_row = sakka_db::media::MediaRow {
             filename: "uploads/video.mp4".to_string(),
             probe_json: old_row.probe_json.clone(),
@@ -773,12 +955,20 @@ mod tests {
         // Post-success: carry probe_json to each destination (as fixed).
         for (_, row) in &db_moves {
             if let Some(probe) = &row.probe_json {
-                sakka_db::media::set_probe_json(&pool, &row.filename, probe).await.unwrap();
+                sakka_db::media::set_probe_json(&pool, &row.filename, probe)
+                    .await
+                    .unwrap();
             }
         }
 
-        let dest = sakka_db::media::find(&pool, "uploads/video.mp4").await.unwrap().unwrap();
-        assert!(dest.probe_json.is_some(), "probe_json must survive bulk_move");
+        let dest = sakka_db::media::find(&pool, "uploads/video.mp4")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            dest.probe_json.is_some(),
+            "probe_json must survive bulk_move"
+        );
         assert!(dest.probe_json.unwrap().contains("h264"));
     }
 
@@ -788,25 +978,44 @@ mod tests {
     async fn migrate_preserves_probe_json() {
         let pool = sakka_db::test_support::pool().await;
 
-        sakka_db::media::upsert(&pool, &base_row("movie.mp4")).await.unwrap();
-        sakka_db::media::set_probe_json(&pool, "movie.mp4",
+        sakka_db::media::upsert(&pool, &base_row("movie.mp4"))
+            .await
+            .unwrap();
+        sakka_db::media::set_probe_json(
+            &pool,
+            "movie.mp4",
             r#"{"codec":"av1","width":3840,"height":2160,"fps":60.0,"duration_secs":7200.0}"#,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
-        let row = sakka_db::media::find(&pool, "movie.mp4").await.unwrap().unwrap();
+        let row = sakka_db::media::find(&pool, "movie.mp4")
+            .await
+            .unwrap()
+            .unwrap();
 
         // Simulate migrate's upsert (updates backend, probe_json NOT in SQL).
-        sakka_db::media::upsert(&pool, &sakka_db::media::MediaRow {
-            filename: "movie.mp4".to_string(),
-            backend:  "s3".to_string(),
-            ..base_row("movie.mp4")
-        }).await.unwrap();
+        sakka_db::media::upsert(
+            &pool,
+            &sakka_db::media::MediaRow {
+                filename: "movie.mp4".to_string(),
+                backend: "s3".to_string(),
+                ..base_row("movie.mp4")
+            },
+        )
+        .await
+        .unwrap();
         // Carry probe_json (as fixed).
         if let Some(probe) = &row.probe_json {
-            sakka_db::media::set_probe_json(&pool, "movie.mp4", probe).await.unwrap();
+            sakka_db::media::set_probe_json(&pool, "movie.mp4", probe)
+                .await
+                .unwrap();
         }
 
-        let dest = sakka_db::media::find(&pool, "movie.mp4").await.unwrap().unwrap();
+        let dest = sakka_db::media::find(&pool, "movie.mp4")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(dest.backend, "s3", "backend must be updated");
         assert!(dest.probe_json.is_some(), "probe_json must survive migrate");
         assert!(dest.probe_json.unwrap().contains("av1"));

@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
-use axum::http::HeaderMap;
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use axum::http::HeaderMap;
 use sakka_db::categories::CategoryRow;
 
-use super::{validate_media_filename, validate_slug, ApiError};
+use super::{ApiError, validate_media_filename, validate_slug};
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct CategoryInfo {
@@ -63,9 +63,7 @@ fn count_posts(dir: &std::path::Path) -> usize {
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok())
-                .filter(|e| {
-                    e.path().extension().and_then(|ext| ext.to_str()) == Some("typ")
-                })
+                .filter(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("typ"))
                 .count()
         })
         .unwrap_or(0)
@@ -140,7 +138,9 @@ pub async fn create(
 
     let slug = slug::slugify(&payload.name);
     if slug.is_empty() {
-        return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
+        return Err(ApiError::bad_request(
+            "Name resolves to empty slug after sanitization",
+        ));
     }
     validate_slug(&slug)?;
 
@@ -148,11 +148,16 @@ pub async fn create(
         return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
     if sakka_db::categories::exists(&state.pool, &space, &slug).await? {
-        return Err(ApiError::conflict(format!("Category '{}' already exists", slug)));
+        return Err(ApiError::conflict(format!(
+            "Category '{}' already exists",
+            slug
+        )));
     }
 
     if let Some(ref icon) = payload.icon {
-        if !icon.is_empty() { validate_media_filename(icon)?; }
+        if !icon.is_empty() {
+            validate_media_filename(icon)?;
+        }
     }
     if let Some(ref color) = payload.color {
         validate_category_color(color)?;
@@ -173,16 +178,28 @@ pub async fn create(
     let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
     std::fs::create_dir_all(&cat_dir)?;
 
-    super::commit_for_space(&state, &space, vec![], format!("Create category {}/{}", space, slug)).await;
+    super::commit_for_space(
+        &state,
+        &space,
+        vec![],
+        format!("Create category {}/{}", space, slug),
+    )
+    .await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
     let resource = format!("{}/{}", space, slug);
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::CATEGORY_CREATE,
-            Some("category"), Some(&resource), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::CATEGORY_CREATE,
+            Some("category"),
+            Some(&resource),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(info_from_row(&row, 0)))
@@ -202,51 +219,95 @@ pub async fn update(
         .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
 
     // Apply updates
-    if let Some(ref name) = payload.name { row.name = name.clone(); }
+    if let Some(ref name) = payload.name {
+        row.name = name.clone();
+    }
     if let Some(ref desc) = payload.description {
-        row.description = if desc.is_empty() { None } else { Some(desc.clone()) };
+        row.description = if desc.is_empty() {
+            None
+        } else {
+            Some(desc.clone())
+        };
     }
     if let Some(ref icon) = payload.icon {
-        if !icon.is_empty() { validate_media_filename(icon)?; }
-        row.icon = if icon.is_empty() { None } else { Some(icon.clone()) };
+        if !icon.is_empty() {
+            validate_media_filename(icon)?;
+        }
+        row.icon = if icon.is_empty() {
+            None
+        } else {
+            Some(icon.clone())
+        };
     }
     if let Some(ref color) = payload.color {
         validate_category_color(color)?;
-        row.color = if color.is_empty() { None } else { Some(color.clone()) };
+        row.color = if color.is_empty() {
+            None
+        } else {
+            Some(color.clone())
+        };
     }
 
-    let new_slug=if slug=="general" { slug.clone() } else { slug::slugify(&row.name) };
-    if new_slug.is_empty() { return Err(ApiError::bad_request("Name resolves to empty slug after sanitization")); }
-    validate_slug(&new_slug)?;
-    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
-    let space_dir=state.project_dir.join("content").join(&space);
-    let old_dir=space_dir.join(&slug);
-    let new_dir=space_dir.join(&new_slug);
-    let renamed=new_slug!=slug;
-    if renamed {
-        if new_dir.exists() { return Err(ApiError::conflict("A category already occupies that URL")); }
-        sakka_db::categories::rename_in(&mut tx,&space,&slug,&new_slug).await?;
+    let new_slug = if slug == "general" {
+        slug.clone()
+    } else {
+        slug::slugify(&row.name)
+    };
+    if new_slug.is_empty() {
+        return Err(ApiError::bad_request(
+            "Name resolves to empty slug after sanitization",
+        ));
     }
-    row.slug=new_slug.clone();
-    sakka_db::categories::update_in(&mut tx,&space,&new_slug,&row).await?;
-    let moved=renamed && old_dir.exists();
-    if moved { std::fs::rename(&old_dir,&new_dir)?; }
-    if let Err(error)=tx.commit().await {
+    validate_slug(&new_slug)?;
+    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    let space_dir = state.project_dir.join("content").join(&space);
+    let old_dir = space_dir.join(&slug);
+    let new_dir = space_dir.join(&new_slug);
+    let renamed = new_slug != slug;
+    if renamed {
+        if new_dir.exists() {
+            return Err(ApiError::conflict("A category already occupies that URL"));
+        }
+        sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug).await?;
+    }
+    row.slug = new_slug.clone();
+    sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
+    let moved = renamed && old_dir.exists();
+    if moved {
+        std::fs::rename(&old_dir, &new_dir)?;
+    }
+    if let Err(error) = tx.commit().await {
         if moved {
-            std::fs::rename(&new_dir,&old_dir).map_err(|undo|ApiError::internal(format!("Category commit failed: {error}; directory restoration failed: {undo}")))?;
+            std::fs::rename(&new_dir, &old_dir).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Category commit failed: {error}; directory restoration failed: {undo}"
+                ))
+            })?;
         }
         return Err(error.into());
     }
-    let final_slug=new_slug;
+    let final_slug = new_slug;
 
-    super::commit_for_space(&state, &space, vec![], if final_slug != slug {
-            format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug)
+    super::commit_for_space(
+        &state,
+        &space,
+        vec![],
+        if final_slug != slug {
+            format!(
+                "Rename category {}/{} to {}/{}",
+                space, slug, space, final_slug
+            )
         } else {
             format!("Update category {}/{}", space, slug)
         },
-    ).await;
+    )
+    .await;
 
-    let cat_dir = state.project_dir.join("content").join(&space).join(&final_slug);
+    let cat_dir = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&final_slug);
     let post_count = count_posts(&cat_dir);
 
     let pool = state.pool.clone();
@@ -254,9 +315,15 @@ pub async fn update(
     let resource = format!("{}/{}", space, final_slug);
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::CATEGORY_UPDATE,
-            Some("category"), Some(&resource), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::CATEGORY_UPDATE,
+            Some("category"),
+            Some(&resource),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(info_from_row(&row, post_count)))
@@ -269,15 +336,19 @@ async fn ensure_general(state: &AppState, space: &str) -> Result<std::path::Path
     let general_dir = space_dir.join("general");
 
     if !sakka_db::categories::exists(&state.pool, space, "general").await? {
-        sakka_db::categories::insert(&state.pool, &CategoryRow {
-            space: space.into(),
-            slug: "general".into(),
-            name: "General".into(),
-            description: None,
-            icon: None,
-            color: None,
-            sort_order: 0,
-        }).await?;
+        sakka_db::categories::insert(
+            &state.pool,
+            &CategoryRow {
+                space: space.into(),
+                slug: "general".into(),
+                name: "General".into(),
+                description: None,
+                icon: None,
+                color: None,
+                sort_order: 0,
+            },
+        )
+        .await?;
     }
 
     if !general_dir.exists() {
@@ -295,61 +366,66 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-/// Move `.typ` files from `src_dir` matching the given slugs to `dest_dir`.
-fn move_posts_by_slug(
-    src_dir: &std::path::Path,
-    dest_dir: &std::path::Path,
-    slugs: &[String],
-) -> Result<usize, ApiError> {
-    let mut moved = 0;
-    for slug in slugs {
-        let filename = format!("{}.typ", slug);
-        let src = src_dir.join(&filename);
-        if !src.exists() { continue; }
-        let dest = dest_dir.join(&filename);
-        if dest.exists() {
-            return Err(ApiError::conflict(format!(
-                "Post '{}' already exists in target category", slug
-            )));
-        }
-        std::fs::rename(&src, &dest)?;
-        moved += 1;
-    }
-    Ok(moved)
-}
-
-/// Move all remaining `.typ` files from `src_dir` to `dest_dir`.
-fn move_all_remaining_posts(
-    src_dir: &std::path::Path,
-    dest_dir: &std::path::Path,
-) -> Result<usize, ApiError> {
-    let mut moved = 0;
-    for entry in std::fs::read_dir(src_dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("typ") {
-            let filename = path.file_name().unwrap();
-            let dest = dest_dir.join(filename);
+    /// Move `.typ` files from `src_dir` matching the given slugs to `dest_dir`.
+    fn move_posts_by_slug(
+        src_dir: &std::path::Path,
+        dest_dir: &std::path::Path,
+        slugs: &[String],
+    ) -> Result<usize, ApiError> {
+        let mut moved = 0;
+        for slug in slugs {
+            let filename = format!("{}.typ", slug);
+            let src = src_dir.join(&filename);
+            if !src.exists() {
+                continue;
+            }
+            let dest = dest_dir.join(&filename);
             if dest.exists() {
                 return Err(ApiError::conflict(format!(
                     "Post '{}' already exists in target category",
-                    filename.to_string_lossy()
+                    slug
                 )));
             }
-            std::fs::rename(&path, &dest)?;
+            std::fs::rename(&src, &dest)?;
             moved += 1;
         }
+        Ok(moved)
     }
-    Ok(moved)
-}
 
-
+    /// Move all remaining `.typ` files from `src_dir` to `dest_dir`.
+    fn move_all_remaining_posts(
+        src_dir: &std::path::Path,
+        dest_dir: &std::path::Path,
+    ) -> Result<usize, ApiError> {
+        let mut moved = 0;
+        for entry in std::fs::read_dir(src_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("typ") {
+                let filename = path.file_name().unwrap();
+                let dest = dest_dir.join(filename);
+                if dest.exists() {
+                    return Err(ApiError::conflict(format!(
+                        "Post '{}' already exists in target category",
+                        filename.to_string_lossy()
+                    )));
+                }
+                std::fs::rename(&path, &dest)?;
+                moved += 1;
+            }
+        }
+        Ok(moved)
+    }
 
     fn make_post(dir: &std::path::Path, slug: &str) {
         std::fs::write(
             dir.join(format!("{}.typ", slug)),
-            format!("---\ntitle = \"{}\"\ndate = \"2024-01-01\"\n---\n= {}\n", slug, slug),
-        ).unwrap();
+            format!(
+                "---\ntitle = \"{}\"\ndate = \"2024-01-01\"\n---\n= {}\n",
+                slug, slug
+            ),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -468,54 +544,75 @@ fn move_all_remaining_posts(
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
 
         let user_id = sakka_db::users::create(
-            &state.pool, "admin1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            &state.pool,
+            "admin1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
-        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-            slug: "blog".into(),
-            name: "Blog".into(),
-            description: None,
-            theme: None,
-            space_type: "blog".into(),
-            layout: None,
-            sections_json: None,
-            cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(),
-            default_visibility: None,
-            default_license: None,
-            sort_order: 0,
-            backend_name: None,
-            git_remote: None,
-            cover_video: None,
-            card_label: None,
-            accent_color: None,
-            card_source:      None,
-            card_animation:   None,
-        }).await.unwrap();
+        sakka_db::spaces::insert(
+            &state.pool,
+            &sakka_db::spaces::SpaceRow {
+                slug: "blog".into(),
+                name: "Blog".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
-        sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
-            space: "blog".into(),
-            slug: "general".into(),
-            name: "General".into(),
-            description: None,
-            icon: None,
-            color: None,
-            sort_order: 0,
-        }).await.unwrap();
+        sakka_db::categories::insert(
+            &state.pool,
+            &sakka_db::categories::CategoryRow {
+                space: "blog".into(),
+                slug: "general".into(),
+                name: "General".into(),
+                description: None,
+                icon: None,
+                color: None,
+                sort_order: 0,
+            },
+        )
+        .await
+        .unwrap();
 
         // Grant space-admin so the auth_user.id is valid for the audit log path.
-        sakka_db::permissions::set(&state.pool, user_id, "blog", "space-admin").await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "blog", "space-admin")
+            .await
+            .unwrap();
 
-        let user = AuthUser { id: user_id, username: "admin1".into(), role: "admin".into() };
+        let user = AuthUser {
+            id: user_id,
+            username: "admin1".into(),
+            role: "admin".into(),
+        };
 
         let result = delete(
             State(state),
             Extension(user),
             Path(("blog".into(), "general".into())),
             Json(DeleteCategoryPayload::default()),
-        ).await;
+        )
+        .await;
 
         let err = result.err().expect("delete general must be rejected");
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
@@ -553,99 +650,127 @@ fn move_all_remaining_posts(
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
 
         let user_id = sakka_db::users::create(
-            &state.pool, "cascade_admin",
+            &state.pool,
+            "cascade_admin",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, user_id, "test", "space-admin").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "test", "space-admin")
+            .await
+            .unwrap();
 
         // Seed the space
-        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-            slug: "test".into(),
-            name: "Test".into(),
-            description: None,
-            theme: None,
-            space_type: "wiki".into(),
-            layout: None,
-            sections_json: None,
-            cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(),
-            default_visibility: None,
-            default_license: None,
-            sort_order: 0,
-            backend_name: None,
-            git_remote: None,
-            cover_video: None,
-            card_label: None,
-            accent_color: None,
-            card_source:      None,
-            card_animation:   None,
-        }).await.unwrap();
+        sakka_db::spaces::insert(
+            &state.pool,
+            &sakka_db::spaces::SpaceRow {
+                slug: "test".into(),
+                name: "Test".into(),
+                description: None,
+                theme: None,
+                space_type: "wiki".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // Seed cat-a and cat-b
         for cat_slug in ["cat-a", "cat-b"] {
-            sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
-                space: "test".into(),
-                slug: cat_slug.into(),
-                name: cat_slug.into(),
-                description: None,
-                icon: None,
-                color: None,
-                sort_order: 0,
-            }).await.unwrap();
+            sakka_db::categories::insert(
+                &state.pool,
+                &sakka_db::categories::CategoryRow {
+                    space: "test".into(),
+                    slug: cat_slug.into(),
+                    name: cat_slug.into(),
+                    description: None,
+                    icon: None,
+                    color: None,
+                    sort_order: 0,
+                },
+            )
+            .await
+            .unwrap();
 
-            std::fs::create_dir_all(
-                tmp.path().join("content").join("test").join(cat_slug),
-            ).unwrap();
+            std::fs::create_dir_all(tmp.path().join("content").join("test").join(cat_slug))
+                .unwrap();
         }
 
         // Seed `parent` in cat-a (top-level, no parent)
-        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
-            space:           "test".into(),
-            category:        "cat-a".into(),
-            slug:            "parent".into(),
-            title:           "Parent".into(),
-            date:            "2026-01-01".into(),
-            summary:         None,
-            draft:           false,
-            sticky:          false,
-            visibility:      "public".into(),
-            publish_at:      None,
-            content_type:    "post".into(),
-            parent_category: None,
-            parent_slug:     None,
-            tags:            "[]".into(),
-            file_mtime:      0,
-            author_id:       None,
-            license:         None,
-            cover:           None,
-        }).await.unwrap();
+        sakka_db::posts::upsert(
+            &state.pool,
+            &sakka_db::posts::PostRow {
+                space: "test".into(),
+                category: "cat-a".into(),
+                slug: "parent".into(),
+                title: "Parent".into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: "public".into(),
+                publish_at: None,
+                content_type: "post".into(),
+                parent_category: None,
+                parent_slug: None,
+                tags: "[]".into(),
+                file_mtime: 0,
+                author_id: None,
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // Seed `child` in cat-b with parent pointing at cat-a/parent
-        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
-            space:           "test".into(),
-            category:        "cat-b".into(),
-            slug:            "child".into(),
-            title:           "Child".into(),
-            date:            "2026-01-01".into(),
-            summary:         None,
-            draft:           false,
-            sticky:          false,
-            visibility:      "public".into(),
-            publish_at:      None,
-            content_type:    "post".into(),
-            parent_category: Some("cat-a".into()),
-            parent_slug:     Some("parent".into()),
-            tags:            "[]".into(),
-            file_mtime:      0,
-            author_id:       None,
-            license:         None,
-            cover:           None,
-        }).await.unwrap();
+        sakka_db::posts::upsert(
+            &state.pool,
+            &sakka_db::posts::PostRow {
+                space: "test".into(),
+                category: "cat-b".into(),
+                slug: "child".into(),
+                title: "Child".into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: "public".into(),
+                publish_at: None,
+                content_type: "post".into(),
+                parent_category: Some("cat-a".into()),
+                parent_slug: Some("parent".into()),
+                tags: "[]".into(),
+                file_mtime: 0,
+                author_id: None,
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // PATCH cat-a → rename to "cat-a-v2" (driven by the name change).
-        let user = AuthUser { id: user_id, username: "cascade_admin".into(), role: "admin".into() };
+        let user = AuthUser {
+            id: user_id,
+            username: "cascade_admin".into(),
+            role: "admin".into(),
+        };
         let result = update(
             State(state.clone()),
             Extension(user),
@@ -656,16 +781,21 @@ fn move_all_remaining_posts(
                 icon: None,
                 color: None,
             }),
-        ).await;
-        assert!(result.is_ok(), "category rename must succeed: {:?}", result.err().map(|e| e.0));
+        )
+        .await;
+        assert!(
+            result.is_ok(),
+            "category rename must succeed: {:?}",
+            result.err().map(|e| e.0)
+        );
 
         // Verify the child's parent_category was retargeted to "cat-a-v2".
         // children_of looks up by parent_category + parent_slug — if cascade
         // ran, the child must now resolve under (cat-a-v2, parent), NOT
         // (cat-a, parent).
-        let children = sakka_db::posts::children_of(
-            &state.pool, "test", "cat-a-v2", "parent",
-        ).await.expect("children_of must succeed");
+        let children = sakka_db::posts::children_of(&state.pool, "test", "cat-a-v2", "parent")
+            .await
+            .expect("children_of must succeed");
         assert!(
             children.iter().any(|r| r.slug == "child"),
             "cascade_category_rename must retarget child's parent_category to \
@@ -674,9 +804,9 @@ fn move_all_remaining_posts(
         );
 
         // And the child must NOT appear under the old name anymore.
-        let stale = sakka_db::posts::children_of(
-            &state.pool, "test", "cat-a", "parent",
-        ).await.expect("children_of (old) must succeed");
+        let stale = sakka_db::posts::children_of(&state.pool, "test", "cat-a", "parent")
+            .await
+            .expect("children_of (old) must succeed");
         assert!(
             stale.is_empty(),
             "no child must remain under the pre-rename parent_category; got: {:?}",

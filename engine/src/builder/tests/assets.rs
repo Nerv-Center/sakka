@@ -8,27 +8,55 @@ fn reader_cache_versions_follow_final_theme_assets() {
     let tmp = TempDir::new().unwrap();
     let project = tmp.path().join("site");
     fs::create_dir_all(&project).unwrap();
-    fs::write(project.join("sakka.toml"), "title = \"Test\"\nbase_url = \"https://example.com\"\n").unwrap();
+    fs::write(
+        project.join("sakka.toml"),
+        "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+    )
+    .unwrap();
     let output = project.join("public");
-    let source = format!("<html><head></head><body>{}</body></html>", "content ".repeat(200));
+    let source = format!(
+        "<html><head></head><body>{}</body></html>",
+        "content ".repeat(200)
+    );
     let mut urls = Vec::new();
-    for script in ["console.log('first theme');", "console.log('overridden theme');"] {
+    for script in [
+        "console.log('first theme');",
+        "console.log('overridden theme');",
+    ] {
         let generation = crate::publication::BuildGeneration::begin(&output).unwrap();
         fs::create_dir_all(generation.path().join("static")).unwrap();
         fs::write(generation.path().join("static/reader.js"), script).unwrap();
-        fs::write(generation.path().join("static/page-controls.css"), "body{color:black}").unwrap();
-        fs::write(generation.path().join("index.html"), crate::page_controls::inject_page_scripts(&source, "https://example.com", None, None)).unwrap();
-        let digest: String = Sha256::digest(script.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        fs::write(
+            generation.path().join("static/page-controls.css"),
+            "body{color:black}",
+        )
+        .unwrap();
+        fs::write(
+            generation.path().join("index.html"),
+            crate::page_controls::inject_page_scripts(&source, "https://example.com", None, None),
+        )
+        .unwrap();
+        let digest: String = Sha256::digest(script.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         let expected = format!("reader.js?v={digest}");
         // Exercise real finalization with manually staged final theme assets.
         crate::builder::pipeline::finish(&project, generation, true).unwrap();
         let published = crate::publication::Snapshot::open(&output).unwrap();
         let html = fs::read_to_string(published.path().join("index.html")).unwrap();
-        assert!(html.contains(&expected), "URL did not track served bytes: {html}");
+        assert!(
+            html.contains(&expected),
+            "URL did not track served bytes: {html}"
+        );
         assert!(html.contains("page-controls.css?v="));
         let mut compressed_html = String::new();
         let gzip = fs::read(published.path().join("index.html.gz")).unwrap();
-        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gzip[..]), &mut compressed_html).unwrap();
+        std::io::Read::read_to_string(
+            &mut flate2::read::GzDecoder::new(&gzip[..]),
+            &mut compressed_html,
+        )
+        .unwrap();
         assert_eq!(compressed_html, html);
         urls.push(expected);
     }
@@ -113,8 +141,14 @@ async fn inject_does_not_create_variants_when_none_exist() {
     .unwrap();
 
     assert!(fs::read_to_string(&page).unwrap().contains("bg-config.js"));
-    assert!(!page.with_extension("html.gz").exists(), "must not create .gz");
-    assert!(!page.with_extension("html.br").exists(), "must not create .br");
+    assert!(
+        !page.with_extension("html.gz").exists(),
+        "must not create .gz"
+    );
+    assert!(
+        !page.with_extension("html.br").exists(),
+        "must not create .br"
+    );
 }
 
 /// Component + custom CSS is appended to `style.css` *after* the
@@ -143,8 +177,13 @@ async fn refresh_appended_static_variants_updates_style_css() {
 
     let gz = fs::read(style.with_extension("css.gz")).unwrap();
     let mut out = String::new();
-    flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut out).unwrap();
-    assert!(out.contains("/* custom */"), "style.css.gz was not refreshed after append");
+    flate2::read::GzDecoder::new(&gz[..])
+        .read_to_string(&mut out)
+        .unwrap();
+    assert!(
+        out.contains("/* custom */"),
+        "style.css.gz was not refreshed after append"
+    );
 }
 
 // ── copy_dir_recursive: symlink skipping ──────────────────────────
@@ -162,7 +201,10 @@ fn copy_dir_recursive_skips_symlinks() {
     copy_dir_recursive(src.path(), &dst.path().join("out")).unwrap();
 
     assert!(dst.path().join("out/real.txt").exists());
-    assert!(!dst.path().join("out/evil_link").exists(), "symlink must be skipped");
+    assert!(
+        !dst.path().join("out/evil_link").exists(),
+        "symlink must be skipped"
+    );
 }
 
 #[test]
@@ -193,9 +235,14 @@ fn scaffold_theme_css_parses_clean() {
     // recoveries: a warning means a browser silently drops rules — the
     // .space-card[data-archetype] container-query rule shipped exactly
     // that way (a comment whose text contained `*/`).
-    let scaffold = Path::new(env!("CARGO_MANIFEST_DIR")).join("scaffold").join("themes");
+    let scaffold = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scaffold")
+        .join("themes");
     let mut checked = 0;
-    for entry in walkdir::WalkDir::new(&scaffold).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(&scaffold)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         let path = entry.path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if path.extension().and_then(|e| e.to_str()) != Some("css") || name.ends_with(".min.css") {
@@ -211,7 +258,10 @@ fn scaffold_theme_css_parses_clean() {
         );
         checked += 1;
     }
-    assert!(checked >= 3, "expected scaffold theme css files, found {checked}");
+    assert!(
+        checked >= 3,
+        "expected scaffold theme css files, found {checked}"
+    );
 }
 
 // ── JS comment stripper ──────────────────────────────────────────
@@ -273,7 +323,9 @@ fn minify_static_skips_min_files() {
 fn minify_classic_script_keeps_block_functions_from_shadowing_closures() {
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join("video.js");
-    fs::write(&path, r#"
+    fs::write(
+        &path,
+        r#"
         document.querySelectorAll('.page-video').forEach(function(container) {
             var trigger = container.querySelector('button');
             trigger.addEventListener('click', function() {
@@ -287,7 +339,9 @@ fn minify_classic_script_keeps_block_functions_from_shadowing_closures() {
                 }
             });
         });
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     minify_js_file(&path).unwrap();
     let output = fs::read_to_string(&path).unwrap();
     // In a non-strict classic script, the block function also creates a
@@ -295,14 +349,21 @@ fn minify_classic_script_keeps_block_functions_from_shadowing_closures() {
     // name makes the dataset read hit that hoisted, undefined binding.
     let access = regex::Regex::new(r"([A-Za-z_$][\w$]*)\.dataset\.videoUrl").unwrap();
     let container = &access.captures(&output).unwrap()[1];
-    assert!(!output.contains(&format!("function {container}(")), "{output}");
+    assert!(
+        !output.contains(&format!("function {container}(")),
+        "{output}"
+    );
 }
 
 #[test]
 fn minify_classic_script_preserves_globals_and_module_exports() {
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join("widget.js");
-    fs::write(&path, "var publicWidgetName = 'Widget'; function publicWidget() { return publicWidgetName; }").unwrap();
+    fs::write(
+        &path,
+        "var publicWidgetName = 'Widget'; function publicWidget() { return publicWidgetName; }",
+    )
+    .unwrap();
     minify_js_file(&path).unwrap();
     let output = fs::read_to_string(&path).unwrap();
     assert!(output.contains("publicWidgetName"), "{output}");
@@ -393,11 +454,15 @@ fn final_compression_refreshes_existing_variants_after_file_shrinks() {
     write_precompressed_variants(&path, before.as_bytes()).unwrap();
     fs::write(&path, "final hook output").unwrap();
     crate::builder::assets::precompress_static_assets(tmp.path()).unwrap();
-    let mut gzip = flate2::read::GzDecoder::new(fs::File::open(path.with_extension("html.gz")).unwrap());
+    let mut gzip =
+        flate2::read::GzDecoder::new(fs::File::open(path.with_extension("html.gz")).unwrap());
     let mut decoded = String::new();
     gzip.read_to_string(&mut decoded).unwrap();
     assert_eq!(decoded, "final hook output");
-    let mut brotli = brotli::Decompressor::new(fs::File::open(path.with_extension("html.br")).unwrap(), 4096);
+    let mut brotli = brotli::Decompressor::new(
+        fs::File::open(path.with_extension("html.br")).unwrap(),
+        4096,
+    );
     decoded.clear();
     brotli.read_to_string(&mut decoded).unwrap();
     assert_eq!(decoded, "final hook output");

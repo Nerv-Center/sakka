@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tera::{Context, Tera};
 
 #[derive(Clone)]
@@ -24,10 +24,13 @@ impl TemplateEngine {
     ///
     /// [`load`]: Self::load
     /// [`load_lenient`]: Self::load_lenient
-    fn load_one(themes_dir: &Path, name: &str) -> Result<(Tera,Vec<crate::navigation::MenuSlot>)> {
+    fn load_one(themes_dir: &Path, name: &str) -> Result<(Tera, Vec<crate::navigation::MenuSlot>)> {
         let theme_path = themes_dir.join(name);
         if !theme_path.exists() {
-            return Err(anyhow!("Theme directory not found: {}", theme_path.display()));
+            return Err(anyhow!(
+                "Theme directory not found: {}",
+                theme_path.display()
+            ));
         }
 
         // Build Tera manually so template names always use forward slashes.
@@ -42,11 +45,13 @@ impl TemplateEngine {
         // override base entries by rel-name key. BTreeMap is used so iteration
         // order is deterministic (easier to reason about and test).
         let mut template_map: BTreeMap<String, String> = BTreeMap::new();
-        let mut slots=super::manifest::ThemeManifest::default().menu_slots()?;
+        let mut slots = super::manifest::ThemeManifest::default().menu_slots()?;
 
         for root in theme_directories(themes_dir, name)? {
-            if let Some(manifest)=super::manifest::ThemeManifest::load(&root)? {
-                if manifest.navigation_slots.is_some() { slots=manifest.menu_slots()?; }
+            if let Some(manifest) = super::manifest::ThemeManifest::load(&root)? {
+                if manifest.navigation_slots.is_some() {
+                    slots = manifest.menu_slots()?;
+                }
             }
             for path in collect_html_files(&root) {
                 let rel = path
@@ -61,30 +66,46 @@ impl TemplateEngine {
         }
 
         let mut tera = Tera::default();
-        tera.register_filter("urlencode", |value: String, _: tera::Kwargs, _: &tera::State| {
-            url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>().replace('+', "%20")
-        });
-        tera.register_filter("tag_url_segment", |value: String, _: tera::Kwargs, _: &tera::State| {
-            crate::navigation::tags::url_segment(&value)
-        });
-        let refs: Vec<(&str, &str)> =
-            template_map.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
+        tera.register_filter(
+            "urlencode",
+            |value: String, _: tera::Kwargs, _: &tera::State| {
+                url::form_urlencoded::byte_serialize(value.as_bytes())
+                    .collect::<String>()
+                    .replace('+', "%20")
+            },
+        );
+        tera.register_filter(
+            "tag_url_segment",
+            |value: String, _: tera::Kwargs, _: &tera::State| {
+                crate::navigation::tags::url_segment(&value)
+            },
+        );
+        let refs: Vec<(&str, &str)> = template_map
+            .iter()
+            .map(|(n, c)| (n.as_str(), c.as_str()))
+            .collect();
         tera.add_raw_templates(refs)
             .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
 
-        Ok((tera,slots))
+        Ok((tera, slots))
     }
 
     pub fn load(themes_dir: &Path, theme_names: &[&str]) -> Result<Self> {
         let mut engines = HashMap::new();
-        let mut navigation_slots=HashMap::new();
+        let mut navigation_slots = HashMap::new();
         for name in theme_names {
-            let (tera,slots) = Self::load_one(themes_dir, name)?;
-            navigation_slots.insert(name.to_string(),slots);
+            let (tera, slots) = Self::load_one(themes_dir, name)?;
+            navigation_slots.insert(name.to_string(), slots);
             engines.insert(name.to_string(), Arc::new(tera));
         }
-        let sidebar_themes=sidebar_themes(themes_dir,engines.keys());
-        Ok(TemplateEngine { engines, themes_dir: themes_dir.to_path_buf(), sidebar_themes, navigation_slots, shared_sidebars:Default::default() })
+        let sidebar_themes = sidebar_themes(themes_dir, engines.keys());
+        Ok(TemplateEngine {
+            engines,
+            themes_dir: themes_dir.to_path_buf(),
+            sidebar_themes,
+            navigation_slots,
+            shared_sidebars: Default::default(),
+        })
     }
 
     /// Like [`load`](Self::load), but a theme whose templates fail to load
@@ -109,27 +130,38 @@ impl TemplateEngine {
     ) -> Result<(Self, Vec<(String, String)>)> {
         let mut engines = HashMap::new();
         let mut excluded = Vec::new();
-        let mut navigation_slots=HashMap::new();
+        let mut navigation_slots = HashMap::new();
         for name in theme_names {
             match Self::load_one(themes_dir, name) {
-                Ok((tera,slots)) => {
-                    navigation_slots.insert(name.to_string(),slots);
+                Ok((tera, slots)) => {
+                    navigation_slots.insert(name.to_string(), slots);
                     engines.insert(name.to_string(), Arc::new(tera));
                 }
                 Err(e) if *name == default_theme => {
-                    return Err(e.context(format!(
-                        "default theme '{default_theme}' failed to load"
-                    )));
+                    return Err(
+                        e.context(format!("default theme '{default_theme}' failed to load"))
+                    );
                 }
                 Err(e) => {
                     let reason = e.to_string();
-                    eprintln!("ERROR: theme '{name}' failed to load and is excluded from the build: {reason}");
+                    eprintln!(
+                        "ERROR: theme '{name}' failed to load and is excluded from the build: {reason}"
+                    );
                     excluded.push((name.to_string(), reason));
                 }
             }
         }
-        let sidebar_themes=sidebar_themes(themes_dir,engines.keys());
-        Ok((TemplateEngine { engines, themes_dir: themes_dir.to_path_buf(), sidebar_themes, navigation_slots, shared_sidebars:Default::default() }, excluded))
+        let sidebar_themes = sidebar_themes(themes_dir, engines.keys());
+        Ok((
+            TemplateEngine {
+                engines,
+                themes_dir: themes_dir.to_path_buf(),
+                sidebar_themes,
+                navigation_slots,
+                shared_sidebars: Default::default(),
+            },
+            excluded,
+        ))
     }
 
     /// Like [`load`](Self::load) for a single theme, but reuses a cached parsed
@@ -149,10 +181,13 @@ impl TemplateEngine {
             }
         }
         let engine = Arc::new(Self::load(themes_dir, &[theme])?);
-        ENGINE_CACHE
-            .lock()
-            .unwrap()
-            .insert(key, CachedEngine { signature: sig, engine: Arc::clone(&engine) });
+        ENGINE_CACHE.lock().unwrap().insert(
+            key,
+            CachedEngine {
+                signature: sig,
+                engine: Arc::clone(&engine),
+            },
+        );
         Ok(engine)
     }
 
@@ -171,29 +206,52 @@ impl TemplateEngine {
             .unwrap_or(false)
     }
 
-    pub fn themes_dir(&self) -> &Path { &self.themes_dir }
-    pub fn supports_sidebar(&self,theme:&str)->bool {self.sidebar_themes.contains(theme)}
-    pub fn menu_slots(&self,theme:&str)->Result<&[crate::navigation::MenuSlot]> {
-        self.navigation_slots.get(theme).map(Vec::as_slice).ok_or_else(||anyhow!("Theme menu locations are unavailable"))
+    pub fn themes_dir(&self) -> &Path {
+        &self.themes_dir
+    }
+    pub fn supports_sidebar(&self, theme: &str) -> bool {
+        self.sidebar_themes.contains(theme)
+    }
+    pub fn menu_slots(&self, theme: &str) -> Result<&[crate::navigation::MenuSlot]> {
+        self.navigation_slots
+            .get(theme)
+            .map(Vec::as_slice)
+            .ok_or_else(|| anyhow!("Theme menu locations are unavailable"))
     }
     /// Bind fresh snapshots to one render session without mutating the parsed
     /// template cache or reusing a collection index from another content graph.
-    pub fn with_sidebars(&self, sidebars:Arc<crate::render::pages::SharedSidebars>) -> Result<Self> {
-        let mut result=self.clone();
+    pub fn with_sidebars(
+        &self,
+        sidebars: Arc<crate::render::pages::SharedSidebars>,
+    ) -> Result<Self> {
+        let mut result = self.clone();
         for theme in sidebars.themes() {
             if !result.engines.contains_key(theme) {
-                let cached=Self::load_cached(&self.themes_dir,theme)?;
+                let cached = Self::load_cached(&self.themes_dir, theme)?;
                 result.engines.extend(cached.engines.clone());
-                result.navigation_slots.extend(cached.navigation_slots.clone());
+                result
+                    .navigation_slots
+                    .extend(cached.navigation_slots.clone());
             }
         }
-        result.shared_sidebars=sidebars;
+        result.shared_sidebars = sidebars;
         Ok(result)
     }
 }
 
-fn sidebar_themes<'a>(root:&Path,themes:impl Iterator<Item=&'a String>)->std::collections::HashSet<String> {
-    themes.filter(|theme|crate::render::manifest::ThemeManifest::load(&root.join(theme)).ok().flatten().is_some_and(|m|m.regions.sidebar)).cloned().collect()
+fn sidebar_themes<'a>(
+    root: &Path,
+    themes: impl Iterator<Item = &'a String>,
+) -> std::collections::HashSet<String> {
+    themes
+        .filter(|theme| {
+            crate::render::manifest::ThemeManifest::load(&root.join(theme))
+                .ok()
+                .flatten()
+                .is_some_and(|m| m.regions.sidebar)
+        })
+        .cloned()
+        .collect()
 }
 
 /// One cached, parsed engine plus the signature it was valid for.
@@ -218,7 +276,10 @@ fn template_signature(themes_dir: &Path, theme: &str) -> Result<u64> {
     let roots = theme_directories(themes_dir, theme)?;
     let mut entries: Vec<(String, u64, u64)> = Vec::new();
     for root in &roots {
-        for path in collect_html_files(root).into_iter().chain(std::iter::once(root.join("theme.toml"))) {
+        for path in collect_html_files(root)
+            .into_iter()
+            .chain(std::iter::once(root.join("theme.toml")))
+        {
             let rel = path
                 .strip_prefix(themes_dir)
                 .unwrap_or(&path)
@@ -254,14 +315,16 @@ pub fn theme_directories(themes_dir: &Path, theme: &str) -> Result<Vec<std::path
     let mut current = Some(theme.to_owned());
     while let Some(name) = current {
         let mut parts = Path::new(&name).components();
-        if !matches!(parts.next(), Some(std::path::Component::Normal(_))) || parts.next().is_some() {
+        if !matches!(parts.next(), Some(std::path::Component::Normal(_))) || parts.next().is_some()
+        {
             return Err(anyhow!("Invalid theme name '{name}'"));
         }
         if !seen.insert(name.clone()) {
             return Err(anyhow!("Theme inheritance cycle at '{name}'"));
         }
         let directory = themes_dir.join(&name);
-        let canonical = directory.canonicalize()
+        let canonical = directory
+            .canonicalize()
             .map_err(|e| anyhow!("Theme directory not found for '{name}': {e}"))?;
         if !canonical.starts_with(&canonical_root) || !canonical.is_dir() {
             return Err(anyhow!("Theme '{name}' is outside the theme directory"));
@@ -306,8 +369,8 @@ fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
 }
 
 #[cfg(test)]
-mod render_tests;
-#[cfg(test)]
 mod inheritance_tests;
 #[cfg(test)]
 mod load_lenient_tests;
+#[cfg(test)]
+mod render_tests;

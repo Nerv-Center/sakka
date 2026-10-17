@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 
 fn default_content_type() -> String {
@@ -103,7 +103,10 @@ pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
     // only its LF leaves a bare CR, which is invalid in TOML.
     let frontmatter_str = &after_first[..=end];
     let mut body = &after_first[end + 4..];
-    while let Some(rest) = body.strip_prefix("\r\n").or_else(|| body.strip_prefix('\n')) {
+    while let Some(rest) = body
+        .strip_prefix("\r\n")
+        .or_else(|| body.strip_prefix('\n'))
+    {
         body = rest;
     }
 
@@ -130,7 +133,8 @@ mod tests {
 
     #[test]
     fn authored_byline_survives_read_and_write() {
-        let raw = "---\ntitle = \"News\"\ndate = \"2026-10-12\"\nbyline = \"Shanghai Alice\"\n---\nBody";
+        let raw =
+            "---\ntitle = \"News\"\ndate = \"2026-10-12\"\nbyline = \"Shanghai Alice\"\n---\nBody";
         let (fm, body) = parse_frontmatter(raw).unwrap();
         let saved = fm.serialize_with_body(&body).unwrap();
         assert!(saved.contains("byline = \"Shanghai Alice\""));
@@ -156,7 +160,11 @@ Hello world!"#;
         assert_eq!(fm.tags, vec!["rust", "blog"]);
         assert_eq!(fm.summary.as_deref(), Some("A test post"));
         assert!(!fm.draft);
-        assert!(body.starts_with("= Test Post"), "body should not have leading newlines: {:?}", &body[..20.min(body.len())]);
+        assert!(
+            body.starts_with("= Test Post"),
+            "body should not have leading newlines: {:?}",
+            &body[..20.min(body.len())]
+        );
     }
 
     #[test]
@@ -203,7 +211,10 @@ Character page."#;
         let (fm, body) = parse_frontmatter(raw).unwrap();
         assert_eq!(fm.content_type, "page");
         assert_eq!(fm.refs, vec!["episodes/ep-001", "episodes/ep-002"]);
-        assert!(body.starts_with("= Goku"), "body should not have leading newlines");
+        assert!(
+            body.starts_with("= Goku"),
+            "body should not have leading newlines"
+        );
     }
 
     #[test]
@@ -214,7 +225,10 @@ Character page."#;
         assert_eq!(body, "= Hello\n\nWorld.");
 
         // Simulate serialize → re-parse cycle
-        let serialized = format!("---\ntitle = \"{}\"\ndate = \"{}\"\n---\n\n{}", fm.title, fm.date, body);
+        let serialized = format!(
+            "---\ntitle = \"{}\"\ndate = \"{}\"\n---\n\n{}",
+            fm.title, fm.date, body
+        );
         let (_, body2) = parse_frontmatter(&serialized).unwrap();
         assert_eq!(body, body2, "body should be identical after round-trip");
     }
@@ -224,7 +238,10 @@ Character page."#;
         // Even if a file has extra blank lines, body should start clean
         let raw = "---\ntitle = \"X\"\ndate = \"2026-01-01\"\n---\n\n\n\n= Body";
         let (_, body) = parse_frontmatter(raw).unwrap();
-        assert!(body.starts_with("= Body"), "should strip all leading newlines from body");
+        assert!(
+            body.starts_with("= Body"),
+            "should strip all leading newlines from body"
+        );
     }
 
     #[test]
@@ -260,7 +277,10 @@ Content"#;
         assert_eq!(fm.publish_at.as_deref(), Some("2026-03-15T10:00:00Z"));
 
         let serialized = fm.serialize_with_body(&body).unwrap();
-        assert!(serialized.contains("publish_at"), "publish_at should appear in TOML");
+        assert!(
+            serialized.contains("publish_at"),
+            "publish_at should appear in TOML"
+        );
         let (fm2, _) = parse_frontmatter(&serialized).unwrap();
         assert_eq!(fm2.publish_at, fm.publish_at);
     }
@@ -311,16 +331,37 @@ Content"#;
             parent_slug: None,
             license: None,
             cover: None,
-        byline: None,
+            byline: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
-        assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
-        assert!(!serialized.contains("visibility"), "visibility=public should not appear");
-        assert!(!serialized.contains("sticky"), "sticky=false should not appear");
-        assert!(!serialized.contains("parent_slug"), "parent_slug=None should not appear");
-        assert!(!serialized.contains("parent_category"), "parent_category=None should not appear");
-        assert!(!serialized.contains("license"), "license=None should not appear");
-        assert!(!serialized.contains("cover"), "cover=None should not appear");
+        assert!(
+            !serialized.contains("publish_at"),
+            "publish_at=None should not appear"
+        );
+        assert!(
+            !serialized.contains("visibility"),
+            "visibility=public should not appear"
+        );
+        assert!(
+            !serialized.contains("sticky"),
+            "sticky=false should not appear"
+        );
+        assert!(
+            !serialized.contains("parent_slug"),
+            "parent_slug=None should not appear"
+        );
+        assert!(
+            !serialized.contains("parent_category"),
+            "parent_category=None should not appear"
+        );
+        assert!(
+            !serialized.contains("license"),
+            "license=None should not appear"
+        );
+        assert!(
+            !serialized.contains("cover"),
+            "cover=None should not appear"
+        );
     }
 
     #[test]
@@ -338,7 +379,10 @@ Content"#;
         assert_eq!(fm.parent_slug.as_deref(), Some("overview"));
 
         let serialized = fm.serialize_with_body("Content").unwrap();
-        assert!(serialized.contains("parent_slug"), "parent_slug should appear in TOML after rename");
+        assert!(
+            serialized.contains("parent_slug"),
+            "parent_slug should appear in TOML after rename"
+        );
         let (fm2, _) = parse_frontmatter(&serialized).unwrap();
         assert_eq!(fm2.parent_slug, fm.parent_slug);
     }
@@ -363,11 +407,17 @@ Content"#;
             parent_slug: None,
             license: None,
             cover: None,
-        byline: None,
+            byline: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
-        assert!(serialized.contains("publish_at"), "publish_at should appear");
-        assert!(serialized.contains("visibility"), "visibility should appear");
+        assert!(
+            serialized.contains("publish_at"),
+            "publish_at should appear"
+        );
+        assert!(
+            serialized.contains("visibility"),
+            "visibility should appear"
+        );
         assert!(serialized.contains("sticky"), "sticky should appear");
     }
 
@@ -431,7 +481,7 @@ Body.
 "#;
         let (fm, _body) = parse_frontmatter(raw).expect("parse");
         assert_eq!(fm.parent_slug.as_deref(), Some("overview"));
-        assert_eq!(fm.parent_category, None);  // legacy didn't carry category
+        assert_eq!(fm.parent_category, None); // legacy didn't carry category
     }
 
     mod proptests {

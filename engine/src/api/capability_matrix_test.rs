@@ -99,8 +99,12 @@ async fn matrix_read_public_vs_private_space() {
     let (foreign_id, foreign_sa) =
         create_test_user(&state.pool, "mx-read-foreign", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, foreign_id, "mx-pub", "space-admin").await;
-    let (_, sysadmin) =
-        create_test_user(&state.pool, "mx-read-sysadmin", sakka_db::users::Role::Admin).await;
+    let (_, sysadmin) = create_test_user(
+        &state.pool,
+        "mx-read-sysadmin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let app = router(state);
 
@@ -110,7 +114,11 @@ async fn matrix_read_public_vs_private_space() {
         .oneshot(get_request("/spaces/mx-pub/general/posts", None))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "anon must read public-space content");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "anon must read public-space content"
+    );
 
     // anon | read private-space content -> 401 (protected router).
     let resp = app
@@ -118,7 +126,11 @@ async fn matrix_read_public_vs_private_space() {
         .oneshot(get_request("/spaces/mx-priv/posts/light", None))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "anon on private-space list");
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "anon on private-space list"
+    );
 
     // outsider (authed, no role) -> 404: the space's existence is masked.
     let resp = app
@@ -126,7 +138,11 @@ async fn matrix_read_public_vs_private_space() {
         .oneshot(get_request("/spaces/mx-priv/posts/light", Some(&outsider)))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND, "outsider on private space");
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "outsider on private space"
+    );
 
     // reader@S -> ALLOW.
     let resp = app
@@ -134,12 +150,19 @@ async fn matrix_read_public_vs_private_space() {
         .oneshot(get_request("/spaces/mx-priv/posts/light", Some(&reader)))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "reader must read their private space");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "reader must read their private space"
+    );
 
     // space-admin of a DIFFERENT space -> 404: roles never cross spaces.
     let resp = app
         .clone()
-        .oneshot(get_request("/spaces/mx-priv/posts/light", Some(&foreign_sa)))
+        .oneshot(get_request(
+            "/spaces/mx-priv/posts/light",
+            Some(&foreign_sa),
+        ))
         .await
         .unwrap();
     assert_eq!(
@@ -188,11 +211,25 @@ async fn matrix_write_own_content() {
     // author owns "mine"; reader owns "stale-own" (e.g. wrote it before a
     // role downgrade — ownership survives, the write capability must not).
     seed_post_with_file(
-        &state.pool, tmp.path(), "mx-write", "general", "mine", author_id, false, "public",
+        &state.pool,
+        tmp.path(),
+        "mx-write",
+        "general",
+        "mine",
+        author_id,
+        false,
+        "public",
     )
     .await;
     seed_post_with_file(
-        &state.pool, tmp.path(), "mx-write", "general", "stale-own", reader_id, false, "public",
+        &state.pool,
+        tmp.path(),
+        "mx-write",
+        "general",
+        "stale-own",
+        reader_id,
+        false,
+        "public",
     )
     .await;
 
@@ -209,7 +246,11 @@ async fn matrix_write_own_content() {
         ))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "reader must not create posts");
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "reader must not create posts"
+    );
 
     // sysadmin without role | create -> 403 (!): the instance tier does not
     // imply authoring capability in any space.
@@ -238,7 +279,11 @@ async fn matrix_write_own_content() {
         ))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "author must create posts in their space");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "author must create posts in their space"
+    );
 
     // author | edit OWN post -> ALLOW (owner arm + write role both pass).
     let resp = app
@@ -250,7 +295,11 @@ async fn matrix_write_own_content() {
         ))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "author must edit their own post");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "author must edit their own post"
+    );
 
     // reader | edit their OWN post -> 403: ownership passes the
     // owner-or-admin gate but `require_space_write` still demands a write
@@ -303,7 +352,14 @@ async fn matrix_edit_others_post_is_owner_or_system_tier() {
         create_test_user(&state.pool, "mx-oth-sysadmin", sakka_db::users::Role::Admin).await;
 
     seed_post_with_file(
-        &state.pool, tmp.path(), "mx-others", "general", "victim", owner_id, false, "public",
+        &state.pool,
+        tmp.path(),
+        "mx-others",
+        "general",
+        "victim",
+        owner_id,
+        false,
+        "public",
     )
     .await;
 
@@ -317,7 +373,11 @@ async fn matrix_edit_others_post_is_owner_or_system_tier() {
         .oneshot(put_request(uri, Some(&author2), edit.clone()))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "another author must not edit it");
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "another author must not edit it"
+    );
 
     // editor@S -> 403 (!): editor is a space-write role, not an ownership
     // override.
@@ -361,7 +421,10 @@ async fn matrix_edit_others_post_is_owner_or_system_tier() {
     // sysadmin WITH a write role -> ALLOW: the only principal that crosses
     // content ownership, and only in combination with space-write.
     grant_space_role(&state.pool, sysadmin_id, "mx-others", "author").await;
-    let resp = app.oneshot(put_request(uri, Some(&sysadmin), edit)).await.unwrap();
+    let resp = app
+        .oneshot(put_request(uri, Some(&sysadmin), edit))
+        .await
+        .unwrap();
     assert_eq!(
         resp.status(),
         StatusCode::OK,
@@ -409,7 +472,10 @@ async fn matrix_media_upload_requires_space_write() {
             .method("POST")
             .uri("/media")
             .header("cookie", format!("sakka_session={token}"))
-            .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
             .body(axum::body::Body::from(body))
             .unwrap()
     };
@@ -469,15 +535,27 @@ async fn matrix_member_management_and_delegation_ceiling() {
     // editor@S -> 403: member management starts at space-admin.
     let resp = app
         .clone()
-        .oneshot(put_request(&uri, Some(&editor), serde_json::json!({ "role": "reader" })))
+        .oneshot(put_request(
+            &uri,
+            Some(&editor),
+            serde_json::json!({ "role": "reader" }),
+        ))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "editor must not manage members");
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "editor must not manage members"
+    );
 
     // space-admin of a DIFFERENT space -> 403: governance never crosses spaces.
     let resp = app
         .clone()
-        .oneshot(put_request(&uri, Some(&foreign_sa), serde_json::json!({ "role": "reader" })))
+        .oneshot(put_request(
+            &uri,
+            Some(&foreign_sa),
+            serde_json::json!({ "role": "reader" }),
+        ))
         .await
         .unwrap();
     assert_eq!(
@@ -489,10 +567,18 @@ async fn matrix_member_management_and_delegation_ceiling() {
     // space-admin@S grants up to the ceiling (default `editor`) -> ALLOW.
     let resp = app
         .clone()
-        .oneshot(put_request(&uri, Some(&space_admin), serde_json::json!({ "role": "editor" })))
+        .oneshot(put_request(
+            &uri,
+            Some(&space_admin),
+            serde_json::json!({ "role": "editor" }),
+        ))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "space-admin grants roles up to the ceiling");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "space-admin grants roles up to the ceiling"
+    );
 
     // space-admin@S grants ABOVE the ceiling -> 403: no self-replication.
     let resp = app
@@ -514,7 +600,11 @@ async fn matrix_member_management_and_delegation_ceiling() {
     // caller until the space's `role_ceiling` setting itself is raised.
     let resp = app
         .clone()
-        .oneshot(put_request(&uri, Some(&sysadmin), serde_json::json!({ "role": "space-admin" })))
+        .oneshot(put_request(
+            &uri,
+            Some(&sysadmin),
+            serde_json::json!({ "role": "space-admin" }),
+        ))
         .await
         .unwrap();
     assert_eq!(
@@ -574,7 +664,11 @@ async fn matrix_space_settings_delegated_infra_withheld() {
     // space-admin | everyday settings -> gate passes (not 401/403).
     let resp = app
         .clone()
-        .oneshot(patch_request("/settings/space/mx-infra", Some(&space_admin), serde_json::json!({})))
+        .oneshot(patch_request(
+            "/settings/space/mx-infra",
+            Some(&space_admin),
+            serde_json::json!({}),
+        ))
         .await
         .unwrap();
     assert!(
@@ -586,15 +680,27 @@ async fn matrix_space_settings_delegated_infra_withheld() {
     // editor | everyday settings -> 403: delegated surface starts at space-admin.
     let resp = app
         .clone()
-        .oneshot(patch_request("/settings/space/mx-infra", Some(&editor), serde_json::json!({})))
+        .oneshot(patch_request(
+            "/settings/space/mx-infra",
+            Some(&editor),
+            serde_json::json!({}),
+        ))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "editor must not edit space settings");
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "editor must not edit space settings"
+    );
 
     // space-admin | full space update (INFRA surface) -> 403 (!).
     let resp = app
         .clone()
-        .oneshot(put_request("/spaces/mx-infra", Some(&space_admin), serde_json::json!({})))
+        .oneshot(put_request(
+            "/spaces/mx-infra",
+            Some(&space_admin),
+            serde_json::json!({}),
+        ))
         .await
         .unwrap();
     assert_eq!(
@@ -617,7 +723,11 @@ async fn matrix_space_settings_delegated_infra_withheld() {
 
     // sysadmin | full space update -> gate passes.
     let resp = app
-        .oneshot(put_request("/spaces/mx-infra", Some(&sysadmin), serde_json::json!({})))
+        .oneshot(put_request(
+            "/spaces/mx-infra",
+            Some(&sysadmin),
+            serde_json::json!({}),
+        ))
         .await
         .unwrap();
     assert!(
@@ -650,8 +760,16 @@ async fn matrix_irreversible_trash_ops_withheld_from_space_admin() {
     let app = router(state);
 
     // space-admin | list trash -> 403.
-    let resp = app.clone().oneshot(get_request("/trash", Some(&space_admin))).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "space-admin must not list trash");
+    let resp = app
+        .clone()
+        .oneshot(get_request("/trash", Some(&space_admin)))
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "space-admin must not list trash"
+    );
 
     // space-admin | restore from trash (own space!) -> 403.
     let resp = app
@@ -686,8 +804,15 @@ async fn matrix_irreversible_trash_ops_withheld_from_space_admin() {
     );
 
     // sysadmin | list trash -> ALLOW.
-    let resp = app.oneshot(get_request("/trash", Some(&sysadmin))).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "system admin lists the trash");
+    let resp = app
+        .oneshot(get_request("/trash", Some(&sysadmin)))
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "system admin lists the trash"
+    );
 }
 
 // ── Withholding axis: the full instance surface ───────────────────────────

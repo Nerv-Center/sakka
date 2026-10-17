@@ -114,7 +114,9 @@ pub async fn set_invite_policy(
     )
     .await;
 
-    Ok(Json(InvitePolicyResponse { role_ceiling: payload.role_ceiling }))
+    Ok(Json(InvitePolicyResponse {
+        role_ceiling: payload.role_ceiling,
+    }))
 }
 
 #[cfg(test)]
@@ -130,11 +132,17 @@ mod tests {
 
     async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
         let hash = crate::api::auth_core::hash_password("password12345").unwrap();
-        sakka_db::users::create(&state.pool, username, &hash, role).await.unwrap()
+        sakka_db::users::create(&state.pool, username, &hash, role)
+            .await
+            .unwrap()
     }
 
     fn admin_user(id: i64) -> AuthUser {
-        AuthUser { id, username: "admin".into(), role: "admin".into() }
+        AuthUser {
+            id,
+            username: "admin".into(),
+            role: "admin".into(),
+        }
     }
 
     /// Insert a minimal real row into the `spaces` table — required because
@@ -191,12 +199,18 @@ mod tests {
                 State(state.clone()),
                 Extension(admin_user(admin)),
                 Path("tech".to_string()),
-                Json(SetInvitePolicy { role_ceiling: bad_role.to_string() }),
+                Json(SetInvitePolicy {
+                    role_ceiling: bad_role.to_string(),
+                }),
             )
             .await
             .err()
             .unwrap_or_else(|| panic!("role_ceiling '{bad_role}' should be rejected"));
-            assert_eq!(err.0, StatusCode::BAD_REQUEST, "role_ceiling '{bad_role}' should be 400");
+            assert_eq!(
+                err.0,
+                StatusCode::BAD_REQUEST,
+                "role_ceiling '{bad_role}' should be 400"
+            );
         }
     }
 
@@ -210,7 +224,9 @@ mod tests {
             State(state),
             Extension(admin_user(admin)),
             Path("ghost-space".to_string()),
-            Json(SetInvitePolicy { role_ceiling: "editor".into() }),
+            Json(SetInvitePolicy {
+                role_ceiling: "editor".into(),
+            }),
         )
         .await
         .err()
@@ -235,19 +251,27 @@ mod tests {
         let err = crate::api::permissions_handler::set(
             State(state.clone()),
             Path(("tech".to_string(), target)),
-            Json(crate::api::permissions_handler::SetPermission { role: "space-admin".into() }),
+            Json(crate::api::permissions_handler::SetPermission {
+                role: "space-admin".into(),
+            }),
         )
         .await
         .err()
         .expect("space-admin grant above the default ceiling must be rejected");
-        assert_eq!(err.0, StatusCode::FORBIDDEN, "red: grant must 403 before the ceiling is raised");
+        assert_eq!(
+            err.0,
+            StatusCode::FORBIDDEN,
+            "red: grant must 403 before the ceiling is raised"
+        );
 
         // Raise tech's ceiling through THIS endpoint.
         let Json(resp) = set_invite_policy(
             State(state.clone()),
             Extension(admin_user(admin)),
             Path("tech".to_string()),
-            Json(SetInvitePolicy { role_ceiling: "space-admin".into() }),
+            Json(SetInvitePolicy {
+                role_ceiling: "space-admin".into(),
+            }),
         )
         .await
         .expect("valid role_ceiling on a real space succeeds");
@@ -257,7 +281,9 @@ mod tests {
         let entry = crate::api::permissions_handler::set(
             State(state),
             Path(("tech".to_string(), target)),
-            Json(crate::api::permissions_handler::SetPermission { role: "space-admin".into() }),
+            Json(crate::api::permissions_handler::SetPermission {
+                role: "space-admin".into(),
+            }),
         )
         .await
         .expect("raised ceiling admits the grant");
@@ -281,7 +307,9 @@ mod tests {
             State(state.clone()),
             Extension(admin_user(admin)),
             Path("tech".to_string()),
-            Json(SetInvitePolicy { role_ceiling: "space-admin".into() }),
+            Json(SetInvitePolicy {
+                role_ceiling: "space-admin".into(),
+            }),
         )
         .await
         .expect("valid raise succeeds");
@@ -293,8 +321,15 @@ mod tests {
             .expect("a SPACE_CEILING_UPDATE audit row must exist");
         assert_eq!(entry.user_id, Some(admin), "actor recorded");
         assert_eq!(entry.resource_type.as_deref(), Some("space"));
-        assert_eq!(entry.resource_id.as_deref(), Some("tech"), "resource_id names the space");
+        assert_eq!(
+            entry.resource_id.as_deref(),
+            Some("tech"),
+            "resource_id names the space"
+        );
         let detail = entry.detail.as_deref().unwrap_or("");
-        assert!(detail.contains("space-admin"), "detail names the new ceiling: {detail}");
+        assert!(
+            detail.contains("space-admin"),
+            "detail names the new ceiling: {detail}"
+        );
     }
 }

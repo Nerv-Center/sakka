@@ -1,17 +1,17 @@
-mod page_controls;
+mod builder;
 mod cache;
-mod compiler_process;
 mod cli;
 mod commands;
-mod font_metadata;
-mod builder;
-mod publication;
-#[cfg(test)]
-mod http2_regression;
+mod compiler_process;
 #[cfg(test)]
 mod dependency_regressions;
+mod font_metadata;
+#[cfg(test)]
+mod http2_regression;
 #[cfg(feature = "serve")]
 mod layout_cascade;
+mod page_controls;
+mod publication;
 
 #[cfg(feature = "serve")]
 mod api;
@@ -28,7 +28,9 @@ use clap::Parser;
 use cli::{Cli, Command};
 
 fn main() -> Result<()> {
-    if let Some(result) = compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>()) {
+    if let Some(result) =
+        compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>())
+    {
         return result;
     }
     let cli = Cli::parse();
@@ -38,14 +40,16 @@ fn main() -> Result<()> {
         Command::Init { name } => commands::init(&project_dir, name),
         Command::New { kind } => commands::new(&project_dir, kind),
         Command::Build { drafts, output } => builder::build(
-            &project_dir, &output, drafts,
+            &project_dir,
+            &output,
+            drafts,
             &sakka_content::config::SiteOverrides::default(),
             &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
             r#"[{"type":"spaces"}]"#,
-            &[],  // No standalone pages in CLI build (no DB access)
-            None, // No canary in CLI build (no DB access)
-            true, // minify
-            None, // No preloaded DB data in CLI build (reads TOML)
+            &[],                               // No standalone pages in CLI build (no DB access)
+            None,                              // No canary in CLI build (no DB access)
+            true,                              // minify
+            None,                              // No preloaded DB data in CLI build (reads TOML)
             &std::collections::HashMap::new(), // No baitai variant manifest (no DB)
         )
         // Per-theme exclusions are already printed by `build()` itself

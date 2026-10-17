@@ -6,20 +6,20 @@
 //! upserts a single row with a fixed `first_seen`, monotonically advancing
 //! `last_seen`, and an incrementing `edit_count`.
 
-use anyhow::Result;
 use super::Pool;
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ContributorRow {
-    pub space:        String,
-    pub category:     String,
-    pub slug:         String,
-    pub identity:     String,
-    pub user_id:      Option<i64>,
+    pub space: String,
+    pub category: String,
+    pub slug: String,
+    pub identity: String,
+    pub user_id: Option<i64>,
     pub display_name: Option<String>,
-    pub first_seen:   i64,
-    pub last_seen:    i64,
-    pub edit_count:   i64,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub edit_count: i64,
 }
 
 /// Record an edit from a web-UI user.  Inserts a new row or upserts an
@@ -28,21 +28,21 @@ pub struct ContributorRow {
 /// never demoted from `Some` to `None` (a local user identity stays anchored
 /// even if a later call passes `None`).
 pub async fn record_edit(
-    pool:         &Pool,
-    space:        &str,
-    category:     &str,
-    slug:         &str,
-    identity:     &str,
-    user_id:      Option<i64>,
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    identity: &str,
+    user_id: Option<i64>,
     display_name: Option<&str>,
-    now:          i64,
+    now: i64,
 ) -> Result<()> {
     // `now` is bound twice (positions $7 and $8) — the SQLite dialect adapter
     // rewrites every `$N` to a fresh positional `?`, so re-using the same
     // placeholder number across positions does not re-use the same bind slot.
     // Binding twice keeps the query portable across SQLite and PostgreSQL.
-    sqlx::query(
-        crate::sq("INSERT INTO post_contributors
+    sqlx::query(crate::sq(
+        "INSERT INTO post_contributors
             (space, category, slug, identity, user_id, display_name,
              first_seen, last_seen, edit_count)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)
@@ -50,8 +50,8 @@ pub async fn record_edit(
            last_seen    = excluded.last_seen,
            edit_count   = post_contributors.edit_count + 1,
            display_name = COALESCE(excluded.display_name, post_contributors.display_name),
-           user_id      = COALESCE(post_contributors.user_id, excluded.user_id)"),
-    )
+           user_id      = COALESCE(post_contributors.user_id, excluded.user_id)",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -75,18 +75,18 @@ pub async fn record_edit(
 /// `LEAST` / `GREATEST`).  SQLite has both, but `CASE` is portable across
 /// both dialects without dialect-specific rewriting.
 pub async fn record_edit_from_git(
-    pool:         &Pool,
-    space:        &str,
-    category:     &str,
-    slug:         &str,
-    identity:     &str,
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    identity: &str,
     display_name: Option<&str>,
-    first_seen:   i64,
-    last_seen:    i64,
-    count:        i64,
+    first_seen: i64,
+    last_seen: i64,
+    count: i64,
 ) -> Result<()> {
-    sqlx::query(
-        crate::sq("INSERT INTO post_contributors
+    sqlx::query(crate::sq(
+        "INSERT INTO post_contributors
             (space, category, slug, identity, user_id, display_name,
              first_seen, last_seen, edit_count)
          VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8)
@@ -100,8 +100,8 @@ pub async fn record_edit_from_git(
            edit_count   = CASE WHEN excluded.edit_count > post_contributors.edit_count
                                THEN excluded.edit_count
                                ELSE post_contributors.edit_count END,
-           display_name = COALESCE(excluded.display_name, post_contributors.display_name)"),
-    )
+           display_name = COALESCE(excluded.display_name, post_contributors.display_name)",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -117,18 +117,18 @@ pub async fn record_edit_from_git(
 
 /// All contributors for one post, most-recent-edit first.
 pub async fn list_for_post(
-    pool:     &Pool,
-    space:    &str,
+    pool: &Pool,
+    space: &str,
     category: &str,
-    slug:     &str,
+    slug: &str,
 ) -> Result<Vec<ContributorRow>> {
-    let rows = sqlx::query_as::<_, ContributorRow>(
-        crate::sq("SELECT space, category, slug, identity, user_id, display_name,
+    let rows = sqlx::query_as::<_, ContributorRow>(crate::sq(
+        "SELECT space, category, slug, identity, user_id, display_name,
                    first_seen, last_seen, edit_count
             FROM post_contributors
             WHERE space = $1 AND category = $2 AND slug = $3
-            ORDER BY last_seen DESC, edit_count DESC"),
-    )
+            ORDER BY last_seen DESC, edit_count DESC",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -138,17 +138,14 @@ pub async fn list_for_post(
 }
 
 /// All posts a single identity has contributed to, most-recent-edit first.
-pub async fn list_for_identity(
-    pool:     &Pool,
-    identity: &str,
-) -> Result<Vec<ContributorRow>> {
-    let rows = sqlx::query_as::<_, ContributorRow>(
-        crate::sq("SELECT space, category, slug, identity, user_id, display_name,
+pub async fn list_for_identity(pool: &Pool, identity: &str) -> Result<Vec<ContributorRow>> {
+    let rows = sqlx::query_as::<_, ContributorRow>(crate::sq(
+        "SELECT space, category, slug, identity, user_id, display_name,
                    first_seen, last_seen, edit_count
             FROM post_contributors
             WHERE identity = $1
-            ORDER BY last_seen DESC, edit_count DESC"),
-    )
+            ORDER BY last_seen DESC, edit_count DESC",
+    ))
     .bind(identity)
     .fetch_all(pool)
     .await?;
@@ -173,9 +170,21 @@ mod tests {
     async fn record_edit_inserts_new_row() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
-        let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            1000,
+        )
+        .await
+        .unwrap();
+        let rows = list_for_post(&pool, "docs", "general", "intro")
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].identity, "alice@example.com");
         assert_eq!(rows[0].user_id, Some(uid));
@@ -188,13 +197,38 @@ mod tests {
     async fn record_edit_increments_count_on_repeat() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), Some("Alice"), 2000).await.unwrap();
-        let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            1000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            2000,
+        )
+        .await
+        .unwrap();
+        let rows = list_for_post(&pool, "docs", "general", "intro")
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].first_seen, 1000, "first_seen should never move forward");
+        assert_eq!(
+            rows[0].first_seen, 1000,
+            "first_seen should never move forward"
+        );
         assert_eq!(rows[0].last_seen, 2000, "last_seen should advance");
         assert_eq!(rows[0].edit_count, 2);
     }
@@ -203,11 +237,33 @@ mod tests {
     async fn record_edit_keeps_existing_display_name_when_new_is_null() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), Some("Alice Smith"), 1000).await.unwrap();
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), None, 2000).await.unwrap();
-        let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice Smith"),
+            1000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            None,
+            2000,
+        )
+        .await
+        .unwrap();
+        let rows = list_for_post(&pool, "docs", "general", "intro")
+            .await
+            .unwrap();
         assert_eq!(rows[0].display_name.as_deref(), Some("Alice Smith"));
     }
 
@@ -215,24 +271,72 @@ mod tests {
     async fn record_edit_never_demotes_user_id_to_null() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", None, Some("Alice"), 2000).await.unwrap();
-        let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
-        assert_eq!(rows[0].user_id, Some(uid), "user_id must never be demoted to NULL");
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            1000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            None,
+            Some("Alice"),
+            2000,
+        )
+        .await
+        .unwrap();
+        let rows = list_for_post(&pool, "docs", "general", "intro")
+            .await
+            .unwrap();
+        assert_eq!(
+            rows[0].user_id,
+            Some(uid),
+            "user_id must never be demoted to NULL"
+        );
     }
 
     #[tokio::test]
     async fn record_edit_from_git_uses_min_first_max_last_max_count() {
         let pool = test_database().await;
-        record_edit_from_git(&pool, "docs", "general", "intro",
-                             "bob@external.com", Some("Bob"),
-                             1000, 2000, 2).await.unwrap();
-        record_edit_from_git(&pool, "docs", "general", "intro",
-                             "bob@external.com", Some("Bob"),
-                             500, 2000, 3).await.unwrap();
-        let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
+        record_edit_from_git(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "bob@external.com",
+            Some("Bob"),
+            1000,
+            2000,
+            2,
+        )
+        .await
+        .unwrap();
+        record_edit_from_git(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "bob@external.com",
+            Some("Bob"),
+            500,
+            2000,
+            3,
+        )
+        .await
+        .unwrap();
+        let rows = list_for_post(&pool, "docs", "general", "intro")
+            .await
+            .unwrap();
         assert_eq!(rows[0].first_seen, 500);
         assert_eq!(rows[0].last_seen, 2000);
         assert_eq!(rows[0].edit_count, 3);
@@ -242,17 +346,49 @@ mod tests {
     async fn list_for_post_returns_ordered_by_last_seen_desc() {
         let pool = test_database().await;
         let alice = make_user(&pool, "alice").await;
-        let bob   = make_user(&pool, "bob").await;
+        let bob = make_user(&pool, "bob").await;
         let carol = make_user(&pool, "carol").await;
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(alice), Some("Alice"), 1000).await.unwrap();
-        record_edit(&pool, "docs", "general", "intro",
-                    "bob@example.com", Some(bob), Some("Bob"), 3000).await.unwrap();
-        record_edit(&pool, "docs", "general", "intro",
-                    "carol@example.com", Some(carol), Some("Carol"), 2000).await.unwrap();
-        let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(alice),
+            Some("Alice"),
+            1000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "bob@example.com",
+            Some(bob),
+            Some("Bob"),
+            3000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "carol@example.com",
+            Some(carol),
+            Some("Carol"),
+            2000,
+        )
+        .await
+        .unwrap();
+        let rows = list_for_post(&pool, "docs", "general", "intro")
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0].identity, "bob@example.com",   "most recent first");
+        assert_eq!(rows[0].identity, "bob@example.com", "most recent first");
         assert_eq!(rows[1].identity, "carol@example.com", "second most recent");
         assert_eq!(rows[2].identity, "alice@example.com", "oldest last");
     }
@@ -261,12 +397,42 @@ mod tests {
     async fn list_for_identity_returns_all_posts_a_user_has_edited() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
-        record_edit(&pool, "docs", "general", "deep-dive",
-                    "alice@example.com", Some(uid), Some("Alice"), 2000).await.unwrap();
-        record_edit(&pool, "blog", "tech",    "post1",
-                    "alice@example.com", Some(uid), Some("Alice"), 3000).await.unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "intro",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            1000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "docs",
+            "general",
+            "deep-dive",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            2000,
+        )
+        .await
+        .unwrap();
+        record_edit(
+            &pool,
+            "blog",
+            "tech",
+            "post1",
+            "alice@example.com",
+            Some(uid),
+            Some("Alice"),
+            3000,
+        )
+        .await
+        .unwrap();
         let rows = list_for_identity(&pool, "alice@example.com").await.unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].slug, "post1");

@@ -2,21 +2,40 @@
 
 use crate::serve::*;
 
-#[cfg(test)] mod owned_restore_tests;
+#[cfg(test)]
+mod owned_restore_tests;
 
-async fn restore_owned_exports(pool:&db::Pool,content:&std::path::Path)->Result<()> {
-    if !db::space_exports::restore::needed(pool).await? {return Ok(())}
-    let owners=db::spaces::list(pool).await?.into_iter().map(|s|s.slug).collect::<Vec<_>>();
-    let content=content.to_owned();
-    let snapshots=tokio::task::spawn_blocking(move ||
-        sakka_content::content::graph::ContentGraph::read_owned_exports(&content,&owners)
-    ).await??;
-    let restored=db::space_exports::restore::restore(pool,&snapshots).await?;
-    if restored>0 {tracing::info!(restored,"Restored published space pages, navigation and Portals");}
+async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Result<()> {
+    if !db::space_exports::restore::needed(pool).await? {
+        return Ok(());
+    }
+    let owners = db::spaces::list(pool)
+        .await?
+        .into_iter()
+        .map(|s| s.slug)
+        .collect::<Vec<_>>();
+    let content = content.to_owned();
+    let snapshots = tokio::task::spawn_blocking(move || {
+        sakka_content::content::graph::ContentGraph::read_owned_exports(&content, &owners)
+    })
+    .await??;
+    let restored = db::space_exports::restore::restore(pool, &snapshots).await?;
+    if restored > 0 {
+        tracing::info!(
+            restored,
+            "Restored published space pages, navigation and Portals"
+        );
+    }
     Ok(())
 }
 
-pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
+pub fn run(
+    project_dir: PathBuf,
+    output_dir: PathBuf,
+    port: u16,
+    bind: &str,
+    watch: bool,
+) -> Result<()> {
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
     // Defaults to INFO when RUST_LOG is unset.
@@ -713,7 +732,6 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     })
 }
 
-
 /// Returns true when `bind` resolves to a loopback address (127.0.0.1, ::1,
 /// 127.x.y.z, or the literal "localhost"). Used to decide whether the
 /// no-token __dev__ admin fallback is safe to expose at the bind address.
@@ -728,8 +746,7 @@ pub(super) fn is_loopback_bind(bind: &str) -> bool {
 
 /// Bail message shown when neither api_token_hash nor [server].dev_mode is set.
 /// Public so the unit test can match against it.
-const DEV_MODE_CONSENT_BAIL: &str =
-    "sakka.toml is missing api_token_hash AND [server].dev_mode is not enabled.\n\n\
+const DEV_MODE_CONSENT_BAIL: &str = "sakka.toml is missing api_token_hash AND [server].dev_mode is not enabled.\n\n\
      An API token is required to start the server. Choose one:\n\
      \n\
      1. Production: run `sakka token generate` to configure an API token, \
@@ -766,4 +783,3 @@ pub(super) fn downgrade_bind_for_dev(bind: &str, has_token: bool) -> (String, bo
     }
     ("127.0.0.1".to_string(), true)
 }
-

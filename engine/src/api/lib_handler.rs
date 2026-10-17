@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use sakka_content::compiler::typst_compiler::parse_exports;
 use crate::serve::AppState;
+use sakka_content::compiler::typst_compiler::parse_exports;
 
 use super::responses::DeletedName;
-use super::{validate_slug, ApiError};
+use super::{ApiError, validate_slug};
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct LibModule {
@@ -33,9 +33,7 @@ pub struct UpdateLibPayload {
 }
 
 /// GET /api/lib — list all library modules with their exports.
-pub async fn list(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<LibModule>>, ApiError> {
+pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<LibModule>>, ApiError> {
     let lib_dir = state.project_dir.join("lib");
     if !lib_dir.is_dir() {
         return Ok(Json(vec![]));
@@ -53,7 +51,10 @@ pub async fn list(
         let Some(filename) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let name = filename.strip_suffix(".typ").unwrap_or(filename).to_string();
+        let name = filename
+            .strip_suffix(".typ")
+            .unwrap_or(filename)
+            .to_string();
         let content = std::fs::read_to_string(&path).unwrap_or_default();
         let exports = parse_exports(&content);
 
@@ -109,9 +110,10 @@ pub async fn update(
     std::fs::write(&path, &payload.content)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to write module: {}", e)))?;
 
-    state.commit_queue.commit(format!("Update lib module: {}", name),
-    )
-    .await;
+    state
+        .commit_queue
+        .commit(format!("Update lib module: {}", name))
+        .await;
 
     // Fire-and-forget audit event
     let pool = state.pool.clone();
@@ -119,10 +121,15 @@ pub async fn update(
     let name_audit = name.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             sakka_db::audit::actions::LIB_UPDATE,
-            Some("lib"), Some(&name_audit), None, None,
-        ).await;
+            Some("lib"),
+            Some(&name_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     let exports = parse_exports(&payload.content);
@@ -151,9 +158,10 @@ pub async fn delete(
     std::fs::remove_file(&path)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
 
-    state.commit_queue.commit(format!("Delete lib module: {}", name),
-    )
-    .await;
+    state
+        .commit_queue
+        .commit(format!("Delete lib module: {}", name))
+        .await;
 
     // Fire-and-forget audit event
     let pool = state.pool.clone();
@@ -161,10 +169,15 @@ pub async fn delete(
     let name_audit = name.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             sakka_db::audit::actions::LIB_DELETE,
-            Some("lib"), Some(&name_audit), None, None,
-        ).await;
+            Some("lib"),
+            Some(&name_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(DeletedName { deleted: name }))

@@ -14,33 +14,37 @@
 //! The post list is filtered via the batched per-space read check, so drafts / private posts
 //! contributed to by the identity never leak to viewers who can't read them.
 
-use axum::{Json, extract::{Path, State}, http::HeaderMap};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::HeaderMap,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::serve::AppState;
+use super::ApiError;
 use super::access::{can_read_space, readable_post_keys_in_space};
 use super::posts::try_extract_auth;
-use super::ApiError;
+use crate::serve::AppState;
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PostContribRef {
-    pub space:      String,
-    pub category:   String,
-    pub slug:       String,
-    pub title:      String,
-    pub last_seen:  i64,
+    pub space: String,
+    pub category: String,
+    pub slug: String,
+    pub title: String,
+    pub last_seen: i64,
     pub edit_count: i64,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct UserProfileResponse {
-    pub identity:          String,
-    pub user_id:           Option<i64>,
-    pub display_name:      String,
-    pub is_local:          bool,
-    pub member_since:      Option<i64>,
+    pub identity: String,
+    pub user_id: Option<i64>,
+    pub display_name: String,
+    pub is_local: bool,
+    pub member_since: Option<i64>,
     pub posts_contributed: Vec<PostContribRef>,
 }
 
@@ -61,22 +65,23 @@ pub async fn get_profile(
         return Err(ApiError::bad_request("Identity too long"));
     }
     if identity.contains('\n') || identity.contains('\0') {
-        return Err(ApiError::bad_request("Identity contains invalid characters"));
+        return Err(ApiError::bad_request(
+            "Identity contains invalid characters",
+        ));
     }
 
     // Optional auth — anonymous viewers can read public profiles.
     let auth_user = try_extract_auth(&state, &headers).await;
 
     // Fetch every contribution by this identity (most-recent first).
-    let rows = sakka_db::post_contributors::list_for_identity(
-        &state.pool, &identity,
-    )
-    .await
-    .map_err(|e| ApiError::internal(format!("list_for_identity failed: {}", e)))?;
+    let rows = sakka_db::post_contributors::list_for_identity(&state.pool, &identity)
+        .await
+        .map_err(|e| ApiError::internal(format!("list_for_identity failed: {}", e)))?;
 
     if rows.is_empty() {
         return Err(ApiError::not_found(format!(
-            "Identity not found: {}", identity
+            "Identity not found: {}",
+            identity
         )));
     }
 
@@ -90,16 +95,15 @@ pub async fn get_profile(
             .unwrap_or(false);
         if !opted_in {
             return Err(ApiError::not_found(format!(
-                "Identity not found: {}", identity
+                "Identity not found: {}",
+                identity
             )));
         }
         let urow = sakka_db::users::find_by_id(&state.pool, uid)
             .await
             .ok()
             .flatten()
-            .ok_or_else(|| ApiError::not_found(format!(
-                "Identity not found: {}", identity
-            )))?;
+            .ok_or_else(|| ApiError::not_found(format!("Identity not found: {}", identity)))?;
         (urow.username.clone(), Some(urow.created_at))
     } else {
         // Non-local — most-recent display_name (rows are last_seen DESC),
@@ -140,10 +144,12 @@ pub async fn get_profile(
         std::collections::HashMap::new();
     for (space, category, slug) in &unique_keys {
         if let Some(m) = metas.get(&(space.clone(), category.clone(), slug.clone())) {
-            by_space
-                .entry(space.clone())
-                .or_default()
-                .push((category.clone(), slug.clone(), m.visibility.clone(), m.draft));
+            by_space.entry(space.clone()).or_default().push((
+                category.clone(),
+                slug.clone(),
+                m.visibility.clone(),
+                m.draft,
+            ));
         }
     }
     let mut readable: std::collections::HashSet<(String, String, String)> =
@@ -154,7 +160,10 @@ pub async fn get_profile(
         // `readable_post_keys_in_space` only applies the post-level draft/private
         // rule and assumes the space-read gate already passed — so without this a
         // public contribution in a private space would surface in the profile.
-        if !can_read_space(&state, auth_user.as_ref(), space).await.unwrap_or(false) {
+        if !can_read_space(&state, auth_user.as_ref(), space)
+            .await
+            .unwrap_or(false)
+        {
             continue;
         }
         let ok = readable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
@@ -177,22 +186,25 @@ pub async fn get_profile(
         }
 
         let title_key = format!("{}/{}/{}", r.space, r.category, r.slug);
-        let title = titles.get(&title_key).cloned().unwrap_or_else(|| r.slug.clone());
+        let title = titles
+            .get(&title_key)
+            .cloned()
+            .unwrap_or_else(|| r.slug.clone());
         visible_posts.push(PostContribRef {
-            space:      r.space.clone(),
-            category:   r.category.clone(),
-            slug:       r.slug.clone(),
+            space: r.space.clone(),
+            category: r.category.clone(),
+            slug: r.slug.clone(),
             title,
-            last_seen:  r.last_seen,
+            last_seen: r.last_seen,
             edit_count: r.edit_count,
         });
     }
 
     Ok(Json(UserProfileResponse {
         identity,
-        user_id:          local_user_id,
+        user_id: local_user_id,
         display_name,
-        is_local:         local_user_id.is_some(),
+        is_local: local_user_id.is_some(),
         member_since,
         posts_contributed: visible_posts,
     }))
@@ -203,7 +215,7 @@ pub async fn get_profile(
 /// edits on the same post incurs only one query per post.
 async fn lookup_titles(
     state: &AppState,
-    rows:  &[sakka_db::post_contributors::ContributorRow],
+    rows: &[sakka_db::post_contributors::ContributorRow],
 ) -> HashMap<String, String> {
     // Deduplicate to unique posts, then resolve every title in one batched
     // query instead of a `find_title` per post.
@@ -227,8 +239,7 @@ async fn lookup_titles(
 mod tests {
     use super::*;
     use crate::api::posts::tests::{
-        create_post_in_db, create_post_on_disk, create_public_space_in_db,
-        make_state,
+        create_post_in_db, create_post_on_disk, create_public_space_in_db, make_state,
     };
     use tempfile::TempDir;
 
@@ -239,26 +250,43 @@ mod tests {
         create_public_space_in_db(&state.pool, "docs").await;
 
         let uid = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, uid, "docs", "author").await.unwrap();
-        sakka_db::users::set_public_contributions(&state.pool, uid, true).await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "docs", "author")
+            .await
+            .unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, uid, true)
+            .await
+            .unwrap();
 
         create_post_on_disk(tmp.path(), "docs", "general", "hello");
         create_post_in_db(&state.pool, "docs", "general", "hello", uid).await;
         sakka_db::post_contributors::record_edit(
-            &state.pool, "docs", "general", "hello",
-            "alice@localhost", Some(uid), Some("alice"), 1000,
-        ).await.unwrap();
+            &state.pool,
+            "docs",
+            "general",
+            "hello",
+            "alice@localhost",
+            Some(uid),
+            Some("alice"),
+            1000,
+        )
+        .await
+        .unwrap();
 
         let headers = HeaderMap::new();
         let res = get_profile(
             State(state.clone()),
             Path("alice@localhost".into()),
             headers,
-        ).await.expect("public local user profile should succeed");
+        )
+        .await
+        .expect("public local user profile should succeed");
 
         assert!(res.0.is_local);
         assert_eq!(res.0.identity, "alice@localhost");
@@ -280,28 +308,61 @@ mod tests {
         create_public_space_in_db(&state.pool, "docs").await;
 
         let uid = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, uid, "docs", "author").await.unwrap();
-        sakka_db::users::set_public_contributions(&state.pool, uid, true).await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "docs", "author")
+            .await
+            .unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, uid, true)
+            .await
+            .unwrap();
 
         // One public post and one draft, both authored by alice.
         create_post_on_disk(tmp.path(), "docs", "general", "hello");
         create_post_in_db(&state.pool, "docs", "general", "hello", uid).await;
-        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
-            space: "docs".into(), category: "general".into(), slug: "secret".into(),
-            title: "Secret".into(), date: "2026-01-01".into(), summary: None,
-            draft: true, sticky: false, visibility: "private".into(), publish_at: None,
-            content_type: "post".into(), parent_category: None, parent_slug: None,
-            tags: "[]".into(), file_mtime: 0, author_id: Some(uid), license: None, cover: None,
-        }).await.unwrap();
+        sakka_db::posts::upsert(
+            &state.pool,
+            &sakka_db::posts::PostRow {
+                space: "docs".into(),
+                category: "general".into(),
+                slug: "secret".into(),
+                title: "Secret".into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft: true,
+                sticky: false,
+                visibility: "private".into(),
+                publish_at: None,
+                content_type: "post".into(),
+                parent_category: None,
+                parent_slug: None,
+                tags: "[]".into(),
+                file_mtime: 0,
+                author_id: Some(uid),
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
         for slug in ["hello", "secret"] {
             sakka_db::post_contributors::record_edit(
-                &state.pool, "docs", "general", slug,
-                "alice@localhost", Some(uid), Some("alice"), 1000,
-            ).await.unwrap();
+                &state.pool,
+                "docs",
+                "general",
+                slug,
+                "alice@localhost",
+                Some(uid),
+                Some("alice"),
+                1000,
+            )
+            .await
+            .unwrap();
         }
 
         // Anonymous viewer (no auth headers): the draft must be hidden.
@@ -309,11 +370,24 @@ mod tests {
             State(state.clone()),
             Path("alice@localhost".into()),
             HeaderMap::new(),
-        ).await.expect("profile should succeed");
+        )
+        .await
+        .expect("profile should succeed");
 
-        let slugs: Vec<&str> = res.0.posts_contributed.iter().map(|p| p.slug.as_str()).collect();
-        assert!(slugs.contains(&"hello"), "public contribution visible; got {slugs:?}");
-        assert!(!slugs.contains(&"secret"), "draft contribution hidden from anonymous; got {slugs:?}");
+        let slugs: Vec<&str> = res
+            .0
+            .posts_contributed
+            .iter()
+            .map(|p| p.slug.as_str())
+            .collect();
+        assert!(
+            slugs.contains(&"hello"),
+            "public contribution visible; got {slugs:?}"
+        );
+        assert!(
+            !slugs.contains(&"secret"),
+            "draft contribution hidden from anonymous; got {slugs:?}"
+        );
     }
 
     /// A public (non-draft) post contributed inside a PRIVATE space must be
@@ -328,33 +402,68 @@ mod tests {
         let state = make_state(tmp.path()).await;
         create_public_space_in_db(&state.pool, "open").await;
         // A PRIVATE space holding a public post.
-        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-            slug: "secret-space".into(), name: "secret-space".into(), description: None, theme: None,
-            space_type: "blog".into(), layout: None, sections_json: None,
-            cover: None, cover_remix_id: None,
-            visibility: "private".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-        }).await.unwrap();
+        sakka_db::spaces::insert(
+            &state.pool,
+            &sakka_db::spaces::SpaceRow {
+                slug: "secret-space".into(),
+                name: "secret-space".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "private".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let uid = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::User,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, uid, "open", "author").await.unwrap();
-        sakka_db::permissions::set(&state.pool, uid, "secret-space", "author").await.unwrap();
-        sakka_db::users::set_public_contributions(&state.pool, uid, true).await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "open", "author")
+            .await
+            .unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "secret-space", "author")
+            .await
+            .unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, uid, true)
+            .await
+            .unwrap();
 
         // A PUBLIC (non-draft) post in each space.
         for (space, slug) in [("open", "hello"), ("secret-space", "leaky")] {
             create_post_on_disk(tmp.path(), space, "general", slug);
             create_post_in_db(&state.pool, space, "general", slug, uid).await;
             sakka_db::post_contributors::record_edit(
-                &state.pool, space, "general", slug,
-                "alice@localhost", Some(uid), Some("alice"), 1000,
-            ).await.unwrap();
+                &state.pool,
+                space,
+                "general",
+                slug,
+                "alice@localhost",
+                Some(uid),
+                Some("alice"),
+                1000,
+            )
+            .await
+            .unwrap();
         }
 
         // Anonymous viewer: sees the public-space post, NOT the private-space one.
@@ -362,10 +471,20 @@ mod tests {
             State(state.clone()),
             Path("alice@localhost".into()),
             HeaderMap::new(),
-        ).await.expect("profile should succeed");
+        )
+        .await
+        .expect("profile should succeed");
 
-        let slugs: Vec<&str> = res.0.posts_contributed.iter().map(|p| p.slug.as_str()).collect();
-        assert!(slugs.contains(&"hello"), "public-space post visible; got {slugs:?}");
+        let slugs: Vec<&str> = res
+            .0
+            .posts_contributed
+            .iter()
+            .map(|p| p.slug.as_str())
+            .collect();
+        assert!(
+            slugs.contains(&"hello"),
+            "public-space post visible; got {slugs:?}"
+        );
         assert!(
             !slugs.contains(&"leaky"),
             "public post in a PRIVATE space must be hidden from an outsider; got {slugs:?}",
@@ -379,26 +498,41 @@ mod tests {
         create_public_space_in_db(&state.pool, "docs").await;
 
         let uid = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, uid, "docs", "author").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "docs", "author")
+            .await
+            .unwrap();
         // No set_public_contributions — must 404.
 
         create_post_on_disk(tmp.path(), "docs", "general", "hello");
         create_post_in_db(&state.pool, "docs", "general", "hello", uid).await;
         sakka_db::post_contributors::record_edit(
-            &state.pool, "docs", "general", "hello",
-            "alice@localhost", Some(uid), Some("alice"), 1000,
-        ).await.unwrap();
+            &state.pool,
+            "docs",
+            "general",
+            "hello",
+            "alice@localhost",
+            Some(uid),
+            Some("alice"),
+            1000,
+        )
+        .await
+        .unwrap();
 
         let headers = HeaderMap::new();
         let err = get_profile(
             State(state.clone()),
             Path("alice@localhost".into()),
             headers,
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -411,7 +545,9 @@ mod tests {
             State(state.clone()),
             Path("ghost@nowhere.example".into()),
             headers,
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -419,12 +555,10 @@ mod tests {
     async fn rejects_identity_longer_than_256_chars() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let long = "a".repeat(257) + "@example.com";  // > 256 chars total
-        let err = get_profile(
-            State(state.clone()),
-            Path(long),
-            HeaderMap::new(),
-        ).await.unwrap_err();
+        let long = "a".repeat(257) + "@example.com"; // > 256 chars total
+        let err = get_profile(State(state.clone()), Path(long), HeaderMap::new())
+            .await
+            .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -436,7 +570,9 @@ mod tests {
             State(state.clone()),
             Path("alice@evil.com\nLog Injection Attempt".to_string()),
             HeaderMap::new(),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -447,26 +583,41 @@ mod tests {
         create_public_space_in_db(&state.pool, "docs").await;
 
         let author_id = sakka_db::users::create(
-            &state.pool, "viewer",
+            &state.pool,
+            "viewer",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, author_id, "docs", "author").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, author_id, "docs", "author")
+            .await
+            .unwrap();
 
         create_post_on_disk(tmp.path(), "docs", "general", "post1");
         create_post_in_db(&state.pool, "docs", "general", "post1", author_id).await;
         sakka_db::post_contributors::record_edit_from_git(
-            &state.pool, "docs", "general", "post1",
-            "bob@external.com", Some("Bob"),
-            1000, 2000, 5,
-        ).await.unwrap();
+            &state.pool,
+            "docs",
+            "general",
+            "post1",
+            "bob@external.com",
+            Some("Bob"),
+            1000,
+            2000,
+            5,
+        )
+        .await
+        .unwrap();
 
         let headers = HeaderMap::new();
         let res = get_profile(
             State(state.clone()),
             Path("bob@external.com".into()),
             headers,
-        ).await.expect("git-only profile should succeed");
+        )
+        .await
+        .expect("git-only profile should succeed");
 
         assert!(!res.0.is_local);
         assert_eq!(res.0.identity, "bob@external.com");

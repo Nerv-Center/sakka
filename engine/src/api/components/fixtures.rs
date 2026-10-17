@@ -2,15 +2,15 @@
 //! Renders previews without persisting configuration.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::path::Path as FsPath;
+use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-use crate::api::components::{find_component, resolve_theme, ComponentDef};
 use crate::api::ApiError;
+use crate::api::components::{ComponentDef, find_component, resolve_theme};
 use crate::serve::AppState;
 
 /// Escape HTML special characters in user-supplied text before
@@ -49,7 +49,8 @@ pub async fn fixture(
     let snapshot = match snapshot {
         Ok(snapshot) => Some(snapshot),
         Err(error) => {
-            if error.downcast_ref::<std::io::Error>()
+            if error
+                .downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
             {
                 tracing::debug!(error = %error, "No public generation available for component fixture assets");
@@ -61,11 +62,11 @@ pub async fn fixture(
     };
     let output = snapshot.as_ref().map(|snapshot| snapshot.path());
     match name.as_str() {
-        "spoiler"  => spoiler_fixture(&state, output).await,
+        "spoiler" => spoiler_fixture(&state, output).await,
         "carousel" => carousel_fixture(&state, output).await,
-        "compare"  => compare_fixture(&state, output).await,
-        "figure"   => figure_fixture(&state, output).await,
-        "cards"    => cards_fixture(&state).await,
+        "compare" => compare_fixture(&state, output).await,
+        "figure" => figure_fixture(&state, output).await,
+        "cards" => cards_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -73,7 +74,13 @@ pub async fn fixture(
 // ── Preview asset helpers ────────────────────────────────────────────────────
 
 /// Returns an `<img>` tag if the file exists, otherwise a gradient placeholder.
-fn preview_img(output: Option<&FsPath>, filename: &str, alt: &str, gradient: &str, label: &str) -> String {
+fn preview_img(
+    output: Option<&FsPath>,
+    filename: &str,
+    alt: &str,
+    gradient: &str,
+    label: &str,
+) -> String {
     if output.is_some_and(|root| root.join("static/preview").join(filename).exists()) {
         format!(r#"<img src="/static/preview/{filename}" alt="{alt}">"#)
     } else {
@@ -86,9 +93,7 @@ fn preview_img(output: Option<&FsPath>, filename: &str, alt: &str, gradient: &st
 /// Returns a `<video>` tag if the file exists, otherwise a placeholder div.
 fn preview_video(output: Option<&FsPath>, filename: &str) -> String {
     if output.is_some_and(|root| root.join("static/preview").join(filename).exists()) {
-        format!(
-            r#"<video src="/static/preview/{filename}" muted playsinline controls></video>"#
-        )
+        format!(r#"<video src="/static/preview/{filename}" muted playsinline controls></video>"#)
     } else {
         format!(
             r#"<div style="width:100%;aspect-ratio:16/9;background:#1a1a2e;display:flex;align-items:center;justify-content:center;color:#555;font-size:0.85rem;border-radius:6px;">&#9654; {filename} not found</div>"#
@@ -103,7 +108,8 @@ pub(crate) fn pattern_to_css(pattern: &str, image: &str) -> String {
             "repeating-linear-gradient(-45deg,",
             " transparent 0, transparent 6px,",
             " rgba(255,255,255,.2) 6px, rgba(255,255,255,.2) 8px)"
-        ).to_string(),
+        )
+        .to_string(),
         "crosshatch" => concat!(
             "repeating-linear-gradient(0deg,",
             " transparent 0, transparent 8px,",
@@ -111,13 +117,15 @@ pub(crate) fn pattern_to_css(pattern: &str, image: &str) -> String {
             " repeating-linear-gradient(90deg,",
             " transparent 0, transparent 8px,",
             " rgba(255,255,255,.15) 8px, rgba(255,255,255,.15) 9px)"
-        ).to_string(),
+        )
+        .to_string(),
         "dots" => concat!(
             "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'",
             " width='12' height='12'%3E",
             "%3Ccircle cx='6' cy='6' r='2.5' fill='rgba(255,255,255,.25)'/%3E",
             "%3C/svg%3E\")"
-        ).to_string(),
+        )
+        .to_string(),
         "image" if !image.is_empty() => format!("url(\"{}\")", image),
         _ => "none".to_string(),
     }
@@ -136,7 +144,8 @@ async fn load_component_config<'a>(
 
     let mut cfg = HashMap::new();
     for kd in def.keys {
-        let val = overrides.get(kd.key)
+        let val = overrides
+            .get(kd.key)
             .and_then(|v| v.as_str())
             .unwrap_or(kd.default)
             .to_string();
@@ -145,7 +154,10 @@ async fn load_component_config<'a>(
     Ok(cfg)
 }
 
-pub(super) async fn spoiler_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
+pub(super) async fn spoiler_fixture(
+    state: &AppState,
+    output: Option<&FsPath>,
+) -> Result<Response, ApiError> {
     let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
@@ -153,29 +165,49 @@ pub(super) async fn spoiler_fixture(state: &AppState, output: Option<&FsPath>) -
     // HexColor / Integer / Float values are validated on write, so direct
     // interpolation into CSS/SVG attributes is safe.  Text values are
     // HTML-escaped to prevent stored XSS via the admin config API.
-    let blur         = cfg.get("blur_amount").map(|s| s.as_str()).unwrap_or("10");
-    let bg           = cfg.get("placeholder_bg").map(|s| s.as_str()).unwrap_or("#111111");
-    let fg           = cfg.get("placeholder_fg").map(|s| s.as_str()).unwrap_or("#ffffff");
-    let reveal_label_raw = cfg.get("reveal_label").map(|s| s.as_str()).unwrap_or("⚠ Spoiler — click to reveal");
+    let blur = cfg.get("blur_amount").map(|s| s.as_str()).unwrap_or("10");
+    let bg = cfg
+        .get("placeholder_bg")
+        .map(|s| s.as_str())
+        .unwrap_or("#111111");
+    let fg = cfg
+        .get("placeholder_fg")
+        .map(|s| s.as_str())
+        .unwrap_or("#ffffff");
+    let reveal_label_raw = cfg
+        .get("reveal_label")
+        .map(|s| s.as_str())
+        .unwrap_or("⚠ Spoiler — click to reveal");
     let reveal_label = html_escape(reveal_label_raw);
-    let pattern      = cfg.get("placeholder_pattern").map(|s| s.as_str()).unwrap_or("none");
-    let image        = cfg.get("placeholder_image").map(|s| s.as_str()).unwrap_or("");
+    let pattern = cfg
+        .get("placeholder_pattern")
+        .map(|s| s.as_str())
+        .unwrap_or("none");
+    let image = cfg
+        .get("placeholder_image")
+        .map(|s| s.as_str())
+        .unwrap_or("");
     let placeholder_image_css = pattern_to_css(pattern, image);
 
-    let mosaic_v: i32 = cfg.get("mosaic_block_size")
-        .and_then(|s| s.parse().ok()).unwrap_or(10);
+    let mosaic_v: i32 = cfg
+        .get("mosaic_block_size")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(10);
     let mosaic_half = (mosaic_v / 2).max(1);
-    let mosaic_xy   = mosaic_half - 1;
+    let mosaic_xy = mosaic_half - 1;
     let censor_blur = cfg.get("censor_blur").map(|s| s.as_str()).unwrap_or("1.5");
 
     let img_venus = preview_img(
         output,
-        "venus.jpg", "The Birth of Venus (Botticelli)",
-        "linear-gradient(135deg,#667eea,#764ba2)", "Image preview",
+        "venus.jpg",
+        "The Birth of Venus (Botticelli)",
+        "linear-gradient(135deg,#667eea,#764ba2)",
+        "Image preview",
     );
     let vid_bbb = preview_video(output, "bbb.mp4");
 
-    let html = format!(r#"<!DOCTYPE html>
+    let html = format!(
+        r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -336,7 +368,8 @@ pub(super) async fn spoiler_fixture(state: &AppState, output: Option<&FsPath>) -
 
 <script src="/static/components.js?v=5" defer></script>
 </body>
-</html>"#);
+</html>"#
+    );
 
     Ok((
         StatusCode::OK,
@@ -351,24 +384,35 @@ async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<R
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
-    let speed      = cfg.get("transition_speed").map(|s| s.as_str()).unwrap_or("300");
-    let arrows     = cfg.get("show_arrows").map(|s| s.as_str()).unwrap_or("true");
-    let dots       = cfg.get("show_dots").map(|s| s.as_str()).unwrap_or("true");
+    let speed = cfg
+        .get("transition_speed")
+        .map(|s| s.as_str())
+        .unwrap_or("300");
+    let arrows = cfg.get("show_arrows").map(|s| s.as_str()).unwrap_or("true");
+    let dots = cfg.get("show_dots").map(|s| s.as_str()).unwrap_or("true");
     let max_height = cfg.get("max_height").map(|s| s.as_str()).unwrap_or("500");
-    let object_fit = cfg.get("object_fit").map(|s| s.as_str()).unwrap_or("contain");
+    let object_fit = cfg
+        .get("object_fit")
+        .map(|s| s.as_str())
+        .unwrap_or("contain");
 
     let slide1 = preview_img(
         output,
-        "venus.jpg", "Slide 1",
-        "linear-gradient(135deg,#43e97b,#38f9d7)", "Slide 1",
+        "venus.jpg",
+        "Slide 1",
+        "linear-gradient(135deg,#43e97b,#38f9d7)",
+        "Slide 1",
     );
     let slide2 = preview_img(
         output,
-        "goyo.jpg", "Slide 2",
-        "linear-gradient(135deg,#667eea,#764ba2)", "Slide 2",
+        "goyo.jpg",
+        "Slide 2",
+        "linear-gradient(135deg,#667eea,#764ba2)",
+        "Slide 2",
     );
 
-    let html = format!(r#"<!DOCTYPE html>
+    let html = format!(
+        r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -419,8 +463,16 @@ async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<R
 <script src="/static/components.js?v=5" defer></script>
 </body>
 </html>"#,
-        arrows_hide = if arrows == "false" { "carousel-hidden" } else { "" },
-        dots_hide   = if dots == "false" { "carousel-hidden" } else { "" },
+        arrows_hide = if arrows == "false" {
+            "carousel-hidden"
+        } else {
+            ""
+        },
+        dots_hide = if dots == "false" {
+            "carousel-hidden"
+        } else {
+            ""
+        },
     );
 
     Ok((
@@ -436,24 +488,32 @@ async fn compare_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Re
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
-    let color  = cfg.get("handle_color").map(|s| s.as_str()).unwrap_or("#ffffff");
-    let width  = cfg.get("handle_width").map(|s| s.as_str()).unwrap_or("3");
+    let color = cfg
+        .get("handle_color")
+        .map(|s| s.as_str())
+        .unwrap_or("#ffffff");
+    let width = cfg.get("handle_width").map(|s| s.as_str()).unwrap_or("3");
     let labels = cfg.get("show_labels").map(|s| s.as_str()).unwrap_or("true");
 
     let before = preview_img(
         output,
-        "venus.jpg", "Before",
-        "linear-gradient(135deg,#667eea,#764ba2)", "Before",
+        "venus.jpg",
+        "Before",
+        "linear-gradient(135deg,#667eea,#764ba2)",
+        "Before",
     );
     let after = preview_img(
         output,
-        "goyo.jpg", "After",
-        "linear-gradient(135deg,#43e97b,#38f9d7)", "After",
+        "goyo.jpg",
+        "After",
+        "linear-gradient(135deg,#43e97b,#38f9d7)",
+        "After",
     );
 
     let label_display = if labels == "false" { "none" } else { "" };
 
-    let html = format!(r#"<!DOCTYPE html>
+    let html = format!(
+        r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -516,23 +576,35 @@ async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Res
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
-    let style        = cfg.get("style").map(|s| s.as_str()).unwrap_or("none");
-    let caption_align = cfg.get("caption_align").map(|s| s.as_str()).unwrap_or("center");
+    let style = cfg.get("style").map(|s| s.as_str()).unwrap_or("none");
+    let caption_align = cfg
+        .get("caption_align")
+        .map(|s| s.as_str())
+        .unwrap_or("center");
 
     let img1 = preview_img(
         output,
-        "venus.jpg", "A landscape photo",
-        "linear-gradient(135deg,#43e97b,#38f9d7)", "Image 1",
+        "venus.jpg",
+        "A landscape photo",
+        "linear-gradient(135deg,#43e97b,#38f9d7)",
+        "Image 1",
     );
     let img2 = preview_img(
         output,
-        "goyo.jpg", "A portrait photo",
-        "linear-gradient(135deg,#667eea,#764ba2)", "Image 2",
+        "goyo.jpg",
+        "A portrait photo",
+        "linear-gradient(135deg,#667eea,#764ba2)",
+        "Image 2",
     );
 
-    let style_class = if style == "none" { String::new() } else { format!(" figure-{style}") };
+    let style_class = if style == "none" {
+        String::new()
+    } else {
+        format!(" figure-{style}")
+    };
 
-    let html = format!(r#"<!DOCTYPE html>
+    let html = format!(
+        r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -576,7 +648,8 @@ async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Res
 
 <script src="/static/components.js?v=7" defer></script>
 </body>
-</html>"#);
+</html>"#
+    );
 
     Ok((
         StatusCode::OK,
@@ -593,32 +666,33 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
-    let shape   = cfg.get("shape").map(|s| s.as_str()).unwrap_or("soft");
-    let depth   = cfg.get("depth").map(|s| s.as_str()).unwrap_or("subtle");
+    let shape = cfg.get("shape").map(|s| s.as_str()).unwrap_or("soft");
+    let depth = cfg.get("depth").map(|s| s.as_str()).unwrap_or("subtle");
     let borders = cfg.get("borders").map(|s| s.as_str()).unwrap_or("hairline");
 
     let radius = match shape {
-        "sharp"   => "0",
+        "sharp" => "0",
         "rounded" => "0.75rem",
-        _         => "0.5rem",
+        _ => "0.5rem",
     };
     let shadow = match depth {
-        "flat"     => "none",
+        "flat" => "none",
         "elevated" => "0 2px 8px rgb(0 0 0 / 12%)",
-        _          => "0 1px 3px rgb(0 0 0 / 8%)",
+        _ => "0 1px 3px rgb(0 0 0 / 8%)",
     };
     let shadow_lg = match depth {
-        "flat"     => "none",
+        "flat" => "none",
         "elevated" => "0 8px 24px rgb(0 0 0 / 18%)",
-        _          => "0 4px 12px rgb(0 0 0 / 12%)",
+        _ => "0 4px 12px rgb(0 0 0 / 12%)",
     };
     let border = match borders {
-        "none"    => "none",
+        "none" => "none",
         "visible" => "1px solid #e5e5e5",
-        _         => "1px solid rgba(0,0,0,0.06)",
+        _ => "1px solid rgba(0,0,0,0.06)",
     };
 
-    let html = format!(r#"<!DOCTYPE html>
+    let html = format!(
+        r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -689,12 +763,13 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
   </div>
 <script src="/static/components.js" defer></script>
 </body>
-</html>"#);
+</html>"#
+    );
 
     Ok((
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
         html,
-    ).into_response())
+    )
+        .into_response())
 }
-

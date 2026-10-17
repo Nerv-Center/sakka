@@ -33,21 +33,18 @@ enum EncodeOutcome {
 /// banner and progress before the actual error, so we scan backwards for the
 /// first non-empty line that doesn't look like banner/progress noise.
 fn first_ffmpeg_error_line(stderr: &str) -> Option<&str> {
-    stderr
-        .lines()
-        .rev()
-        .find(|l| {
-            let t = l.trim();
-            !t.is_empty()
-                && !t.starts_with("ffmpeg version")
-                && !t.starts_with("built with")
-                && !t.starts_with("configuration:")
-                && !t.starts_with("lib")
-                && !t.starts_with("frame=")
-                && !t.starts_with("size=")
-                && !t.starts_with("video:")
-                && !t.starts_with("audio:")
-        })
+    stderr.lines().rev().find(|l| {
+        let t = l.trim();
+        !t.is_empty()
+            && !t.starts_with("ffmpeg version")
+            && !t.starts_with("built with")
+            && !t.starts_with("configuration:")
+            && !t.starts_with("lib")
+            && !t.starts_with("frame=")
+            && !t.starts_with("size=")
+            && !t.starts_with("video:")
+            && !t.starts_with("audio:")
+    })
 }
 
 /// Return the job kinds this worker instance can process.
@@ -241,7 +238,11 @@ impl Client {
         } else {
             format!("?kinds={}", kinds.join(","))
         };
-        Client { base, auth: format!("Bearer {token}"), kinds_param }
+        Client {
+            base,
+            auth: format!("Bearer {token}"),
+            kinds_param,
+        }
     }
 
     /// Claim the next job, or `None` if the queue is empty.
@@ -257,7 +258,10 @@ impl Client {
             .header("authorization", &self.auth)
             .call()
             .context("claim request failed")?;
-        let parsed: NextJobResponse = resp.body_mut().read_json().context("parse next-job response")?;
+        let parsed: NextJobResponse = resp
+            .body_mut()
+            .read_json()
+            .context("parse next-job response")?;
         Ok(parsed.job)
     }
 
@@ -290,26 +294,35 @@ impl Client {
     }
 
     fn progress(&self, job: &Job, percent: u8) -> Result<()> {
-        ureq::post(&join(&self.base, &format!("/v1/baitai/jobs/{}/progress", job.id)))
-            .header("authorization", &self.auth)
-            .send_json(ProgressRequest { percent })
-            .context("progress report failed")?;
+        ureq::post(&join(
+            &self.base,
+            &format!("/v1/baitai/jobs/{}/progress", job.id),
+        ))
+        .header("authorization", &self.auth)
+        .send_json(ProgressRequest { percent })
+        .context("progress report failed")?;
         Ok(())
     }
 
     fn complete(&self, job: &Job) -> Result<()> {
-        ureq::post(&join(&self.base, &format!("/v1/baitai/jobs/{}/complete", job.id)))
-            .header("authorization", &self.auth)
-            .send_empty()
-            .context("complete report failed")?;
+        ureq::post(&join(
+            &self.base,
+            &format!("/v1/baitai/jobs/{}/complete", job.id),
+        ))
+        .header("authorization", &self.auth)
+        .send_empty()
+        .context("complete report failed")?;
         Ok(())
     }
 
     fn fail(&self, job: &Job, req: FailRequest) -> Result<()> {
-        ureq::post(&join(&self.base, &format!("/v1/baitai/jobs/{}/fail", job.id)))
-            .header("authorization", &self.auth)
-            .send_json(req)
-            .context("fail report failed")?;
+        ureq::post(&join(
+            &self.base,
+            &format!("/v1/baitai/jobs/{}/fail", job.id),
+        ))
+        .header("authorization", &self.auth)
+        .send_json(req)
+        .context("fail report failed")?;
         Ok(())
     }
 }
@@ -318,12 +331,15 @@ fn process_one(client: &Client, job: &Job) {
     let outcome = (|| -> Result<()> {
         // ── download (once for all variants) ─────────────────────────
         let source = client.download(job).map_err(|e| {
-            let _ = client.fail(job, FailRequest {
-                error: format!("{e:#}"),
-                stage: Some("download".into()),
-                exit_code: None,
-                log: None,
-            });
+            let _ = client.fail(
+                job,
+                FailRequest {
+                    error: format!("{e:#}"),
+                    stage: Some("download".into()),
+                    exit_code: None,
+                    log: None,
+                },
+            );
             e
         })?;
 
@@ -340,38 +356,49 @@ fn process_one(client: &Client, job: &Job) {
                 EncodeOutcome::Produced(variant_bytes) => {
                     // Spread progress: after each variant upload, move to
                     // 25 + (i+1) * 65 / n (capped at 90 before complete).
-                    let pct = (25u8).saturating_add(
-                        ((i + 1) * 65 / n).min(65) as u8
-                    );
+                    let pct = (25u8).saturating_add(((i + 1) * 65 / n).min(65) as u8);
                     let _ = client.progress(job, pct);
 
-                    client.upload_variant(&output.url, &variant_bytes).map_err(|e| {
-                        let _ = client.fail(job, FailRequest {
-                            error: format!("{e:#} (variant: {fmt})"),
-                            stage: Some("upload".into()),
-                            exit_code: None,
-                            log: None,
-                        });
-                        e
-                    })?;
+                    client
+                        .upload_variant(&output.url, &variant_bytes)
+                        .map_err(|e| {
+                            let _ = client.fail(
+                                job,
+                                FailRequest {
+                                    error: format!("{e:#} (variant: {fmt})"),
+                                    stage: Some("upload".into()),
+                                    exit_code: None,
+                                    log: None,
+                                },
+                            );
+                            e
+                        })?;
                 }
                 EncodeOutcome::Skipped => {
                     // Encoder ran but the variant would not be smaller than the
                     // source — intentionally skip this variant and continue.
                     println!("job {} variant {fmt}: not beneficial, skipping", job.id);
                 }
-                EncodeOutcome::Failed { stage, exit_code, summary, log } => {
+                EncodeOutcome::Failed {
+                    stage,
+                    exit_code,
+                    summary,
+                    log,
+                } => {
                     // Any variant failure aborts the job entirely.
-                    return client.fail(job, FailRequest {
-                        error: if job.outputs.len() > 1 {
-                            format!("{summary} (variant: {fmt})")
-                        } else {
-                            summary
+                    return client.fail(
+                        job,
+                        FailRequest {
+                            error: if job.outputs.len() > 1 {
+                                format!("{summary} (variant: {fmt})")
+                            } else {
+                                summary
+                            },
+                            stage: Some(stage),
+                            exit_code,
+                            log: Some(log),
                         },
-                        stage: Some(stage),
-                        exit_code,
-                        log: Some(log),
-                    });
+                    );
                 }
             }
         }
@@ -382,13 +409,21 @@ fn process_one(client: &Client, job: &Job) {
     if let Err(e) = outcome {
         // This path is reached only when fail/complete/progress HTTP calls
         // themselves error — encode errors are handled above.
-        eprintln!("job {} ({}, {}) failed: {e:#}", job.id, job.kind.as_str(), job.media_filename);
-        let _ = client.fail(job, FailRequest {
-            error: format!("{e:#}"),
-            stage: Some("encode".into()),
-            exit_code: None,
-            log: None,
-        });
+        eprintln!(
+            "job {} ({}, {}) failed: {e:#}",
+            job.id,
+            job.kind.as_str(),
+            job.media_filename
+        );
+        let _ = client.fail(
+            job,
+            FailRequest {
+                error: format!("{e:#}"),
+                stage: Some("encode".into()),
+                exit_code: None,
+                log: None,
+            },
+        );
     } else {
         println!("job {} ({}) done", job.id, job.kind.as_str());
     }
@@ -399,7 +434,10 @@ pub fn run(sakka_url: String, token: String, jobs: usize, poll_interval: u64) ->
     let kinds = supported_kinds();
     println!("baitai: supported job kinds: {}", kinds.join(", "));
     let client = Arc::new(Client::new(sakka_url, token, &kinds));
-    println!("baitai: polling {} with {jobs} worker thread(s)", client.base);
+    println!(
+        "baitai: polling {} with {jobs} worker thread(s)",
+        client.base
+    );
 
     let mut handles = Vec::new();
     for _ in 0..jobs.max(1) {
@@ -476,8 +514,14 @@ mod tests {
     #[test]
     fn join_builds_full_urls() {
         // Relative paths (the in-tree byte plane) resolve against the base.
-        assert_eq!(join("http://h/api/", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
-        assert_eq!(join("http://h/api", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
+        assert_eq!(
+            join("http://h/api/", "/v1/baitai/jobs/next"),
+            "http://h/api/v1/baitai/jobs/next"
+        );
+        assert_eq!(
+            join("http://h/api", "/v1/baitai/jobs/next"),
+            "http://h/api/v1/baitai/jobs/next"
+        );
         // Absolute paths (hub-mode capability URLs) are used as-is, NOT re-based —
         // the cap points at the media host, which is not the worker's job base.
         assert_eq!(
@@ -539,8 +583,15 @@ mod tests {
             .unwrap_or(0);
         let tmp = std::env::temp_dir().join(format!("baitai_worker_test_{uid}.mkv"));
         let ok = std::process::Command::new("ffmpeg")
-            .args(["-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=10",
-                   "-pix_fmt", "yuv420p"])
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=1:size=64x64:rate=10",
+                "-pix_fmt",
+                "yuv420p",
+            ])
             .arg(&tmp)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -561,12 +612,18 @@ mod tests {
         if !sakka_media::convert::video::is_available() {
             return;
         }
-        let Some(src) = make_test_clip() else { return; };
+        let Some(src) = make_test_clip() else {
+            return;
+        };
 
         let mut video_job = job(JobKind::Video);
         video_job.media_filename = "test_clip.mkv".into();
         video_job.video = Some(baitai_types::VideoParams {
-            normalize: true, optimize: true, crf: 28, av1: false, max_height: 0,
+            normalize: true,
+            optimize: true,
+            crf: 28,
+            av1: false,
+            max_height: 0,
         });
 
         let out = produce(&video_job, &src, "mp4").unwrap();
@@ -583,12 +640,18 @@ mod tests {
         if !sakka_media::convert::video::is_available() {
             return;
         }
-        let Some(src) = make_test_clip() else { return; };
+        let Some(src) = make_test_clip() else {
+            return;
+        };
 
         let mut video_job = job(JobKind::Video);
         video_job.media_filename = "clip.mkv".into();
         video_job.video = Some(baitai_types::VideoParams {
-            normalize: true, optimize: true, crf: 28, av1: true, max_height: 0,
+            normalize: true,
+            optimize: true,
+            crf: 28,
+            av1: true,
+            max_height: 0,
         });
 
         // MP4 (libx264) slot.
@@ -603,7 +666,10 @@ mod tests {
         let out_av1 = produce(&video_job, &src, "av1").unwrap();
         match &out_av1 {
             EncodeOutcome::Produced(b) => {
-                assert!(!b.is_empty(), "produce(av1) must yield non-empty bytes when libsvtav1 available");
+                assert!(
+                    !b.is_empty(),
+                    "produce(av1) must yield non-empty bytes when libsvtav1 available"
+                );
             }
             EncodeOutcome::Skipped => {
                 // Video transcode never skips (no size gate); treat as unexpected.
@@ -612,7 +678,10 @@ mod tests {
             EncodeOutcome::Failed { stage, summary, .. } => {
                 // libsvtav1 may not be compiled in; that's a Failed, not a panic.
                 // Accept it but verify the stage is meaningful.
-                assert_eq!(stage, "transcode", "av1 failure must have stage=transcode; summary={summary}");
+                assert_eq!(
+                    stage, "transcode",
+                    "av1 failure must have stage=transcode; summary={summary}"
+                );
             }
         }
     }
@@ -629,7 +698,11 @@ mod tests {
         let mut video_job = job(JobKind::Video);
         video_job.media_filename = "corrupt.mkv".into();
         video_job.video = Some(baitai_types::VideoParams {
-            normalize: true, optimize: true, crf: 28, av1: false, max_height: 0,
+            normalize: true,
+            optimize: true,
+            crf: 28,
+            av1: false,
+            max_height: 0,
         });
 
         // Non-video garbage — ffmpeg will fail at demux.
@@ -637,16 +710,21 @@ mod tests {
         let out = produce(&video_job, garbage, "mp4").unwrap();
 
         match out {
-            EncodeOutcome::Failed { stage, exit_code, summary: _, log } => {
-                assert_eq!(stage, "transcode", "stage must be 'transcode' for video failures");
+            EncodeOutcome::Failed {
+                stage,
+                exit_code,
+                summary: _,
+                log,
+            } => {
+                assert_eq!(
+                    stage, "transcode",
+                    "stage must be 'transcode' for video failures"
+                );
                 assert!(
                     exit_code.is_some(),
                     "exit code must be present when ffmpeg exits non-zero"
                 );
-                assert!(
-                    !log.is_empty(),
-                    "log must carry captured ffmpeg stderr"
-                );
+                assert!(!log.is_empty(), "log must carry captured ffmpeg stderr");
             }
             EncodeOutcome::Produced(_) => panic!("garbage input must not produce output"),
             EncodeOutcome::Skipped => panic!("garbage input must not skip"),
@@ -679,7 +757,10 @@ mod tests {
         let kinds = super::supported_kinds();
         let mut seen = std::collections::HashSet::new();
         for k in &kinds {
-            assert!(seen.insert(k.clone()), "duplicate kind '{k}' in supported_kinds");
+            assert!(
+                seen.insert(k.clone()),
+                "duplicate kind '{k}' in supported_kinds"
+            );
         }
     }
 
@@ -701,7 +782,8 @@ mod tests {
         let tmp_blend = std::env::temp_dir().join(format!("baitai_worker_blender_{id}.blend"));
         let save_ok = std::process::Command::new("blender")
             .args([
-                "--factory-startup", "-b",
+                "--factory-startup",
+                "-b",
                 "--python-expr",
                 &format!(
                     "import bpy; bpy.ops.wm.save_as_mainfile(filepath=r'{}')",
@@ -718,8 +800,14 @@ mod tests {
             return; // Blender env unusual; skip
         }
         let blend_bytes = match std::fs::read(&tmp_blend) {
-            Ok(b) => { let _ = std::fs::remove_file(&tmp_blend); b }
-            Err(_) => { let _ = std::fs::remove_file(&tmp_blend); return; }
+            Ok(b) => {
+                let _ = std::fs::remove_file(&tmp_blend);
+                b
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp_blend);
+                return;
+            }
         };
 
         let mut blender_job = job(JobKind::Blender);
@@ -762,7 +850,10 @@ mod tests {
 
         match out {
             EncodeOutcome::Failed { stage, .. } => {
-                assert_eq!(stage, "render", "stage must be 'render' for blender failures");
+                assert_eq!(
+                    stage, "render",
+                    "stage must be 'render' for blender failures"
+                );
             }
             EncodeOutcome::Produced(_) => panic!("garbage .blend must not produce output"),
             EncodeOutcome::Skipped => panic!("garbage .blend must not skip"),

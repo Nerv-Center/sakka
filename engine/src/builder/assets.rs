@@ -10,27 +10,44 @@ pub(super) fn version_page_controls(output_dir: &Path, base_url: &str) -> Result
     let mut replacements = Vec::new();
     for (asset, prefix, suffix) in [
         ("reader.js", "<script src=\"", "\" defer></script>"),
-        ("page-controls.css", "<link rel=\"stylesheet\" href=\"", "\">"),
+        (
+            "page-controls.css",
+            "<link rel=\"stylesheet\" href=\"",
+            "\">",
+        ),
     ] {
         let bytes = match std::fs::read(output_dir.join("static").join(asset)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error.into()),
         };
-        let digest: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         let url = format!("{base_url}/static/{asset}");
-        replacements.push((format!("{prefix}{url}{suffix}"), format!("{prefix}{url}?v={digest}{suffix}")));
+        replacements.push((
+            format!("{prefix}{url}{suffix}"),
+            format!("{prefix}{url}?v={digest}{suffix}"),
+        ));
     }
-    if replacements.is_empty() { return Ok(()); }
+    if replacements.is_empty() {
+        return Ok(());
+    }
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
-        if !entry.file_type().is_file() || entry.path().extension().is_none_or(|ext| ext != "html") {
+        if !entry.file_type().is_file() || entry.path().extension().is_none_or(|ext| ext != "html")
+        {
             continue;
         }
         let original = std::fs::read_to_string(entry.path())?;
         let mut html = original.clone();
-        for (old, new) in &replacements { html = html.replace(old, new); }
-        if html != original { std::fs::write(entry.path(), html)?; }
+        for (old, new) in &replacements {
+            html = html.replace(old, new);
+        }
+        if html != original {
+            std::fs::write(entry.path(), html)?;
+        }
     }
     Ok(())
 }
@@ -59,30 +76,32 @@ pub(super) fn copy_theme_static_assets(
     for entry in std::fs::read_dir(themes_dir)? {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
-            if let Ok(name) = entry.file_name().into_string() { all_themes.push(name); }
+            if let Ok(name) = entry.file_name().into_string() {
+                all_themes.push(name);
+            }
         }
     }
     for theme_name in &all_themes {
-        let directories = match sakka_content::render::templates::theme_directories(themes_dir, theme_name) {
-            Ok(directories) => directories,
-            Err(error) if theme_name != default_theme => {
-                eprintln!("ERROR: static assets for theme '{theme_name}' excluded: {error}");
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
+        let directories =
+            match sakka_content::render::templates::theme_directories(themes_dir, theme_name) {
+                Ok(directories) => directories,
+                Err(error) if theme_name != default_theme => {
+                    eprintln!("ERROR: static assets for theme '{theme_name}' excluded: {error}");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
         let sources: Vec<_> = directories
-            .into_iter().map(|directory| directory.join("static"))
-            .filter(|directory| directory.is_dir()).collect();
+            .into_iter()
+            .map(|directory| directory.join("static"))
+            .filter(|directory| directory.is_dir())
+            .collect();
         if sources.is_empty() {
             continue;
         }
 
         // Per-theme namespaced output path.
-        let out_themed = output_dir
-            .join("static")
-            .join("themes")
-            .join(theme_name);
+        let out_themed = output_dir.join("static").join("themes").join(theme_name);
         // Base first, then child overlay (child files win over base).
         for source in &sources {
             copy_dir_recursive(source, &out_themed)?;
@@ -152,7 +171,9 @@ pub(super) fn precompress_static_assets(output_dir: &Path) -> Result<()> {
 
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
-        if !entry.file_type().is_file() { continue; }
+        if !entry.file_type().is_file() {
+            continue;
+        }
         let path = entry.path();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if !extensions.contains(&ext) {
@@ -374,7 +395,9 @@ pub(super) fn strip_js_comments(input: &str) -> String {
     // Safety: input was valid UTF-8 and we only removed/replaced ASCII chars.
     // The minifier only strips/replaces ASCII bytes, preserving multi-byte sequences.
     #[allow(unsafe_code)]
-    unsafe { String::from_utf8_unchecked(out) }
+    unsafe {
+        String::from_utf8_unchecked(out)
+    }
 }
 
 /// Minify a CSS file in-place through sakka-css (lightningcss). Files already
@@ -516,7 +539,11 @@ pub(super) fn inject_font_faces(static_out_dir: &Path) -> Result<()> {
 ///
 /// Missing optional identity files and malformed tokens retain their existing
 /// fallback behavior. Filesystem failures abort publication.
-pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir: &Path) -> Result<()> {
+pub(super) fn inject_theme_identity(
+    themes_dir: &Path,
+    theme_name: &str,
+    out_dir: &Path,
+) -> Result<()> {
     let theme_dir = themes_dir.join(theme_name);
     let mut appended = String::new();
 
@@ -524,9 +551,11 @@ pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir
     let tokens_path = theme_dir.join("tokens.json");
     if let Some(theme_json) = optional_text(&tokens_path)? {
         let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
-        let base_json_opt = inherits.as_deref()
+        let base_json_opt = inherits
+            .as_deref()
             .map(|name| optional_text(&themes_dir.join(name).join("tokens.json")))
-            .transpose()?.flatten();
+            .transpose()?
+            .flatten();
         let result = match base_json_opt {
             Some(ref base_json) => {
                 sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
@@ -535,11 +564,7 @@ pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir
         };
         match result {
             Ok(css) => appended.push_str(&css),
-            Err(e) => tracing::warn!(
-                "token emit failed for {}: {}",
-                tokens_path.display(),
-                e
-            ),
+            Err(e) => tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e),
         }
     }
 
@@ -555,8 +580,13 @@ pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir
     }
 
     let style_path = out_dir.join("style.css");
-    let Some(existing) = optional_text(&style_path)? else { return Ok(()) };
-    std::fs::write(&style_path, format!("{existing}\n/* identity */\n{appended}"))?;
+    let Some(existing) = optional_text(&style_path)? else {
+        return Ok(());
+    };
+    std::fs::write(
+        &style_path,
+        format!("{existing}\n/* identity */\n{appended}"),
+    )?;
     Ok(())
 }
 
@@ -569,11 +599,20 @@ pub(super) fn copy_content_assets(
     if !content_dir.exists() {
         return Ok(());
     }
-    for entry in walkdir::WalkDir::new(content_dir).into_iter().filter_entry(|entry| {
-        (entry.depth()==0 || !entry.file_type().is_dir() || !entry.file_name().to_string_lossy().starts_with('_'))
-            && (entry.depth() != 1 || !entry.file_type().is_dir()
-            || entry.file_name().to_str().is_some_and(|name| included_spaces.contains(name)))
-    }) {
+    for entry in walkdir::WalkDir::new(content_dir)
+        .into_iter()
+        .filter_entry(|entry| {
+            (entry.depth() == 0
+                || !entry.file_type().is_dir()
+                || !entry.file_name().to_string_lossy().starts_with('_'))
+                && (entry.depth() != 1
+                    || !entry.file_type().is_dir()
+                    || entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| included_spaces.contains(name)))
+        })
+    {
         let entry = entry?;
         let path = entry.path();
 

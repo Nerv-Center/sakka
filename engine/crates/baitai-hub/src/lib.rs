@@ -18,9 +18,9 @@ pub mod worker;
 
 use std::sync::Arc;
 
+use axum::Router;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Router;
 use baitai_types::BaitaiEvent;
 use tokio::sync::broadcast;
 
@@ -53,7 +53,11 @@ impl HubState {
     /// Build state with an explicit limiter (tests inject a deterministic bucket).
     pub fn new_with_limiter(pool: db::Pool, limiter: TokenBucket) -> Arc<Self> {
         let (events, _rx) = broadcast::channel(256);
-        Arc::new(Self { pool, events, limiter })
+        Arc::new(Self {
+            pool,
+            events,
+            limiter,
+        })
     }
 
     /// Broadcast a job-state change to admin SSE subscribers. No-op when there
@@ -98,7 +102,10 @@ impl From<anyhow::Error> for HubError {
         // the client. Explicit `internal(msg)` callers choose their own
         // (non-sensitive) message; this blanket `?` conversion must not.
         eprintln!("baitai-hub internal error: {e:#}");
-        Self(StatusCode::INTERNAL_SERVER_ERROR, "internal error".to_string())
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal error".to_string(),
+        )
     }
 }
 

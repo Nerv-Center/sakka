@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::Deserialize;
 
-use crate::api::auth::{hash_password, verify_password, AuthUser};
+use crate::api::auth::{AuthUser, hash_password, verify_password};
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -17,7 +17,7 @@ use super::ApiError;
 #[derive(Deserialize)]
 pub struct ChangePasswordRequest {
     pub current: String,
-    pub new:     String,
+    pub new: String,
 }
 
 #[derive(Deserialize)]
@@ -52,10 +52,12 @@ pub async fn change_password_handler(
     // Load current user record to get the stored hash.
     let user = sakka_db::users::find_by_id(&state.pool, auth_user.id)
         .await?
-        .ok_or_else(|| ApiError(
-            axum::http::StatusCode::UNAUTHORIZED,
-            "user not found".to_string(),
-        ))?;
+        .ok_or_else(|| {
+            ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "user not found".to_string(),
+            )
+        })?;
 
     // Verify current password — CPU-bound, offload to blocking thread.
     let current = zeroize::Zeroizing::new(body.current.clone());
@@ -93,10 +95,15 @@ pub async fn change_password_handler(
     let uid = auth_user.id;
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             sakka_db::audit::actions::PASSWORD_CHANGE,
-            Some("user"), Some(&uid.to_string()), None, None,
-        ).await;
+            Some("user"),
+            Some(&uid.to_string()),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(serde_json::json!({})))
@@ -142,10 +149,15 @@ pub async fn reset_password_handler(
     let detail = format!("reset by admin {}", auth_user.username);
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(admin_id),
+            &pool,
+            Some(admin_id),
             sakka_db::audit::actions::PASSWORD_RESET_ADMIN,
-            Some("user"), Some(&id.to_string()), Some(&detail), None,
-        ).await;
+            Some("user"),
+            Some(&id.to_string()),
+            Some(&detail),
+            None,
+        )
+        .await;
     });
 
     Ok(Json(serde_json::json!({})))
@@ -158,8 +170,8 @@ pub async fn reset_password_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::auth::{AuthUser, hash_password};
     use axum::http::StatusCode;
-    use crate::api::auth::{hash_password, AuthUser};
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
@@ -175,11 +187,17 @@ mod tests {
         role: sakka_db::users::Role,
     ) -> i64 {
         let hash = hash_password(password).unwrap();
-        sakka_db::users::create(&state.pool, username, &hash, role).await.unwrap()
+        sakka_db::users::create(&state.pool, username, &hash, role)
+            .await
+            .unwrap()
     }
 
     fn auth_user(id: i64, role: &str) -> AuthUser {
-        AuthUser { id, role: role.into(), username: "test".into() }
+        AuthUser {
+            id,
+            role: role.into(),
+            username: "test".into(),
+        }
     }
 
     // ── change_password tests ─────────────────────────────────────────────
@@ -189,33 +207,53 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let id = make_user(&state, "alice", "old_password123", sakka_db::users::Role::User).await;
+        let id = make_user(
+            &state,
+            "alice",
+            "old_password123",
+            sakka_db::users::Role::User,
+        )
+        .await;
 
         // Create a session so we can verify it gets invalidated later
         let token = sakka_auth::generate_token();
-        sakka_db::sessions::create(&state.pool, &token, id, 86400).await.unwrap();
+        sakka_db::sessions::create(&state.pool, &token, id, 86400)
+            .await
+            .unwrap();
 
         let _ = change_password_handler(
             State(state.clone()),
             Extension(auth_user(id, "user")),
             Json(ChangePasswordRequest {
                 current: "old_password123".into(),
-                new:     "new_password456".into(),
+                new: "new_password456".into(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         // Verify new password works by checking the stored hash
-        let user = sakka_db::users::find_by_id(&state.pool, id).await.unwrap().unwrap();
+        let user = sakka_db::users::find_by_id(&state.pool, id)
+            .await
+            .unwrap()
+            .unwrap();
         let new_hash = user.password_hash.clone();
         let ok = tokio::task::spawn_blocking(move || verify_password("new_password456", &new_hash))
-            .await.unwrap();
+            .await
+            .unwrap();
         assert!(ok, "new password must verify against stored hash");
 
         // Old password must no longer work
         let old_hash = sakka_db::users::find_by_id(&state.pool, id)
-            .await.unwrap().unwrap().password_hash.clone();
-        let old_ok = tokio::task::spawn_blocking(move || verify_password("old_password123", &old_hash))
-            .await.unwrap();
+            .await
+            .unwrap()
+            .unwrap()
+            .password_hash
+            .clone();
+        let old_ok =
+            tokio::task::spawn_blocking(move || verify_password("old_password123", &old_hash))
+                .await
+                .unwrap();
         assert!(!old_ok, "old password must not verify after change");
     }
 
@@ -223,35 +261,54 @@ mod tests {
     async fn change_password_rejects_wrong_current() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let id = make_user(&state, "bob", "correct_password123", sakka_db::users::Role::User).await;
+        let id = make_user(
+            &state,
+            "bob",
+            "correct_password123",
+            sakka_db::users::Role::User,
+        )
+        .await;
 
         let err = change_password_handler(
             State(state.clone()),
             Extension(auth_user(id, "user")),
             Json(ChangePasswordRequest {
                 current: "wrong_password!!".into(),
-                new:     "new_password456".into(),
+                new: "new_password456".into(),
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
-        assert!(err.1.contains("incorrect"), "error must mention incorrect password");
+        assert!(
+            err.1.contains("incorrect"),
+            "error must mention incorrect password"
+        );
     }
 
     #[tokio::test]
     async fn change_password_rejects_invalid_new_too_short() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let id = make_user(&state, "carol", "correct_password123", sakka_db::users::Role::User).await;
+        let id = make_user(
+            &state,
+            "carol",
+            "correct_password123",
+            sakka_db::users::Role::User,
+        )
+        .await;
 
         let err = change_password_handler(
             State(state.clone()),
             Extension(auth_user(id, "user")),
             Json(ChangePasswordRequest {
                 current: "correct_password123".into(),
-                new:     "short".into(),   // < 8 chars
+                new: "short".into(), // < 8 chars
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -264,12 +321,18 @@ mod tests {
         // id == 0 means __dev__ / __machine__ — not a real session
         let err = change_password_handler(
             State(state.clone()),
-            Extension(AuthUser { id: 0, role: "admin".into(), username: "__dev__".into() }),
+            Extension(AuthUser {
+                id: 0,
+                role: "admin".into(),
+                username: "__dev__".into(),
+            }),
             Json(ChangePasswordRequest {
                 current: "anything".into(),
-                new:     "anything123".into(),
+                new: "anything123".into(),
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
 
         assert_eq!(err.0, StatusCode::UNAUTHORIZED);
     }
@@ -281,21 +344,42 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let admin_id = make_user(&state, "admin", "adminpass123", sakka_db::users::Role::Admin).await;
-        let user_id  = make_user(&state, "victim", "old_victim_pass123", sakka_db::users::Role::User).await;
+        let admin_id = make_user(
+            &state,
+            "admin",
+            "adminpass123",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let user_id = make_user(
+            &state,
+            "victim",
+            "old_victim_pass123",
+            sakka_db::users::Role::User,
+        )
+        .await;
 
         let _ = reset_password_handler(
             State(state.clone()),
             Extension(auth_user(admin_id, "admin")),
             Path(user_id),
-            Json(ResetPasswordRequest { new: "new_victim_pass456".into() }),
-        ).await.unwrap();
+            Json(ResetPasswordRequest {
+                new: "new_victim_pass456".into(),
+            }),
+        )
+        .await
+        .unwrap();
 
         // Verify new password works
-        let user = sakka_db::users::find_by_id(&state.pool, user_id).await.unwrap().unwrap();
+        let user = sakka_db::users::find_by_id(&state.pool, user_id)
+            .await
+            .unwrap()
+            .unwrap();
         let new_hash = user.password_hash.clone();
-        let ok = tokio::task::spawn_blocking(move || verify_password("new_victim_pass456", &new_hash))
-            .await.unwrap();
+        let ok =
+            tokio::task::spawn_blocking(move || verify_password("new_victim_pass456", &new_hash))
+                .await
+                .unwrap();
         assert!(ok, "new password must verify after admin reset");
     }
 
@@ -308,15 +392,25 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let admin_id = make_user(&state, "admin2", "adminpass123", sakka_db::users::Role::Admin).await;
-        let user_id  = make_user(&state, "user2", "userpass123", sakka_db::users::Role::User).await;
+        let admin_id = make_user(
+            &state,
+            "admin2",
+            "adminpass123",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let user_id = make_user(&state, "user2", "userpass123", sakka_db::users::Role::User).await;
 
         let err = reset_password_handler(
             State(state.clone()),
             Extension(auth_user(admin_id, "admin")),
             Path(user_id),
-            Json(ResetPasswordRequest { new: "short".into() }),  // < 8 chars
-        ).await.unwrap_err();
+            Json(ResetPasswordRequest {
+                new: "short".into(),
+            }), // < 8 chars
+        )
+        .await
+        .unwrap_err();
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -326,14 +420,24 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let admin_id = make_user(&state, "admin3", "adminpass123", sakka_db::users::Role::Admin).await;
+        let admin_id = make_user(
+            &state,
+            "admin3",
+            "adminpass123",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
 
         let err = reset_password_handler(
             State(state.clone()),
             Extension(auth_user(admin_id, "admin")),
-            Path(99999_i64),  // nonexistent
-            Json(ResetPasswordRequest { new: "new_pass_456789".into() }),
-        ).await.unwrap_err();
+            Path(99999_i64), // nonexistent
+            Json(ResetPasswordRequest {
+                new: "new_pass_456789".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
 
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
@@ -348,14 +452,27 @@ mod tests {
     async fn change_password_revokes_all_db_sessions() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let id = make_user(&state, "dave", "old_password123", sakka_db::users::Role::User).await;
+        let id = make_user(
+            &state,
+            "dave",
+            "old_password123",
+            sakka_db::users::Role::User,
+        )
+        .await;
 
         let t1 = sakka_auth::generate_token();
         let t2 = sakka_auth::generate_token();
-        sakka_db::sessions::create(&state.pool, &t1, id, 86400).await.unwrap();
-        sakka_db::sessions::create(&state.pool, &t2, id, 86400).await.unwrap();
+        sakka_db::sessions::create(&state.pool, &t1, id, 86400)
+            .await
+            .unwrap();
+        sakka_db::sessions::create(&state.pool, &t2, id, 86400)
+            .await
+            .unwrap();
         assert!(
-            sakka_db::sessions::find_for_user(&state.pool, &t1).await.unwrap().is_some(),
+            sakka_db::sessions::find_for_user(&state.pool, &t1)
+                .await
+                .unwrap()
+                .is_some(),
             "sanity: session exists before the change"
         );
 
@@ -364,16 +481,24 @@ mod tests {
             Extension(auth_user(id, "user")),
             Json(ChangePasswordRequest {
                 current: "old_password123".into(),
-                new:     "new_password456".into(),
+                new: "new_password456".into(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         assert!(
-            sakka_db::sessions::find_for_user(&state.pool, &t1).await.unwrap().is_none(),
+            sakka_db::sessions::find_for_user(&state.pool, &t1)
+                .await
+                .unwrap()
+                .is_none(),
             "session 1 must be revoked from the DB after a password change"
         );
         assert!(
-            sakka_db::sessions::find_for_user(&state.pool, &t2).await.unwrap().is_none(),
+            sakka_db::sessions::find_for_user(&state.pool, &t2)
+                .await
+                .unwrap()
+                .is_none(),
             "session 2 must be revoked from the DB after a password change"
         );
     }
@@ -382,27 +507,53 @@ mod tests {
     async fn reset_password_revokes_all_target_db_sessions() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = make_user(&state, "admin_r", "adminpass123", sakka_db::users::Role::Admin).await;
-        let user_id  = make_user(&state, "victim_r", "old_victim_pass123", sakka_db::users::Role::User).await;
+        let admin_id = make_user(
+            &state,
+            "admin_r",
+            "adminpass123",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let user_id = make_user(
+            &state,
+            "victim_r",
+            "old_victim_pass123",
+            sakka_db::users::Role::User,
+        )
+        .await;
 
         let t1 = sakka_auth::generate_token();
         let t2 = sakka_auth::generate_token();
-        sakka_db::sessions::create(&state.pool, &t1, user_id, 86400).await.unwrap();
-        sakka_db::sessions::create(&state.pool, &t2, user_id, 86400).await.unwrap();
+        sakka_db::sessions::create(&state.pool, &t1, user_id, 86400)
+            .await
+            .unwrap();
+        sakka_db::sessions::create(&state.pool, &t2, user_id, 86400)
+            .await
+            .unwrap();
 
         let _ = reset_password_handler(
             State(state.clone()),
             Extension(auth_user(admin_id, "admin")),
             Path(user_id),
-            Json(ResetPasswordRequest { new: "new_victim_pass456".into() }),
-        ).await.unwrap();
+            Json(ResetPasswordRequest {
+                new: "new_victim_pass456".into(),
+            }),
+        )
+        .await
+        .unwrap();
 
         assert!(
-            sakka_db::sessions::find_for_user(&state.pool, &t1).await.unwrap().is_none(),
+            sakka_db::sessions::find_for_user(&state.pool, &t1)
+                .await
+                .unwrap()
+                .is_none(),
             "target session 1 must be revoked after an admin reset"
         );
         assert!(
-            sakka_db::sessions::find_for_user(&state.pool, &t2).await.unwrap().is_none(),
+            sakka_db::sessions::find_for_user(&state.pool, &t2)
+                .await
+                .unwrap()
+                .is_none(),
             "target session 2 must be revoked after an admin reset"
         );
     }

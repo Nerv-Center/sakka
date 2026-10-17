@@ -39,10 +39,6 @@ pub async fn emit(pool: &super::Pool, channel: &str, payload: &str) -> Result<()
 }
 
 #[cfg(feature = "sqlite")]
-pub async fn emit(
-    _pool: &super::Pool,
-    _channel: &str,
-    _payload: &str,
-) -> Result<(), sqlx::Error> {
+pub async fn emit(_pool: &super::Pool, _channel: &str, _payload: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }

@@ -6,7 +6,11 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
 pub(crate) fn admin_auth() -> AuthUser {
-    AuthUser { id: 1, username: "admin".to_string(), role: "admin".to_string() }
+    AuthUser {
+        id: 1,
+        username: "admin".to_string(),
+        role: "admin".to_string(),
+    }
 }
 
 pub(crate) async fn admin_state(tmp: &std::path::Path) -> Arc<AppState> {
@@ -17,7 +21,8 @@ pub(crate) async fn admin_state(tmp: &std::path::Path) -> Arc<AppState> {
 title = "Test"
 base_url = "http://localhost"
 "#,
-    ).unwrap();
+    )
+    .unwrap();
     state
 }
 
@@ -26,14 +31,23 @@ base_url = "http://localhost"
 /// to a real caller (it reads the `Authorization` header directly,
 /// unlike the scoped settings handlers above, which take an
 /// already-resolved `Extension<AuthUser>`).
-pub(crate) async fn bearer_for(state: &Arc<AppState>, name: &str, role: sakka_db::users::Role) -> HeaderMap {
+pub(crate) async fn bearer_for(
+    state: &Arc<AppState>,
+    name: &str,
+    role: sakka_db::users::Role,
+) -> HeaderMap {
     let user_id = sakka_db::users::create(
-        &state.pool, name,
+        &state.pool,
+        name,
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         role,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     let token = format!("test-session-{name}");
-    sakka_db::sessions::create(&state.pool, &token, user_id, 3600).await.unwrap();
+    sakka_db::sessions::create(&state.pool, &token, user_id, 3600)
+        .await
+        .unwrap();
     let mut headers = HeaderMap::new();
     headers.insert(
         axum::http::header::AUTHORIZATION,

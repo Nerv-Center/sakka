@@ -33,23 +33,52 @@ pub async fn preview(
 ) -> Result<Json<StorePreviewResponse>, ApiError> {
     let previous = load(&state, &slug).await?;
     validate_draft(&state, &slug, &body.draft, Some(&previous.draft)).await?;
-    render_owned(state, user, PreviewOwner::Page { title: body.draft.title, slug }, body.draft.document, body.test_scripts).await
+    render_owned(
+        state,
+        user,
+        PreviewOwner::Page {
+            title: body.draft.title,
+            slug,
+        },
+        body.draft.document,
+        body.test_scripts,
+    )
+    .await
 }
 
 pub(crate) enum PreviewOwner {
-    Page { title:String,slug:String }, Space {slug:String},
-    SpacePage {snapshot:sakka_content::space_page::SpacePageSnapshot},
-    Navigation {snapshot:sakka_content::navigation::NavigationSnapshot},
+    Page {
+        title: String,
+        slug: String,
+    },
+    Space {
+        slug: String,
+    },
+    SpacePage {
+        snapshot: sakka_content::space_page::SpacePageSnapshot,
+    },
+    Navigation {
+        snapshot: sakka_content::navigation::NavigationSnapshot,
+    },
 }
 impl PreviewOwner {
-    fn space(&self)->Option<&str> {match self {
-        Self::Space {slug}=>Some(slug),Self::SpacePage {snapshot}=>Some(&snapshot.space),Self::Navigation {snapshot}=>Some(&snapshot.space),Self::Page {..}=>None,
-    }}
+    fn space(&self) -> Option<&str> {
+        match self {
+            Self::Space { slug } => Some(slug),
+            Self::SpacePage { snapshot } => Some(&snapshot.space),
+            Self::Navigation { snapshot } => Some(&snapshot.space),
+            Self::Page { .. } => None,
+        }
+    }
 }
 
 /// One isolated preview pipeline for authored pages and space indexes.
-pub(crate) async fn render_owned(state: Arc<AppState>, user: AuthUser, owner: PreviewOwner,
-    document: sakka_content::page_document::PageDocument, test_scripts: bool,
+pub(crate) async fn render_owned(
+    state: Arc<AppState>,
+    user: AuthUser,
+    owner: PreviewOwner,
+    document: sakka_content::page_document::PageDocument,
+    test_scripts: bool,
 ) -> Result<Json<StorePreviewResponse>, ApiError> {
     if !state.preview_rate_limiter.check(user.id) {
         return Err(ApiError::too_many_requests());
@@ -79,30 +108,55 @@ pub(crate) async fn render_owned(state: Arc<AppState>, user: AuthUser, owner: Pr
         .collect();
     let allow_js = config.security.allow_custom_js && test_scripts;
     let snippets = super::catalog::load_snippets(&state.pool).await?;
-    let shared_sidebars=sakka_content::render::pages::SharedSidebars::new(sakka_db::sidebars::list_published(&state.pool).await?,snippets.clone(),allow_js,true)?;
+    let shared_sidebars = sakka_content::render::pages::SharedSidebars::new(
+        sakka_db::sidebars::list_published(&state.pool).await?,
+        snippets.clone(),
+        allow_js,
+        true,
+    )?;
     let mut preloaded = context::preload(&state).await?;
     // Private owner previews can contain its public articles, but never make
     // that space discoverable to another owner's collections.
     if let Some(slug) = owner.space() {
         if let Some(space) = preloaded.spaces.get_mut(slug) {
-            if space.visibility == "private" { space.visibility = "unlisted".into(); }
+            if space.visibility == "private" {
+                space.visibility = "unlisted".into();
+            }
         }
     }
-    let mut portals=sakka_db::space_portals::list_published(&state.pool).await?;
-    let mut owned=sakka_content::navigation::identity::OwnedSnapshots {
-        portals:vec![],
-        pages:sakka_db::space_pages::list_published(&state.pool).await?,navigation:sakka_db::space_navigation::list_published(&state.pool).await?,references:sakka_db::space_exports::references(&state.pool).await?,
+    let mut portals = sakka_db::space_portals::list_published(&state.pool).await?;
+    let mut owned = sakka_content::navigation::identity::OwnedSnapshots {
+        portals: vec![],
+        pages: sakka_db::space_pages::list_published(&state.pool).await?,
+        navigation: sakka_db::space_navigation::list_published(&state.pool).await?,
+        references: sakka_db::space_exports::references(&state.pool).await?,
     };
     match &owner {
-        PreviewOwner::SpacePage {snapshot}=> {owned.pages.retain(|p|p.key!=snapshot.key);owned.pages.push(snapshot.clone());},
-        PreviewOwner::Navigation {snapshot}=> {owned.navigation.retain(|n|n.space!=snapshot.space);owned.navigation.push(snapshot.clone());},
-        PreviewOwner::Space {slug}=> {
-            portals.retain(|p|p.space!=*slug);
-            portals.push(sakka_content::space_portal::PortalSnapshot {space:slug.clone(),revision:1,draft:sakka_content::space_portal::SpacePortalDraft {document:document.clone()}});
-        },
-        _=>{},
+        PreviewOwner::SpacePage { snapshot } => {
+            owned.pages.retain(|p| p.key != snapshot.key);
+            owned.pages.push(snapshot.clone());
+        }
+        PreviewOwner::Navigation { snapshot } => {
+            owned.navigation.retain(|n| n.space != snapshot.space);
+            owned.navigation.push(snapshot.clone());
+        }
+        PreviewOwner::Space { slug } => {
+            portals.retain(|p| p.space != *slug);
+            portals.push(sakka_content::space_portal::PortalSnapshot {
+                space: slug.clone(),
+                revision: 1,
+                draft: sakka_content::space_portal::SpacePortalDraft {
+                    document: document.clone(),
+                },
+            });
+        }
+        _ => {}
     }
-    for page in &owned.pages {if let Some(reference)=owned.references.iter_mut().find(|r|r.key==page.key) {reference.slug=page.draft.slug.clone();}}
+    for page in &owned.pages {
+        if let Some(reference) = owned.references.iter_mut().find(|r| r.key == page.key) {
+            reference.slug = page.draft.slug.clone();
+        }
+    }
     let project_dir = state.project_dir.clone();
     let (html, script_sources) =
         tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Vec<String>)> {
@@ -116,7 +170,8 @@ pub(crate) async fn render_owned(state: Arc<AppState>, user: AuthUser, owner: Pr
                 false,
                 Some(&preloaded),
             )?;
-            graph.set_portals(&portals)?;graph.set_owned_snapshots(owned)?;
+            graph.set_portals(&portals)?;
+            graph.set_owned_snapshots(owned)?;
             let owner_space = owner.space().or(document.space.as_deref());
             let theme = document
                 .theme
@@ -133,40 +188,98 @@ pub(crate) async fn render_owned(state: Arc<AppState>, user: AuthUser, owner: Pr
                 .unwrap_or_else(|| graph.config().theme());
             let templates =
                 sakka_content::render::templates::TemplateEngine::load_cached(&themes_dir, theme)?;
-            let templates=templates.with_sidebars(Arc::new(shared_sidebars))?;
+            let templates = templates.with_sidebars(Arc::new(shared_sidebars))?;
             let script_sources = crate::api::preview_handler::section_preview_script_sources(
                 &graph.config().base_url,
                 theme,
                 graph.config().theme(),
             )?;
             let (html, root) = match owner {
-                PreviewOwner::Page {title,slug} => (sakka_content::render::pages::render_section_page(
-                &templates,
-                &graph,
-                &themes_dir,
-                &title,
-                &slug,
-                &document,
-                &snippets,
-                allow_js,
-                true,
-            )?, format!("page-{slug}")),
-                PreviewOwner::Space {slug} => {
-                    let space = graph.spaces().into_iter().find(|(_,s)|s.slug==slug).map(|(id,_)|id).ok_or_else(||anyhow::anyhow!("Portal space not found"))?;
-                    (sakka_content::render::pages::SectionPageRenderer::for_portal(&templates,&graph,&themes_dir,space,&document,&snippets,allow_js,true)?.render(1)?,format!("portal-{slug}"))
+                PreviewOwner::Page { title, slug } => (
+                    sakka_content::render::pages::render_section_page(
+                        &templates,
+                        &graph,
+                        &themes_dir,
+                        &title,
+                        &slug,
+                        &document,
+                        &snippets,
+                        allow_js,
+                        true,
+                    )?,
+                    format!("page-{slug}"),
+                ),
+                PreviewOwner::Space { slug } => {
+                    let space = graph
+                        .spaces()
+                        .into_iter()
+                        .find(|(_, s)| s.slug == slug)
+                        .map(|(id, _)| id)
+                        .ok_or_else(|| anyhow::anyhow!("Portal space not found"))?;
+                    (
+                        sakka_content::render::pages::SectionPageRenderer::for_portal(
+                            &templates,
+                            &graph,
+                            &themes_dir,
+                            space,
+                            &document,
+                            &snippets,
+                            allow_js,
+                            true,
+                        )?
+                        .render(1)?,
+                        format!("portal-{slug}"),
+                    )
                 }
-                PreviewOwner::Navigation {snapshot} => {
-                    let space=graph.spaces().into_iter().find(|(_,s)|s.slug==snapshot.space).map(|(id,_)|id).ok_or_else(||anyhow::anyhow!("Space not found"))?;
-                    (sakka_content::render::pages::SectionPageRenderer::for_portal(&templates,&graph,&themes_dir,space,&document,&snippets,allow_js,true)?.render(1)?,format!("portal-{}",snapshot.space))
+                PreviewOwner::Navigation { snapshot } => {
+                    let space = graph
+                        .spaces()
+                        .into_iter()
+                        .find(|(_, s)| s.slug == snapshot.space)
+                        .map(|(id, _)| id)
+                        .ok_or_else(|| anyhow::anyhow!("Space not found"))?;
+                    (
+                        sakka_content::render::pages::SectionPageRenderer::for_portal(
+                            &templates,
+                            &graph,
+                            &themes_dir,
+                            space,
+                            &document,
+                            &snippets,
+                            allow_js,
+                            true,
+                        )?
+                        .render(1)?,
+                        format!("portal-{}", snapshot.space),
+                    )
                 }
-                PreviewOwner::SpacePage {snapshot} => {
-                    let space=graph.spaces().into_iter().find(|(_,s)|s.slug==snapshot.space).map(|(id,_)|id).ok_or_else(||anyhow::anyhow!("Page owner not found"))?;
-                    (sakka_content::render::pages::SectionPageRenderer::for_space_page(&templates,&graph,&themes_dir,space,&snapshot,&snippets,allow_js,true)?.render(1)?,format!("owned-{}",snapshot.key.as_str()))
+                PreviewOwner::SpacePage { snapshot } => {
+                    let space = graph
+                        .spaces()
+                        .into_iter()
+                        .find(|(_, s)| s.slug == snapshot.space)
+                        .map(|(id, _)| id)
+                        .ok_or_else(|| anyhow::anyhow!("Page owner not found"))?;
+                    (
+                        sakka_content::render::pages::SectionPageRenderer::for_space_page(
+                            &templates,
+                            &graph,
+                            &themes_dir,
+                            space,
+                            &snapshot,
+                            &snippets,
+                            allow_js,
+                            true,
+                        )?
+                        .render(1)?,
+                        format!("owned-{}", snapshot.key.as_str()),
+                    )
                 }
             };
             let mut html = html;
-            append_site_snippets(&mut html,&snippets,allow_js)?;
-            let html = sakka_content::render::pages::document_editor_preview(&html, allow_js,&root);
+            append_site_snippets(&mut html, &snippets, allow_js)?;
+            let html =
+                sakka_content::render::pages::document_editor_preview(&html, allow_js, &root);
             if html.len() > 10 * 1024 * 1024 {
                 anyhow::bail!("Preview exceeds 10 MiB");
             }
@@ -180,32 +293,36 @@ pub(crate) async fn render_owned(state: Arc<AppState>, user: AuthUser, owner: Pr
 }
 
 /// Site-wide CSS and explicitly enabled script testing match the page preview.
-pub(crate) fn append_site_snippets(html:&mut String,snippets:&[sakka_content::page_document::ManagedSnippet],allow_js:bool)->anyhow::Result<()> {
-let mut additions = String::new();
-let mut site_snippets: Vec<_> = snippets
-    .iter()
-    .filter(|s| s.enabled && s.placement == SnippetPlacement::Site)
-    .collect();
-site_snippets.sort_by_key(|s| s.sort_order);
-for snippet in site_snippets {
-    if snippet.snippet_type == "css" {
-        // Escape '<' in inline CSS so a stylesheet cannot close the
-        // style element and create executable HTML in ordinary preview.
-        additions.push_str(&format!(
-            "<style>{}</style>",
-            snippet.code.replace('<', "\\3c ")
-        ));
-    } else if snippet.snippet_type == "js" && allow_js {
-        if snippet.code.to_ascii_lowercase().contains("</script") {
-            anyhow::bail!("Script '{}' contains a closing script tag", snippet.name);
+pub(crate) fn append_site_snippets(
+    html: &mut String,
+    snippets: &[sakka_content::page_document::ManagedSnippet],
+    allow_js: bool,
+) -> anyhow::Result<()> {
+    let mut additions = String::new();
+    let mut site_snippets: Vec<_> = snippets
+        .iter()
+        .filter(|s| s.enabled && s.placement == SnippetPlacement::Site)
+        .collect();
+    site_snippets.sort_by_key(|s| s.sort_order);
+    for snippet in site_snippets {
+        if snippet.snippet_type == "css" {
+            // Escape '<' in inline CSS so a stylesheet cannot close the
+            // style element and create executable HTML in ordinary preview.
+            additions.push_str(&format!(
+                "<style>{}</style>",
+                snippet.code.replace('<', "\\3c ")
+            ));
+        } else if snippet.snippet_type == "js" && allow_js {
+            if snippet.code.to_ascii_lowercase().contains("</script") {
+                anyhow::bail!("Script '{}' contains a closing script tag", snippet.name);
+            }
+            additions.push_str(&format!(
+                "<script data-sakka-preview-script>\n{}\n</script>",
+                snippet.code
+            ));
         }
-        additions.push_str(&format!(
-            "<script data-sakka-preview-script>\n{}\n</script>",
-            snippet.code
-        ));
     }
-}
-let end = html.rfind("</body>").unwrap_or(html.len());
-html.insert_str(end, &additions);
+    let end = html.rfind("</body>").unwrap_or(html.len());
+    html.insert_str(end, &additions);
     Ok(())
 }

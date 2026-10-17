@@ -1,25 +1,20 @@
-use anyhow::Result;
 use super::Pool;
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpacePermission {
-    pub user_id:    i64,
+    pub user_id: i64,
     pub space_slug: String,
-    pub role:       String,
+    pub role: String,
 }
 
 /// Insert or replace a user's role in a specific space.
-pub async fn set(
-    pool:       &Pool,
-    user_id:    i64,
-    space_slug: &str,
-    role:       &str,
-) -> Result<()> {
-    sqlx::query(
-        crate::sq("INSERT INTO space_permissions (user_id, space_slug, role)
+pub async fn set(pool: &Pool, user_id: i64, space_slug: &str, role: &str) -> Result<()> {
+    sqlx::query(crate::sq(
+        "INSERT INTO space_permissions (user_id, space_slug, role)
          VALUES ($1, $2, $3)
-         ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role"),
-    )
+         ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role",
+    ))
     .bind(user_id)
     .bind(space_slug)
     .bind(role)
@@ -28,14 +23,10 @@ pub async fn set(
     Ok(())
 }
 
-pub async fn get(
-    pool:       &Pool,
-    user_id:    i64,
-    space_slug: &str,
-) -> Result<Option<SpacePermission>> {
-    let row = sqlx::query_as::<_, SpacePermission>(
-        crate::sq("SELECT * FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
-    )
+pub async fn get(pool: &Pool, user_id: i64, space_slug: &str) -> Result<Option<SpacePermission>> {
+    let row = sqlx::query_as::<_, SpacePermission>(crate::sq(
+        "SELECT * FROM space_permissions WHERE user_id = $1 AND space_slug = $2",
+    ))
     .bind(user_id)
     .bind(space_slug)
     .fetch_optional(pool)
@@ -44,22 +35,19 @@ pub async fn get(
 }
 
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<SpacePermission>> {
-    let rows = sqlx::query_as::<_, SpacePermission>(
-        crate::sq("SELECT * FROM space_permissions WHERE user_id = $1 ORDER BY space_slug ASC"),
-    )
+    let rows = sqlx::query_as::<_, SpacePermission>(crate::sq(
+        "SELECT * FROM space_permissions WHERE user_id = $1 ORDER BY space_slug ASC",
+    ))
     .bind(user_id)
     .fetch_all(pool)
     .await?;
     Ok(rows)
 }
 
-pub async fn list_for_space(
-    pool:       &Pool,
-    space_slug: &str,
-) -> Result<Vec<SpacePermission>> {
-    let rows = sqlx::query_as::<_, SpacePermission>(
-        crate::sq("SELECT * FROM space_permissions WHERE space_slug = $1 ORDER BY user_id ASC"),
-    )
+pub async fn list_for_space(pool: &Pool, space_slug: &str) -> Result<Vec<SpacePermission>> {
+    let rows = sqlx::query_as::<_, SpacePermission>(crate::sq(
+        "SELECT * FROM space_permissions WHERE space_slug = $1 ORDER BY user_id ASC",
+    ))
     .bind(space_slug)
     .fetch_all(pool)
     .await?;
@@ -70,20 +58,20 @@ pub async fn list_for_space(
 /// recipients. Distinct from `SpacePermission` (raw rows, no usernames).
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpaceMember {
-    pub user_id:  i64,
+    pub user_id: i64,
     pub username: String,
-    pub role:     String,
+    pub role: String,
 }
 
 /// List the members of a space (everyone with an explicit per-space role),
 /// usernames resolved in a single indexed join. Powers the draft-sharing
 /// recipient suggestions, scoped to one space — never the global user roster.
 pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMember>> {
-    let rows = sqlx::query_as::<_, SpaceMember>(
-        crate::sq("SELECT sp.user_id AS user_id, u.username AS username, sp.role AS role \
+    let rows = sqlx::query_as::<_, SpaceMember>(crate::sq(
+        "SELECT sp.user_id AS user_id, u.username AS username, sp.role AS role \
             FROM space_permissions sp JOIN users u ON u.id = sp.user_id \
-            WHERE sp.space_slug = $1 ORDER BY u.username ASC"),
-    )
+            WHERE sp.space_slug = $1 ORDER BY u.username ASC",
+    ))
     .bind(space_slug)
     .fetch_all(pool)
     .await?;
@@ -91,9 +79,9 @@ pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMemb
 }
 
 pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
-    sqlx::query(
-        crate::sq("DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
-    )
+    sqlx::query(crate::sq(
+        "DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2",
+    ))
     .bind(user_id)
     .bind(space_slug)
     .execute(pool)
@@ -102,10 +90,12 @@ pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
 }
 
 pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
-    sqlx::query(crate::sq("DELETE FROM space_permissions WHERE user_id = $1"))
-        .bind(user_id)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "DELETE FROM space_permissions WHERE user_id = $1",
+    ))
+    .bind(user_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -132,9 +122,9 @@ pub fn is_write_role(role: &str) -> bool {
 ///
 /// Per-space write threshold: `author` or above (reader cannot write).
 pub fn can_write_to_space(
-    _global_role:     &str,
+    _global_role: &str,
     user_permissions: &[SpacePermission],
-    space_slug:       &str,
+    space_slug: &str,
 ) -> bool {
     user_permissions
         .iter()
@@ -144,22 +134,14 @@ pub fn can_write_to_space(
 /// Returns true iff the user has any per-space role (reader, author, editor,
 /// space-admin) in the given space.  Used by RBAC checks where read-level
 /// access is sufficient (e.g. reading private media in a private space).
-pub async fn has_any_role_in_space(
-    pool: &Pool,
-    user_id: i64,
-    space_slug: &str,
-) -> Result<bool> {
+pub async fn has_any_role_in_space(pool: &Pool, user_id: i64, space_slug: &str) -> Result<bool> {
     Ok(get(pool, user_id, space_slug).await?.is_some())
 }
 
 /// Returns true iff the user has author/editor/space-admin role in the
 /// given space.  Used by RBAC checks where write-level access is required
 /// (e.g. changing media visibility, reading private media in a public space).
-pub async fn has_write_role_in_space(
-    pool: &Pool,
-    user_id: i64,
-    space_slug: &str,
-) -> Result<bool> {
+pub async fn has_write_role_in_space(pool: &Pool, user_id: i64, space_slug: &str) -> Result<bool> {
     match get(pool, user_id, space_slug).await? {
         Some(perm) => Ok(is_write_role(&perm.role)),
         None => Ok(false),
@@ -181,11 +163,7 @@ pub async fn has_any_write_role(pool: &Pool, user_id: i64) -> Result<bool> {
 /// Returns true iff the user holds the `space-admin` role in the given space —
 /// the top per-space role, which alone may administer that space's membership
 /// (invite/set/remove roles) and categories. Editors and below cannot.
-pub async fn has_space_admin_role(
-    pool: &Pool,
-    user_id: i64,
-    space_slug: &str,
-) -> Result<bool> {
+pub async fn has_space_admin_role(pool: &Pool, user_id: i64, space_slug: &str) -> Result<bool> {
     match get(pool, user_id, space_slug).await? {
         Some(perm) => Ok(perm.role == "space-admin"),
         None => Ok(false),
@@ -344,7 +322,9 @@ mod tests {
     #[test]
     fn test_admin_with_space_role_allowed() {
         let perms = vec![SpacePermission {
-            user_id: 1, space_slug: "tech".into(), role: "space-admin".into()
+            user_id: 1,
+            space_slug: "tech".into(),
+            role: "space-admin".into(),
         }];
         assert!(can_write_to_space("admin", &perms, "tech"));
     }
@@ -353,7 +333,9 @@ mod tests {
     #[test]
     fn test_admin_denied_for_space_without_role() {
         let perms = vec![SpacePermission {
-            user_id: 1, space_slug: "tech".into(), role: "space-admin".into()
+            user_id: 1,
+            space_slug: "tech".into(),
+            role: "space-admin".into(),
         }];
         assert!(!can_write_to_space("admin", &perms, "other-space"));
     }
@@ -362,7 +344,9 @@ mod tests {
     #[test]
     fn regression_reader_role_cannot_write() {
         let perms = vec![SpacePermission {
-            user_id: 1, space_slug: "tech".into(), role: "reader".into()
+            user_id: 1,
+            space_slug: "tech".into(),
+            role: "reader".into(),
         }];
         assert!(
             !can_write_to_space("user", &perms, "tech"),
@@ -373,7 +357,9 @@ mod tests {
     #[test]
     fn test_with_permissions_restricted_to_listed_spaces() {
         let perms = vec![SpacePermission {
-            user_id: 1, space_slug: "tech".into(), role: "author".into()
+            user_id: 1,
+            space_slug: "tech".into(),
+            role: "author".into(),
         }];
         assert!(can_write_to_space("user", &perms, "tech"));
         assert!(!can_write_to_space("user", &perms, "cooking"));
@@ -382,8 +368,16 @@ mod tests {
     #[test]
     fn test_with_multiple_permissions() {
         let perms = vec![
-            SpacePermission { user_id: 1, space_slug: "tech".into(), role: "author".into() },
-            SpacePermission { user_id: 1, space_slug: "cooking".into(), role: "editor".into() },
+            SpacePermission {
+                user_id: 1,
+                space_slug: "tech".into(),
+                role: "author".into(),
+            },
+            SpacePermission {
+                user_id: 1,
+                space_slug: "cooking".into(),
+                role: "editor".into(),
+            },
         ];
         assert!(can_write_to_space("user", &perms, "tech"));
         assert!(can_write_to_space("user", &perms, "cooking"));
@@ -395,7 +389,9 @@ mod tests {
     fn test_all_write_eligible_roles_allowed() {
         for role in &["author", "editor", "space-admin"] {
             let perms = vec![SpacePermission {
-                user_id: 1, space_slug: "tech".into(), role: role.to_string(),
+                user_id: 1,
+                space_slug: "tech".into(),
+                role: role.to_string(),
             }];
             assert!(
                 can_write_to_space("user", &perms, "tech"),
@@ -410,7 +406,10 @@ mod tests {
         let uid = make_user(&pool, "grace").await;
         let injection = "'; DROP TABLE space_permissions; --";
         set(&pool, uid, injection, "author").await.unwrap();
-        let perm = get(&pool, uid, injection).await.unwrap().expect("must survive");
+        let perm = get(&pool, uid, injection)
+            .await
+            .unwrap()
+            .expect("must survive");
         assert_eq!(perm.space_slug, injection);
         assert!(get(&pool, uid, "legit").await.unwrap().is_none());
     }
@@ -440,9 +439,21 @@ mod tests {
         set(&pool, editor_id, "docs", "editor").await.unwrap();
         set(&pool, admin_id, "docs", "space-admin").await.unwrap();
 
-        assert!(has_write_role_in_space(&pool, author_id, "docs").await.unwrap());
-        assert!(has_write_role_in_space(&pool, editor_id, "docs").await.unwrap());
-        assert!(has_write_role_in_space(&pool, admin_id, "docs").await.unwrap());
+        assert!(
+            has_write_role_in_space(&pool, author_id, "docs")
+                .await
+                .unwrap()
+        );
+        assert!(
+            has_write_role_in_space(&pool, editor_id, "docs")
+                .await
+                .unwrap()
+        );
+        assert!(
+            has_write_role_in_space(&pool, admin_id, "docs")
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]

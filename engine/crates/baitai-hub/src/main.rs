@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use baitai_hub::auth::sha256_hex;
-use baitai_hub::{db, HubState};
+use baitai_hub::{HubState, db};
 
 #[derive(Parser)]
 #[command(name = "baitai-hub", about = "Standalone baitai job hub")]

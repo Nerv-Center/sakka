@@ -17,10 +17,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
-use axum::response::IntoResponse;
 use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 
 use crate::api::auth::{generate_token, sha256_hex};
 use crate::serve::AppState;
@@ -39,25 +39,58 @@ pub struct PreviewEntry {
 
 /// Trusted theme assets allowed in a section-page preview. Exact filenames
 /// keep the default theme's shared `/static` directory from allowing custom.js.
-pub(crate) fn section_preview_script_sources(base_url: &str, theme: &str, default_theme: &str) -> anyhow::Result<Vec<String>> {
-    anyhow::ensure!(sakka_content::page_document::valid_identifier(theme), "Invalid preview theme");
+pub(crate) fn section_preview_script_sources(
+    base_url: &str,
+    theme: &str,
+    default_theme: &str,
+) -> anyhow::Result<Vec<String>> {
+    anyhow::ensure!(
+        sakka_content::page_document::valid_identifier(theme),
+        "Invalid preview theme"
+    );
     let base = url::Url::parse(base_url)?;
-    anyhow::ensure!(matches!(base.scheme(), "http" | "https") && base.host_str().is_some()
-        && base.username().is_empty() && base.password().is_none()
-        && base.query().is_none() && base.fragment().is_none(), "Invalid preview base URL");
+    anyhow::ensure!(
+        matches!(base.scheme(), "http" | "https")
+            && base.host_str().is_some()
+            && base.username().is_empty()
+            && base.password().is_none()
+            && base.query().is_none()
+            && base.fragment().is_none(),
+        "Invalid preview base URL"
+    );
     // CSP source expressions must not contain directive separators or quotes.
     // These configured paths are trusted, but still need valid header syntax.
-    anyhow::ensure!(!base.as_str().chars().any(|c| c.is_whitespace() || matches!(c, ';' | '\'' | '"')), "Invalid preview base URL");
+    anyhow::ensure!(
+        !base
+            .as_str()
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, ';' | '\'' | '"')),
+        "Invalid preview base URL"
+    );
     // Match the renderer's literal base URL concatenation, including an
     // existing trailing slash, then serialize each URL as the browser does.
     let base = base_url;
-    let theme_path = if theme == default_theme { format!("{base}/static") }
-        else { format!("{base}/static/themes/{theme}") };
+    let theme_path = if theme == default_theme {
+        format!("{base}/static")
+    } else {
+        format!("{base}/static/themes/{theme}")
+    };
     let mut sources: Vec<String> = [
-        "theme-init.js", "theme.js", "components.js", "reveal.js",
-        "sakka-effects.min.js", "sakka-cards.min.js", "backgrounds.js",
-        "decorations.js", "highlight-cards.js", "bg-config.js", "deco-config.js",
-    ].into_iter().map(|name| format!("{theme_path}/{name}")).collect();
+        "theme-init.js",
+        "theme.js",
+        "components.js",
+        "reveal.js",
+        "sakka-effects.min.js",
+        "sakka-cards.min.js",
+        "backgrounds.js",
+        "decorations.js",
+        "highlight-cards.js",
+        "bg-config.js",
+        "deco-config.js",
+    ]
+    .into_iter()
+    .map(|name| format!("{theme_path}/{name}"))
+    .collect();
     // Child themes may reuse the shared native interaction assets rather
     // than provide copies in their own static directory.
     if theme != default_theme {
@@ -66,12 +99,19 @@ pub(crate) fn section_preview_script_sources(base_url: &str, theme: &str, defaul
         }
     }
     sources.push(format!("{base}/static/search.js"));
-    sources.into_iter().map(|source| Ok(url::Url::parse(&source)?.to_string())).collect()
+    sources
+        .into_iter()
+        .map(|source| Ok(url::Url::parse(&source)?.to_string()))
+        .collect()
 }
 
 /// Store a section-page preview with only intentional inline scripts and the
 /// renderer's explicit theme asset sources allowed to execute.
-pub(crate) async fn store_section_preview_html(state: &Arc<AppState>, html: String, script_sources: Vec<String>) -> String {
+pub(crate) async fn store_section_preview_html(
+    state: &Arc<AppState>,
+    html: String,
+    script_sources: Vec<String>,
+) -> String {
     store_preview_entry(state, html, Some(script_sources)).await
 }
 
@@ -84,7 +124,11 @@ pub(crate) async fn store_preview_html(state: &Arc<AppState>, html: String) -> S
     store_preview_entry(state, html, None).await
 }
 
-async fn store_preview_entry(state: &Arc<AppState>, html: String, script_sources: Option<Vec<String>>) -> String {
+async fn store_preview_entry(
+    state: &Arc<AppState>,
+    html: String,
+    script_sources: Option<Vec<String>>,
+) -> String {
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let now = Instant::now();
@@ -103,7 +147,14 @@ async fn store_preview_entry(state: &Arc<AppState>, html: String, script_sources
                 store.remove(&oldest);
             }
         }
-        store.insert(hash, PreviewEntry { html, created_at: now, script_sources });
+        store.insert(
+            hash,
+            PreviewEntry {
+                html,
+                created_at: now,
+                script_sources,
+            },
+        );
     }
 
     raw
@@ -173,10 +224,25 @@ pub async fn get_preview(
 fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String) {
     let restricted = entry.script_sources.is_some();
     let (body, sources) = match entry.script_sources {
-        Some(sources) => (entry.html.replace("<script data-sakka-preview-script>",
-            &format!("<script nonce=\"{nonce}\">"))
-            .replace("<script data-sakka-preview-script ", &format!("<script nonce=\"{nonce}\" ")), sources.join(" ")),
-        None => (entry.html.replace("<script>", &format!("<script nonce=\"{nonce}\">")), "'self'".into()),
+        Some(sources) => (
+            entry
+                .html
+                .replace(
+                    "<script data-sakka-preview-script>",
+                    &format!("<script nonce=\"{nonce}\">"),
+                )
+                .replace(
+                    "<script data-sakka-preview-script ",
+                    &format!("<script nonce=\"{nonce}\" "),
+                ),
+            sources.join(" "),
+        ),
+        None => (
+            entry
+                .html
+                .replace("<script>", &format!("<script nonce=\"{nonce}\">")),
+            "'self'".into(),
+        ),
     };
     let csp = format!(
         "default-src 'self'; script-src {sources} 'nonce-{nonce}'; \
@@ -185,7 +251,9 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
     );
     let csp = if restricted {
         format!("{csp}; sandbox allow-scripts; object-src 'none'; base-uri 'none'")
-    } else { csp };
+    } else {
+        csp
+    };
     (body, csp)
 }
 
@@ -202,8 +270,15 @@ mod tests {
     #[test]
     fn scoped_editor_bridge_receives_nonce_without_authorizing_custom_code() {
         let html = sakka_content::render::pages::document_editor_preview(
-            "<html><body><script>custom()</script></body></html>".into(), false, "sidebar-news");
-        let entry = PreviewEntry { html, created_at: Instant::now(), script_sources: Some(vec![]) };
+            "<html><body><script>custom()</script></body></html>".into(),
+            false,
+            "sidebar-news",
+        );
+        let entry = PreviewEntry {
+            html,
+            created_at: Instant::now(),
+            script_sources: Some(vec![]),
+        };
         let (body, csp) = render_preview_response(entry, "test-nonce");
         assert!(body.contains("<script nonce=\"test-nonce\" data-editor-root=\"sidebar-news\">"));
         assert!(body.contains("<script>custom()</script>"));
@@ -213,16 +288,26 @@ mod tests {
 
     #[test]
     fn child_theme_preview_allows_shared_native_interactions() {
-        let sources = section_preview_script_sources("http://localhost:4884", "child", "vanilla-base").unwrap();
+        let sources =
+            section_preview_script_sources("http://localhost:4884", "child", "vanilla-base")
+                .unwrap();
         for name in ["components.js", "reveal.js"] {
             assert!(sources.contains(&format!("http://localhost:4884/static/{name}")));
         }
-        assert!(!sources.iter().any(|source| source.ends_with("custom.js") || source.ends_with("/static/")));
+        assert!(
+            !sources
+                .iter()
+                .any(|source| source.ends_with("custom.js") || source.ends_with("/static/"))
+        );
     }
 
     #[test]
     fn section_video_provider_does_not_widen_script_or_sandbox_permissions() {
-        let entry = PreviewEntry { html: "<html></html>".into(), created_at: Instant::now(), script_sources: Some(vec!["http://localhost/static/components.js".into()]) };
+        let entry = PreviewEntry {
+            html: "<html></html>".into(),
+            created_at: Instant::now(),
+            script_sources: Some(vec!["http://localhost/static/components.js".into()]),
+        };
         let (_, csp) = render_preview_response(entry, "nonce");
         assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com;"));
         assert!(csp.contains("sandbox allow-scripts;"));
@@ -232,13 +317,18 @@ mod tests {
 
     #[test]
     fn section_preview_blocks_legacy_custom_scripts_and_allows_only_marked_inline_code() {
-        let sources = section_preview_script_sources("https://example.com", "vanilla-base", "vanilla-base").unwrap();
+        let sources =
+            section_preview_script_sources("https://example.com", "vanilla-base", "vanilla-base")
+                .unwrap();
         let entry = PreviewEntry {
             html: "<script src=\"https://example.com/static/custom.js\" defer></script><script>staleInline()</script><script data-sakka-preview-script>bridge()</script>".into(),
             created_at: Instant::now(), script_sources: Some(sources),
         };
         let (body, csp) = render_preview_response(entry, "test-nonce");
-        let scripts = csp.split(';').find(|directive| directive.trim_start().starts_with("script-src ")).unwrap();
+        let scripts = csp
+            .split(';')
+            .find(|directive| directive.trim_start().starts_with("script-src "))
+            .unwrap();
         assert!(!scripts.contains("'self'"));
         assert!(!scripts.contains("custom.js"));
         assert!(scripts.contains("https://example.com/static/theme-init.js"));
@@ -251,18 +341,37 @@ mod tests {
 
     #[test]
     fn section_preview_sources_follow_selected_theme_and_reject_csp_injection() {
-        let sources = section_preview_script_sources("https://example.com/site/", "dark", "vanilla-base").unwrap();
+        let sources =
+            section_preview_script_sources("https://example.com/site/", "dark", "vanilla-base")
+                .unwrap();
         assert!(sources.contains(&"https://example.com/site//static/themes/dark/theme.js".into()));
         assert!(sources.contains(&"https://example.com/site//static/search.js".into()));
-        for base in ["/relative", "javascript:alert(1)", "https://example.com/;script-src", "https://example.com/path'", "https://user@example.com", "https://example.com/?x=1"] {
-            assert!(section_preview_script_sources(base, "dark", "vanilla-base").is_err(), "{base}");
+        for base in [
+            "/relative",
+            "javascript:alert(1)",
+            "https://example.com/;script-src",
+            "https://example.com/path'",
+            "https://user@example.com",
+            "https://example.com/?x=1",
+        ] {
+            assert!(
+                section_preview_script_sources(base, "dark", "vanilla-base").is_err(),
+                "{base}"
+            );
         }
-        assert!(section_preview_script_sources("https://example.com", "../dark", "vanilla-base").is_err());
+        assert!(
+            section_preview_script_sources("https://example.com", "../dark", "vanilla-base")
+                .is_err()
+        );
     }
 
     #[test]
     fn generic_theme_previews_keep_their_existing_script_policy() {
-        let entry = PreviewEntry { html: "<script>themePreview()</script>".into(), created_at: Instant::now(), script_sources: None };
+        let entry = PreviewEntry {
+            html: "<script>themePreview()</script>".into(),
+            created_at: Instant::now(),
+            script_sources: None,
+        };
         let (body, csp) = render_preview_response(entry, "test-nonce");
         assert!(body.contains("<script nonce=\"test-nonce\">themePreview()</script>"));
         assert!(csp.contains("script-src 'self' 'nonce-test-nonce'"));
@@ -352,7 +461,10 @@ mod tests {
             let mut map = store.lock().await;
             for i in 0..MAX_ENTRIES {
                 let hash = format!("hash_{i:04}");
-                map.insert(hash, (format!("html_{i}"), now + Duration::from_millis(i as u64)));
+                map.insert(
+                    hash,
+                    (format!("html_{i}"), now + Duration::from_millis(i as u64)),
+                );
             }
             assert_eq!(map.len(), MAX_ENTRIES);
         }
@@ -397,7 +509,8 @@ mod tests {
         let body = {
             let map = store.lock().await;
             map.get(&hash).map(|(h, _)| h.clone())
-        }.unwrap();
+        }
+        .unwrap();
 
         let nonce = generate_token();
         let body = body.replace("<script>", &format!("<script nonce=\"{nonce}\">"));
@@ -407,11 +520,23 @@ mod tests {
         );
 
         // CSP must contain the nonce, not unsafe-inline for scripts
-        assert!(csp.contains(&format!("nonce-{nonce}")), "CSP must include per-request nonce");
-        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "CSP must NOT use unsafe-inline for scripts");
+        assert!(
+            csp.contains(&format!("nonce-{nonce}")),
+            "CSP must include per-request nonce"
+        );
+        assert!(
+            !csp.contains("script-src 'self' 'unsafe-inline'"),
+            "CSP must NOT use unsafe-inline for scripts"
+        );
 
         // HTML must have the nonce injected into script tags
-        assert!(body.contains(&format!("nonce=\"{nonce}\"")), "script tags must have nonce attribute");
-        assert!(!body.contains("<script>alert"), "bare <script> without nonce must not survive");
+        assert!(
+            body.contains(&format!("nonce=\"{nonce}\"")),
+            "script tags must have nonce attribute"
+        );
+        assert!(
+            !body.contains("<script>alert"),
+            "bare <script> without nonce must not survive"
+        );
     }
 }

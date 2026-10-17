@@ -7,16 +7,16 @@ use std::net::IpAddr;
 #[cfg(feature = "sqlite")]
 use std::path::Path;
 
+use super::Pool;
 use anyhow::Result;
 use serde::Serialize;
 use sqlx::FromRow;
-use super::Pool;
 
 /// Initialize the firewall database.
 #[cfg(feature = "sqlite")]
 pub async fn init(project_dir: &Path) -> Result<Pool> {
-    use std::time::Duration;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use std::time::Duration;
 
     let db_path = project_dir.join("firewall.sqlite");
     let options = SqliteConnectOptions::new()
@@ -35,7 +35,9 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
         .execute(&pool)
         .await?;
 
-    sqlx::migrate!("./firewall-migrations-sqlite").run(&pool).await?;
+    sqlx::migrate!("./firewall-migrations-sqlite")
+        .run(&pool)
+        .await?;
 
     Ok(pool)
 }
@@ -50,15 +52,16 @@ pub use postgres::init;
 pub async fn init_in_memory() -> Result<Pool> {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-    let options = SqliteConnectOptions::new()
-        .pragma("foreign_keys", "ON");
+    let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
 
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
         .await?;
 
-    sqlx::migrate!("./firewall-migrations-sqlite").run(&pool).await?;
+    sqlx::migrate!("./firewall-migrations-sqlite")
+        .run(&pool)
+        .await?;
 
     Ok(pool)
 }
@@ -95,7 +98,12 @@ impl FirewallSnapshot {
     pub fn from_lists(allow: &[String], block: &[String]) -> Self {
         let (allow_exact, allow_cidrs) = parse_ip_list(allow);
         let (block_exact, block_cidrs) = parse_ip_list(block);
-        Self { allow_exact, allow_cidrs, block_exact, block_cidrs }
+        Self {
+            allow_exact,
+            allow_cidrs,
+            block_exact,
+            block_cidrs,
+        }
     }
 
     /// Load a fresh snapshot from the firewall database.
@@ -110,7 +118,12 @@ impl FirewallSnapshot {
         let (allow_exact, allow_cidrs) = parse_ip_list(&allow_rows);
         let (block_exact, block_cidrs) = parse_ip_list(&block_rows);
 
-        Ok(Self { allow_exact, allow_cidrs, block_exact, block_cidrs })
+        Ok(Self {
+            allow_exact,
+            allow_cidrs,
+            block_exact,
+            block_cidrs,
+        })
     }
 
     /// Check if an IP is in the cached allowlist.
@@ -122,7 +135,9 @@ impl FirewallSnapshot {
         if self.allow_exact.contains(&addr) {
             return true;
         }
-        self.allow_cidrs.iter().any(|&(net, prefix)| cidr_match(net, prefix, addr))
+        self.allow_cidrs
+            .iter()
+            .any(|&(net, prefix)| cidr_match(net, prefix, addr))
     }
 
     /// Check if an IP is in the cached blocklist.
@@ -134,7 +149,9 @@ impl FirewallSnapshot {
         if self.block_exact.contains(&addr) {
             return true;
         }
-        self.block_cidrs.iter().any(|&(net, prefix)| cidr_match(net, prefix, addr))
+        self.block_cidrs
+            .iter()
+            .any(|&(net, prefix)| cidr_match(net, prefix, addr))
     }
 }
 
@@ -200,11 +217,11 @@ pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
 
 /// Paginated allowlist, most recent first.
 pub async fn allow_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AllowEntry>> {
-    let rows = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("SELECT id, ip, note, CAST(created_at AS TEXT) AS created_at FROM allowlist
+    let rows = sqlx::query_as::<_, AllowEntry>(crate::sq(
+        "SELECT id, ip, note, CAST(created_at AS TEXT) AS created_at FROM allowlist
          ORDER BY allowlist.created_at DESC
-         LIMIT $1 OFFSET $2"),
-    )
+         LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -222,23 +239,21 @@ pub async fn allow_count(pool: &Pool) -> Result<i64> {
 
 pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
     // Check exact match first
-    let exact = sqlx::query_scalar::<_, i64>(
-        crate::sq("SELECT COUNT(*) FROM allowlist WHERE ip = $1"),
-    )
-    .bind(ip)
-    .fetch_one(pool)
-    .await?;
+    let exact =
+        sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM allowlist WHERE ip = $1"))
+            .bind(ip)
+            .fetch_one(pool)
+            .await?;
     if exact > 0 {
         return Ok(true);
     }
 
     // Check CIDR ranges — load all entries and check in Rust
     // (SQLite can't do CIDR matching natively)
-    let entries = sqlx::query_scalar::<_, String>(
-        crate::sq("SELECT ip FROM allowlist WHERE ip LIKE '%/%'"),
-    )
-    .fetch_all(pool)
-    .await?;
+    let entries =
+        sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM allowlist WHERE ip LIKE '%/%'"))
+            .fetch_all(pool)
+            .await?;
 
     let addr: IpAddr = match ip.parse() {
         Ok(a) => a,
@@ -275,12 +290,16 @@ pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
 }
 
 /// Paginated blocklist, most recent first.
-pub async fn block_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<BlocklistEntry>> {
-    let rows = sqlx::query_as::<_, BlocklistEntry>(
-        crate::sq("SELECT id, ip, reason, CAST(created_at AS TEXT) AS created_at FROM blocklist
+pub async fn block_list_paginated(
+    pool: &Pool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<BlocklistEntry>> {
+    let rows = sqlx::query_as::<_, BlocklistEntry>(crate::sq(
+        "SELECT id, ip, reason, CAST(created_at AS TEXT) AS created_at FROM blocklist
          ORDER BY blocklist.created_at DESC
-         LIMIT $1 OFFSET $2"),
-    )
+         LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -297,21 +316,19 @@ pub async fn block_count(pool: &Pool) -> Result<i64> {
 }
 
 pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
-    let exact = sqlx::query_scalar::<_, i64>(
-        crate::sq("SELECT COUNT(*) FROM blocklist WHERE ip = $1"),
-    )
-    .bind(ip)
-    .fetch_one(pool)
-    .await?;
+    let exact =
+        sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM blocklist WHERE ip = $1"))
+            .bind(ip)
+            .fetch_one(pool)
+            .await?;
     if exact > 0 {
         return Ok(true);
     }
 
-    let entries = sqlx::query_scalar::<_, String>(
-        crate::sq("SELECT ip FROM blocklist WHERE ip LIKE '%/%'"),
-    )
-    .fetch_all(pool)
-    .await?;
+    let entries =
+        sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM blocklist WHERE ip LIKE '%/%'"))
+            .fetch_all(pool)
+            .await?;
 
     let addr: IpAddr = match ip.parse() {
         Ok(a) => a,
@@ -400,13 +417,13 @@ pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u
 
 /// Paginated connection log, most recent first.
 pub async fn log_list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
-    let rows = sqlx::query_as::<_, ConnectionLogEntry>(
-        crate::sq("SELECT id, ip, reason, score, provider, country, hits,
+    let rows = sqlx::query_as::<_, ConnectionLogEntry>(crate::sq(
+        "SELECT id, ip, reason, score, provider, country, hits,
                  CAST(first_seen AS TEXT) AS first_seen, CAST(last_seen AS TEXT) AS last_seen
          FROM connection_log
          ORDER BY connection_log.last_seen DESC
-         LIMIT $1 OFFSET $2"),
-    )
+         LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -455,14 +472,19 @@ fn validate_ip_or_cidr(s: &str) -> Result<()> {
         if parts.len() != 2 {
             anyhow::bail!("Invalid CIDR: {s}");
         }
-        parts[0].parse::<IpAddr>().map_err(|_| anyhow::anyhow!("Invalid IP in CIDR: {s}"))?;
-        let prefix: u8 = parts[1].parse().map_err(|_| anyhow::anyhow!("Invalid prefix in CIDR: {s}"))?;
+        parts[0]
+            .parse::<IpAddr>()
+            .map_err(|_| anyhow::anyhow!("Invalid IP in CIDR: {s}"))?;
+        let prefix: u8 = parts[1]
+            .parse()
+            .map_err(|_| anyhow::anyhow!("Invalid prefix in CIDR: {s}"))?;
         let max = if parts[0].contains(':') { 128 } else { 32 };
         if prefix > max {
             anyhow::bail!("CIDR prefix {prefix} exceeds maximum {max} for {s}");
         }
     } else {
-        s.parse::<IpAddr>().map_err(|_| anyhow::anyhow!("Invalid IP address: {s}"))?;
+        s.parse::<IpAddr>()
+            .map_err(|_| anyhow::anyhow!("Invalid IP address: {s}"))?;
     }
     Ok(())
 }
@@ -473,8 +495,12 @@ fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
     if parts.len() != 2 {
         return false;
     }
-    let Ok(network) = parts[0].parse::<IpAddr>() else { return false };
-    let Ok(prefix) = parts[1].parse::<u32>() else { return false };
+    let Ok(network) = parts[0].parse::<IpAddr>() else {
+        return false;
+    };
+    let Ok(prefix) = parts[1].parse::<u32>() else {
+        return false;
+    };
     cidr_match(network, prefix, addr)
 }
 
@@ -482,14 +508,22 @@ fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
 pub fn cidr_match(network: IpAddr, prefix: u32, addr: IpAddr) -> bool {
     match (network, addr) {
         (IpAddr::V4(net), IpAddr::V4(ip)) => {
-            if prefix > 32 { return false; }
-            if prefix == 0 { return true; }
+            if prefix > 32 {
+                return false;
+            }
+            if prefix == 0 {
+                return true;
+            }
             let mask = !0u32 << (32 - prefix);
             (u32::from(net) & mask) == (u32::from(ip) & mask)
         }
         (IpAddr::V6(net), IpAddr::V6(ip)) => {
-            if prefix > 128 { return false; }
-            if prefix == 0 { return true; }
+            if prefix > 128 {
+                return false;
+            }
+            if prefix == 0 {
+                return true;
+            }
             let net_bits = u128::from(net);
             let ip_bits = u128::from(ip);
             let mask = !0u128 << (128 - prefix);
@@ -606,7 +640,9 @@ mod tests {
     async fn blocklist_crud() {
         let pool = crate::test_support::firewall_pool().await;
 
-        let entry = block_add(&pool, "91.132.147.89", "abuse reports").await.unwrap();
+        let entry = block_add(&pool, "91.132.147.89", "abuse reports")
+            .await
+            .unwrap();
         assert_eq!(entry.ip, "91.132.147.89");
         assert_eq!(entry.reason, "abuse reports");
 
@@ -621,7 +657,9 @@ mod tests {
     async fn cidr_allowlist() {
         let pool = crate::test_support::firewall_pool().await;
 
-        allow_add(&pool, "10.0.0.0/8", "internal network").await.unwrap();
+        allow_add(&pool, "10.0.0.0/8", "internal network")
+            .await
+            .unwrap();
         assert!(allow_contains(&pool, "10.1.2.3").await.unwrap());
         assert!(allow_contains(&pool, "10.255.255.255").await.unwrap());
         assert!(!allow_contains(&pool, "11.0.0.1").await.unwrap());
@@ -631,7 +669,9 @@ mod tests {
     async fn cidr_blocklist() {
         let pool = crate::test_support::firewall_pool().await;
 
-        block_add(&pool, "198.51.100.0/24", "known bad range").await.unwrap();
+        block_add(&pool, "198.51.100.0/24", "known bad range")
+            .await
+            .unwrap();
         assert!(block_contains(&pool, "198.51.100.1").await.unwrap());
         assert!(block_contains(&pool, "198.51.100.254").await.unwrap());
         assert!(!block_contains(&pool, "198.51.101.1").await.unwrap());
@@ -707,7 +747,9 @@ mod tests {
         let pool = crate::test_support::firewall_pool().await;
 
         // First block
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1)
+            .await
+            .unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].ip, "1.2.3.4");
@@ -716,13 +758,25 @@ mod tests {
         assert_eq!(entries[0].hits, 1);
 
         // Same IP + reason = dedup (increment hits)
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1)
+            .await
+            .unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].hits, 2);
 
         // Different reason = new entry
-        log_block(&pool, "1.2.3.4", "reputation", Some(95), "abuseipdb", Some("DE"), 1).await.unwrap();
+        log_block(
+            &pool,
+            "1.2.3.4",
+            "reputation",
+            Some(95),
+            "abuseipdb",
+            Some("DE"),
+            1,
+        )
+        .await
+        .unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 2);
     }
@@ -731,35 +785,66 @@ mod tests {
     async fn log_block_insert_sets_explicit_hits_delta() {
         let pool = crate::test_support::firewall_pool().await;
 
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3)
+            .await
+            .unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].hits, 3, "INSERT arm must set hits to the delta, not the schema default of 1");
+        assert_eq!(
+            entries[0].hits, 3,
+            "INSERT arm must set hits to the delta, not the schema default of 1"
+        );
     }
 
     #[tokio::test]
     async fn log_block_conflict_adds_delta() {
         let pool = crate::test_support::firewall_pool().await;
 
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 2).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3)
+            .await
+            .unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 2)
+            .await
+            .unwrap();
 
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].hits, 5, "ON CONFLICT arm must add the delta to the existing hits");
+        assert_eq!(
+            entries[0].hits, 5,
+            "ON CONFLICT arm must add the delta to the existing hits"
+        );
     }
 
     #[tokio::test]
     async fn connection_log_wide_counters_and_historical_retention() {
         let pool = crate::test_support::firewall_pool().await;
-        log_block(&pool, "1.2.3.4", "tor", Some(3_000_000_000), "tor-list", None, 3_000_000_000).await.unwrap();
+        log_block(
+            &pool,
+            "1.2.3.4",
+            "tor",
+            Some(3_000_000_000),
+            "tor-list",
+            None,
+            3_000_000_000,
+        )
+        .await
+        .unwrap();
         let entries = log_list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries[0].score, Some(3_000_000_000));
         assert_eq!(entries[0].hits, 3_000_000_000);
         assert!(!entries[0].first_seen.is_empty());
-        sqlx::query(crate::sq("UPDATE connection_log SET last_seen = '2000-01-01 00:00:00' WHERE ip = $1"))
-            .bind("1.2.3.4").execute(&pool).await.unwrap();
-        assert!(log_list(&pool, 10, 0).await.unwrap()[0].last_seen.starts_with("2000-01-01"));
+        sqlx::query(crate::sq(
+            "UPDATE connection_log SET last_seen = '2000-01-01 00:00:00' WHERE ip = $1",
+        ))
+        .bind("1.2.3.4")
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            log_list(&pool, 10, 0).await.unwrap()[0]
+                .last_seen
+                .starts_with("2000-01-01")
+        );
         assert_eq!(delete_log_older_than(&pool, 1).await.unwrap(), 1);
     }
 
@@ -768,8 +853,12 @@ mod tests {
         let pool = crate::test_support::firewall_pool().await;
 
         assert_eq!(log_count(&pool).await.unwrap(), 0);
-        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None, 1).await.unwrap();
-        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU"), 1).await.unwrap();
+        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None, 1)
+            .await
+            .unwrap();
+        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU"), 1)
+            .await
+            .unwrap();
         assert_eq!(log_count(&pool).await.unwrap(), 2);
     }
 
@@ -778,7 +867,17 @@ mod tests {
         let pool = crate::test_support::firewall_pool().await;
 
         for i in 1..=5 {
-            log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None, 1).await.unwrap();
+            log_block(
+                &pool,
+                &format!("10.0.0.{i}"),
+                "tor",
+                None,
+                "tor-list",
+                None,
+                1,
+            )
+            .await
+            .unwrap();
         }
 
         let page1 = log_list(&pool, 2, 0).await.unwrap();
@@ -832,7 +931,9 @@ mod tests {
     async fn scalability_firewall_lookups_hit_db_every_call() {
         let pool = crate::test_support::firewall_pool().await;
         block_add(&pool, "10.0.0.1", "test").await.unwrap();
-        allow_add(&pool, "192.168.1.0/24", "trusted net").await.unwrap();
+        allow_add(&pool, "192.168.1.0/24", "trusted net")
+            .await
+            .unwrap();
 
         // Works while pool is alive — proves the DB path is exercised
         assert!(block_contains(&pool, "10.0.0.1").await.unwrap());
@@ -925,7 +1026,9 @@ mod tests {
     async fn snapshot_cidr_matching() {
         let pool = crate::test_support::firewall_pool().await;
         allow_add(&pool, "10.0.0.0/8", "private").await.unwrap();
-        block_add(&pool, "198.51.100.0/24", "test range").await.unwrap();
+        block_add(&pool, "198.51.100.0/24", "test range")
+            .await
+            .unwrap();
 
         let snap = FirewallSnapshot::load(&pool).await.unwrap();
 

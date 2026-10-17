@@ -12,32 +12,32 @@ pub struct GitRemoteRow {
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<GitRemoteRow>, sqlx::Error> {
-    sqlx::query_as::<_, GitRemoteRow>(
-        crate::sq("SELECT codename, remote_url, auth_method, username, token,
+    sqlx::query_as::<_, GitRemoteRow>(crate::sq(
+        "SELECT codename, remote_url, auth_method, username, token,
                 created_at, updated_at
-         FROM git_remotes ORDER BY codename"),
-    )
+         FROM git_remotes ORDER BY codename",
+    ))
     .fetch_all(pool)
     .await
 }
 
 pub async fn get(pool: &Pool, codename: &str) -> Result<Option<GitRemoteRow>, sqlx::Error> {
-    sqlx::query_as::<_, GitRemoteRow>(
-        crate::sq("SELECT codename, remote_url, auth_method, username, token,
+    sqlx::query_as::<_, GitRemoteRow>(crate::sq(
+        "SELECT codename, remote_url, auth_method, username, token,
                 created_at, updated_at
-         FROM git_remotes WHERE codename = $1"),
-    )
+         FROM git_remotes WHERE codename = $1",
+    ))
     .bind(codename)
     .fetch_optional(pool)
     .await
 }
 
 pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        crate::sq("INSERT INTO git_remotes (codename, remote_url, auth_method, username, token,
+    sqlx::query(crate::sq(
+        "INSERT INTO git_remotes (codename, remote_url, auth_method, username, token,
                 created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)"),
-    )
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    ))
     .bind(&row.codename)
     .bind(&row.remote_url)
     .bind(&row.auth_method)
@@ -51,11 +51,11 @@ pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> 
 }
 
 pub async fn update(pool: &Pool, codename: &str, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        crate::sq("UPDATE git_remotes SET remote_url = $1, auth_method = $2,
+    sqlx::query(crate::sq(
+        "UPDATE git_remotes SET remote_url = $1, auth_method = $2,
                 username = $3, token = $4, updated_at = $5
-         WHERE codename = $6"),
-    )
+         WHERE codename = $6",
+    ))
     .bind(&row.remote_url)
     .bind(&row.auth_method)
     .bind(&row.username)
@@ -80,28 +80,54 @@ pub async fn delete(pool: &Pool, codename: &str) -> Result<(), sqlx::Error> {
 pub async fn list_with_counts(pool: &Pool) -> Result<Vec<(GitRemoteRow, i64)>, sqlx::Error> {
     // SQLx doesn't natively support FromRow for joined results with extra columns,
     // so we fetch raw rows and map manually.
-    let rows = sqlx::query_as::<_, (String, String, String, String, String, i64, i64, i64)>(
-        crate::sq("SELECT gr.codename, gr.remote_url, gr.auth_method, gr.username, gr.token,
+    let rows =
+        sqlx::query_as::<_, (String, String, String, String, String, i64, i64, i64)>(crate::sq(
+            "SELECT gr.codename, gr.remote_url, gr.auth_method, gr.username, gr.token,
                 gr.created_at, gr.updated_at, COUNT(s.slug) AS assigned_spaces
          FROM git_remotes gr
          LEFT JOIN spaces s ON s.git_remote = gr.codename
          GROUP BY gr.codename, gr.remote_url, gr.auth_method, gr.username, gr.token,
                   gr.created_at, gr.updated_at
-         ORDER BY gr.codename"),
-    )
-    .fetch_all(pool)
-    .await?;
+         ORDER BY gr.codename",
+        ))
+        .fetch_all(pool)
+        .await?;
 
-    Ok(rows.into_iter().map(|(codename, remote_url, auth_method, username, token, created_at, updated_at, count)| {
-        (GitRemoteRow { codename, remote_url, auth_method, username, token, created_at, updated_at }, count)
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(
+            |(
+                codename,
+                remote_url,
+                auth_method,
+                username,
+                token,
+                created_at,
+                updated_at,
+                count,
+            )| {
+                (
+                    GitRemoteRow {
+                        codename,
+                        remote_url,
+                        auth_method,
+                        username,
+                        token,
+                        created_at,
+                        updated_at,
+                    },
+                    count,
+                )
+            },
+        )
+        .collect())
 }
 
 /// Count how many spaces reference this codename.
 pub async fn assigned_space_count(pool: &Pool, codename: &str) -> Result<i64, sqlx::Error> {
-    let row: (i64,) = sqlx::query_as(
-        crate::sq("SELECT COUNT(*) FROM spaces WHERE git_remote = $1"),
-    )
+    let row: (i64,) = sqlx::query_as(crate::sq(
+        "SELECT COUNT(*) FROM spaces WHERE git_remote = $1",
+    ))
     .bind(codename)
     .fetch_one(pool)
     .await?;
@@ -111,9 +137,9 @@ pub async fn assigned_space_count(pool: &Pool, codename: &str) -> Result<i64, sq
 /// Clear git_remote on all spaces that reference this codename.
 /// Called before deleting a codename so spaces fall back to local-only.
 pub async fn unassign_spaces(pool: &Pool, codename: &str) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query(
-        crate::sq("UPDATE spaces SET git_remote = NULL WHERE git_remote = $1"),
-    )
+    let result = sqlx::query(crate::sq(
+        "UPDATE spaces SET git_remote = NULL WHERE git_remote = $1",
+    ))
     .bind(codename)
     .execute(pool)
     .await?;
@@ -167,8 +193,15 @@ mod tests {
     #[tokio::test]
     async fn list_returns_all_sorted() {
         let pool = setup().await;
-        insert(&pool, &test_remote("private", "https://example.com/priv.git")).await.unwrap();
-        insert(&pool, &test_remote("public", "https://example.com/pub.git")).await.unwrap();
+        insert(
+            &pool,
+            &test_remote("private", "https://example.com/priv.git"),
+        )
+        .await
+        .unwrap();
+        insert(&pool, &test_remote("public", "https://example.com/pub.git"))
+            .await
+            .unwrap();
 
         let all = list(&pool).await.unwrap();
         assert_eq!(all.len(), 2);
@@ -199,7 +232,12 @@ mod tests {
     #[tokio::test]
     async fn delete_removes_remote() {
         let pool = setup().await;
-        insert(&pool, &test_remote("public", "https://example.com/repo.git")).await.unwrap();
+        insert(
+            &pool,
+            &test_remote("public", "https://example.com/repo.git"),
+        )
+        .await
+        .unwrap();
 
         delete(&pool, "public").await.unwrap();
         assert!(get(&pool, "public").await.unwrap().is_none());
@@ -208,7 +246,9 @@ mod tests {
     #[tokio::test]
     async fn duplicate_codename_fails() {
         let pool = setup().await;
-        insert(&pool, &test_remote("public", "https://example.com/a.git")).await.unwrap();
+        insert(&pool, &test_remote("public", "https://example.com/a.git"))
+            .await
+            .unwrap();
         let result = insert(&pool, &test_remote("public", "https://example.com/b.git")).await;
         assert!(result.is_err());
     }
@@ -216,7 +256,12 @@ mod tests {
     #[tokio::test]
     async fn assigned_space_count_works() {
         let pool = setup().await;
-        insert(&pool, &test_remote("public", "https://example.com/repo.git")).await.unwrap();
+        insert(
+            &pool,
+            &test_remote("public", "https://example.com/repo.git"),
+        )
+        .await
+        .unwrap();
 
         let mut space = crate::spaces::SpaceRow {
             slug: "blog".into(),
@@ -253,7 +298,12 @@ mod tests {
     #[tokio::test]
     async fn unassign_spaces_clears_references() {
         let pool = setup().await;
-        insert(&pool, &test_remote("public", "https://example.com/repo.git")).await.unwrap();
+        insert(
+            &pool,
+            &test_remote("public", "https://example.com/repo.git"),
+        )
+        .await
+        .unwrap();
 
         let space = crate::spaces::SpaceRow {
             slug: "blog".into(),
@@ -307,18 +357,34 @@ mod tests {
     #[tokio::test]
     async fn list_with_counts_single_query() {
         let pool = setup().await;
-        insert(&pool, &test_remote("alpha", "https://example.com/a.git")).await.unwrap();
-        insert(&pool, &test_remote("beta", "https://example.com/b.git")).await.unwrap();
+        insert(&pool, &test_remote("alpha", "https://example.com/a.git"))
+            .await
+            .unwrap();
+        insert(&pool, &test_remote("beta", "https://example.com/b.git"))
+            .await
+            .unwrap();
 
         let space = crate::spaces::SpaceRow {
-            slug: "s1".into(), name: "S1".into(), description: None,
-            theme: None, space_type: "blog".into(), layout: None,
-            sections_json: None, cover: None,
-            cover_remix_id: None, visibility: "public".into(),
-            default_visibility: None, default_license: None,
-            sort_order: 0, backend_name: None, git_remote: Some("alpha".into()),
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
+            slug: "s1".into(),
+            name: "S1".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: Some("alpha".into()),
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 

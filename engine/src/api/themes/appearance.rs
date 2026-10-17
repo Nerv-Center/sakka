@@ -16,12 +16,12 @@ use serde_json::Value;
 
 use crate::api::auth::AuthUser;
 use crate::api::themes::{SavedFlagScope, ScopedValueResponse};
-use crate::api::{validate_slug, ApiError};
+use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 use sakka_content::render::manifest::ThemeManifest;
 use sakka_content::render::tokens::is_safe_css_value;
 
-use super::tokens::{validate_scope, ScopeQuery};
+use super::tokens::{ScopeQuery, validate_scope};
 
 pub(crate) const BACKGROUND_KEY: &str = "background";
 pub(crate) const DECORATION_KEY: &str = "decoration";
@@ -81,7 +81,12 @@ fn backdrop_is_usable(b: &Value) -> bool {
     if b.get("visible").and_then(Value::as_bool) == Some(false) {
         return false;
     }
-    let has = |k: &str| b.get(k).and_then(Value::as_str).map(|s| !s.is_empty()).unwrap_or(false);
+    let has = |k: &str| {
+        b.get(k)
+            .and_then(Value::as_str)
+            .map(|s| !s.is_empty())
+            .unwrap_or(false)
+    };
     has("image") || has("video")
 }
 
@@ -183,8 +188,8 @@ fn backdrop_height_is_valid(height: &str) -> bool {
         }
     }
 
-    let is_zero = int_part.bytes().all(|b| b == b'0')
-        && frac_part.unwrap_or("0").bytes().all(|b| b == b'0');
+    let is_zero =
+        int_part.bytes().all(|b| b == b'0') && frac_part.unwrap_or("0").bytes().all(|b| b == b'0');
     !is_zero
 }
 
@@ -212,9 +217,9 @@ fn backdrop_height_is_valid(height: &str) -> bool {
 fn backdrop_media_path_is_valid(value: &str) -> bool {
     !value.starts_with('/')
         && !value.contains("..")
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'@' | b'(' | b')' | b'/'))
+        && value.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'@' | b'(' | b')' | b'/')
+        })
 }
 
 async fn load_scope_value(
@@ -227,7 +232,9 @@ async fn load_scope_value(
 }
 
 fn manifest_default(themes_dir: &Path, theme: &str, key: &str) -> Option<Value> {
-    let m = ThemeManifest::load(&themes_dir.join(theme)).ok().flatten()?;
+    let m = ThemeManifest::load(&themes_dir.join(theme))
+        .ok()
+        .flatten()?;
     match key {
         BACKGROUND_KEY => m.background,
         DECORATION_KEY => m.decoration,
@@ -274,7 +281,10 @@ async fn get_appearance(
         .await
         .ok()
         .flatten();
-    Ok(Json(ScopedValueResponse { value: resolved, value_override: own.unwrap_or(Value::Null) }))
+    Ok(Json(ScopedValueResponse {
+        value: resolved,
+        value_override: own.unwrap_or(Value::Null),
+    }))
 }
 
 async fn put_appearance(
@@ -341,7 +351,10 @@ async fn put_appearance(
     });
 
     state.build_queue.build_background();
-    Ok(Json(SavedFlagScope { saved: !cleared, scope: scope.to_string() }))
+    Ok(Json(SavedFlagScope {
+        saved: !cleared,
+        scope: scope.to_string(),
+    }))
 }
 
 // ── Axum handlers ──────────────────────────────────────────────────────────
@@ -409,8 +422,7 @@ pub(crate) async fn resolve_scope_map(
             .await?
             .into_iter()
             .collect();
-    let default_theme = sakka_db::theme_assignments::get_default(pool)
-        .await?;
+    let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
 
     let mut scopes = vec!["default".to_string(), "homepage".to_string()];
     for r in sakka_db::spaces::list(pool).await? {
@@ -421,7 +433,10 @@ pub(crate) async fn resolve_scope_map(
     let scope_theme: Vec<(String, String)> = scopes
         .iter()
         .map(|scope| {
-            let theme = assigned.get(scope).cloned().unwrap_or_else(|| default_theme.clone());
+            let theme = assigned
+                .get(scope)
+                .cloned()
+                .unwrap_or_else(|| default_theme.clone());
             (scope.clone(), theme)
         })
         .collect();
@@ -439,8 +454,7 @@ pub(crate) async fn resolve_scope_map(
             }
         }
     }
-    let overrides = sakka_db::theme_configs::get_many_for_key(pool, key, &pairs)
-        .await?;
+    let overrides = sakka_db::theme_configs::get_many_for_key(pool, key, &pairs).await?;
 
     let mut out = serde_json::Map::new();
     for (scope, theme) in scope_theme {
@@ -453,7 +467,11 @@ pub(crate) async fn resolve_scope_map(
             None
         };
         let v = this_scope
-            .or_else(|| overrides.get(&(theme.clone(), "default".to_string())).cloned())
+            .or_else(|| {
+                overrides
+                    .get(&(theme.clone(), "default".to_string()))
+                    .cloned()
+            })
             .unwrap_or_else(|| manifest_default(themes_dir, &theme, key).unwrap_or(Value::Null));
 
         // Defence in depth: drop a scope whose value carries CSS-unsafe strings
@@ -526,8 +544,12 @@ mod tests {
         .await
         .unwrap();
 
-        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
-        let v = map.get("default").expect("backdrop-only scope must be kept");
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+            .await
+            .unwrap();
+        let v = map
+            .get("default")
+            .expect("backdrop-only scope must be kept");
         assert_eq!(
             v.pointer("/backdrop/image").and_then(|x| x.as_str()),
             Some("test-mascot.png")
@@ -546,8 +568,13 @@ mod tests {
         )
         .await
         .unwrap();
-        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
-        assert!(map.get("default").is_none(), "hidden backdrop is not emitted");
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+            .await
+            .unwrap();
+        assert!(
+            map.get("default").is_none(),
+            "hidden backdrop is not emitted"
+        );
     }
 
     #[tokio::test]
@@ -638,8 +665,8 @@ mod tests {
             cover_video: None,
             card_label: None,
             accent_color: None,
-            card_source:      None,
-            card_animation:   None,
+            card_source: None,
+            card_animation: None,
         }
     }
 
@@ -647,26 +674,40 @@ mod tests {
     async fn resolve_scope_map_theme_aware_filters_none() {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
-        write_theme(&themes);        // cosmos: effect = "starfield"
+        write_theme(&themes); // cosmos: effect = "starfield"
         write_terminal_theme(&themes); // terminal: effect = "none"
         let pool = sakka_db::test_support::pool().await;
 
         // cosmos is the site default (→ "default" and "homepage" scopes use it).
-        sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "default", "cosmos")
+            .await
+            .unwrap();
         // The "kernel" space is assigned the terminal theme (effect = none → excluded).
-        sakka_db::theme_assignments::set(&pool, "space.kernel", "terminal").await.unwrap();
-        sakka_db::spaces::insert(&pool, &space_row("kernel")).await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "space.kernel", "terminal")
+            .await
+            .unwrap();
+        sakka_db::spaces::insert(&pool, &space_row("kernel"))
+            .await
+            .unwrap();
 
-        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+            .await
+            .unwrap();
 
         // "default" scope → cosmos → starfield → included
-        assert!(map.contains_key("default"), "default (cosmos/starfield) should be included");
+        assert!(
+            map.contains_key("default"),
+            "default (cosmos/starfield) should be included"
+        );
         assert_eq!(
             map["default"].get("effect").and_then(|e| e.as_str()),
             Some("starfield"),
         );
         // "space.kernel" → terminal → none → excluded
-        assert!(!map.contains_key("space.kernel"), "terminal/none should be excluded");
+        assert!(
+            !map.contains_key("space.kernel"),
+            "terminal/none should be excluded"
+        );
     }
 
     #[test]
@@ -680,8 +721,12 @@ mod tests {
              "position": "top center", "blend": "multiply", "opacity": 80, "visible": true}
         ])));
         // A CSS-breakout in any string field is rejected.
-        assert!(!appearance_value_is_safe(&json!({"effect": "x; } body{display:none"})));
-        assert!(!appearance_value_is_safe(&json!([{"customSize": "1px;} html{}"}])));
+        assert!(!appearance_value_is_safe(
+            &json!({"effect": "x; } body{display:none"})
+        ));
+        assert!(!appearance_value_is_safe(
+            &json!([{"customSize": "1px;} html{}"}])
+        ));
         assert!(!appearance_value_is_safe(&json!({"target": "<script>"})));
     }
 
@@ -697,7 +742,10 @@ mod tests {
             huge.insert(format!("k{i}"), json!(1));
         }
         let huge = Value::Object(huge);
-        assert!(appearance_value_is_safe(&huge), "every leaf is individually safe");
+        assert!(
+            appearance_value_is_safe(&huge),
+            "every leaf is individually safe"
+        );
         assert!(
             !appearance_value_within_limits(&huge),
             "thousands of keys must be rejected by the size/count cap"
@@ -709,7 +757,10 @@ mod tests {
             "backdrop": { "image": "test-mascot.png", "height": "80vh",
                           "fade": "medium", "mode": "scroll", "visible": true }
         });
-        assert!(appearance_value_within_limits(&normal), "a normal backdrop blob must pass");
+        assert!(
+            appearance_value_within_limits(&normal),
+            "a normal backdrop blob must pass"
+        );
     }
 
     #[test]
@@ -720,7 +771,10 @@ mod tests {
         for _ in 0..20 {
             v = json!({ "n": v });
         }
-        assert!(!appearance_value_within_limits(&v), "excess nesting depth must be rejected");
+        assert!(
+            !appearance_value_within_limits(&v),
+            "excess nesting depth must be rejected"
+        );
     }
 
     #[test]
@@ -733,7 +787,10 @@ mod tests {
             big.insert(format!("k{i}"), json!("x".repeat(200)));
         }
         let big = Value::Object(big);
-        assert!(appearance_value_is_safe(&big), "every leaf string is under the 256-char cap");
+        assert!(
+            appearance_value_is_safe(&big),
+            "every leaf string is under the 256-char cap"
+        );
         assert!(
             !appearance_value_within_limits(&big),
             "oversized serialized value must be rejected by the byte cap"
@@ -754,11 +811,16 @@ mod tests {
 
     #[test]
     fn backdrop_height_is_valid_rejects_other_zero_and_malformed_forms() {
-        for v in ["0vh", "0rem", "0.0px", "00vh", ".5vh", "92.vh", "12345px", ""] {
+        for v in [
+            "0vh", "0rem", "0.0px", "00vh", ".5vh", "92.vh", "12345px", "",
+        ] {
             assert!(!backdrop_height_is_valid(v), "should reject {v:?}");
         }
         // A tiny but genuinely non-zero height is accepted.
-        assert!(backdrop_height_is_valid("0.5vh"), "0.5vh is non-zero, should accept");
+        assert!(
+            backdrop_height_is_valid("0.5vh"),
+            "0.5vh is non-zero, should accept"
+        );
     }
 
     // ── put_appearance write-boundary integration (FINDING 5-server + 8) ──
@@ -770,7 +832,11 @@ mod tests {
     }
 
     fn test_auth() -> AuthUser {
-        AuthUser { id: 1, username: "tester".to_string(), role: "admin".to_string() }
+        AuthUser {
+            id: 1,
+            username: "tester".to_string(),
+            role: "admin".to_string(),
+        }
     }
 
     #[tokio::test]
@@ -810,7 +876,10 @@ mod tests {
             .await
             .unwrap()
             .expect("value stored");
-        assert_eq!(stored.pointer("/backdrop/height").and_then(Value::as_str), Some("80vh"));
+        assert_eq!(
+            stored.pointer("/backdrop/height").and_then(Value::as_str),
+            Some("80vh")
+        );
     }
 
     #[tokio::test]
@@ -821,18 +890,32 @@ mod tests {
 
         // No `backdrop` object at all — untouched by the new check.
         let no_backdrop = json!({ "effect": "starfield" });
-        let _ = put_appearance(&state, &auth, "cosmos", "default", BACKGROUND_KEY, no_backdrop)
-            .await
-            .expect("a background without backdrop must be unaffected");
+        let _ = put_appearance(
+            &state,
+            &auth,
+            "cosmos",
+            "default",
+            BACKGROUND_KEY,
+            no_backdrop,
+        )
+        .await
+        .expect("a background without backdrop must be unaffected");
 
         // `backdrop.height` present but empty — treated as "unset", not rejected.
         let empty_height = json!({
             "effect": "none",
             "backdrop": { "image": "mascot.png", "height": "", "visible": true }
         });
-        let _ = put_appearance(&state, &auth, "cosmos", "default", BACKGROUND_KEY, empty_height)
-            .await
-            .expect("an empty backdrop height must not be rejected");
+        let _ = put_appearance(
+            &state,
+            &auth,
+            "cosmos",
+            "default",
+            BACKGROUND_KEY,
+            empty_height,
+        )
+        .await
+        .expect("an empty backdrop height must not be rejected");
     }
 
     #[tokio::test]
@@ -846,9 +929,16 @@ mod tests {
         for i in 0..5000 {
             huge.insert(format!("k{i}"), json!("v"));
         }
-        let err = put_appearance(&state, &auth, "cosmos", "default", BACKGROUND_KEY, Value::Object(huge))
-            .await
-            .expect_err("oversized value must be rejected");
+        let err = put_appearance(
+            &state,
+            &auth,
+            "cosmos",
+            "default",
+            BACKGROUND_KEY,
+            Value::Object(huge),
+        )
+        .await
+        .expect_err("oversized value must be rejected");
         assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
 
         // A normal backdrop-carrying background blob is unaffected.
@@ -872,13 +962,22 @@ mod tests {
         // rejected it solely because of the bare '@', which is meaningless in
         // a DOM `.src` sink.
         assert!(backdrop_media_path_is_valid("hero@2x.png"));
-        assert!(backdrop_media_path_is_valid("bg/hero.png"), "subdirectories are allowed");
+        assert!(
+            backdrop_media_path_is_valid("bg/hero.png"),
+            "subdirectories are allowed"
+        );
 
         // `..` traversal sequences are rejected — even though the browser would
         // normalize `/media/../` off-origin, a media reference has no business
         // climbing out of the media root.
-        assert!(!backdrop_media_path_is_valid("../../../etc/passwd"), "traversal is rejected");
-        assert!(!backdrop_media_path_is_valid("bg/../secret.png"), "embedded traversal is rejected");
+        assert!(
+            !backdrop_media_path_is_valid("../../../etc/passwd"),
+            "traversal is rejected"
+        );
+        assert!(
+            !backdrop_media_path_is_valid("bg/../secret.png"),
+            "embedded traversal is rejected"
+        );
 
         // Protocol-relative and absolute URLs must be rejected — backgrounds.js's
         // mediaUrl() treats anything matching ^(https?:|/) as already a full URL
@@ -899,7 +998,9 @@ mod tests {
         })));
         // ...but the identical '@' in a non-backdrop field is still CSS-unsafe
         // (rejected) — the relaxed rule is scoped to backdrop.image/video only.
-        assert!(!appearance_value_is_safe(&json!({"effect": "x@import evil"})));
+        assert!(!appearance_value_is_safe(
+            &json!({"effect": "x@import evil"})
+        ));
         // An off-site backdrop.video is rejected even though it carries no CSS
         // metacharacter at all.
         assert!(!appearance_value_is_safe(&json!({
@@ -927,7 +1028,10 @@ mod tests {
             .await
             .unwrap()
             .expect("value stored");
-        assert_eq!(stored.pointer("/backdrop/image").and_then(Value::as_str), Some("hero@2x.png"));
+        assert_eq!(
+            stored.pointer("/backdrop/image").and_then(Value::as_str),
+            Some("hero@2x.png")
+        );
 
         // Off-site / protocol-relative backdrop media — previously ACCEPTED by
         // is_safe_css_value (no CSS metacharacters), an off-site beacon vector
@@ -939,7 +1043,9 @@ mod tests {
             });
             let err = put_appearance(&state, &auth, "cosmos", "default", BACKGROUND_KEY, body)
                 .await
-                .expect_err(&format!("off-site backdrop image {bad_media:?} must be rejected"));
+                .expect_err(&format!(
+                    "off-site backdrop image {bad_media:?} must be rejected"
+                ));
             assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
         }
 
@@ -948,9 +1054,16 @@ mod tests {
             "effect": "none",
             "backdrop": { "image": "bg/hero.png", "visible": true }
         });
-        let _ = put_appearance(&state, &auth, "cosmos", "default", BACKGROUND_KEY, good_subdir)
-            .await
-            .expect("a plain relative backdrop path must be accepted");
+        let _ = put_appearance(
+            &state,
+            &auth,
+            "cosmos",
+            "default",
+            BACKGROUND_KEY,
+            good_subdir,
+        )
+        .await
+        .expect("a plain relative backdrop path must be accepted");
     }
 
     #[tokio::test]
@@ -959,7 +1072,9 @@ mod tests {
         let themes = tmp.path().join("themes");
         write_theme(&themes); // cosmos
         let pool = sakka_db::test_support::pool().await;
-        sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "default", "cosmos")
+            .await
+            .unwrap();
 
         // A malicious background as if written through the generic config door.
         sakka_db::theme_configs::set(
@@ -972,7 +1087,9 @@ mod tests {
         .await
         .unwrap();
 
-        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+            .await
+            .unwrap();
         assert!(
             !map.contains_key("default"),
             "a scope with CSS-unsafe strings must be dropped from the emitted config",
@@ -982,7 +1099,10 @@ mod tests {
     async fn resolve_scope_map_propagates_database_failure() {
         let pool = sakka_db::test_support::pool().await;
         pool.close().await;
-        assert!(resolve_scope_map(&pool, Path::new("."), BACKGROUND_KEY).await.is_err());
+        assert!(
+            resolve_scope_map(&pool, Path::new("."), BACKGROUND_KEY)
+                .await
+                .is_err()
+        );
     }
-
 }

@@ -48,11 +48,13 @@ pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<ApiKey>>
 /// Bump `last_used_at` to now (called on each authenticated request).
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(super::sq("UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2"))
-        .bind(now)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(super::sq(
+        "UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2",
+    ))
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -86,9 +88,18 @@ mod tests {
         assert!(!k.revoked);
         assert!(find_by_hash(&pool, "ghost").await.unwrap().is_none());
 
-        sqlx::query(crate::db::sq("UPDATE baitai_api_keys SET revoked = $1 WHERE id = $2"))
-            .bind(true).bind(id).execute(&pool).await.unwrap();
-        assert!(find_by_hash(&pool, "h-sub").await.unwrap().is_none(), "revoked keys are excluded");
+        sqlx::query(crate::db::sq(
+            "UPDATE baitai_api_keys SET revoked = $1 WHERE id = $2",
+        ))
+        .bind(true)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            find_by_hash(&pool, "h-sub").await.unwrap().is_none(),
+            "revoked keys are excluded"
+        );
     }
 
     #[tokio::test]

@@ -48,12 +48,10 @@ const WEIGHT_SUFFIXES: &[(&str, &str)] = &[
 /// - `"Lora-BoldItalic.ttf"` → family "Lora", weight "700", style "italic"
 /// - `"SourceSansPro-Regular.otf"` → family "Source Sans Pro", weight "400"
 pub fn font_meta_from_filename(filename: &str) -> FontMeta {
-    let ext = filename
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
-    let stem = filename.strip_suffix(&format!(".{}", ext)).unwrap_or(filename);
+    let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
+    let stem = filename
+        .strip_suffix(&format!(".{}", ext))
+        .unwrap_or(filename);
 
     let (family_raw, suffix) = match stem.rsplit_once('-') {
         Some((fam, suf)) => (fam, suf),
@@ -108,7 +106,8 @@ fn humanize_family(stem: &str) -> String {
         let mut start = 0;
         for i in 1..chars.len() {
             let split = chars[i].is_uppercase()
-                && (i + 1 < chars.len() && chars[i + 1].is_lowercase()
+                && (i + 1 < chars.len()
+                    && chars[i + 1].is_lowercase()
                     && chars[i - 1].is_uppercase()
                     || !chars[i - 1].is_uppercase());
             if split {
@@ -128,10 +127,14 @@ fn humanize_family(stem: &str) -> String {
     if words.is_empty() {
         stem.to_string()
     } else {
-        words.iter().map(|w| {
-            let all_upper = w.len() > 1 && w.chars().all(|c| c.is_uppercase());
-            if all_upper { w.clone() } else { title_case(w) }
-        }).collect::<Vec<_>>().join(" ")
+        words
+            .iter()
+            .map(|w| {
+                let all_upper = w.len() > 1 && w.chars().all(|c| c.is_uppercase());
+                if all_upper { w.clone() } else { title_case(w) }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
@@ -240,5 +243,4 @@ mod tests {
         assert_eq!(humanize_family("inter"), "Inter");
         assert_eq!(humanize_family("IBMPlexMono"), "IBM Plex Mono");
     }
-
 }

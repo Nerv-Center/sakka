@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 
-use super::{q, Pool};
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct JobRow {
@@ -138,7 +138,10 @@ pub async fn claim_next(
 
     // Dynamically composed above (kind_clause/outer_cutoff are trusted, not user
     // data — every value is bound below), so assert it SQL-safe for sqlx 0.9.
-    let mut query = sqlx::query_as::<_, JobRow>(sqlx::AssertSqlSafe(sql)).bind(key_id).bind(now).bind(cutoff);
+    let mut query = sqlx::query_as::<_, JobRow>(sqlx::AssertSqlSafe(sql))
+        .bind(key_id)
+        .bind(now)
+        .bind(cutoff);
     for k in kinds {
         query = query.bind(k);
     }
@@ -188,7 +191,9 @@ pub async fn mark_failed_detailed(
     log_tail: &str,
     max_attempts: i64,
 ) -> Result<()> {
-    let Some(row) = get(pool, id).await? else { return Ok(()) };
+    let Some(row) = get(pool, id).await? else {
+        return Ok(());
+    };
     if row.status != "processing" {
         return Ok(());
     }
@@ -328,13 +333,23 @@ mod tests {
 
     /// A worker key id for `claimed_by` (FK → baitai_api_keys).
     async fn make_key(pool: &Pool, label: &str) -> i64 {
-        keys::create(pool, &format!("hash-{label}"), "worker", label).await.unwrap()
+        keys::create(pool, &format!("hash-{label}"), "worker", label)
+            .await
+            .unwrap()
     }
 
     async fn enqueue_simple(pool: &Pool) -> i64 {
         enqueue(
-            pool, "blog/photo.png", Some("blog"), "local", "avif", 80, None, Some(1),
-            Some("/media-cap/r"), Some(r#"[{"format":"avif","url":"/media-cap/w"}]"#),
+            pool,
+            "blog/photo.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+            Some(1),
+            Some("/media-cap/r"),
+            Some(r#"[{"format":"avif","url":"/media-cap/w"}]"#),
         )
         .await
         .unwrap()
@@ -357,26 +372,58 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let kid = make_key(&pool, "c").await;
         for _ in 0..2 {
-            enqueue(&pool, "blog/p.png", Some("blog"), "local", "avif", 80, None, Some(kid),
-                Some("/media-cap/r"), Some(r#"[{"format":"avif","url":"/media-cap/w"}]"#))
-                .await.unwrap();
+            enqueue(
+                &pool,
+                "blog/p.png",
+                Some("blog"),
+                "local",
+                "avif",
+                80,
+                None,
+                Some(kid),
+                Some("/media-cap/r"),
+                Some(r#"[{"format":"avif","url":"/media-cap/w"}]"#),
+            )
+            .await
+            .unwrap();
         }
         assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 2);
 
         // Another key's job must not count toward this key's quota.
         let other = make_key(&pool, "other").await;
-        enqueue(&pool, "x.png", None, "local", "avif", 80, None, Some(other), Some("/r"), None)
-            .await.unwrap();
-        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 2,
-            "another key's job must not count");
+        enqueue(
+            &pool,
+            "x.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            Some(other),
+            Some("/r"),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            count_pending_for_creator(&pool, kid).await.unwrap(),
+            2,
+            "another key's job must not count"
+        );
 
         // A claimed job stays in-flight (processing); a done job leaves the count.
         let claimed = claim_next(&pool, kid, LEASE, &[]).await.unwrap().unwrap();
-        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 2,
-            "processing still counts as in-flight");
+        assert_eq!(
+            count_pending_for_creator(&pool, kid).await.unwrap(),
+            2,
+            "processing still counts as in-flight"
+        );
         mark_done(&pool, claimed.id).await.unwrap();
-        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 1,
-            "a done job leaves the in-flight count");
+        assert_eq!(
+            count_pending_for_creator(&pool, kid).await.unwrap(),
+            1,
+            "a done job leaves the in-flight count"
+        );
     }
 
     #[tokio::test]
@@ -384,7 +431,10 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let kid = make_key(&pool, "a").await;
         let id = enqueue_simple(&pool).await;
-        let claimed = claim_next(&pool, kid, LEASE, &[]).await.unwrap().expect("a job");
+        let claimed = claim_next(&pool, kid, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("a job");
         assert_eq!(claimed.id, id);
         assert_eq!(claimed.status, "processing");
         assert_eq!(claimed.claimed_by, Some(kid));
@@ -398,9 +448,19 @@ mod tests {
         let kid = make_key(&pool, "k").await;
         enqueue_simple(&pool).await; // avif
         // A blender-only worker must not claim the avif job.
-        assert!(claim_next(&pool, kid, LEASE, &["blender".into()]).await.unwrap().is_none());
+        assert!(
+            claim_next(&pool, kid, LEASE, &["blender".into()])
+                .await
+                .unwrap()
+                .is_none()
+        );
         // An avif-capable worker claims it.
-        assert!(claim_next(&pool, kid, LEASE, &["avif".into()]).await.unwrap().is_some());
+        assert!(
+            claim_next(&pool, kid, LEASE, &["avif".into()])
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]
@@ -410,10 +470,18 @@ mod tests {
         let id = enqueue_simple(&pool).await;
         // Claim, then force the lease stale.
         claim_next(&pool, kid, LEASE, &[]).await.unwrap().unwrap();
-        sqlx::query(crate::db::sq("UPDATE baitai_jobs SET claimed_at = 1 WHERE id = $1"))
-            .bind(id).execute(&pool).await.unwrap();
+        sqlx::query(crate::db::sq(
+            "UPDATE baitai_jobs SET claimed_at = 1 WHERE id = $1",
+        ))
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
         // A fresh claim reclaims it (lease expired).
-        let reclaimed = claim_next(&pool, kid, LEASE, &[]).await.unwrap().expect("reclaim");
+        let reclaimed = claim_next(&pool, kid, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("reclaim");
         assert_eq!(reclaimed.id, id);
     }
 
@@ -438,7 +506,10 @@ mod tests {
         let kid = make_key(&pool, "f").await;
         let id = enqueue_simple(&pool).await;
         for _ in 0..MAX_ATTEMPTS {
-            claim_next(&pool, kid, LEASE, &[]).await.unwrap().expect("claimable");
+            claim_next(&pool, kid, LEASE, &[])
+                .await
+                .unwrap()
+                .expect("claimable");
             mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
         }
         let row = get(&pool, id).await.unwrap().unwrap();
@@ -456,7 +527,10 @@ mod tests {
         let kid = make_key(&pool, "c").await;
         let id = enqueue_simple(&pool).await;
         assert!(cancel(&pool, id).await.unwrap(), "pending → canceled");
-        assert!(!cancel(&pool, id).await.unwrap(), "already canceled → false");
+        assert!(
+            !cancel(&pool, id).await.unwrap(),
+            "already canceled → false"
+        );
 
         // Drive a job to failed, then retry.
         let id2 = enqueue_simple(&pool).await;

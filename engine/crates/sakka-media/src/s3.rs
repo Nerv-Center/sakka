@@ -1,12 +1,14 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use s3::Region;
 use s3::bucket::Bucket;
 use s3::creds::Credentials;
-use s3::Region;
 
 use sakka_content::config::{BackendConfig, MediaConfig};
 
-use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry, OutputAccess};
+use super::{
+    MediaBackend, MediaEntry, OutputAccess, is_meta_path, is_scoped_path, is_variant_path,
+};
 
 #[derive(Debug)]
 pub struct S3Backend {
@@ -35,9 +37,8 @@ impl S3Backend {
             endpoint: endpoint.to_string(),
         };
 
-        let credentials =
-            Credentials::new(Some(access_key), Some(secret_key), None, None, None)
-                .context("Failed to create S3 credentials")?;
+        let credentials = Credentials::new(Some(access_key), Some(secret_key), None, None, None)
+            .context("Failed to create S3 credentials")?;
 
         let mut bucket = Bucket::new(bucket_name, region, credentials)
             .context("Failed to create S3 bucket handle")?;
@@ -46,10 +47,7 @@ impl S3Backend {
             bucket = bucket.with_path_style();
         }
 
-        Ok(Self {
-            bucket,
-            public_url,
-        })
+        Ok(Self { bucket, public_url })
     }
 
     /// Legacy constructor from flat `MediaConfig` fields.
@@ -90,7 +88,8 @@ fn safe_object_key(filename: &str) -> Result<String> {
 #[async_trait]
 impl MediaBackend for S3Backend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
+        let is_structured =
+            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -102,7 +101,8 @@ impl MediaBackend for S3Backend {
             anyhow::bail!("Invalid filename: '{}'", filename);
         }
 
-        let response = self.bucket
+        let response = self
+            .bucket
             .get_object(filename)
             .await
             .with_context(|| format!("Failed to get {} from S3", filename))?;
@@ -119,12 +119,7 @@ impl MediaBackend for S3Backend {
         Ok(OutputAccess::SignedUrl(url))
     }
 
-    async fn upload(
-        &self,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> Result<MediaEntry> {
+    async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry> {
         let safe_name = safe_object_key(filename)?;
 
         self.bucket
@@ -142,7 +137,8 @@ impl MediaBackend for S3Backend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
+        let is_structured =
+            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -203,7 +199,13 @@ impl MediaBackend for S3Backend {
         let data = self.get(from).await?;
 
         // Get content type from the source object (use a reasonable default)
-        let content_type = match from.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        let content_type = match from
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_lowercase()
+            .as_str()
+        {
             "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
             "gif" => "image/gif",
@@ -603,15 +605,29 @@ mod tests {
     #[tokio::test]
     async fn encoded_variants_keep_the_exact_storage_key_and_reject_other_paths() {
         let backend = S3Backend::new(&valid_config()).expect("valid config");
-        for path in [".variants/movie.encode-123.mp4", "blog/.variants/movie.encode-123.mp4"] {
+        for path in [
+            ".variants/movie.encode-123.mp4",
+            "blog/.variants/movie.encode-123.mp4",
+        ] {
             assert_eq!(safe_object_key(path).unwrap(), path);
-            let OutputAccess::SignedUrl(url) = backend.output_access(path, 60).await.unwrap() else {
+            let OutputAccess::SignedUrl(url) = backend.output_access(path, 60).await.unwrap()
+            else {
                 panic!("S3 outputs must use a signed URL");
             };
-            assert!(url.contains(path), "signed URL must target the exact variant: {url}");
-            assert!(url.contains("X-Amz-Expires=60"), "signed URL must be short-lived: {url}");
+            assert!(
+                url.contains(path),
+                "signed URL must target the exact variant: {url}"
+            );
+            assert!(
+                url.contains("X-Amz-Expires=60"),
+                "signed URL must be short-lived: {url}"
+            );
         }
-        for path in ["blog/original.mp4", "blog/.variants/../secret.mp4", ".variants/.hidden"] {
+        for path in [
+            "blog/original.mp4",
+            "blog/.variants/../secret.mp4",
+            ".variants/.hidden",
+        ] {
             assert!(backend.output_access(path, 60).await.is_err(), "{path}");
         }
     }

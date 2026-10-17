@@ -1,19 +1,19 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
 use super::responses::DeletedFlag;
-use super::{require_space_write, ApiError};
+use super::{ApiError, require_space_write};
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PermissionEntry {
-    pub user_id:    i64,
+    pub user_id: i64,
     pub space_slug: String,
     /// The raw `space_permissions.role` column value. Not modeled as a closed
     /// enum: unlike `MySpacePermission.role` (which is normalized through
@@ -22,15 +22,15 @@ pub struct PermissionEntry {
     /// pre-4-tier rows carrying `"admin"` may still exist in an un-migrated
     /// database. A closed union here would reject those rows at the frontend
     /// contract boundary instead of just displaying them.
-    pub role:       String,
+    pub role: String,
 }
 
 impl From<sakka_db::permissions::SpacePermission> for PermissionEntry {
     fn from(p: sakka_db::permissions::SpacePermission) -> Self {
         PermissionEntry {
-            user_id:    p.user_id,
+            user_id: p.user_id,
             space_slug: p.space_slug,
-            role:       p.role,
+            role: p.role,
         }
     }
 }
@@ -47,11 +47,7 @@ pub struct SetPermission {
 /// instance admin who needs a higher grant raises the space's
 /// `space.{slug}.role_ceiling` setting first. Without this, the ceiling would
 /// only bind invitations while `set`/`invite_member` handed out any role.
-async fn check_role_ceiling(
-    state: &AppState,
-    space: &str,
-    role:  &str,
-) -> Result<(), ApiError> {
+async fn check_role_ceiling(state: &AppState, space: &str, role: &str) -> Result<(), ApiError> {
     let ceiling = sakka_db::settings::invite_role_ceiling(&state.pool, space).await;
     if !sakka_db::settings::role_at_or_below(role, &ceiling) {
         return Err(ApiError::forbidden(format!(
@@ -86,7 +82,10 @@ pub async fn set(
 ) -> Result<Json<PermissionEntry>, ApiError> {
     // Per the locked RBAC model: reader < author < editor < space-admin.
     // Old values 'editor'/'author' kept; new model adds 'reader' and 'space-admin'.
-    if !matches!(payload.role.as_str(), "reader" | "author" | "editor" | "space-admin") {
+    if !matches!(
+        payload.role.as_str(),
+        "reader" | "author" | "editor" | "space-admin"
+    ) {
         return Err(ApiError::bad_request(
             "space permission role must be one of: reader, author, editor, space-admin",
         ));
@@ -128,11 +127,11 @@ pub async fn list_for_user(
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceMemberEntry {
-    pub user_id:  i64,
+    pub user_id: i64,
     pub username: String,
     /// Same raw-passthrough caveat as `PermissionEntry.role` — see its
     /// doc comment.
-    pub role:     String,
+    pub role: String,
 }
 
 /// `GET /api/spaces/:space/members`
@@ -159,7 +158,11 @@ pub async fn list_members(
         members
             .into_iter()
             .filter(|m| m.user_id != auth_user.id)
-            .map(|m| SpaceMemberEntry { user_id: m.user_id, username: m.username, role: m.role })
+            .map(|m| SpaceMemberEntry {
+                user_id: m.user_id,
+                username: m.username,
+                role: m.role,
+            })
             .collect(),
     ))
 }
@@ -167,7 +170,7 @@ pub async fn list_members(
 #[derive(Deserialize)]
 pub struct InviteMemberRequest {
     pub username: String,
-    pub role:     String,
+    pub role: String,
 }
 
 /// `POST /api/spaces/:space/members`
@@ -184,7 +187,10 @@ pub async fn invite_member(
     Path(space): Path<String>,
     Json(body): Json<InviteMemberRequest>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
-    if !matches!(body.role.as_str(), "reader" | "author" | "editor" | "space-admin") {
+    if !matches!(
+        body.role.as_str(),
+        "reader" | "author" | "editor" | "space-admin"
+    ) {
         return Err(ApiError::bad_request(
             "space permission role must be one of: reader, author, editor, space-admin",
         ));
@@ -214,12 +220,18 @@ mod tests {
     }
 
     fn make_auth_user(id: i64) -> AuthUser {
-        AuthUser { id, username: "testuser".to_string(), role: "admin".to_string() }
+        AuthUser {
+            id,
+            username: "testuser".to_string(),
+            role: "admin".to_string(),
+        }
     }
 
     async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
         let hash = crate::api::auth_core::hash_password("password12345").unwrap();
-        sakka_db::users::create(&state.pool, username, &hash, role).await.unwrap()
+        sakka_db::users::create(&state.pool, username, &hash, role)
+            .await
+            .unwrap()
     }
 
     // ---------------------------------------------------------------
@@ -230,12 +242,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let resp = list_for_space(
-            State(state),
-            Path("nonexistent-space".to_string()),
-        )
-        .await
-        .unwrap();
+        let resp = list_for_space(State(state), Path("nonexistent-space".to_string()))
+            .await
+            .unwrap();
 
         assert!(resp.0.is_empty());
     }
@@ -252,7 +261,9 @@ mod tests {
         let entry = set(
             State(state.clone()),
             Path(("tech".to_string(), target_id)),
-            Json(SetPermission { role: "editor".to_string() }),
+            Json(SetPermission {
+                role: "editor".to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -262,12 +273,9 @@ mod tests {
         assert_eq!(entry.0.role, "editor");
 
         // Confirm via list_for_space
-        let list = list_for_space(
-            State(state),
-            Path("tech".to_string()),
-        )
-        .await
-        .unwrap();
+        let list = list_for_space(State(state), Path("tech".to_string()))
+            .await
+            .unwrap();
 
         assert_eq!(list.0.len(), 1);
         assert_eq!(list.0[0].user_id, target_id);
@@ -289,21 +297,22 @@ mod tests {
             &state.pool,
             &sakka_db::settings::space_invite_key("tech", "role_ceiling"),
             "space-admin",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         for role in &["reader", "author", "editor", "space-admin"] {
             // Fresh target user per iteration — `set` UPSERTs so we'd see only
             // the final role otherwise, but we want each accepted independently.
-            let target_id = create_user(
-                &state,
-                &format!("u-{role}"),
-                sakka_db::users::Role::User,
-            ).await;
+            let target_id =
+                create_user(&state, &format!("u-{role}"), sakka_db::users::Role::User).await;
 
             let entry = set(
                 State(state.clone()),
                 Path(("tech".to_string(), target_id)),
-                Json(SetPermission { role: role.to_string() }),
+                Json(SetPermission {
+                    role: role.to_string(),
+                }),
             )
             .await
             .unwrap_or_else(|e| panic!("role '{role}' should be accepted; got {:?}", e));
@@ -325,12 +334,18 @@ mod tests {
             let err = set(
                 State(state.clone()),
                 Path(("tech".to_string(), target_id)),
-                Json(SetPermission { role: bad_role.to_string() }),
+                Json(SetPermission {
+                    role: bad_role.to_string(),
+                }),
             )
             .await
             .unwrap_err();
 
-            assert_eq!(err.0, StatusCode::BAD_REQUEST, "role '{bad_role}' should be rejected");
+            assert_eq!(
+                err.0,
+                StatusCode::BAD_REQUEST,
+                "role '{bad_role}' should be rejected"
+            );
         }
     }
 
@@ -346,7 +361,9 @@ mod tests {
         let _ = set(
             State(state.clone()),
             Path(("tech".to_string(), target_id)),
-            Json(SetPermission { role: "author".to_string() }),
+            Json(SetPermission {
+                role: "author".to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -354,7 +371,9 @@ mod tests {
         let updated = set(
             State(state.clone()),
             Path(("tech".to_string(), target_id)),
-            Json(SetPermission { role: "editor".to_string() }),
+            Json(SetPermission {
+                role: "editor".to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -362,12 +381,9 @@ mod tests {
         assert_eq!(updated.0.role, "editor");
 
         // Confirm only one entry exists
-        let list = list_for_space(
-            State(state),
-            Path("tech".to_string()),
-        )
-        .await
-        .unwrap();
+        let list = list_for_space(State(state), Path("tech".to_string()))
+            .await
+            .unwrap();
 
         assert_eq!(list.0.len(), 1);
         assert_eq!(list.0[0].role, "editor");
@@ -385,26 +401,22 @@ mod tests {
         let _ = set(
             State(state.clone()),
             Path(("tech".to_string(), target_id)),
-            Json(SetPermission { role: "author".to_string() }),
+            Json(SetPermission {
+                role: "author".to_string(),
+            }),
         )
         .await
         .unwrap();
 
-        let resp = delete(
-            State(state.clone()),
-            Path(("tech".to_string(), target_id)),
-        )
-        .await
-        .unwrap();
+        let resp = delete(State(state.clone()), Path(("tech".to_string(), target_id)))
+            .await
+            .unwrap();
 
         assert!(resp.0.deleted);
 
-        let list = list_for_space(
-            State(state),
-            Path("tech".to_string()),
-        )
-        .await
-        .unwrap();
+        let list = list_for_space(State(state), Path("tech".to_string()))
+            .await
+            .unwrap();
 
         assert!(list.0.is_empty());
     }
@@ -422,7 +434,9 @@ mod tests {
         let _ = set(
             State(state.clone()),
             Path(("tech".to_string(), target_id)),
-            Json(SetPermission { role: "editor".to_string() }),
+            Json(SetPermission {
+                role: "editor".to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -430,17 +444,14 @@ mod tests {
         let _ = set(
             State(state.clone()),
             Path(("cooking".to_string(), target_id)),
-            Json(SetPermission { role: "author".to_string() }),
+            Json(SetPermission {
+                role: "author".to_string(),
+            }),
         )
         .await
         .unwrap();
 
-        let list = list_for_user(
-            State(state),
-            Path(target_id),
-        )
-        .await
-        .unwrap();
+        let list = list_for_user(State(state), Path(target_id)).await.unwrap();
 
         assert_eq!(list.0.len(), 2);
         // DB orders by space_slug ASC
@@ -469,13 +480,19 @@ mod tests {
     /// authorizes here.
     async fn space_member(state: &AppState, username: &str, space: &str, role: &str) -> i64 {
         let uid = create_user(state, username, sakka_db::users::Role::User).await;
-        sakka_db::permissions::set(&state.pool, uid, space, role).await.unwrap();
+        sakka_db::permissions::set(&state.pool, uid, space, role)
+            .await
+            .unwrap();
         uid
     }
 
     /// An AuthUser with system role `user` (no system privilege).
     fn member_auth(id: i64) -> AuthUser {
-        AuthUser { id, username: "member".to_string(), role: "user".to_string() }
+        AuthUser {
+            id,
+            username: "member".to_string(),
+            role: "user".to_string(),
+        }
     }
 
     #[tokio::test]
@@ -488,22 +505,28 @@ mod tests {
         let entry = set(
             State(state.clone()),
             Path(("tech".to_string(), target)),
-            Json(SetPermission { role: "author".to_string() }),
-        ).await.unwrap();
+            Json(SetPermission {
+                role: "author".to_string(),
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(entry.0.role, "author");
 
         // list own space
-        let list = list_for_space(
-            State(state.clone()),
-            Path("tech".to_string()),
-        ).await.unwrap();
-        assert!(list.0.iter().any(|p| p.user_id == target && p.role == "author"));
+        let list = list_for_space(State(state.clone()), Path("tech".to_string()))
+            .await
+            .unwrap();
+        assert!(
+            list.0
+                .iter()
+                .any(|p| p.user_id == target && p.role == "author")
+        );
 
         // delete in own space
-        let del = delete(
-            State(state),
-            Path(("tech".to_string(), target)),
-        ).await.unwrap();
+        let del = delete(State(state), Path(("tech".to_string(), target)))
+            .await
+            .unwrap();
         assert!(del.0.deleted);
     }
 
@@ -520,10 +543,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
-        let list = list_for_user(
-            State(state),
-            Path(sa),
-        ).await.unwrap();
+        let list = list_for_user(State(state), Path(sa)).await.unwrap();
         // sa has one permission entry in 'tech'.
         assert_eq!(list.0.len(), 1);
     }
@@ -544,10 +564,15 @@ mod tests {
             State(state),
             Extension(member_auth(author)),
             Path("tech".to_string()),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         let names: Vec<&str> = list.0.iter().map(|m| m.username.as_str()).collect();
-        assert!(names.contains(&"ed") && names.contains(&"rd"), "sees co-members; got {names:?}");
+        assert!(
+            names.contains(&"ed") && names.contains(&"rd"),
+            "sees co-members; got {names:?}"
+        );
         assert!(!names.contains(&"auth"), "excludes self; got {names:?}");
     }
 
@@ -562,7 +587,9 @@ mod tests {
             State(state),
             Extension(member_auth(reader)),
             Path("tech".to_string()),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
@@ -585,7 +612,9 @@ mod tests {
             State(state),
             Extension(make_auth_user(admin_id)),
             Path("tech".to_string()),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         let names: Vec<&str> = list.0.iter().map(|m| m.username.as_str()).collect();
         assert!(
@@ -609,10 +638,17 @@ mod tests {
             State(state),
             Extension(member_auth(sa)),
             Path("tech".to_string()),
-            Json(InviteMemberRequest { username: "newbie".into(), role: "author".into() }),
-        ).await.unwrap();
+            Json(InviteMemberRequest {
+                username: "newbie".into(),
+                role: "author".into(),
+            }),
+        )
+        .await
+        .unwrap();
         assert!(
-            list.0.iter().any(|m| m.username == "newbie" && m.role == "author"),
+            list.0
+                .iter()
+                .any(|m| m.username == "newbie" && m.role == "author"),
             "invited member appears in the returned list",
         );
     }
@@ -627,8 +663,13 @@ mod tests {
             State(state),
             Extension(member_auth(sa)),
             Path("tech".to_string()),
-            Json(InviteMemberRequest { username: "ghost".into(), role: "author".into() }),
-        ).await.unwrap_err();
+            Json(InviteMemberRequest {
+                username: "ghost".into(),
+                role: "author".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -652,14 +693,24 @@ mod tests {
         let err = set(
             State(state.clone()),
             Path(("tech".to_string(), target)),
-            Json(SetPermission { role: "space-admin".to_string() }),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN,
-            "space-admin grant above the editor ceiling must be 403");
+            Json(SetPermission {
+                role: "space-admin".to_string(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.0,
+            StatusCode::FORBIDDEN,
+            "space-admin grant above the editor ceiling must be 403"
+        );
 
         // …and must not have persisted anything.
         assert!(
-            sakka_db::permissions::get(&state.pool, target, "tech").await.unwrap().is_none(),
+            sakka_db::permissions::get(&state.pool, target, "tech")
+                .await
+                .unwrap()
+                .is_none(),
             "rejected grant must not persist",
         );
 
@@ -667,8 +718,12 @@ mod tests {
         let entry = set(
             State(state),
             Path(("tech".to_string(), target)),
-            Json(SetPermission { role: "editor".to_string() }),
-        ).await.expect("editor grant at the ceiling succeeds");
+            Json(SetPermission {
+                role: "editor".to_string(),
+            }),
+        )
+        .await
+        .expect("editor grant at the ceiling succeeds");
         assert_eq!(entry.0.role, "editor");
     }
 
@@ -683,19 +738,34 @@ mod tests {
             State(state.clone()),
             Extension(member_auth(sa)),
             Path("tech".to_string()),
-            Json(InviteMemberRequest { username: "newbie".into(), role: "space-admin".into() }),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN,
-            "space-admin invite above the editor ceiling must be 403");
+            Json(InviteMemberRequest {
+                username: "newbie".into(),
+                role: "space-admin".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.0,
+            StatusCode::FORBIDDEN,
+            "space-admin invite above the editor ceiling must be 403"
+        );
 
         let list = invite_member(
             State(state),
             Extension(member_auth(sa)),
             Path("tech".to_string()),
-            Json(InviteMemberRequest { username: "newbie".into(), role: "editor".into() }),
-        ).await.expect("editor invite at the ceiling succeeds");
+            Json(InviteMemberRequest {
+                username: "newbie".into(),
+                role: "editor".into(),
+            }),
+        )
+        .await
+        .expect("editor invite at the ceiling succeeds");
         assert!(
-            list.0.iter().any(|m| m.username == "newbie" && m.role == "editor"),
+            list.0
+                .iter()
+                .any(|m| m.username == "newbie" && m.role == "editor"),
             "at-ceiling invite lands in the member list",
         );
     }
@@ -711,14 +781,19 @@ mod tests {
             &state.pool,
             &sakka_db::settings::space_invite_key("tech", "role_ceiling"),
             "space-admin",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         let entry = set(
             State(state),
             Path(("tech".to_string(), target)),
-            Json(SetPermission { role: "space-admin".to_string() }),
-        ).await.expect("raised ceiling admits space-admin");
+            Json(SetPermission {
+                role: "space-admin".to_string(),
+            }),
+        )
+        .await
+        .expect("raised ceiling admits space-admin");
         assert_eq!(entry.0.role, "space-admin");
     }
-
 }

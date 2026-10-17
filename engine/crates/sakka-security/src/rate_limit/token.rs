@@ -76,8 +76,13 @@ impl<K: Eq + Hash> TokenBucket<K> {
         }
 
         let (cap, rate) = (self.capacity, self.refill_per_sec);
-        let bucket = map.entry(key).or_insert(Bucket { tokens: cap, last_refill: now });
-        let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
+        let bucket = map.entry(key).or_insert(Bucket {
+            tokens: cap,
+            last_refill: now,
+        });
+        let elapsed = now
+            .saturating_duration_since(bucket.last_refill)
+            .as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * rate).min(cap);
         bucket.last_refill = now;
 
@@ -103,7 +108,10 @@ mod tests {
         assert!(tb.check_at(7i64, t0));
         assert!(tb.check_at(7i64, t0));
         assert!(tb.check_at(7i64, t0));
-        assert!(!tb.check_at(7i64, t0), "4th request in the same instant is throttled");
+        assert!(
+            !tb.check_at(7i64, t0),
+            "4th request in the same instant is throttled"
+        );
     }
 
     /// Tokens replenish at exactly `refill_per_sec`.
@@ -141,6 +149,9 @@ mod tests {
         let t1 = t0 + Duration::from_secs(100);
         assert!(tb.check_at(1i64, t1));
         assert!(tb.check_at(1i64, t1));
-        assert!(!tb.check_at(1i64, t1), "tokens cap at capacity, they do not accumulate");
+        assert!(
+            !tb.check_at(1i64, t1),
+            "tokens cap at capacity, they do not accumulate"
+        );
     }
 }

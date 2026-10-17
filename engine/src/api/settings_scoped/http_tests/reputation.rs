@@ -27,25 +27,49 @@ use super::*;
 async fn instance_patch_hot_applies_reputation_settings() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    assert!(state.ip_reputation.read().await.is_some(), "precondition: checker built at 'startup'");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    assert!(
+        state.ip_reputation.read().await.is_some(),
+        "precondition: checker built at 'startup'"
+    );
 
     // PATCH: turn the master off through the real handler.
-    patch_instance(&state, &[("security.ip_reputation_enabled", serde_json::json!(false))]).await;
-    assert!(state.ip_reputation.read().await.is_none(), "hot-apply must drop the checker");
+    patch_instance(
+        &state,
+        &[("security.ip_reputation_enabled", serde_json::json!(false))],
+    )
+    .await;
+    assert!(
+        state.ip_reputation.read().await.is_none(),
+        "hot-apply must drop the checker"
+    );
 
     // PATCH: back on with a changed threshold.
-    patch_instance(&state, &[
-        ("security.ip_reputation_enabled", serde_json::json!(true)),
-        ("security.ip_reputation_threshold", serde_json::json!(65)),
-    ]).await;
+    patch_instance(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", serde_json::json!(true)),
+            ("security.ip_reputation_threshold", serde_json::json!(65)),
+        ],
+    )
+    .await;
     let checker = state.ip_reputation.read().await.clone().expect("rebuilt");
-    assert_eq!(checker.threshold(), 65, "new threshold live without restart");
+    assert_eq!(
+        checker.threshold(),
+        65,
+        "new threshold live without restart"
+    );
 }
 
 /// Hot-apply swaps in a brand-new checker, but must hand it the outgoing
@@ -55,13 +79,24 @@ async fn instance_patch_hot_applies_reputation_settings() {
 async fn hot_apply_carries_counters_across_swap() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    let before = state.ip_reputation.read().await.clone().expect("checker built");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    let before = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("checker built");
     before.block_log.record_block_at(
         "203.0.113.9".parse().unwrap(),
         sakka_security::ip_reputation::BlockReason::TorExit,
@@ -69,13 +104,30 @@ async fn hot_apply_carries_counters_across_swap() {
         1_700_000_000,
     );
 
-    patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
+    patch_instance(
+        &state,
+        &[("security.ip_reputation_threshold", serde_json::json!(50))],
+    )
+    .await;
 
     let after = state.ip_reputation.read().await.clone().expect("rebuilt");
-    assert!(!Arc::ptr_eq(&before, &after), "hot-apply must swap in a genuinely new checker, not a no-op");
-    assert!(Arc::ptr_eq(&before.block_log, &after.block_log), "the block log itself must carry over, not just its current counts");
-    assert_eq!(after.block_log.counters().tor, 1, "counters must survive the swap");
-    assert!(!after.block_log.hourly_blocks().is_empty(), "hourly ring must survive the swap");
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "hot-apply must swap in a genuinely new checker, not a no-op"
+    );
+    assert!(
+        Arc::ptr_eq(&before.block_log, &after.block_log),
+        "the block log itself must carry over, not just its current counts"
+    );
+    assert_eq!(
+        after.block_log.counters().tor,
+        1,
+        "counters must survive the swap"
+    );
+    assert!(
+        !after.block_log.hourly_blocks().is_empty(),
+        "hourly ring must survive the swap"
+    );
 }
 
 /// Hot-apply must also carry the outgoing checker's Tor exit list
@@ -102,10 +154,14 @@ async fn hot_apply_carries_counters_across_swap() {
 async fn hot_apply_carries_tor_list_across_swap() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.block_tor", "true"),
-    ]).await;
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.block_tor", "true"),
+        ],
+    )
+    .await;
 
     let seed_list = Arc::new(sakka_security::ip_reputation::TorExitList::new());
     let config = sakka_security::ip_reputation::IpReputationConfig {
@@ -117,16 +173,23 @@ async fn hot_apply_carries_tor_list_across_swap() {
         tor_list: Some(seed_list.clone()),
         ..Default::default()
     };
-    let seeded = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
-        .expect("tor blocking alone activates the checker");
+    let seeded =
+        sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+            .expect("tor blocking alone activates the checker");
     let before = Arc::new(seeded);
     *state.ip_reputation.write().await = Some(before.clone());
 
-    patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
+    patch_instance(
+        &state,
+        &[("security.ip_reputation_threshold", serde_json::json!(50))],
+    )
+    .await;
 
     let after = state.ip_reputation.read().await.clone().expect("rebuilt");
-    assert!(!Arc::ptr_eq(&before, &after),
-        "hot-apply must install a genuinely new checker, not silently no-op and keep the old one");
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "hot-apply must install a genuinely new checker, not silently no-op and keep the old one"
+    );
     let after_carried = after.carry_state();
     assert!(
         Arc::ptr_eq(&seed_list, after_carried.tor_list.as_ref().unwrap()),
@@ -156,10 +219,14 @@ async fn hot_apply_carries_tor_list_across_swap() {
 async fn hot_apply_carries_vpn_list_across_swap() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.block_vpn", "true"),
-    ]).await;
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.block_vpn", "true"),
+        ],
+    )
+    .await;
 
     let seed_list = Arc::new(sakka_security::ip_reputation::VpnList::new());
     let config = sakka_security::ip_reputation::IpReputationConfig {
@@ -171,16 +238,23 @@ async fn hot_apply_carries_vpn_list_across_swap() {
         vpn_list: Some(seed_list.clone()),
         ..Default::default()
     };
-    let seeded = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
-        .expect("vpn blocking alone activates the checker");
+    let seeded =
+        sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+            .expect("vpn blocking alone activates the checker");
     let before = Arc::new(seeded);
     *state.ip_reputation.write().await = Some(before.clone());
 
-    patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
+    patch_instance(
+        &state,
+        &[("security.ip_reputation_threshold", serde_json::json!(50))],
+    )
+    .await;
 
     let after = state.ip_reputation.read().await.clone().expect("rebuilt");
-    assert!(!Arc::ptr_eq(&before, &after),
-        "hot-apply must install a genuinely new checker, not silently no-op and keep the old one");
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "hot-apply must install a genuinely new checker, not silently no-op and keep the old one"
+    );
     let after_carried = after.carry_state();
     assert!(
         Arc::ptr_eq(&seed_list, after_carried.vpn_list.as_ref().unwrap()),
@@ -198,24 +272,54 @@ async fn hot_apply_carries_vpn_list_across_swap() {
 async fn hot_apply_applies_blocked_countries_config() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    let before = state.ip_reputation.read().await.clone().expect("checker built");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    let before = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("checker built");
 
-    patch_instance(&state, &[("geoip.blocked_countries", serde_json::json!("CN,RU"))]).await;
+    patch_instance(
+        &state,
+        &[("geoip.blocked_countries", serde_json::json!("CN,RU"))],
+    )
+    .await;
 
-    let after = state.ip_reputation.read().await.clone().expect("still enabled via the provider key");
-    assert!(!Arc::ptr_eq(&before, &after), "a blocked-countries change must trigger a rebuild too");
+    let after = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("still enabled via the provider key");
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "a blocked-countries change must trigger a rebuild too"
+    );
 
-    let config = crate::serve::build_ip_reputation_config(&state.pool).await
+    let config = crate::serve::build_ip_reputation_config(&state.pool)
+        .await
         .unwrap()
         .expect("master switch is still on");
-    assert_eq!(config.geoip_blocked_countries, vec!["CN".to_string(), "RU".to_string()]);
-    assert!(config.geoip_path.is_none(), "no MMDB fixture needed for this test");
+    assert_eq!(
+        config.geoip_blocked_countries,
+        vec!["CN".to_string(), "RU".to_string()]
+    );
+    assert!(
+        config.geoip_path.is_none(),
+        "no MMDB fixture needed for this test"
+    );
 }
 
 /// A provider call allowance is only useful if changing it takes effect
@@ -226,23 +330,47 @@ async fn hot_apply_applies_blocked_countries_config() {
 async fn hot_apply_applies_provider_call_quotas() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    let before = state.ip_reputation.read().await.clone().expect("checker built");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    let before = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("checker built");
 
-    patch_instance(&state, &[
-        ("security.abuseipdb_daily_quota", serde_json::json!(50_000)),
-        ("security.getipintel_minute_quota", serde_json::json!(500)),
-    ]).await;
+    patch_instance(
+        &state,
+        &[
+            ("security.abuseipdb_daily_quota", serde_json::json!(50_000)),
+            ("security.getipintel_minute_quota", serde_json::json!(500)),
+        ],
+    )
+    .await;
 
-    let after = state.ip_reputation.read().await.clone().expect("still enabled via the provider key");
-    assert!(!Arc::ptr_eq(&before, &after), "a quota change must trigger a rebuild");
+    let after = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("still enabled via the provider key");
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "a quota change must trigger a rebuild"
+    );
 
-    let config = crate::serve::build_ip_reputation_config(&state.pool).await
+    let config = crate::serve::build_ip_reputation_config(&state.pool)
+        .await
         .unwrap()
         .expect("master switch is still on");
     assert_eq!(config.abuseipdb_daily_quota, Some(50_000));
@@ -256,18 +384,37 @@ async fn hot_apply_applies_provider_call_quotas() {
 async fn patch_instance_settings_unrelated_key_does_not_touch_checker() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    let before = state.ip_reputation.read().await.clone().expect("checker built");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    let before = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("checker built");
 
     patch_instance(&state, &[("site.title", serde_json::json!("Unrelated"))]).await;
 
-    let after = state.ip_reputation.read().await.clone().expect("still present");
-    assert!(Arc::ptr_eq(&before, &after), "a non-reputation key must not trigger a rebuild");
+    let after = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("still present");
+    assert!(
+        Arc::ptr_eq(&before, &after),
+        "a non-reputation key must not trigger a rebuild"
+    );
 }
 
 /// Hot-apply supersedes `SettingFlag::RestartRequired` for all eleven
@@ -300,24 +447,41 @@ async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
     let state = admin_state(tmp.path()).await;
     seed_settings(&state, &[("security.ip_reputation_enabled", "true")]).await;
     // Master switch on but nothing configured yet -> no checker.
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    assert!(state.ip_reputation.read().await.is_none(), "precondition: enabled but unconfigured");
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    assert!(
+        state.ip_reputation.read().await.is_none(),
+        "precondition: enabled but unconfigured"
+    );
 
     let _ = put_instance_secret(
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
-        Json(SecretBody { value: "test-key".to_string() }),
-    ).await.unwrap();
-    assert!(state.ip_reputation.read().await.is_some(), "PUTting the only provider key must hot-apply a checker");
+        Json(SecretBody {
+            value: "test-key".to_string(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        state.ip_reputation.read().await.is_some(),
+        "PUTting the only provider key must hot-apply a checker"
+    );
 
     let _ = delete_instance_secret(
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
-    ).await.unwrap();
-    assert!(state.ip_reputation.read().await.is_none(), "DELETEing the only provider key must drop the checker again");
+    )
+    .await
+    .unwrap();
+    assert!(
+        state.ip_reputation.read().await.is_none(),
+        "DELETEing the only provider key must drop the checker again"
+    );
 }
 
 /// A settings-read failure during a hot-apply rebuild must never be
@@ -331,19 +495,34 @@ async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
 async fn rebuild_keeps_the_old_checker_on_a_settings_read_failure() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    let before = state.ip_reputation.read().await.clone().expect("checker built");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    let before = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("checker built");
 
     state.pool.close().await;
 
     rebuild_ip_reputation(&state).await;
 
-    let after = state.ip_reputation.read().await.clone()
+    let after = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
         .expect("a settings-read failure must not drop the checker to None");
     assert!(
         Arc::ptr_eq(&before, &after),
@@ -368,19 +547,27 @@ async fn rebuild_keeps_the_old_checker_on_a_settings_read_failure() {
 async fn rebuild_ip_reputation_leaves_the_flag_set_on_a_settings_read_failure() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
 
     state.pool.close().await;
 
     rebuild_ip_reputation(&state).await;
 
     assert!(
-        state.rebuild_requested.load(std::sync::atomic::Ordering::Acquire),
+        state
+            .rebuild_requested
+            .load(std::sync::atomic::Ordering::Acquire),
         "a settings-read failure must leave the flag set — a write it may have been \
          covering is still owed, and dropping the flag here would silently lose it"
     );
@@ -412,10 +599,14 @@ async fn rebuild_ip_reputation_leaves_the_flag_set_on_a_settings_read_failure() 
 async fn rebuild_ip_reputation_serializes_concurrent_calls() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
 
     // Simulate "a rebuild is already in flight" by holding the
     // serialization mutex ourselves, from the test task.
@@ -430,18 +621,24 @@ async fn rebuild_ip_reputation_serializes_concurrent_calls() {
     // held, the spawned rebuild cannot acquire the mutex, so this can
     // never spuriously observe completion — it only ever times out,
     // deterministically, for as long as the guard lives.
-    let still_blocked = tokio::time::timeout(std::time::Duration::from_millis(200), &mut handle).await;
-    assert!(still_blocked.is_err(),
-        "a concurrent rebuild must not complete while another rebuild holds the serialization mutex");
+    let still_blocked =
+        tokio::time::timeout(std::time::Duration::from_millis(200), &mut handle).await;
+    assert!(
+        still_blocked.is_err(),
+        "a concurrent rebuild must not complete while another rebuild holds the serialization mutex"
+    );
 
     drop(guard);
 
-    let completed = tokio::time::timeout(std::time::Duration::from_secs(5), handle).await
+    let completed = tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+        .await
         .expect("rebuild must complete promptly once the mutex is released");
     completed.expect("rebuild task must not panic");
 
-    assert!(state.ip_reputation.read().await.is_some(),
-        "the blocked rebuild must still have run to completion once unblocked");
+    assert!(
+        state.ip_reputation.read().await.is_some(),
+        "the blocked rebuild must still have run to completion once unblocked"
+    );
 }
 
 /// The bug `state.rebuild_requested` exists to close: a caller commits
@@ -473,14 +670,30 @@ async fn rebuild_ip_reputation_serializes_concurrent_calls() {
 async fn rebuild_ip_reputation_applies_change_from_a_request_cancelled_while_queued() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-        ("security.ip_reputation_threshold", "10"),
-    ]).await;
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    assert_eq!(state.ip_reputation.read().await.as_ref().unwrap().threshold(), 10, "precondition");
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+            ("security.ip_reputation_threshold", "10"),
+        ],
+    )
+    .await;
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    assert_eq!(
+        state
+            .ip_reputation
+            .read()
+            .await
+            .as_ref()
+            .unwrap()
+            .threshold(),
+        10,
+        "precondition"
+    );
 
     // Simulate "a rebuild is already in flight" exactly like the
     // serialization test above.
@@ -489,7 +702,9 @@ async fn rebuild_ip_reputation_applies_change_from_a_request_cancelled_while_que
     // The DB write a real PATCH handler would already have committed
     // before calling `rebuild_ip_reputation` — the precondition the
     // whole design leans on.
-    sakka_db::settings::set(&state.pool, "security.ip_reputation_threshold", "42").await.unwrap();
+    sakka_db::settings::set(&state.pool, "security.ip_reputation_threshold", "42")
+        .await
+        .unwrap();
 
     let state2 = state.clone();
     let mut handle = tokio::spawn(async move {
@@ -498,8 +713,12 @@ async fn rebuild_ip_reputation_applies_change_from_a_request_cancelled_while_que
 
     // Confirm it's genuinely queued on the mutex, not completed, before
     // cancelling it.
-    let still_blocked = tokio::time::timeout(std::time::Duration::from_millis(200), &mut handle).await;
-    assert!(still_blocked.is_err(), "precondition: the call must be queued on the mutex, not completed");
+    let still_blocked =
+        tokio::time::timeout(std::time::Duration::from_millis(200), &mut handle).await;
+    assert!(
+        still_blocked.is_err(),
+        "precondition: the call must be queued on the mutex, not completed"
+    );
 
     // Cancel it — stands in for the client disconnecting / the proxy
     // timing out while this request was still waiting for the mutex.
@@ -516,9 +735,17 @@ async fn rebuild_ip_reputation_applies_change_from_a_request_cancelled_while_que
     // stand in for that with a fresh, ordinary call.
     rebuild_ip_reputation(&state).await;
 
-    let checker = state.ip_reputation.read().await.clone().expect("still enabled");
-    assert_eq!(checker.threshold(), 42,
-        "a request cancelled while queued on the mutex must not lose its already-committed DB write");
+    let checker = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("still enabled");
+    assert_eq!(
+        checker.threshold(),
+        42,
+        "a request cancelled while queued on the mutex must not lose its already-committed DB write"
+    );
 }
 
 /// If the flag were ever left set after a rebuild pass consumed it —
@@ -532,14 +759,20 @@ async fn rebuild_ip_reputation_applies_change_from_a_request_cancelled_while_que
 async fn rebuild_ip_reputation_settles_the_flag_after_completing() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    seed_settings(&state, &[
-        ("security.ip_reputation_enabled", "true"),
-        ("security.abuseipdb_key", "test-key"),
-    ]).await;
+    seed_settings(
+        &state,
+        &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ],
+    )
+    .await;
 
     rebuild_ip_reputation(&state).await;
     assert!(
-        !state.rebuild_requested.load(std::sync::atomic::Ordering::Acquire),
+        !state
+            .rebuild_requested
+            .load(std::sync::atomic::Ordering::Acquire),
         "the flag must be fully drained once the rebuild it triggered has completed"
     );
 
@@ -547,13 +780,27 @@ async fn rebuild_ip_reputation_settles_the_flag_after_completing() {
     // own `store` guarantees at least one), even though nothing changed
     // and the first call's flag was already drained — and must settle
     // again afterward rather than leaving anything pending.
-    let before = state.ip_reputation.read().await.clone().expect("checker built");
+    let before = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("checker built");
     rebuild_ip_reputation(&state).await;
-    let after = state.ip_reputation.read().await.clone().expect("still enabled");
-    assert!(!Arc::ptr_eq(&before, &after),
-        "a caller's own store must still trigger its own pass even with nothing new pending");
+    let after = state
+        .ip_reputation
+        .read()
+        .await
+        .clone()
+        .expect("still enabled");
     assert!(
-        !state.rebuild_requested.load(std::sync::atomic::Ordering::Acquire),
+        !Arc::ptr_eq(&before, &after),
+        "a caller's own store must still trigger its own pass even with nothing new pending"
+    );
+    assert!(
+        !state
+            .rebuild_requested
+            .load(std::sync::atomic::Ordering::Acquire),
         "the flag must settle back to false after this call's own pass too, not stay stuck true"
     );
 }

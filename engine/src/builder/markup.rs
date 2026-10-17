@@ -88,25 +88,31 @@ pub(super) fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> Str
         // exactly the slug (i.e. author used `[[slug]]` without a label).
         // Pattern after href attr: `...>SLUG</a>`
         if let Some(ref title) = opt_title
-            && let Some(tag_close) = rest.find('>') {
-                let remaining_attrs = &rest[..tag_close]; // attrs between `"` and `>`
-                let after_gt = &rest[tag_close + 1..];
-                let slug_end_tag = format!("{}</a>", slug);
-                if after_gt.starts_with(slug_end_tag.as_str()) {
-                    // Emit any remaining attrs, then replace slug text with title
-                    out.push_str(remaining_attrs);
-                    out.push('>');
-                    // Frontmatter is text and enters after compiler sanitization.
-                    out.push_str(&title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
-                    out.push_str("</a>");
-                    rest = &after_gt[slug_end_tag.len()..];
-                    continue;
-                }
-                // Not a slug-only link — emit normally
+            && let Some(tag_close) = rest.find('>')
+        {
+            let remaining_attrs = &rest[..tag_close]; // attrs between `"` and `>`
+            let after_gt = &rest[tag_close + 1..];
+            let slug_end_tag = format!("{}</a>", slug);
+            if after_gt.starts_with(slug_end_tag.as_str()) {
+                // Emit any remaining attrs, then replace slug text with title
                 out.push_str(remaining_attrs);
                 out.push('>');
-                rest = after_gt;
+                // Frontmatter is text and enters after compiler sanitization.
+                out.push_str(
+                    &title
+                        .replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;"),
+                );
+                out.push_str("</a>");
+                rest = &after_gt[slug_end_tag.len()..];
+                continue;
             }
+            // Not a slug-only link — emit normally
+            out.push_str(remaining_attrs);
+            out.push('>');
+            rest = after_gt;
+        }
     }
 
     out.push_str(rest);
@@ -198,7 +204,11 @@ pub(super) fn rewrite_video_variants(
                 let file = &src[prefix.len()..];
                 let av1 = manifest[file];
                 // Drop the src attribute (and one leading space) from the tag.
-                let lead = if s > 0 && attrs.as_bytes()[s - 1] == b' ' { s - 1 } else { s };
+                let lead = if s > 0 && attrs.as_bytes()[s - 1] == b' ' {
+                    s - 1
+                } else {
+                    s
+                };
                 let kept = format!("{}{}", &attrs[..lead], &attrs[e..]);
                 let mut sources = String::new();
                 if av1 {

@@ -8,10 +8,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -20,8 +20,8 @@ use sakka_content::css_slots::{self, scan_placement};
 use sakka_content::render::manifest::ThemeManifest;
 use sakka_content::sakka_css::{Finding, Severity};
 
-use crate::api::responses::{OkResponse, RemovedResponse};
 use crate::api::ApiError;
+use crate::api::responses::{OkResponse, RemovedResponse};
 use crate::serve::AppState;
 
 #[derive(Deserialize)]
@@ -124,8 +124,7 @@ pub struct AddonSlot {
 }
 
 /// `GET /api/addon-slots` — the standard slot catalog. Admin (editor surface).
-pub async fn list_slots(
-) -> Result<Json<Vec<AddonSlot>>, ApiError> {
+pub async fn list_slots() -> Result<Json<Vec<AddonSlot>>, ApiError> {
     let slots = css_slots::CATALOG
         .iter()
         .map(|s| AddonSlot {
@@ -259,7 +258,11 @@ pub async fn list_placements(
                     },
                     Err(e) => ScanDto {
                         rejected: true,
-                        findings: vec![FindingDto { severity: FindingSeverity::Reject, rule: "scope-error", message: e }],
+                        findings: vec![FindingDto {
+                            severity: FindingSeverity::Reject,
+                            rule: "scope-error",
+                            message: e,
+                        }],
                     },
                 }
             }
@@ -272,7 +275,12 @@ pub async fn list_placements(
                 }],
             },
         };
-        out.push(AddonPlacement { slot_id: p.slot_id, addon_id: p.addon_id, params: p.params, scan });
+        out.push(AddonPlacement {
+            slot_id: p.slot_id,
+            addon_id: p.addon_id,
+            params: p.params,
+            scan,
+        });
     }
     Ok(Json(out))
 }
@@ -324,7 +332,11 @@ pub async fn preview_addons(
         let inherited = sakka_db::addon_placements::list_for_scope(&state.pool, "default")
             .await
             .unwrap_or_default();
-        items.extend(inherited.into_iter().map(|p| (p.slot_id, p.addon_id, p.params)));
+        items.extend(
+            inherited
+                .into_iter()
+                .map(|p| (p.slot_id, p.addon_id, p.params)),
+        );
     }
     items.extend(
         body.placements
@@ -351,12 +363,25 @@ pub async fn put_placement(
     Json(body): Json<PutPlacement>,
 ) -> Result<Json<OkResponse>, ApiError> {
     if css_slots::slot(&body.slot_id).is_none() {
-        return Err(ApiError::bad_request(format!("unknown slot `{}`", body.slot_id)));
+        return Err(ApiError::bad_request(format!(
+            "unknown slot `{}`",
+            body.slot_id
+        )));
     }
-    let params = if body.params.is_null() { json!({}) } else { body.params };
-    sakka_db::addon_placements::place(&state.pool, &body.scope, &body.slot_id, &body.addon_id, &params)
-        .await
-        .map_err(|e| ApiError::internal(format!("place addon: {e}")))?;
+    let params = if body.params.is_null() {
+        json!({})
+    } else {
+        body.params
+    };
+    sakka_db::addon_placements::place(
+        &state.pool,
+        &body.scope,
+        &body.slot_id,
+        &body.addon_id,
+        &params,
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("place addon: {e}")))?;
     Ok(Json(OkResponse { ok: true }))
 }
 
@@ -373,9 +398,10 @@ pub async fn delete_placement(
     State(state): State<Arc<AppState>>,
     Query(q): Query<RemovePlacement>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
-    let removed = sakka_db::addon_placements::remove(&state.pool, &q.scope, &q.slot_id, &q.addon_id)
-        .await
-        .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
+    let removed =
+        sakka_db::addon_placements::remove(&state.pool, &q.scope, &q.slot_id, &q.addon_id)
+            .await
+            .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -397,13 +423,22 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         seed_addon(tmp.path(), "scanlines", ".frame { opacity: 0.5; }");
         sakka_db::addon_placements::place(
-            &pool, "default", "page-background", "scanlines", &serde_json::json!({}),
+            &pool,
+            "default",
+            "page-background",
+            "scanlines",
+            &serde_json::json!({}),
         )
         .await
         .unwrap();
 
-        let css = resolve_addons_css(&pool, tmp.path(), "default").await.unwrap();
-        assert!(css.contains(".sakka-page"), "scoped under the slot container: {css}");
+        let css = resolve_addons_css(&pool, tmp.path(), "default")
+            .await
+            .unwrap();
+        assert!(
+            css.contains(".sakka-page"),
+            "scoped under the slot container: {css}"
+        );
         assert!(css.contains("opacity"), "addon declaration present: {css}");
     }
 
@@ -411,7 +446,9 @@ mod tests {
     async fn empty_when_no_placements() {
         let pool = sakka_db::test_support::pool().await;
         let tmp = TempDir::new().unwrap();
-        let css = resolve_addons_css(&pool, tmp.path(), "default").await.unwrap();
+        let css = resolve_addons_css(&pool, tmp.path(), "default")
+            .await
+            .unwrap();
         assert!(css.is_empty());
     }
 
@@ -420,10 +457,18 @@ mod tests {
         let pool = sakka_db::test_support::pool().await;
         let tmp = TempDir::new().unwrap();
         // Placement references an addon that isn't on disk → skipped, not an error.
-        sakka_db::addon_placements::place(&pool, "default", "card", "ghost", &serde_json::json!({}))
+        sakka_db::addon_placements::place(
+            &pool,
+            "default",
+            "card",
+            "ghost",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+        let css = resolve_addons_css(&pool, tmp.path(), "default")
             .await
             .unwrap();
-        let css = resolve_addons_css(&pool, tmp.path(), "default").await.unwrap();
         assert!(css.is_empty(), "missing addon skipped gracefully: {css}");
     }
 
@@ -433,10 +478,22 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         seed_addon(tmp.path(), "a", ".a { color: red; }");
         seed_addon(tmp.path(), "b", ".b { color: blue; }");
-        sakka_db::addon_placements::place(&pool, "default", "card", "a", &serde_json::json!({})).await.unwrap();
-        sakka_db::addon_placements::place(&pool, "space.blog", "masthead", "b", &serde_json::json!({})).await.unwrap();
+        sakka_db::addon_placements::place(&pool, "default", "card", "a", &serde_json::json!({}))
+            .await
+            .unwrap();
+        sakka_db::addon_placements::place(
+            &pool,
+            "space.blog",
+            "masthead",
+            "b",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
 
-        let css = resolve_addons_css(&pool, tmp.path(), "space.blog").await.unwrap();
+        let css = resolve_addons_css(&pool, tmp.path(), "space.blog")
+            .await
+            .unwrap();
         assert!(css.contains(".a"), "default-scope addon included: {css}");
         assert!(css.contains(".b"), "page-scope addon included: {css}");
     }

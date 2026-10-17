@@ -106,7 +106,9 @@ pub(super) async fn serve_media(
 
     // Resolve symlinks and verify the result stays inside media_dir.
     // canonicalize() fails if the file doesn't exist — only check when it does.
-    if let (Ok(canonical), Ok(canonical_media)) = (file_path.canonicalize(), media_dir.canonicalize()) {
+    if let (Ok(canonical), Ok(canonical_media)) =
+        (file_path.canonicalize(), media_dir.canonicalize())
+    {
         if !canonical.starts_with(&canonical_media) {
             return StatusCode::BAD_REQUEST.into_response();
         }
@@ -134,7 +136,8 @@ pub(super) async fn serve_media(
     }
 
     // Parse Accept header for content negotiation
-    let accept = req.headers()
+    let accept = req
+        .headers()
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
@@ -148,7 +151,7 @@ pub(super) async fn serve_media(
         let candidates: &[(&str, &str, &str)] = &[
             ("image/avif", &variants.avif, "image/avif"),
             ("image/webp", &variants.webp, "image/webp"),
-            ("image/jxl",  &variants.jxl,  "image/jxl"),
+            ("image/jxl", &variants.jxl, "image/jxl"),
         ];
 
         for (accept_mime, variant_path, content_type) in candidates {
@@ -156,8 +159,10 @@ pub(super) async fn serve_media(
                 let full_path = media_dir.join(variant_path);
                 if let Ok(data) = fs::read(&full_path).await {
                     let mut res = data.into_response();
-                    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-                    res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+                    res.headers_mut()
+                        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+                    res.headers_mut()
+                        .insert(header::VARY, HeaderValue::from_static("Accept"));
                     if is_private_response {
                         res.headers_mut().insert(
                             header::CACHE_CONTROL,
@@ -181,7 +186,8 @@ pub(super) async fn serve_media(
             let mut res = (StatusCode::OK, data).into_response();
             res.headers_mut().insert(header::CONTENT_TYPE, ct);
             if media::convert::is_image_convertible(&path) {
-                res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+                res.headers_mut()
+                    .insert(header::VARY, HeaderValue::from_static("Accept"));
             }
             if is_private_response {
                 res.headers_mut().insert(
@@ -202,10 +208,10 @@ pub(super) async fn serve_media(
 /// - File scoped to a public space (manually marked private) → author/editor/space-admin only.
 /// - Unscoped file → uploader only.
 pub(crate) async fn can_view_private_media(
-    state:     &AppState,
+    state: &AppState,
     auth_user: Option<&crate::api::auth::AuthUser>,
-    filename:  &str,
-    row:       &sakka_db::media::MediaRow,
+    filename: &str,
+    row: &sakka_db::media::MediaRow,
 ) -> bool {
     let Some(space_slug) = media::scoped_prefix(filename) else {
         // Unscoped: only the original uploader may fetch.
@@ -214,18 +220,26 @@ pub(crate) async fn can_view_private_media(
             (Some(u), Some(uid)) if u.id == uid,
         );
     };
-    let space = match sakka_db::spaces::get(&state.pool, space_slug).await.ok().flatten() {
+    let space = match sakka_db::spaces::get(&state.pool, space_slug)
+        .await
+        .ok()
+        .flatten()
+    {
         Some(s) => s,
-        None    => return false,
+        None => return false,
     };
-    let Some(u) = auth_user else { return false; };
+    let Some(u) = auth_user else {
+        return false;
+    };
 
     if space.visibility == "private" {
         sakka_db::permissions::has_any_role_in_space(&state.pool, u.id, space_slug)
-            .await.unwrap_or(false)
+            .await
+            .unwrap_or(false)
     } else {
         sakka_db::permissions::has_write_role_in_space(&state.pool, u.id, space_slug)
-            .await.unwrap_or(false)
+            .await
+            .unwrap_or(false)
     }
 }
 
@@ -246,13 +260,15 @@ pub(super) async fn honeypot_trap(
             StatusCode::OK,
             [(header::CONTENT_TYPE, "application/json")],
             r#"{"user_agent":["prefetch"]}"#.to_string(),
-        ).into_response();
+        )
+            .into_response();
     }
 
     // Record the resolved client IP (XFF-aware), not the proxy peer, so the
     // auto-block later matches the real client in the honeypot check.
     let ip = crate::api::client_ip::resolve(addr.ip(), req.headers()).to_string();
-    let ua = req.headers()
+    let ua = req
+        .headers()
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
@@ -265,15 +281,25 @@ pub(super) async fn honeypot_trap(
         tracing::error!(%error, "could not persist honeypot hit");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    state.crawler_cache.write().await.honeypot_ips.insert(ip.clone());
+    state
+        .crawler_cache
+        .write()
+        .await
+        .honeypot_ips
+        .insert(ip.clone());
 
     // Audit log
     let detail = format!("honeypot: ip={ip} ua={ua}");
     let _ = db::audit::log(
-        &state.pool, None,
+        &state.pool,
+        None,
         "crawler.honeypot_hit",
-        None, None, Some(&detail), None,
-    ).await;
+        None,
+        None,
+        Some(&detail),
+        None,
+    )
+    .await;
 
     StatusCode::FORBIDDEN.into_response()
 }
@@ -284,7 +310,9 @@ pub(super) async fn honeypot_trap(
 pub(super) async fn tarpit_response(path: &str) -> axum::response::Response {
     // Hold the connection open for 5–15 seconds (varies by path to
     // prevent bots from learning a fixed timeout pattern)
-    let seed: u64 = path.bytes().fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
+    let seed: u64 = path
+        .bytes()
+        .fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
     let delay_secs = 5 + (seed % 11); // 5–15 seconds
     tokio::time::sleep(Duration::from_secs(delay_secs)).await;
 
@@ -294,11 +322,13 @@ pub(super) async fn tarpit_response(path: &str) -> axum::response::Response {
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
         html,
-    ).into_response()
+    )
+        .into_response()
 }
 
 pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
-    let raw = uri.path()
+    let raw = uri
+        .path()
         .strip_prefix("/_kanri")
         .or_else(|| uri.path().strip_prefix("/invite"))
         .unwrap_or(uri.path());

@@ -1,76 +1,75 @@
-
-use anyhow::Result;
 use super::Pool;
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuditRow {
-    pub id:            i64,
-    pub user_id:       Option<i64>,
+    pub id: i64,
+    pub user_id: Option<i64>,
     /// Current username resolved when reading, not a historical name snapshot.
-    pub username:      Option<String>,
-    pub action:        String,
+    pub username: Option<String>,
+    pub action: String,
     pub resource_type: Option<String>,
-    pub resource_id:   Option<String>,
-    pub detail:        Option<String>,
-    pub ip_addr:       Option<String>,
-    pub created_at:    i64,
+    pub resource_id: Option<String>,
+    pub detail: Option<String>,
+    pub ip_addr: Option<String>,
+    pub created_at: i64,
 }
 
 /// Well-known action strings. Use these constants to avoid typos in callers.
 pub mod actions {
-    pub const POST_CREATE:     &str = "post.create";
-    pub const POST_UPDATE:     &str = "post.update";
-    pub const POST_DELETE:     &str = "post.delete";
-    pub const POST_PUBLISH:    &str = "post.publish";
-    pub const MEDIA_UPLOAD:    &str = "media.upload";
-    pub const MEDIA_DELETE:    &str = "media.delete";
-    pub const USER_LOGIN:      &str = "user.login";
-    pub const USER_LOGOUT:     &str = "user.logout";
-    pub const USER_CREATE:     &str = "user.create";
-    pub const USER_DELETE:     &str = "user.delete";
+    pub const POST_CREATE: &str = "post.create";
+    pub const POST_UPDATE: &str = "post.update";
+    pub const POST_DELETE: &str = "post.delete";
+    pub const POST_PUBLISH: &str = "post.publish";
+    pub const MEDIA_UPLOAD: &str = "media.upload";
+    pub const MEDIA_DELETE: &str = "media.delete";
+    pub const USER_LOGIN: &str = "user.login";
+    pub const USER_LOGOUT: &str = "user.logout";
+    pub const USER_CREATE: &str = "user.create";
+    pub const USER_DELETE: &str = "user.delete";
     pub const SETTINGS_UPDATE: &str = "settings.update";
-    pub const LIB_UPDATE:      &str = "lib.update";
-    pub const LIB_DELETE:      &str = "lib.delete";
+    pub const LIB_UPDATE: &str = "lib.update";
+    pub const LIB_DELETE: &str = "lib.delete";
     pub const USER_LOGIN_FAIL: &str = "user.login_fail";
-    pub const PASSKEY_ADD:     &str = "passkey.add";
-    pub const PASSKEY_DELETE:  &str = "passkey.delete";
-    pub const SPACE_CREATE:    &str = "space.create";
-    pub const SPACE_UPDATE:    &str = "space.update";
+    pub const PASSKEY_ADD: &str = "passkey.add";
+    pub const PASSKEY_DELETE: &str = "passkey.delete";
+    pub const SPACE_CREATE: &str = "space.create";
+    pub const SPACE_UPDATE: &str = "space.update";
     pub const CATEGORY_CREATE: &str = "category.create";
     pub const CATEGORY_UPDATE: &str = "category.update";
     pub const CATEGORY_DELETE: &str = "category.delete";
-    pub const THEME_CREATE:    &str = "theme.create";
-    pub const THEME_DELETE:    &str = "theme.delete";
-    pub const THEME_UPDATE:    &str = "theme.update";
-    pub const THEME_IMPORT:    &str = "theme.import";
-    pub const THEME_EXPORT:    &str = "theme.export";
-    pub const GIT_SYNC:        &str = "git.sync";
-    pub const GIT_CONFIG:      &str = "git.config";
-    pub const ROLE_CHANGE:          &str = "user.role_change";
-    pub const PASSWORD_CHANGE:      &str = "user.password_change";
+    pub const THEME_CREATE: &str = "theme.create";
+    pub const THEME_DELETE: &str = "theme.delete";
+    pub const THEME_UPDATE: &str = "theme.update";
+    pub const THEME_IMPORT: &str = "theme.import";
+    pub const THEME_EXPORT: &str = "theme.export";
+    pub const GIT_SYNC: &str = "git.sync";
+    pub const GIT_CONFIG: &str = "git.config";
+    pub const ROLE_CHANGE: &str = "user.role_change";
+    pub const PASSWORD_CHANGE: &str = "user.password_change";
     pub const PASSWORD_RESET_ADMIN: &str = "user.password_reset_by_admin";
-    pub const INVITE_CREATE:        &str = "invite.create";
-    pub const INVITE_REDEEM:        &str = "invite.redeem";
+    pub const INVITE_CREATE: &str = "invite.create";
+    pub const INVITE_REDEEM: &str = "invite.redeem";
     pub const SPACE_CEILING_UPDATE: &str = "space.role_ceiling_update";
     pub const SPACE_CUSTOMIZATION_POLICY_UPDATE: &str = "space.customization_policy_update";
 }
 
 #[allow(clippy::too_many_arguments)]
 pub async fn log(
-    pool:          &Pool,
-    user_id:       Option<i64>,
-    action:        &str,
+    pool: &Pool,
+    user_id: Option<i64>,
+    action: &str,
     resource_type: Option<&str>,
-    resource_id:   Option<&str>,
-    detail:        Option<&str>,
-    ip_addr:       Option<&str>,
+    resource_id: Option<&str>,
+    detail: Option<&str>,
+    ip_addr: Option<&str>,
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(
-        crate::sq("INSERT INTO audit_log
+    sqlx::query(crate::sq(
+        "INSERT INTO audit_log
          (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)"),
-    )
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    ))
     .bind(user_id)
     .bind(action)
     .bind(resource_type)
@@ -96,17 +95,17 @@ pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AuditRow>>
 }
 
 pub async fn list_for_user(
-    pool:    &Pool,
+    pool: &Pool,
     user_id: i64,
-    limit:   i64,
-    offset:  i64,
+    limit: i64,
+    offset: i64,
 ) -> Result<Vec<AuditRow>> {
-    let rows = sqlx::query_as::<_, AuditRow>(
-        crate::sq("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+    let rows = sqlx::query_as::<_, AuditRow>(crate::sq(
+        "SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
          WHERE a.user_id = $1
          ORDER BY a.created_at DESC, a.id DESC
-         LIMIT $2 OFFSET $3"),
-    )
+         LIMIT $2 OFFSET $3",
+    ))
     .bind(user_id)
     .bind(limit)
     .bind(offset)
@@ -116,15 +115,15 @@ pub async fn list_for_user(
 }
 
 pub async fn list_for_resource(
-    pool:          &Pool,
+    pool: &Pool,
     resource_type: &str,
-    resource_id:   &str,
+    resource_id: &str,
 ) -> Result<Vec<AuditRow>> {
-    let rows = sqlx::query_as::<_, AuditRow>(
-        crate::sq("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+    let rows = sqlx::query_as::<_, AuditRow>(crate::sq(
+        "SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
          WHERE a.resource_type = $1 AND a.resource_id = $2
-         ORDER BY a.created_at DESC, a.id DESC"),
-    )
+         ORDER BY a.created_at DESC, a.id DESC",
+    ))
     .bind(resource_type)
     .bind(resource_id)
     .fetch_all(pool)
@@ -148,13 +147,32 @@ mod tests {
     use super::*;
     use crate::test_support::pool as test_database;
 
-
     #[tokio::test]
     async fn test_audit_identity_all_read_paths_and_deleted_users() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("hello"), None, None).await.unwrap();
-        log(&pool, None, actions::USER_LOGIN_FAIL, None, None, None, Some("203.0.113.5")).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_CREATE,
+            Some("post"),
+            Some("hello"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        log(
+            &pool,
+            None,
+            actions::USER_LOGIN_FAIL,
+            None,
+            None,
+            None,
+            Some("203.0.113.5"),
+        )
+        .await
+        .unwrap();
 
         let all = list(&pool, 10, 0).await.unwrap();
         assert_eq!(all.len(), 2);
@@ -173,7 +191,13 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert!(all[1].user_id.is_none());
         assert!(all[1].username.is_none());
-        assert_eq!(list_for_resource(&pool, "post", "hello").await.unwrap().len(), 1);
+        assert_eq!(
+            list_for_resource(&pool, "post", "hello")
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
@@ -186,14 +210,27 @@ mod tests {
     async fn test_log_and_list() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("tech/linux/wayland"), None, Some("127.0.0.1")).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_CREATE,
+            Some("post"),
+            Some("tech/linux/wayland"),
+            None,
+            Some("127.0.0.1"),
+        )
+        .await
+        .unwrap();
 
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].user_id, Some(uid));
         assert_eq!(entries[0].action, actions::POST_CREATE);
         assert_eq!(entries[0].resource_type.as_deref(), Some("post"));
-        assert_eq!(entries[0].resource_id.as_deref(), Some("tech/linux/wayland"));
+        assert_eq!(
+            entries[0].resource_id.as_deref(),
+            Some("tech/linux/wayland")
+        );
         assert_eq!(entries[0].ip_addr.as_deref(), Some("127.0.0.1"));
     }
 
@@ -201,9 +238,39 @@ mod tests {
     async fn test_multiple_entries_ordered_desc() {
         let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
-        log(&pool, Some(uid), actions::POST_CREATE, None, None, None, None).await.unwrap();
-        log(&pool, Some(uid), actions::POST_UPDATE, None, None, None, None).await.unwrap();
-        log(&pool, Some(uid), actions::POST_DELETE, None, None, None, None).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_CREATE,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_UPDATE,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_DELETE,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries.len(), 3);
@@ -217,7 +284,17 @@ mod tests {
         let pool = test_database().await;
         let uid = make_user(&pool, "carol").await;
         for i in 0..5 {
-            log(&pool, Some(uid), actions::MEDIA_UPLOAD, Some("media"), Some(&i.to_string()), None, None).await.unwrap();
+            log(
+                &pool,
+                Some(uid),
+                actions::MEDIA_UPLOAD,
+                Some("media"),
+                Some(&i.to_string()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
         }
 
         let page1 = list(&pool, 2, 0).await.unwrap();
@@ -232,9 +309,23 @@ mod tests {
         let pool = test_database().await;
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
-        log(&pool, Some(u1), actions::USER_LOGIN, None, None, None, None).await.unwrap();
-        log(&pool, Some(u1), actions::POST_CREATE, None, None, None, None).await.unwrap();
-        log(&pool, Some(u2), actions::USER_LOGIN, None, None, None, None).await.unwrap();
+        log(&pool, Some(u1), actions::USER_LOGIN, None, None, None, None)
+            .await
+            .unwrap();
+        log(
+            &pool,
+            Some(u1),
+            actions::POST_CREATE,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        log(&pool, Some(u2), actions::USER_LOGIN, None, None, None, None)
+            .await
+            .unwrap();
 
         let u1_log = list_for_user(&pool, u1, 10, 0).await.unwrap();
         assert_eq!(u1_log.len(), 2);
@@ -245,19 +336,63 @@ mod tests {
     async fn test_list_for_resource_filters_correctly() {
         let pool = test_database().await;
         let uid = make_user(&pool, "dave").await;
-        log(&pool, Some(uid), actions::POST_UPDATE, Some("post"), Some("slug-a"), None, None).await.unwrap();
-        log(&pool, Some(uid), actions::POST_DELETE, Some("post"), Some("slug-a"), None, None).await.unwrap();
-        log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("slug-b"), None, None).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_UPDATE,
+            Some("post"),
+            Some("slug-a"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_DELETE,
+            Some("post"),
+            Some("slug-a"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_CREATE,
+            Some("post"),
+            Some("slug-b"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let slug_a = list_for_resource(&pool, "post", "slug-a").await.unwrap();
         assert_eq!(slug_a.len(), 2);
-        assert!(slug_a.iter().all(|e| e.resource_id.as_deref() == Some("slug-a")));
+        assert!(
+            slug_a
+                .iter()
+                .all(|e| e.resource_id.as_deref() == Some("slug-a"))
+        );
     }
 
     #[tokio::test]
     async fn test_null_user_id_for_system_action() {
         let pool = test_database().await;
-        log(&pool, None, actions::POST_PUBLISH, Some("post"), Some("slug"), None, None).await.unwrap();
+        log(
+            &pool,
+            None,
+            actions::POST_PUBLISH,
+            Some("post"),
+            Some("slug"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
@@ -269,7 +404,17 @@ mod tests {
         let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
         let detail = r#"{"old_title":"foo","new_title":"bar"}"#;
-        log(&pool, Some(uid), actions::POST_UPDATE, Some("post"), Some("slug"), Some(detail), None).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_UPDATE,
+            Some("post"),
+            Some("slug"),
+            Some(detail),
+            None,
+        )
+        .await
+        .unwrap();
 
         let entry = list(&pool, 1, 0).await.unwrap().into_iter().next().unwrap();
         assert_eq!(entry.detail.as_deref(), Some(detail));
@@ -279,7 +424,9 @@ mod tests {
     async fn test_sql_injection_in_action() {
         let pool = test_database().await;
         let injection = "'; DROP TABLE audit_log; --";
-        log(&pool, None, injection, None, None, None, None).await.unwrap();
+        log(&pool, None, injection, None, None, None, None)
+            .await
+            .unwrap();
         // Table must survive.
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
@@ -290,7 +437,17 @@ mod tests {
     async fn test_sql_injection_in_resource_id() {
         let pool = test_database().await;
         let injection = "'; DELETE FROM audit_log; --";
-        log(&pool, None, actions::POST_DELETE, Some("post"), Some(injection), None, None).await.unwrap();
+        log(
+            &pool,
+            None,
+            actions::POST_DELETE,
+            Some("post"),
+            Some(injection),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].resource_id.as_deref(), Some(injection));
@@ -300,7 +457,17 @@ mod tests {
     async fn test_sql_injection_in_ip_addr() {
         let pool = test_database().await;
         let injection = "1.2.3.4'; DROP TABLE audit_log; --";
-        log(&pool, None, actions::USER_LOGIN, None, None, None, Some(injection)).await.unwrap();
+        log(
+            &pool,
+            None,
+            actions::USER_LOGIN,
+            None,
+            None,
+            None,
+            Some(injection),
+        )
+        .await
+        .unwrap();
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries[0].ip_addr.as_deref(), Some(injection));
     }
@@ -314,9 +481,9 @@ mod tests {
 
         // Insert entries with artificially old timestamps (91 days ago)
         let old_ts = chrono::Utc::now().timestamp() - (91 * 86400);
-        sqlx::query(
-            crate::sq("INSERT INTO audit_log (user_id, action, created_at) VALUES ($1, $2, $3)"),
-        )
+        sqlx::query(crate::sq(
+            "INSERT INTO audit_log (user_id, action, created_at) VALUES ($1, $2, $3)",
+        ))
         .bind(uid)
         .bind(actions::POST_CREATE)
         .bind(old_ts)
@@ -335,7 +502,17 @@ mod tests {
         let pool = test_database().await;
         let uid = make_user(&pool, "keep_test").await;
 
-        log(&pool, Some(uid), actions::POST_CREATE, None, None, None, None).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::POST_CREATE,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         // 365-day retention should keep entries just created
         let deleted = delete_older_than(&pool, 365).await.unwrap();
@@ -347,10 +524,28 @@ mod tests {
     async fn test_invite_action_constants_logged() {
         let pool = test_database().await;
         let uid = make_user(&pool, "inviter").await;
-        log(&pool, Some(uid), actions::INVITE_CREATE, Some("invitation"), Some("tokhash"),
-            Some("{\"space\":\"tech\",\"role\":\"author\"}"), Some("127.0.0.1")).await.unwrap();
-        log(&pool, Some(uid), actions::INVITE_REDEEM, Some("invitation"), Some("tokhash"),
-            None, None).await.unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::INVITE_CREATE,
+            Some("invitation"),
+            Some("tokhash"),
+            Some("{\"space\":\"tech\",\"role\":\"author\"}"),
+            Some("127.0.0.1"),
+        )
+        .await
+        .unwrap();
+        log(
+            &pool,
+            Some(uid),
+            actions::INVITE_REDEEM,
+            Some("invitation"),
+            Some("tokhash"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries.len(), 2);

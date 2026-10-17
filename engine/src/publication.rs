@@ -423,7 +423,9 @@ impl BuildGeneration {
         &self.path
     }
 
-    pub(crate) fn id(&self) -> &str { &self.id }
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
 
     /// Read the active identity while this generation owns the build writer.
     pub(crate) fn active_id(&self) -> Result<Option<String>> {
@@ -453,7 +455,12 @@ pub(crate) struct PreparedGeneration(BuildGeneration);
 impl PreparedGeneration {
     pub(crate) fn activate(self) -> Result<PublishedGeneration> {
         let Self(build) = self;
-        let BuildGeneration { store, id, path: staging, _writer } = build;
+        let BuildGeneration {
+            store,
+            id,
+            path: staging,
+            _writer,
+        } = build;
         let publication = lock_file(&store.root.join("publication.lock"))?;
         FileExt::lock_exclusive(&publication)?;
         let previous = store.manifest()?.map(|m| m.current);
@@ -471,7 +478,11 @@ impl PreparedGeneration {
             eprintln!("Public generation cleanup deferred: {error:#}");
         }
         drop(publication);
-        Ok(PublishedGeneration { store, path, _writer })
+        Ok(PublishedGeneration {
+            store,
+            path,
+            _writer,
+        })
     }
 }
 
@@ -483,7 +494,9 @@ pub(crate) struct PublishedGeneration {
 }
 
 impl PublishedGeneration {
-    pub(crate) fn path(&self) -> &Path { &self.path }
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
 
     pub(crate) fn cleanup(self) -> PathBuf {
         if let Err(error) = self.store.clean_owned("trash") {

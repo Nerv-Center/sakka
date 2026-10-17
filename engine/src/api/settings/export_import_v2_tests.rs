@@ -1,48 +1,91 @@
-use super::*;
 use super::tests_support::{admin_auth, admin_state};
+use super::*;
 
 #[tokio::test]
 async fn export_v2_excludes_all_secret_keys_and_includes_infra() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
-    let secret_defs: Vec<_> = MANIFEST.iter()
-        .filter(|d| d.scope == SettingScope::Instance
-            && (d.has(SettingFlag::Secret) || d.has(SettingFlag::Internal)))
+    let secret_defs: Vec<_> = MANIFEST
+        .iter()
+        .filter(|d| {
+            d.scope == SettingScope::Instance
+                && (d.has(SettingFlag::Secret) || d.has(SettingFlag::Internal))
+        })
         .collect();
-    assert_eq!(secret_defs.len(), 4, "secret/internal manifest key count drifted — update this pin if intentional");
+    assert_eq!(
+        secret_defs.len(),
+        4,
+        "secret/internal manifest key count drifted — update this pin if intentional"
+    );
     for def in &secret_defs {
-        sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
+        sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key))
+            .await
+            .unwrap();
     }
-    sakka_db::settings::set(&state.pool, "site.title", "Public Title").await.unwrap();
+    sakka_db::settings::set(&state.pool, "site.title", "Public Title")
+        .await
+        .unwrap();
     // A real, non-manifest KV key (migration-seeded by 0024_layout.sql,
     // same shape as `site.font_url`/`home.sections`/the component-config
     // keys) — proves `extra` carries the breadth `settings` deliberately
     // excludes, rather than that breadth silently vanishing from backups.
-    sakka_db::settings::set(&state.pool, "layout.max_width", "800").await.unwrap();
+    sakka_db::settings::set(&state.pool, "layout.max_width", "800")
+        .await
+        .unwrap();
 
-    let export = export_settings(axum::extract::State(state)).await.unwrap().0;
+    let export = export_settings(axum::extract::State(state))
+        .await
+        .unwrap()
+        .0;
     assert_eq!(export.version, 2);
 
     for def in &secret_defs {
-        assert!(export.settings.get(def.key).is_none(), "'{}' leaked into export.settings", def.key);
-        assert!(export.infra.get(def.key).is_none(), "'{}' leaked into export.infra", def.key);
-        assert!(export.extra.get(def.key).is_none(), "'{}' leaked into export.extra", def.key);
+        assert!(
+            export.settings.get(def.key).is_none(),
+            "'{}' leaked into export.settings",
+            def.key
+        );
+        assert!(
+            export.infra.get(def.key).is_none(),
+            "'{}' leaked into export.infra",
+            def.key
+        );
+        assert!(
+            export.extra.get(def.key).is_none(),
+            "'{}' leaked into export.extra",
+            def.key
+        );
     }
     // Whole-document check, not just `.settings`: a leak into `.infra`
     // or `.extra` would slip past the per-map assertions above but must
     // still fail this.
     let dump = serde_json::to_string(&export).unwrap();
-    assert!(!dump.contains("sekrit-"), "a secret value leaked into the export: {dump}");
+    assert!(
+        !dump.contains("sekrit-"),
+        "a secret value leaked into the export: {dump}"
+    );
 
-    assert_eq!(export.settings.get("site.title").map(String::as_str), Some("Public Title"));
-    assert_eq!(export.extra.get("layout.max_width").map(String::as_str), Some("800"),
-        "a non-manifest KV key must be carried through export in `extra`");
+    assert_eq!(
+        export.settings.get("site.title").map(String::as_str),
+        Some("Public Title")
+    );
+    assert_eq!(
+        export.extra.get("layout.max_width").map(String::as_str),
+        Some("800"),
+        "a non-manifest KV key must be carried through export in `extra`"
+    );
 
     // admin_state's sakka.toml sets base_url and omits [editor], so
     // tinymist_lsp falls back to EditorConfig::default() (true).
-    assert_eq!(export.infra.get("base_url").map(String::as_str), Some("http://localhost"));
-    assert_eq!(export.infra.get("editor.tinymist_lsp").map(String::as_str), Some("true"));
+    assert_eq!(
+        export.infra.get("base_url").map(String::as_str),
+        Some("http://localhost")
+    );
+    assert_eq!(
+        export.infra.get("editor.tinymist_lsp").map(String::as_str),
+        Some("true")
+    );
 }
 
 #[tokio::test]
@@ -50,22 +93,42 @@ async fn v2_import_round_trips_kv_and_toml_values() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
-    sakka_db::settings::set(&state.pool, "site.title", "Original Title").await.unwrap();
-    sakka_db::settings::set(&state.pool, "layout.max_width", "800").await.unwrap();
+    sakka_db::settings::set(&state.pool, "site.title", "Original Title")
+        .await
+        .unwrap();
+    sakka_db::settings::set(&state.pool, "layout.max_width", "800")
+        .await
+        .unwrap();
     {
         let mut config = SiteConfig::load(&state.project_dir).unwrap();
         config.base_url = "https://export-test.example".to_string();
         config.save(&state.project_dir).unwrap();
     }
 
-    let export = export_settings(axum::extract::State(state.clone())).await.unwrap().0;
-    assert_eq!(export.settings.get("site.title").map(String::as_str), Some("Original Title"));
-    assert_eq!(export.infra.get("base_url").map(String::as_str), Some("https://export-test.example"));
-    assert_eq!(export.extra.get("layout.max_width").map(String::as_str), Some("800"));
+    let export = export_settings(axum::extract::State(state.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(
+        export.settings.get("site.title").map(String::as_str),
+        Some("Original Title")
+    );
+    assert_eq!(
+        export.infra.get("base_url").map(String::as_str),
+        Some("https://export-test.example")
+    );
+    assert_eq!(
+        export.extra.get("layout.max_width").map(String::as_str),
+        Some("800")
+    );
 
     // Wipe all three values so the import below has something to restore.
-    sakka_db::settings::set(&state.pool, "site.title", "Wiped").await.unwrap();
-    sakka_db::settings::set(&state.pool, "layout.max_width", "0").await.unwrap();
+    sakka_db::settings::set(&state.pool, "site.title", "Wiped")
+        .await
+        .unwrap();
+    sakka_db::settings::set(&state.pool, "layout.max_width", "0")
+        .await
+        .unwrap();
     {
         let mut config = SiteConfig::load(&state.project_dir).unwrap();
         config.base_url = "https://wiped.example".to_string();
@@ -79,20 +142,36 @@ async fn v2_import_round_trips_kv_and_toml_values() {
         extra: export.extra.clone(),
     };
     let result = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap();
     assert_eq!(result.0.skipped_secrets, 0);
-    assert_eq!(result.0.imported, export.settings.len() + export.infra.len() + export.extra.len());
+    assert_eq!(
+        result.0.imported,
+        export.settings.len() + export.infra.len() + export.extra.len()
+    );
 
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap().as_deref(),
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("Original Title"),
         "KV value must be restored by the v2 import",
     );
     let config = SiteConfig::load(&state.project_dir).unwrap();
-    assert_eq!(config.base_url, "https://export-test.example", "TOML value must be restored by the v2 import");
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "layout.max_width").await.unwrap().as_deref(),
+        config.base_url, "https://export-test.example",
+        "TOML value must be restored by the v2 import"
+    );
+    assert_eq!(
+        sakka_db::settings::get(&state.pool, "layout.max_width")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("800"),
         "a non-manifest key carried in `extra` must survive an export -> wipe -> import round trip",
     );
@@ -105,22 +184,45 @@ async fn v2_import_rejects_unknown_key_and_writes_nothing() {
     // `site.title` is migration-seeded (empty string), not absent — capture
     // the baseline rather than assuming `None`, so this proves "unchanged
     // by the rejected import" rather than "happens to still be unset".
-    let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+    let title_before = sakka_db::settings::get(&state.pool, "site.title")
+        .await
+        .unwrap();
 
     let mut settings = HashMap::new();
     settings.insert("nope".to_string(), "x".to_string());
     settings.insert("site.title".to_string(), "Should Not Persist".to_string());
-    let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: EXPORT_VERSION,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let err = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap_err();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    assert!(err.1.contains("nope"), "error must name the offending key: {}", err.1);
+    assert!(
+        err.1.contains("nope"),
+        "error must name the offending key: {}",
+        err.1
+    );
 
-    assert!(sakka_db::settings::get(&state.pool, "nope").await.unwrap().is_none());
+    assert!(
+        sakka_db::settings::get(&state.pool, "nope")
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap(),
+        title_before,
         "no partial import: a valid key alongside a rejected one must not be written",
     );
 }
@@ -129,22 +231,45 @@ async fn v2_import_rejects_unknown_key_and_writes_nothing() {
 async fn v2_import_rejects_secret_key_and_writes_nothing() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+    let title_before = sakka_db::settings::get(&state.pool, "site.title")
+        .await
+        .unwrap();
 
     let mut settings = HashMap::new();
     settings.insert("security.abuseipdb_key".to_string(), "k".to_string());
     settings.insert("site.title".to_string(), "Should Not Persist".to_string());
-    let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: EXPORT_VERSION,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let err = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap_err();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    assert!(err.1.contains("security.abuseipdb_key"), "error must name the offending key: {}", err.1);
+    assert!(
+        err.1.contains("security.abuseipdb_key"),
+        "error must name the offending key: {}",
+        err.1
+    );
 
-    assert!(sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none());
+    assert!(
+        sakka_db::settings::get(&state.pool, "security.abuseipdb_key")
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap(),
+        title_before,
         "no partial import: a valid key alongside a rejected secret must not be written",
     );
 }
@@ -161,25 +286,50 @@ async fn v2_import_rejects_toml_backed_key_inside_settings_and_writes_nothing() 
     let state = admin_state(tmp.path()).await;
     // Bystander key baseline — proves this key is unchanged by the
     // rejected import, not just that `base_url` itself wasn't written.
-    let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+    let title_before = sakka_db::settings::get(&state.pool, "site.title")
+        .await
+        .unwrap();
 
     let mut settings = HashMap::new();
     settings.insert("base_url".to_string(), "https://x".to_string());
-    let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: EXPORT_VERSION,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let err = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap_err();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    assert!(err.1.contains("base_url"), "error must name the offending key: {}", err.1);
-    assert!(err.1.contains("infra"), "error should point the caller at infra: {}", err.1);
+    assert!(
+        err.1.contains("base_url"),
+        "error must name the offending key: {}",
+        err.1
+    );
+    assert!(
+        err.1.contains("infra"),
+        "error should point the caller at infra: {}",
+        err.1
+    );
 
     assert!(
-        sakka_db::settings::get(&state.pool, "base_url").await.unwrap().is_none(),
+        sakka_db::settings::get(&state.pool, "base_url")
+            .await
+            .unwrap()
+            .is_none(),
         "a Store::Toml key must never be written as an inert orphan KV row",
     );
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap(),
+        title_before,
         "no partial import: a bystander key must be unchanged by the rejected import",
     );
 }
@@ -191,13 +341,26 @@ async fn v2_import_rejects_unknown_infra_key() {
 
     let mut infra = HashMap::new();
     infra.insert("not.a.toml.key".to_string(), "x".to_string());
-    let payload = SettingsImport { version: EXPORT_VERSION, settings: HashMap::new(), infra, extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: EXPORT_VERSION,
+        settings: HashMap::new(),
+        infra,
+        extra: HashMap::new(),
+    };
 
     let err = import_settings(
-        axum::extract::State(state), Extension(admin_auth()), Json(payload),
-    ).await.unwrap_err();
+        axum::extract::State(state),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    assert!(err.1.contains("not.a.toml.key"), "error must name the offending infra key: {}", err.1);
+    assert!(
+        err.1.contains("not.a.toml.key"),
+        "error must name the offending infra key: {}",
+        err.1
+    );
 }
 
 /// Cross-map proof, not just per-map: an otherwise-valid `settings` key
@@ -211,22 +374,40 @@ async fn v2_import_rejects_unknown_infra_key() {
 async fn v2_import_rejects_invalid_infra_key_and_writes_nothing_from_valid_settings() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+    let title_before = sakka_db::settings::get(&state.pool, "site.title")
+        .await
+        .unwrap();
 
     let mut settings = HashMap::new();
     settings.insert("site.title".to_string(), "Should Not Persist".to_string());
     let mut infra = HashMap::new();
     infra.insert("not.a.toml.key".to_string(), "x".to_string());
-    let payload = SettingsImport { version: EXPORT_VERSION, settings, infra, extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: EXPORT_VERSION,
+        settings,
+        infra,
+        extra: HashMap::new(),
+    };
 
     let err = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap_err();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    assert!(err.1.contains("not.a.toml.key"), "error must name the offending infra key: {}", err.1);
+    assert!(
+        err.1.contains("not.a.toml.key"),
+        "error must name the offending infra key: {}",
+        err.1
+    );
 
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap(),
+        title_before,
         "no partial import: a valid `settings` key must not be written when `infra` fails validation",
     );
 }
@@ -248,21 +429,37 @@ async fn v2_import_strips_secret_key_inside_extra_and_reports_skipped() {
     extra.insert("security.abuseipdb_key".to_string(), "smuggled".to_string());
     extra.insert("layout.max_width".to_string(), "800".to_string());
     let payload = SettingsImport {
-        version: EXPORT_VERSION, settings: HashMap::new(), infra: HashMap::new(), extra,
+        version: EXPORT_VERSION,
+        settings: HashMap::new(),
+        infra: HashMap::new(),
+        extra,
     };
 
     let result = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap();
-    assert_eq!(result.0.imported, 1, "only the non-secret extra key counts as imported");
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result.0.imported, 1,
+        "only the non-secret extra key counts as imported"
+    );
     assert_eq!(result.0.skipped_secrets, 1);
 
     assert!(
-        sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none(),
+        sakka_db::settings::get(&state.pool, "security.abuseipdb_key")
+            .await
+            .unwrap()
+            .is_none(),
         "a secret key inside `extra` must be stripped rather than written",
     );
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "layout.max_width").await.unwrap().as_deref(),
+        sakka_db::settings::get(&state.pool, "layout.max_width")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("800"),
         "a non-secret extra key must still be written",
     );
@@ -276,20 +473,38 @@ async fn v1_import_strips_secret_keys_and_reports_skipped() {
     let mut settings = HashMap::new();
     settings.insert("security.abuseipdb_key".to_string(), "k".to_string());
     settings.insert("site.title".to_string(), "V1 Title".to_string());
-    let payload = SettingsImport { version: 1, settings, infra: HashMap::new(), extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: 1,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let result = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap();
-    assert_eq!(result.0.imported, 1, "only the non-secret key counts as imported");
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result.0.imported, 1,
+        "only the non-secret key counts as imported"
+    );
     assert_eq!(result.0.skipped_secrets, 1);
 
     assert!(
-        sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none(),
+        sakka_db::settings::get(&state.pool, "security.abuseipdb_key")
+            .await
+            .unwrap()
+            .is_none(),
         "v1 import must strip secret keys rather than write them",
     );
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap().as_deref(),
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("V1 Title"),
     );
 }
@@ -301,16 +516,31 @@ async fn v1_import_tolerates_unknown_keys() {
 
     let mut settings = HashMap::new();
     settings.insert("totally.unknown.junk".to_string(), "value".to_string());
-    let payload = SettingsImport { version: 1, settings, infra: HashMap::new(), extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: 1,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let result = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap();
-    assert_eq!(result.0.imported, 1, "unknown keys are legacy-tolerated, not rejected");
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result.0.imported, 1,
+        "unknown keys are legacy-tolerated, not rejected"
+    );
     assert_eq!(result.0.skipped_secrets, 0);
 
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "totally.unknown.junk").await.unwrap().as_deref(),
+        sakka_db::settings::get(&state.pool, "totally.unknown.junk")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("value"),
     );
 }
@@ -320,8 +550,14 @@ fn settings_import_deserializes_v1_payload_without_infra_field() {
     let json = r#"{"version":1,"settings":{"site.title":"Legacy"}}"#;
     let parsed: SettingsImport = serde_json::from_str(json).unwrap();
     assert_eq!(parsed.version, 1);
-    assert!(parsed.infra.is_empty(), "a v1 payload has no infra field — must default to empty, not fail to parse");
-    assert!(parsed.extra.is_empty(), "a v1 payload has no extra field — must default to empty, not fail to parse");
+    assert!(
+        parsed.infra.is_empty(),
+        "a v1 payload has no infra field — must default to empty, not fail to parse"
+    );
+    assert!(
+        parsed.extra.is_empty(),
+        "a v1 payload has no extra field — must default to empty, not fail to parse"
+    );
 }
 
 /// A v2 export produced before `extra` existed has no `extra` field
@@ -332,26 +568,46 @@ fn settings_import_deserializes_pre_extra_v2_payload() {
     let json = r#"{"version":2,"settings":{"site.title":"Legacy"},"infra":{"base_url":"http://old.example"}}"#;
     let parsed: SettingsImport = serde_json::from_str(json).unwrap();
     assert_eq!(parsed.version, 2);
-    assert_eq!(parsed.infra.get("base_url").map(String::as_str), Some("http://old.example"));
-    assert!(parsed.extra.is_empty(), "a pre-extra v2 payload has no extra field — must default to empty, not fail to parse");
+    assert_eq!(
+        parsed.infra.get("base_url").map(String::as_str),
+        Some("http://old.example")
+    );
+    assert!(
+        parsed.extra.is_empty(),
+        "a pre-extra v2 payload has no extra field — must default to empty, not fail to parse"
+    );
 }
 
 #[tokio::test]
 async fn import_settings_rejects_unrecognized_version() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+    let title_before = sakka_db::settings::get(&state.pool, "site.title")
+        .await
+        .unwrap();
 
     let mut settings = HashMap::new();
     settings.insert("site.title".to_string(), "x".to_string());
-    let payload = SettingsImport { version: 3, settings, infra: HashMap::new(), extra: HashMap::new() };
+    let payload = SettingsImport {
+        version: 3,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let err = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap_err();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     assert_eq!(
-        sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap(),
+        title_before,
         "an unrecognized version must reject before writing anything",
     );
 }
@@ -366,19 +622,40 @@ async fn import_settings_rejects_unrecognized_version() {
 async fn import_settings_hot_applies_reputation_settings() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    sakka_db::settings::set(&state.pool, "security.ip_reputation_enabled", "true").await.unwrap();
-    sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "test-key").await.unwrap();
-    *state.ip_reputation.write().await =
-        crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
-    assert!(state.ip_reputation.read().await.is_some(), "precondition: checker built");
+    sakka_db::settings::set(&state.pool, "security.ip_reputation_enabled", "true")
+        .await
+        .unwrap();
+    sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "test-key")
+        .await
+        .unwrap();
+    *state.ip_reputation.write().await = crate::serve::build_ip_reputation_checker(&state.pool)
+        .await
+        .unwrap()
+        .map(Arc::new);
+    assert!(
+        state.ip_reputation.read().await.is_some(),
+        "precondition: checker built"
+    );
 
     let mut settings = HashMap::new();
-    settings.insert("security.ip_reputation_enabled".to_string(), "false".to_string());
-    let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+    settings.insert(
+        "security.ip_reputation_enabled".to_string(),
+        "false".to_string(),
+    );
+    let payload = SettingsImport {
+        version: EXPORT_VERSION,
+        settings,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
+    };
 
     let _ = import_settings(
-        axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
-    ).await.unwrap();
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(payload),
+    )
+    .await
+    .unwrap();
 
     assert!(
         state.ip_reputation.read().await.is_none(),

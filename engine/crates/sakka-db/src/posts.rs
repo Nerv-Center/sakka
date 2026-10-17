@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::SystemTime;
 
-use anyhow::Result;
 use super::{Pool, q};
+use anyhow::Result;
 
 use sakka_content::content::frontmatter::parse_frontmatter;
 
@@ -40,14 +40,16 @@ pub struct PostRow {
 mod mutations;
 #[cfg(feature = "postgres")]
 mod postgres_row;
-pub use mutations::{upsert, delete, trash, restore, relocate, rename_category, move_category_posts};
-pub use mutations::{upsert_in, relocate_in, remove_in, restore_in, forget_trashed_in};
 pub(crate) use mutations::rename_category_in;
+pub use mutations::{
+    delete, move_category_posts, relocate, rename_category, restore, trash, upsert,
+};
+pub use mutations::{forget_trashed_in, relocate_in, remove_in, restore_in, upsert_in};
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>(
-        crate::sq("SELECT * FROM posts ORDER BY date DESC LIMIT $1 OFFSET $2"),
-    )
+    let rows = sqlx::query_as::<_, PostRow>(crate::sq(
+        "SELECT * FROM posts ORDER BY date DESC LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -60,16 +62,16 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
 /// spaces only. Unlisted posts are URL-only and omitted from this feed. Used
 /// by the unauthenticated `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>(
-        crate::sq("SELECT p.* FROM posts p
+    let rows = sqlx::query_as::<_, PostRow>(crate::sq(
+        "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility != 'private'
               AND p.visibility != 'unlisted'
               AND s.visibility != 'private'
             ORDER BY p.date DESC
-            LIMIT $1 OFFSET $2"),
-    )
+            LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -91,12 +93,12 @@ pub async fn list_in_space(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>(
-        crate::sq("SELECT * FROM posts
+    let rows = sqlx::query_as::<_, PostRow>(crate::sq(
+        "SELECT * FROM posts
             WHERE space = $1
             ORDER BY date DESC
-            LIMIT $2 OFFSET $3"),
-    )
+            LIMIT $2 OFFSET $3",
+    ))
     .bind(space)
     .bind(limit)
     .bind(offset)
@@ -115,9 +117,9 @@ pub async fn find_author_id(
     category: &str,
     slug: &str,
 ) -> Result<Option<i64>> {
-    let row: Option<(Option<i64>,)> = sqlx::query_as(
-        crate::sq("SELECT author_id FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
-    )
+    let row: Option<(Option<i64>,)> = sqlx::query_as(crate::sq(
+        "SELECT author_id FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -189,9 +191,9 @@ pub async fn find_title(
     category: &str,
     slug: &str,
 ) -> Result<Option<String>> {
-    let row: Option<(String,)> = sqlx::query_as(
-        crate::sq("SELECT title FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
-    )
+    let row: Option<(String,)> = sqlx::query_as(crate::sq(
+        "SELECT title FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -248,8 +250,8 @@ pub async fn find_titles(
 #[derive(Debug, Clone)]
 pub struct PostMetaRow {
     pub visibility: String,
-    pub draft:      bool,
-    pub author_id:  Option<i64>,
+    pub draft: bool,
+    pub author_id: Option<i64>,
 }
 
 /// Look up the RBAC-relevant metadata for a post.  Returns `Ok(None)` when
@@ -257,15 +259,15 @@ pub struct PostMetaRow {
 /// need to project a contributor row onto `access::PostMeta` without paying
 /// the cost of fetching the full `PostRow`.
 pub async fn find_post_metadata(
-    pool:     &Pool,
-    space:    &str,
+    pool: &Pool,
+    space: &str,
     category: &str,
-    slug:     &str,
+    slug: &str,
 ) -> Result<Option<PostMetaRow>> {
-    let row: Option<(String, bool, Option<i64>)> = sqlx::query_as(
-        crate::sq("SELECT visibility, draft, author_id FROM posts
-             WHERE space = $1 AND category = $2 AND slug = $3"),
-    )
+    let row: Option<(String, bool, Option<i64>)> = sqlx::query_as(crate::sq(
+        "SELECT visibility, draft, author_id FROM posts
+             WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -274,8 +276,8 @@ pub async fn find_post_metadata(
 
     Ok(row.map(|(v, d, a)| PostMetaRow {
         visibility: v,
-        draft:      d,
-        author_id:  a,
+        draft: d,
+        author_id: a,
     }))
 }
 
@@ -310,17 +312,20 @@ pub async fn find_post_metadata_many(
             clauses.join(" OR "),
         );
         let sql = q(&raw);
-        let mut query = sqlx::query_as::<
-            _,
-            (String, String, String, String, bool, Option<i64>),
-        >(sqlx::AssertSqlSafe(sql));
+        let mut query = sqlx::query_as::<_, (String, String, String, String, bool, Option<i64>)>(
+            sqlx::AssertSqlSafe(sql),
+        );
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
         for (space, category, slug, visibility, draft, author_id) in query.fetch_all(pool).await? {
             out.insert(
                 (space, category, slug),
-                PostMetaRow { visibility, draft, author_id },
+                PostMetaRow {
+                    visibility,
+                    draft,
+                    author_id,
+                },
             );
         }
     }
@@ -387,20 +392,22 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
 /// Errors are logged and swallowed — contributor reconciliation must not
 /// abort the broader sync.
 async fn reconcile_contributors_from_git(
-    pool:         &Pool,
-    project_dir:  &Path,
-    codename:     &str,
-    space:        &str,
-    category:     &str,
-    slug:         &str,
+    pool: &Pool,
+    project_dir: &Path,
+    codename: &str,
+    space: &str,
+    category: &str,
+    slug: &str,
 ) {
     let repo_path = project_dir.join(".repos").join(codename);
     let rel = format!("{}/{}/{}.typ", space, category, slug);
     let commits = match sakka_git::log_for_path(&repo_path, &rel) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("log_for_path failed for {}/{}/{} in repo {}: {}",
-                      space, category, slug, codename, e);
+            eprintln!(
+                "log_for_path failed for {}/{}/{} in repo {}: {}",
+                space, category, slug, codename, e
+            );
             return;
         }
     };
@@ -412,22 +419,28 @@ async fn reconcile_contributors_from_git(
     // `sakka@localhost` author email — skip them; the web handler writes
     // those rows directly with the correct local user_id.
     struct ContribAgg {
-        first_seen:   i64,
-        last_seen:    i64,
-        count:        i64,
+        first_seen: i64,
+        last_seen: i64,
+        count: i64,
         display_name: Option<String>,
     }
     let mut by_identity: HashMap<String, ContribAgg> = HashMap::new();
     for c in commits {
-        if c.email == "sakka@localhost" { continue; }
+        if c.email == "sakka@localhost" {
+            continue;
+        }
         let entry = by_identity.entry(c.email.clone()).or_insert(ContribAgg {
-            first_seen:   c.timestamp,
-            last_seen:    c.timestamp,
-            count:        0,
+            first_seen: c.timestamp,
+            last_seen: c.timestamp,
+            count: 0,
             display_name: None,
         });
-        if c.timestamp < entry.first_seen { entry.first_seen = c.timestamp; }
-        if c.timestamp > entry.last_seen  { entry.last_seen  = c.timestamp; }
+        if c.timestamp < entry.first_seen {
+            entry.first_seen = c.timestamp;
+        }
+        if c.timestamp > entry.last_seen {
+            entry.last_seen = c.timestamp;
+        }
         entry.count += 1;
         if entry.display_name.is_none() && !c.author_name.is_empty() {
             entry.display_name = Some(c.author_name.clone());
@@ -436,12 +449,22 @@ async fn reconcile_contributors_from_git(
 
     for (identity, agg) in by_identity {
         if let Err(e) = crate::post_contributors::record_edit_from_git(
-            pool, space, category, slug,
-            &identity, agg.display_name.as_deref(),
-            agg.first_seen, agg.last_seen, agg.count,
-        ).await {
-            eprintln!("post_contributors write failed for {}/{}/{} identity={}: {}",
-                      space, category, slug, identity, e);
+            pool,
+            space,
+            category,
+            slug,
+            &identity,
+            agg.display_name.as_deref(),
+            agg.first_seen,
+            agg.last_seen,
+            agg.count,
+        )
+        .await
+        {
+            eprintln!(
+                "post_contributors write failed for {}/{}/{} identity={}: {}",
+                space, category, slug, identity, e
+            );
         }
     }
 }
@@ -455,8 +478,8 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     }
 
     // Hold the same writer as address changes before observing filesystem paths.
-    let mut tx=crate::content_references::begin_write(pool).await?;
-    let mut contributor_updates=Vec::new();
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    let mut contributor_updates = Vec::new();
 
     // Collect (space, category, slug, path) for all .typ files on disk.
     let mut on_disk: Vec<(String, String, String, std::path::PathBuf)> = Vec::new();
@@ -500,15 +523,17 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
 
     // Fetch all current DB mtimes in a single query.
     let db_mtimes: HashMap<(String, String, String), i64> = {
-        let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(
-            crate::sq("SELECT space, category, slug, file_mtime, date FROM posts"),
-        )
+        let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(crate::sq(
+            "SELECT space, category, slug, file_mtime, date FROM posts",
+        ))
         .fetch_all(&mut *tx)
         .await?;
 
         rows.into_iter()
             // Reindex old raw timestamps once, even when source files are unchanged.
-            .filter(|(_, _, _, _, date)| sakka_content::publication_date::index_value(date) == *date)
+            .filter(|(_, _, _, _, date)| {
+                sakka_content::publication_date::index_value(date) == *date
+            })
             .map(|(sp, cat, sl, mt, _)| ((sp, cat, sl), mt))
             .collect()
     };
@@ -516,11 +541,10 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     // Precompute space → codename lookup so we can find each post's git mirror
     // without an N+1 query inside the loop.
     let space_codenames: HashMap<String, Option<String>> = {
-        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            crate::sq("SELECT slug, git_remote FROM spaces"),
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let rows: Vec<(String, Option<String>)> =
+            sqlx::query_as(crate::sq("SELECT slug, git_remote FROM spaces"))
+                .fetch_all(&mut *tx)
+                .await?;
         rows.into_iter().collect()
     };
 
@@ -571,7 +595,13 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         if let Some(project_dir) = content_dir.parent()
             && let Some(Some(codename)) = space_codenames.get(space)
         {
-            contributor_updates.push((project_dir.to_owned(),codename.clone(),space.clone(),category.clone(),slug.clone()));
+            contributor_updates.push((
+                project_dir.to_owned(),
+                codename.clone(),
+                space.clone(),
+                category.clone(),
+                slug.clone(),
+            ));
         }
     }
 
@@ -583,13 +613,21 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
 
     for key in db_mtimes.keys() {
         if !on_disk_keys.contains(key) {
-            mutations::remove_in(&mut tx, &key.0, &key.1, &key.2, crate::content_references::ReferenceState::Deleted).await?;
+            mutations::remove_in(
+                &mut tx,
+                &key.0,
+                &key.1,
+                &key.2,
+                crate::content_references::ReferenceState::Deleted,
+            )
+            .await?;
         }
     }
 
     tx.commit().await?;
-    for (project_dir,codename,space,category,slug) in contributor_updates {
-        reconcile_contributors_from_git(pool,&project_dir,&codename,&space,&category,&slug).await;
+    for (project_dir, codename, space, category, slug) in contributor_updates {
+        reconcile_contributors_from_git(pool, &project_dir, &codename, &space, &category, &slug)
+            .await;
     }
     Ok(())
 }
@@ -664,11 +702,11 @@ pub async fn walk_ancestors(
     while let Some((cat, sl)) = current.take() {
         // Fetch this node's row. If the row doesn't exist (dangling pointer),
         // terminate — don't include the missing node in the chain.
-        let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-            crate::sq("SELECT parent_category, parent_slug
+        let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(crate::sq(
+            "SELECT parent_category, parent_slug
                   FROM posts
-                 WHERE space = $1 AND category = $2 AND slug = $3"),
-        )
+                 WHERE space = $1 AND category = $2 AND slug = $3",
+        ))
         .bind(space)
         .bind(&cat)
         .bind(&sl)
@@ -708,12 +746,12 @@ pub async fn children_of(
     parent_category: &str,
     parent_slug: &str,
 ) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>(
-        crate::sq("SELECT * FROM posts
+    let rows = sqlx::query_as::<_, PostRow>(crate::sq(
+        "SELECT * FROM posts
              WHERE space = $1
                AND parent_category = $2
-               AND parent_slug = $3"),
-    )
+               AND parent_slug = $3",
+    ))
     .bind(space)
     .bind(parent_category)
     .bind(parent_slug)
@@ -738,13 +776,13 @@ pub async fn cascade_slug_rename(
     old_slug: &str,
     new_slug: &str,
 ) -> Result<()> {
-    sqlx::query(
-        crate::sq("UPDATE posts
+    sqlx::query(crate::sq(
+        "UPDATE posts
               SET parent_slug = $1
             WHERE space = $2
               AND parent_category = $3
-              AND parent_slug = $4"),
-    )
+              AND parent_slug = $4",
+    ))
     .bind(new_slug)
     .bind(space)
     .bind(category)
@@ -766,14 +804,14 @@ pub async fn orphan_children(
     parent_category: &str,
     parent_slug: &str,
 ) -> Result<()> {
-    sqlx::query(
-        crate::sq("UPDATE posts
+    sqlx::query(crate::sq(
+        "UPDATE posts
               SET parent_category = NULL,
                   parent_slug     = NULL
             WHERE space = $1
               AND parent_category = $2
-              AND parent_slug = $3"),
-    )
+              AND parent_slug = $3",
+    ))
     .bind(space)
     .bind(parent_category)
     .bind(parent_slug)
@@ -793,12 +831,12 @@ pub async fn cascade_category_rename(
     old_category: &str,
     new_category: &str,
 ) -> Result<()> {
-    sqlx::query(
-        crate::sq("UPDATE posts
+    sqlx::query(crate::sq(
+        "UPDATE posts
               SET parent_category = $1
             WHERE space = $2
-              AND parent_category = $3"),
-    )
+              AND parent_category = $3",
+    ))
     .bind(new_category)
     .bind(space)
     .bind(old_category)
@@ -808,6 +846,6 @@ pub async fn cascade_category_rename(
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod row_tests;
+#[cfg(test)]
+mod tests;

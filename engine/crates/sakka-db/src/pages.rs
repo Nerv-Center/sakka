@@ -46,8 +46,8 @@ pub async fn list(pool: &Pool) -> Result<Vec<PageSummary>, sqlx::Error> {
         LEFT JOIN page_drafts d ON d.page_id=p.id AND p.mode='sections'
         ORDER BY p.nav_order,p.title,p.slug";
     sqlx::query_as::<_, PageSummary>(crate::sq(query))
-    .fetch_all(pool)
-    .await
+        .fetch_all(pool)
+        .await
 }
 
 pub async fn get_by_slug(pool: &Pool, slug: &str) -> Result<Option<Page>, sqlx::Error> {
@@ -70,20 +70,29 @@ pub async fn list_full(pool: &Pool) -> Result<Vec<Page>, sqlx::Error> {
     .await?;
     // Load all published documents once. Draft titles and navigation must never
     // reach public output, even during an unrelated site rebuild.
-    let published = crate::page_drafts::list_published(pool).await
+    let published = crate::page_drafts::list_published(pool)
+        .await
         .map_err(|e| sqlx::Error::Decode(e.into()))?;
-    let snapshots: std::collections::HashMap<_, _> = published.into_iter()
-        .map(|p| (p.slug, p.draft)).collect();
+    let snapshots: std::collections::HashMap<_, _> =
+        published.into_iter().map(|p| (p.slug, p.draft)).collect();
     pages.retain_mut(|page| {
-        if page.mode != "sections" { return true; }
-        let Some(draft) = snapshots.get(&page.slug) else { return false; };
+        if page.mode != "sections" {
+            return true;
+        }
+        let Some(draft) = snapshots.get(&page.slug) else {
+            return false;
+        };
         page.title = draft.title.clone();
         page.in_nav = draft.in_nav;
         page.nav_order = draft.nav_order;
         page.body = serde_json::to_string(&draft.document).expect("page document serializes");
         true
     });
-    pages.sort_by(|a,b| a.nav_order.cmp(&b.nav_order).then_with(|| a.title.cmp(&b.title)));
+    pages.sort_by(|a, b| {
+        a.nav_order
+            .cmp(&b.nav_order)
+            .then_with(|| a.title.cmp(&b.title))
+    });
     Ok(pages)
 }
 
@@ -131,11 +140,11 @@ pub async fn update(
     nav_order: i32,
 ) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let result = sqlx::query(
-        crate::sq("UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
+    let result = sqlx::query(crate::sq(
+        "UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
             in_nav = $5, nav_order = $6, updated_at = $7
-            WHERE slug = $8 AND mode != 'sections'"),
-    )
+            WHERE slug = $8 AND mode != 'sections'",
+    ))
     .bind(title)
     .bind(mode)
     .bind(body)
@@ -176,7 +185,8 @@ pub async fn migrate_contacts_to_pages(pool: &Pool) -> anyhow::Result<bool> {
         Some(v) if !v.is_empty() && v != "[]" => v,
         _ => return Ok(false), // nothing to migrate
     };
-    let path = settings::get(pool, settings::CONTACTS_PATH).await?
+    let path = settings::get(pool, settings::CONTACTS_PATH)
+        .await?
         .unwrap_or_else(|| "contact".into());
     let slug = path.trim_matches('/');
     if slug.is_empty() {
@@ -188,11 +198,14 @@ pub async fn migrate_contacts_to_pages(pool: &Pool) -> anyhow::Result<bool> {
         return Ok(false);
     }
 
-    let title = settings::get(pool, settings::CONTACTS_TITLE).await?
+    let title = settings::get(pool, settings::CONTACTS_TITLE)
+        .await?
         .unwrap_or_else(|| "Contact".into());
-    let bio = settings::get(pool, settings::CONTACTS_BIO).await?
+    let bio = settings::get(pool, settings::CONTACTS_BIO)
+        .await?
         .unwrap_or_default();
-    let in_nav = settings::get(pool, settings::CONTACTS_IN_NAV).await?
+    let in_nav = settings::get(pool, settings::CONTACTS_IN_NAV)
+        .await?
         .map(|v| v == "true")
         .unwrap_or(false);
 
@@ -206,7 +219,18 @@ pub async fn migrate_contacts_to_pages(pool: &Pool) -> anyhow::Result<bool> {
         )
     };
 
-    create(pool, slug, &title, "block", &body, "default", in_nav, 0, Some("contacts")).await?;
+    create(
+        pool,
+        slug,
+        &title,
+        "block",
+        &body,
+        "default",
+        in_nav,
+        0,
+        Some("contacts"),
+    )
+    .await?;
 
     // Delete old settings keys.
     for key in [
@@ -235,27 +259,60 @@ mod tests {
 
     #[tokio::test]
     async fn summaries_use_saved_space_without_exposing_draft_content() {
-        use sakka_content::page_document::{PageDraft, PageDocument};
+        use sakka_content::page_document::{PageDocument, PageDraft};
         let pool = crate::test_support::pool().await;
         let mut draft = PageDraft {
-            title: "Game".into(), in_nav: false, nav_order: 0,
-            document: PageDocument { space: Some("original".into()), css: "private draft CSS".into(), ..Default::default() },
+            title: "Game".into(),
+            in_nav: false,
+            nav_order: 0,
+            document: PageDocument {
+                space: Some("original".into()),
+                css: "private draft CSS".into(),
+                ..Default::default()
+            },
         };
-        crate::page_drafts::create(&pool, "unrelated-url", &draft, "blank-sections").await.unwrap();
-        crate::page_drafts::promote(&pool, "unrelated-url", 0).await.unwrap();
+        crate::page_drafts::create(&pool, "unrelated-url", &draft, "blank-sections")
+            .await
+            .unwrap();
+        crate::page_drafts::promote(&pool, "unrelated-url", 0)
+            .await
+            .unwrap();
         draft.document.space = Some("new-circle".into());
-        crate::page_drafts::save(&pool, "unrelated-url", &draft, 0).await.unwrap();
-        create(&pool, "legacy", "Legacy", "block", "[]", "default", false, 0, None).await.unwrap();
+        crate::page_drafts::save(&pool, "unrelated-url", &draft, 0)
+            .await
+            .unwrap();
+        create(
+            &pool, "legacy", "Legacy", "block", "[]", "default", false, 0, None,
+        )
+        .await
+        .unwrap();
         let rows = serde_json::to_value(list(&pool).await.unwrap()).unwrap();
-        let game = rows.as_array().unwrap().iter().find(|p| p["slug"] == "unrelated-url").unwrap();
+        let game = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["slug"] == "unrelated-url")
+            .unwrap();
         assert_eq!(game.get("space"), Some(&serde_json::json!("new-circle")));
         assert!(!game.to_string().contains("private draft CSS"));
-        let legacy = rows.as_array().unwrap().iter().find(|p| p["slug"] == "legacy").unwrap();
+        let legacy = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["slug"] == "legacy")
+            .unwrap();
         assert_eq!(legacy.get("space"), Some(&serde_json::Value::Null));
         draft.document.space = None;
-        crate::page_drafts::save(&pool, "unrelated-url", &draft, 1).await.unwrap();
+        crate::page_drafts::save(&pool, "unrelated-url", &draft, 1)
+            .await
+            .unwrap();
         let rows = serde_json::to_value(list(&pool).await.unwrap()).unwrap();
-        assert!(rows.as_array().unwrap().iter().all(|p| p["space"].is_null()));
+        assert!(
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["space"].is_null())
+        );
     }
 
     #[tokio::test]
@@ -268,7 +325,19 @@ mod tests {
     #[tokio::test]
     async fn create_and_get() {
         let pool = crate::test_support::pool().await;
-        let id = create(&pool, "about", "About Us", "block", "[]", "default", false, 0, Some("blank-block")).await.unwrap();
+        let id = create(
+            &pool,
+            "about",
+            "About Us",
+            "block",
+            "[]",
+            "default",
+            false,
+            0,
+            Some("blank-block"),
+        )
+        .await
+        .unwrap();
         assert!(id > 0);
 
         let page = get_by_slug(&pool, "about").await.unwrap().unwrap();
@@ -284,16 +353,38 @@ mod tests {
     #[tokio::test]
     async fn create_duplicate_slug_fails() {
         let pool = crate::test_support::pool().await;
-        create(&pool, "about", "About", "block", "[]", "default", false, 0, None).await.unwrap();
-        let result = create(&pool, "about", "Other", "block", "[]", "default", false, 0, None).await;
+        create(
+            &pool, "about", "About", "block", "[]", "default", false, 0, None,
+        )
+        .await
+        .unwrap();
+        let result = create(
+            &pool, "about", "Other", "block", "[]", "default", false, 0, None,
+        )
+        .await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
     async fn update_page() {
         let pool = crate::test_support::pool().await;
-        create(&pool, "about", "About", "block", "[]", "default", false, 0, None).await.unwrap();
-        update(&pool, "about", "About Us", "block", r#"[{"type":"text"}]"#, "default", true, 1).await.unwrap();
+        create(
+            &pool, "about", "About", "block", "[]", "default", false, 0, None,
+        )
+        .await
+        .unwrap();
+        update(
+            &pool,
+            "about",
+            "About Us",
+            "block",
+            r#"[{"type":"text"}]"#,
+            "default",
+            true,
+            1,
+        )
+        .await
+        .unwrap();
 
         let page = get_by_slug(&pool, "about").await.unwrap().unwrap();
         assert_eq!(page.title, "About Us");
@@ -305,7 +396,11 @@ mod tests {
     #[tokio::test]
     async fn delete_page() {
         let pool = crate::test_support::pool().await;
-        create(&pool, "about", "About", "block", "[]", "default", false, 0, None).await.unwrap();
+        create(
+            &pool, "about", "About", "block", "[]", "default", false, 0, None,
+        )
+        .await
+        .unwrap();
         let deleted = delete(&pool, "about").await.unwrap();
         assert!(deleted);
 
@@ -323,9 +418,29 @@ mod tests {
     #[tokio::test]
     async fn list_returns_summaries_ordered() {
         let pool = crate::test_support::pool().await;
-        create(&pool, "pricing", "Pricing", "block", "[]", "default", true, 2, None).await.unwrap();
-        create(&pool, "about", "About", "block", "[]", "default", true, 1, None).await.unwrap();
-        create(&pool, "faq", "FAQ", "code", "<h1>FAQ</h1>", "blank", false, 0, None).await.unwrap();
+        create(
+            &pool, "pricing", "Pricing", "block", "[]", "default", true, 2, None,
+        )
+        .await
+        .unwrap();
+        create(
+            &pool, "about", "About", "block", "[]", "default", true, 1, None,
+        )
+        .await
+        .unwrap();
+        create(
+            &pool,
+            "faq",
+            "FAQ",
+            "code",
+            "<h1>FAQ</h1>",
+            "blank",
+            false,
+            0,
+            None,
+        )
+        .await
+        .unwrap();
 
         let pages = list(&pool).await.unwrap();
         assert_eq!(pages.len(), 3);
@@ -338,11 +453,25 @@ mod tests {
     async fn migrate_contacts_creates_page() {
         let pool = crate::test_support::pool().await;
         use crate::settings;
-        settings::set(&pool, settings::CONTACTS_LINKS, r#"[{"label":"GitHub","url":"https://github.com","icon":"github"}]"#).await.unwrap();
-        settings::set(&pool, settings::CONTACTS_PATH, "contact").await.unwrap();
-        settings::set(&pool, settings::CONTACTS_TITLE, "Contact Me").await.unwrap();
-        settings::set(&pool, settings::CONTACTS_BIO, "Hello there").await.unwrap();
-        settings::set(&pool, settings::CONTACTS_IN_NAV, "true").await.unwrap();
+        settings::set(
+            &pool,
+            settings::CONTACTS_LINKS,
+            r#"[{"label":"GitHub","url":"https://github.com","icon":"github"}]"#,
+        )
+        .await
+        .unwrap();
+        settings::set(&pool, settings::CONTACTS_PATH, "contact")
+            .await
+            .unwrap();
+        settings::set(&pool, settings::CONTACTS_TITLE, "Contact Me")
+            .await
+            .unwrap();
+        settings::set(&pool, settings::CONTACTS_BIO, "Hello there")
+            .await
+            .unwrap();
+        settings::set(&pool, settings::CONTACTS_IN_NAV, "true")
+            .await
+            .unwrap();
 
         let migrated = migrate_contacts_to_pages(&pool).await.unwrap();
         assert!(migrated);
@@ -356,8 +485,18 @@ mod tests {
         assert!(page.body.contains("Hello there"));
 
         // Settings should be deleted.
-        assert!(settings::get(&pool, settings::CONTACTS_LINKS).await.unwrap().is_none());
-        assert!(settings::get(&pool, settings::CONTACTS_PATH).await.unwrap().is_none());
+        assert!(
+            settings::get(&pool, settings::CONTACTS_LINKS)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            settings::get(&pool, settings::CONTACTS_PATH)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -372,11 +511,31 @@ mod tests {
     async fn migrate_contacts_skips_if_page_exists() {
         let pool = crate::test_support::pool().await;
         use crate::settings;
-        settings::set(&pool, settings::CONTACTS_LINKS, r#"[{"label":"X","url":"https://x.com"}]"#).await.unwrap();
-        settings::set(&pool, settings::CONTACTS_PATH, "contact").await.unwrap();
+        settings::set(
+            &pool,
+            settings::CONTACTS_LINKS,
+            r#"[{"label":"X","url":"https://x.com"}]"#,
+        )
+        .await
+        .unwrap();
+        settings::set(&pool, settings::CONTACTS_PATH, "contact")
+            .await
+            .unwrap();
 
         // Pre-create the page.
-        create(&pool, "contact", "My Contact", "block", "[]", "default", false, 0, None).await.unwrap();
+        create(
+            &pool,
+            "contact",
+            "My Contact",
+            "block",
+            "[]",
+            "default",
+            false,
+            0,
+            None,
+        )
+        .await
+        .unwrap();
 
         let migrated = migrate_contacts_to_pages(&pool).await.unwrap();
         assert!(!migrated);

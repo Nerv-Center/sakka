@@ -49,8 +49,13 @@ impl TokenBucket {
     pub fn check_at(&self, key: i64, now: Instant) -> bool {
         let mut map = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
         let (cap, rate) = (self.capacity, self.refill_per_sec);
-        let bucket = map.entry(key).or_insert(Bucket { tokens: cap, last_refill: now });
-        let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
+        let bucket = map.entry(key).or_insert(Bucket {
+            tokens: cap,
+            last_refill: now,
+        });
+        let elapsed = now
+            .saturating_duration_since(bucket.last_refill)
+            .as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * rate).min(cap);
         bucket.last_refill = now;
         if bucket.tokens >= 1.0 {
@@ -74,7 +79,10 @@ mod tests {
         assert!(tb.check_at(7, t0));
         assert!(tb.check_at(7, t0));
         assert!(tb.check_at(7, t0));
-        assert!(!tb.check_at(7, t0), "4th request in the same instant is throttled");
+        assert!(
+            !tb.check_at(7, t0),
+            "4th request in the same instant is throttled"
+        );
     }
 
     #[test]
@@ -84,7 +92,10 @@ mod tests {
         assert!(tb.check_at(1, t0));
         assert!(tb.check_at(1, t0));
         assert!(!tb.check_at(1, t0));
-        assert!(tb.check_at(1, t0 + Duration::from_secs(1)), "one token refilled after 1s");
+        assert!(
+            tb.check_at(1, t0 + Duration::from_secs(1)),
+            "one token refilled after 1s"
+        );
         assert!(!tb.check_at(1, t0 + Duration::from_secs(1)));
     }
 
@@ -108,6 +119,9 @@ mod tests {
         let t1 = t0 + Duration::from_secs(100);
         assert!(tb.check_at(1, t1));
         assert!(tb.check_at(1, t1));
-        assert!(!tb.check_at(1, t1), "tokens cap at capacity; they do not accumulate");
+        assert!(
+            !tb.check_at(1, t1),
+            "tokens cap at capacity; they do not accumulate"
+        );
     }
 }

@@ -35,10 +35,13 @@ pub async fn ensure_bit_index(
         .await?;
     let next = max.0.map_or(0, |m| m + 1);
 
-    sqlx::query(
-        crate::sq("UPDATE posts SET bit_index = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
-    )
-    .bind(next).bind(space).bind(category).bind(slug)
+    sqlx::query(crate::sq(
+        "UPDATE posts SET bit_index = $1 WHERE space = $2 AND category = $3 AND slug = $4",
+    ))
+    .bind(next)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
     .execute(&mut *tx)
     .await?;
 
@@ -53,10 +56,12 @@ pub async fn get_bit_index(
     category: &str,
     slug: &str,
 ) -> Result<Option<u32>, sqlx::Error> {
-    let row: Option<(Option<i64>,)> = sqlx::query_as(
-        crate::sq("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
-    )
-    .bind(space).bind(category).bind(slug)
+    let row: Option<(Option<i64>,)> = sqlx::query_as(crate::sq(
+        "SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
     .fetch_optional(pool)
     .await?;
 
@@ -70,10 +75,12 @@ pub async fn ensure_share_nonce(
     category: &str,
     slug: &str,
 ) -> Result<String, sqlx::Error> {
-    let existing: Option<(Option<String>,)> = sqlx::query_as(
-        crate::sq("SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
-    )
-    .bind(space).bind(category).bind(slug)
+    let existing: Option<(Option<String>,)> = sqlx::query_as(crate::sq(
+        "SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
     .fetch_optional(pool)
     .await?;
 
@@ -82,10 +89,13 @@ pub async fn ensure_share_nonce(
     }
 
     let nonce = sakka_auth::generate_token();
-    sqlx::query(
-        crate::sq("UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
-    )
-    .bind(&nonce).bind(space).bind(category).bind(slug)
+    sqlx::query(crate::sq(
+        "UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4",
+    ))
+    .bind(&nonce)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
     .execute(pool)
     .await?;
 
@@ -100,10 +110,13 @@ pub async fn rotate_share_nonce(
     slug: &str,
 ) -> Result<String, sqlx::Error> {
     let nonce = sakka_auth::generate_token();
-    sqlx::query(
-        crate::sq("UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
-    )
-    .bind(&nonce).bind(space).bind(category).bind(slug)
+    sqlx::query(crate::sq(
+        "UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4",
+    ))
+    .bind(&nonce)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
     .execute(pool)
     .await?;
 
@@ -112,62 +125,52 @@ pub async fn rotate_share_nonce(
 
 /// Get the user's post_access bitmask.
 pub async fn get_user_mask(pool: &Pool, user_id: i64) -> Result<Vec<u8>, sqlx::Error> {
-    let row: Option<(Option<Vec<u8>>,)> = sqlx::query_as(
-        crate::sq("SELECT post_access FROM users WHERE id = $1"),
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await?;
+    let row: Option<(Option<Vec<u8>>,)> =
+        sqlx::query_as(crate::sq("SELECT post_access FROM users WHERE id = $1"))
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
 
     Ok(row.and_then(|(m,)| m).unwrap_or_default())
 }
 
 /// Grant a user access to a post (set the bit).
-pub async fn grant(
-    pool: &Pool,
-    user_id: i64,
-    bit_index: u32,
-) -> Result<(), sqlx::Error> {
+pub async fn grant(pool: &Pool, user_id: i64, bit_index: u32) -> Result<(), sqlx::Error> {
     let mask = get_user_mask(pool, user_id).await?;
     let new_mask = sakka_auth::bitfield::set_bit(&mask, bit_index);
     sqlx::query(crate::sq("UPDATE users SET post_access = $1 WHERE id = $2"))
-        .bind(&new_mask).bind(user_id)
+        .bind(&new_mask)
+        .bind(user_id)
         .execute(pool)
         .await?;
     Ok(())
 }
 
 /// Revoke a user's access to a post (clear the bit).
-pub async fn revoke(
-    pool: &Pool,
-    user_id: i64,
-    bit_index: u32,
-) -> Result<(), sqlx::Error> {
+pub async fn revoke(pool: &Pool, user_id: i64, bit_index: u32) -> Result<(), sqlx::Error> {
     let mask = get_user_mask(pool, user_id).await?;
     let new_mask = sakka_auth::bitfield::clear_bit(&mask, bit_index);
-    let blob: Option<&[u8]> = if new_mask.is_empty() { None } else { Some(&new_mask) };
+    let blob: Option<&[u8]> = if new_mask.is_empty() {
+        None
+    } else {
+        Some(&new_mask)
+    };
     sqlx::query(crate::sq("UPDATE users SET post_access = $1 WHERE id = $2"))
-        .bind(blob).bind(user_id)
+        .bind(blob)
+        .bind(user_id)
         .execute(pool)
         .await?;
     Ok(())
 }
 
 /// Check if a user has access to a post by bit_index.
-pub async fn has_access(
-    pool: &Pool,
-    user_id: i64,
-    bit_index: u32,
-) -> Result<bool, sqlx::Error> {
+pub async fn has_access(pool: &Pool, user_id: i64, bit_index: u32) -> Result<bool, sqlx::Error> {
     let mask = get_user_mask(pool, user_id).await?;
     Ok(sakka_auth::bitfield::has_bit(&mask, bit_index))
 }
 
 /// List all bit_indices a user has access to.
-pub async fn list_access(
-    pool: &Pool,
-    user_id: i64,
-) -> Result<Vec<u32>, sqlx::Error> {
+pub async fn list_access(pool: &Pool, user_id: i64) -> Result<Vec<u32>, sqlx::Error> {
     let mask = get_user_mask(pool, user_id).await?;
     Ok(sakka_auth::bitfield::set_indices(&mask))
 }
@@ -179,9 +182,9 @@ pub async fn get_share_nonce(
     category: &str,
     slug: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    let row: Option<(Option<String>,)> = sqlx::query_as(
-        crate::sq("SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
-    )
+    let row: Option<(Option<String>,)> = sqlx::query_as(crate::sq(
+        "SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
@@ -191,10 +194,12 @@ pub async fn get_share_nonce(
 }
 
 /// List all users that have a non-NULL post_access bitmask.
-pub async fn list_users_with_grants(pool: &Pool) -> Result<Vec<(i64, String, Option<Vec<u8>>)>, sqlx::Error> {
-    sqlx::query_as(
-        crate::sq("SELECT id, username, post_access FROM users WHERE post_access IS NOT NULL"),
-    )
+pub async fn list_users_with_grants(
+    pool: &Pool,
+) -> Result<Vec<(i64, String, Option<Vec<u8>>)>, sqlx::Error> {
+    sqlx::query_as(crate::sq(
+        "SELECT id, username, post_access FROM users WHERE post_access IS NOT NULL",
+    ))
     .fetch_all(pool)
     .await
 }
@@ -238,20 +243,32 @@ mod tests {
     #[tokio::test]
     async fn ensure_bit_index_assigns_zero_to_first_post() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "first")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "first"))
+            .await
+            .unwrap();
 
-        let idx = ensure_bit_index(&pool, "blog", "general", "first").await.unwrap();
+        let idx = ensure_bit_index(&pool, "blog", "general", "first")
+            .await
+            .unwrap();
         assert_eq!(idx, 0);
     }
 
     #[tokio::test]
     async fn ensure_bit_index_assigns_sequential_indices() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "a")).await.unwrap();
-        crate::posts::upsert(&pool, &post_row("blog", "general", "b")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "a"))
+            .await
+            .unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "b"))
+            .await
+            .unwrap();
 
-        let idx_a = ensure_bit_index(&pool, "blog", "general", "a").await.unwrap();
-        let idx_b = ensure_bit_index(&pool, "blog", "general", "b").await.unwrap();
+        let idx_a = ensure_bit_index(&pool, "blog", "general", "a")
+            .await
+            .unwrap();
+        let idx_b = ensure_bit_index(&pool, "blog", "general", "b")
+            .await
+            .unwrap();
         assert_eq!(idx_a, 0);
         assert_eq!(idx_b, 1);
     }
@@ -259,27 +276,41 @@ mod tests {
     #[tokio::test]
     async fn ensure_bit_index_is_idempotent() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        let first = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
-        let second = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        let first = ensure_bit_index(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
+        let second = ensure_bit_index(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert_eq!(first, second);
     }
 
     #[tokio::test]
     async fn concurrent_bit_indices_are_distinct_and_persisted() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "a")).await.unwrap();
-        crate::posts::upsert(&pool, &post_row("blog", "general", "b")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "a"))
+            .await
+            .unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "b"))
+            .await
+            .unwrap();
         #[cfg(feature = "postgres")]
         let mut blocker = pool.begin().await.unwrap();
         #[cfg(feature = "postgres")]
         sqlx::query("SELECT slug FROM posts FOR UPDATE")
-            .fetch_all(&mut *blocker).await.unwrap();
+            .fetch_all(&mut *blocker)
+            .await
+            .unwrap();
         let a_pool = pool.clone();
         let b_pool = pool.clone();
-        let a = tokio::spawn(async move { ensure_bit_index(&a_pool, "blog", "general", "a").await });
-        let b = tokio::spawn(async move { ensure_bit_index(&b_pool, "blog", "general", "b").await });
+        let a =
+            tokio::spawn(async move { ensure_bit_index(&a_pool, "blog", "general", "a").await });
+        let b =
+            tokio::spawn(async move { ensure_bit_index(&b_pool, "blog", "general", "b").await });
         #[cfg(feature = "postgres")]
         {
             // Hold both post rows until both callers are waiting. Without a
@@ -296,8 +327,14 @@ mod tests {
         }
         let (a, b) = (a.await.unwrap().unwrap(), b.await.unwrap().unwrap());
         assert_ne!(a, b);
-        assert_eq!(get_bit_index(&pool, "blog", "general", "a").await.unwrap(), Some(a));
-        assert_eq!(get_bit_index(&pool, "blog", "general", "b").await.unwrap(), Some(b));
+        assert_eq!(
+            get_bit_index(&pool, "blog", "general", "a").await.unwrap(),
+            Some(a)
+        );
+        assert_eq!(
+            get_bit_index(&pool, "blog", "general", "b").await.unwrap(),
+            Some(b)
+        );
         crate::test_support::cleanup(pool).await;
     }
 
@@ -306,18 +343,31 @@ mod tests {
     #[tokio::test]
     async fn get_bit_index_returns_none_before_ensure() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        assert!(get_bit_index(&pool, "blog", "general", "post").await.unwrap().is_none());
+        assert!(
+            get_bit_index(&pool, "blog", "general", "post")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn get_bit_index_returns_some_after_ensure() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        let expected = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
-        let got = get_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        let expected = ensure_bit_index(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
+        let got = get_bit_index(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert_eq!(got, Some(expected));
     }
 
@@ -326,30 +376,49 @@ mod tests {
     #[tokio::test]
     async fn get_share_nonce_returns_none_initially() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        assert!(get_share_nonce(&pool, "blog", "general", "post").await.unwrap().is_none());
+        assert!(
+            get_share_nonce(&pool, "blog", "general", "post")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn ensure_share_nonce_creates_nonce() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        let nonce = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let nonce = ensure_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert!(!nonce.is_empty());
 
-        let fetched = get_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let fetched = get_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert_eq!(fetched, Some(nonce));
     }
 
     #[tokio::test]
     async fn ensure_share_nonce_is_idempotent() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        let first = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
-        let second = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let first = ensure_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
+        let second = ensure_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert_eq!(first, second);
     }
 
@@ -358,13 +427,21 @@ mod tests {
     #[tokio::test]
     async fn rotate_share_nonce_produces_new_value() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
 
-        let original = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
-        let rotated = rotate_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let original = ensure_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
+        let rotated = rotate_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert_ne!(original, rotated);
 
-        let fetched = get_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let fetched = get_share_nonce(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
         assert_eq!(fetched, Some(rotated));
     }
 
@@ -385,8 +462,12 @@ mod tests {
     async fn grant_enables_access() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
-        let idx = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
+        let idx = ensure_bit_index(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
 
         assert!(!has_access(&pool, uid, idx).await.unwrap());
         grant(&pool, uid, idx).await.unwrap();
@@ -397,8 +478,12 @@ mod tests {
     async fn grant_is_idempotent() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
-        let idx = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post"))
+            .await
+            .unwrap();
+        let idx = ensure_bit_index(&pool, "blog", "general", "post")
+            .await
+            .unwrap();
 
         grant(&pool, uid, idx).await.unwrap();
         grant(&pool, uid, idx).await.unwrap();
@@ -570,12 +655,23 @@ mod tests {
     #[tokio::test]
     async fn regression_ensure_bit_index_distinct_for_different_posts() {
         let pool = test_database().await;
-        crate::posts::upsert(&pool, &post_row("blog", "a", "post-x")).await.unwrap();
-        crate::posts::upsert(&pool, &post_row("blog", "a", "post-y")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "a", "post-x"))
+            .await
+            .unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "a", "post-y"))
+            .await
+            .unwrap();
 
-        let idx_x = ensure_bit_index(&pool, "blog", "a", "post-x").await.unwrap();
-        let idx_y = ensure_bit_index(&pool, "blog", "a", "post-y").await.unwrap();
+        let idx_x = ensure_bit_index(&pool, "blog", "a", "post-x")
+            .await
+            .unwrap();
+        let idx_y = ensure_bit_index(&pool, "blog", "a", "post-y")
+            .await
+            .unwrap();
 
-        assert_ne!(idx_x, idx_y, "two distinct posts must receive different bit_index values");
+        assert_ne!(
+            idx_x, idx_y,
+            "two distinct posts must receive different bit_index values"
+        );
     }
 }

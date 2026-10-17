@@ -7,14 +7,18 @@ fn version_one_feeds_normalize_without_changing_their_selection_or_layout() {
         "sections": [{"id":"group","name":"Group","type":"group","sections":[
             {"id":"feed","name":"Posts","type":"posts","layout":"list","count":13,"pagination":true}
         ]}]
-    })).unwrap();
+    }))
+    .unwrap();
     doc.validate("news").unwrap();
     let value = serde_json::to_value(doc).unwrap();
     assert_eq!(value["version"], 2);
     let feed = &value["sections"][0]["sections"][0];
     assert_eq!(feed["count"], 13);
     assert_eq!(feed["allocation"], "independent");
-    assert_eq!(feed["presentation"], serde_json::json!({"kind":"cards","layout":"list"}));
+    assert_eq!(
+        feed["presentation"],
+        serde_json::json!({"kind":"cards","layout":"list"})
+    );
     assert!(feed.get("layout").is_none());
 }
 
@@ -24,18 +28,38 @@ fn version_two_remaining_feeds_distinguish_all_posts_from_bounded_pages() {
         serde_json::from_value::<PageDocument>(serde_json::json!({"version":2,"sections":[{
             "id":"feed","name":"Posts","type":"posts","allocation":allocation,
             "count":count,"pagination":pagination,"presentation":{"kind":"section","style":"grid"}
-        }]})).unwrap()
+        }]}))
+        .unwrap()
     };
-    decode("remaining", serde_json::Value::Null, false).validate("news").unwrap();
-    assert!(decode("remaining", serde_json::Value::Null, true).validate("news").is_err());
-    assert!(decode("independent", serde_json::Value::Null, false).validate("news").is_err());
-    assert!(decode("remaining", 0.into(), false).validate("news").is_err());
-    decode("remaining", 13.into(), true).validate("news").unwrap();
+    decode("remaining", serde_json::Value::Null, false)
+        .validate("news")
+        .unwrap();
+    assert!(
+        decode("remaining", serde_json::Value::Null, true)
+            .validate("news")
+            .is_err()
+    );
+    assert!(
+        decode("independent", serde_json::Value::Null, false)
+            .validate("news")
+            .is_err()
+    );
+    assert!(
+        decode("remaining", 0.into(), false)
+            .validate("news")
+            .is_err()
+    );
+    decode("remaining", 13.into(), true)
+        .validate("news")
+        .unwrap();
 }
 
 #[test]
 fn unknown_document_version_cannot_be_normalized_or_saved() {
-    assert!(serde_json::from_value::<PageDocument>(serde_json::json!({"version":99,"sections":[]})).is_err());
+    assert!(
+        serde_json::from_value::<PageDocument>(serde_json::json!({"version":99,"sections":[]}))
+            .is_err()
+    );
 }
 
 #[test]
@@ -46,16 +70,40 @@ fn groups_share_nested_validation_and_limits_with_tabs() {
     let valid = document(group("frame", vec![group("card", vec![leaf.clone()])]));
     valid.validate("game").unwrap();
     assert_eq!(valid.all_sections().unwrap().len(), 3);
-    assert!(document(group("frame", vec![group("card", vec![group("third", vec![leaf.clone()])])])).validate("game").is_err());
-    assert!(document(group("frame", vec![leaf.clone(), leaf.clone()])).validate("game").is_err());
+    assert!(
+        document(group(
+            "frame",
+            vec![group("card", vec![group("third", vec![leaf.clone()])])]
+        ))
+        .validate("game")
+        .is_err()
+    );
+    assert!(
+        document(group("frame", vec![leaf.clone(), leaf.clone()]))
+            .validate("game")
+            .is_err()
+    );
     let unsafe_video = json!({"id":"clip","name":"Video","type":"hero","background_video":"https://example.com/clip.mp4"});
-    assert!(document(group("frame", vec![unsafe_video])).validate("game").is_err());
-    let children = (0..64).map(|i| json!({"id":format!("text-{i}"),"name":"Text","type":"text"})).collect();
+    assert!(
+        document(group("frame", vec![unsafe_video]))
+            .validate("game")
+            .is_err()
+    );
+    let children = (0..64)
+        .map(|i| json!({"id":format!("text-{i}"),"name":"Text","type":"text"}))
+        .collect();
     assert!(document(group("frame", children)).validate("game").is_err());
     let tabs = json!({"id":"tabs","name":"Tabs","type":"tabs","tabs":[{"id":"one","label":"One","sections":[group("card",vec![leaf])]}]});
     document(tabs).validate("game").unwrap();
     let feed = |id: &str| json!({"id":id,"name":"Posts","type":"posts","pagination":true});
-    assert!(document(group("frame",vec![feed("one"),group("card",vec![feed("two")])])).validate("game").is_err());
+    assert!(
+        document(group(
+            "frame",
+            vec![feed("one"), group("card", vec![feed("two")])]
+        ))
+        .validate("game")
+        .is_err()
+    );
 }
 
 #[test]
@@ -67,7 +115,16 @@ fn hero_video_defaults_and_local_media_validation() {
     for video in ["clip.mp4", "/media/clips/hero.webm"] {
         document(serde_json::json!({"id":"hero","name":"Hero","type":"hero","background_video":video,"video_poster":"poster.webp","video_autoplay":true,"video_loop":true})).validate("game").unwrap();
     }
-    for video in ["https://youtu.be/abcdefghijk", "https://evil.test/clip.mp4", "/api/clip.mp4", "../clip.mp4", "/media/%2e%2e/clip.mp4", "//evil.test/clip.mp4", "clip.svg", "clip.mp4?redirect=https://evil.test"] {
+    for video in [
+        "https://youtu.be/abcdefghijk",
+        "https://evil.test/clip.mp4",
+        "/api/clip.mp4",
+        "../clip.mp4",
+        "/media/%2e%2e/clip.mp4",
+        "//evil.test/clip.mp4",
+        "clip.svg",
+        "clip.mp4?redirect=https://evil.test",
+    ] {
         assert!(document(serde_json::json!({"id":"hero","name":"Hero","type":"hero","background_video":video})).validate("game").is_err(), "{video}");
     }
     assert!(document(serde_json::json!({"id":"hero","name":"Hero","type":"hero","video_poster":"https://evil.test/poster.png"})).validate("game").is_err());
@@ -197,7 +254,6 @@ fn enforces_version_document_css_and_authored_list_limits() {
     );
 }
 
-
 #[test]
 fn editable_media_and_nested_sections_roundtrip() {
     let doc: PageDocument = serde_json::from_value(serde_json::json!({"sections":[
@@ -210,8 +266,14 @@ fn editable_media_and_nested_sections_roundtrip() {
     let value = serde_json::to_value(&doc).unwrap();
     assert_eq!(value["sections"][0]["layers"][0]["src"], "logo.png");
     assert_eq!(value["sections"][1]["slides"][0]["title"], "Reimu");
-    assert_eq!(value["sections"][0]["layers"][0]["mobile_src"], "logo-mobile.png");
-    assert_eq!(value["sections"][1]["slides"][0]["mobile_image"], "reimu-mobile.png");
+    assert_eq!(
+        value["sections"][0]["layers"][0]["mobile_src"],
+        "logo-mobile.png"
+    );
+    assert_eq!(
+        value["sections"][1]["slides"][0]["mobile_image"],
+        "reimu-mobile.png"
+    );
     let copied: PageDocument = serde_json::from_value(value).unwrap();
     copied.validate("game").unwrap();
 }
@@ -220,25 +282,59 @@ fn editable_media_and_nested_sections_roundtrip() {
 fn nested_sections_share_limits_and_ids() {
     let leaf = serde_json::json!({"id":"leaf","name":"Text","type":"text"});
     let tabs = |id: &str, section: serde_json::Value| serde_json::json!({"id":id,"name":"Tabs","type":"tabs","tabs":[{"id":format!("{id}-tab"),"label":"A","sections":[section]}]});
-    document(tabs("first", tabs("second", leaf.clone()))).validate("game").unwrap();
-    assert!(document(tabs("first", tabs("second", tabs("third", leaf.clone())))).validate("game").is_err());
+    document(tabs("first", tabs("second", leaf.clone())))
+        .validate("game")
+        .unwrap();
+    assert!(
+        document(tabs("first", tabs("second", tabs("third", leaf.clone()))))
+            .validate("game")
+            .is_err()
+    );
     let mut duplicates = document(tabs("first", leaf.clone()));
-    duplicates.sections.push(serde_json::from_value(leaf.clone()).unwrap());
+    duplicates
+        .sections
+        .push(serde_json::from_value(leaf.clone()).unwrap());
     assert!(duplicates.validate("game").is_err());
-    let mut bad_css = leaf.clone(); bad_css["css"] = " ".repeat(64*1024+1).into();
+    let mut bad_css = leaf.clone();
+    bad_css["css"] = " ".repeat(64 * 1024 + 1).into();
     assert!(document(tabs("first", bad_css)).validate("game").is_err());
-    let children: Vec<_> = (0..64).map(|i| serde_json::json!({"id":format!("child-{i}"),"name":"Text","type":"text"})).collect();
+    let children: Vec<_> = (0..64)
+        .map(|i| serde_json::json!({"id":format!("child-{i}"),"name":"Text","type":"text"}))
+        .collect();
     let over = serde_json::json!({"id":"tabs","name":"Tabs","type":"tabs","tabs":[{"id":"all","label":"All","sections":children}]});
     assert!(document(over).validate("game").is_err());
 }
 
 #[test]
 fn video_sources_reject_unsafe_provider_urls() {
-    for url in ["/static/trailer.mp4", "/api/trailer.mp4", "/media/../api/trailer.mp4", "javascript:alert(1)", "//youtube.com/embed/abcdefghijk", "https://youtube.com.evil.test/watch?v=abcdefghijk", "https://user:secret@youtube.com/watch?v=abcdefghijk", "http://youtube.com/watch?v=abcdefghijk", "https://youtube.com/watch?v=../bad"] {
-        assert!(document(serde_json::json!({"id":"video","name":"Video","type":"video","url":url})).validate("game").is_err(), "{url}");
+    for url in [
+        "/static/trailer.mp4",
+        "/api/trailer.mp4",
+        "/media/../api/trailer.mp4",
+        "javascript:alert(1)",
+        "//youtube.com/embed/abcdefghijk",
+        "https://youtube.com.evil.test/watch?v=abcdefghijk",
+        "https://user:secret@youtube.com/watch?v=abcdefghijk",
+        "http://youtube.com/watch?v=abcdefghijk",
+        "https://youtube.com/watch?v=../bad",
+    ] {
+        assert!(
+            document(serde_json::json!({"id":"video","name":"Video","type":"video","url":url}))
+                .validate("game")
+                .is_err(),
+            "{url}"
+        );
     }
-    for url in ["", "trailer.mp4", "/media/trailer.webm", "https://youtu.be/abcdefghijk", "https://www.youtube.com/watch?v=abcdefghijk"] {
-        document(serde_json::json!({"id":"video","name":"Video","type":"video","url":url})).validate("game").unwrap();
+    for url in [
+        "",
+        "trailer.mp4",
+        "/media/trailer.webm",
+        "https://youtu.be/abcdefghijk",
+        "https://www.youtube.com/watch?v=abcdefghijk",
+    ] {
+        document(serde_json::json!({"id":"video","name":"Video","type":"video","url":url}))
+            .validate("game")
+            .unwrap();
     }
 }
 
@@ -256,18 +352,23 @@ fn extended_media_fields_reject_script_urls_and_duplicate_slide_ids() {
 fn mobile_artwork_rejects_unsafe_urls() {
     for section in [
         serde_json::json!({"id":"hero","name":"Hero","type":"hero","layers":[{"id":"layer","src":"safe.png","mobile_src":"javascript:x"}]}),
-        serde_json::json!({"id":"slides","name":"Slides","type":"carousel","slides":[{"id":"a","image":"safe.png","mobile_image":"data:text/html,x"}]})
-    ] { assert!(document(section).validate("game").is_err()); }
+        serde_json::json!({"id":"slides","name":"Slides","type":"carousel","slides":[{"id":"a","image":"safe.png","mobile_image":"data:text/html,x"}]}),
+    ] {
+        assert!(document(section).validate("game").is_err());
+    }
 }
 
 #[test]
 fn only_one_nonempty_collection_can_paginate() {
-    let post = serde_json::json!({"id":"news","name":"News","type":"posts","pagination":true,"count":1});
+    let post =
+        serde_json::json!({"id":"news","name":"News","type":"posts","pagination":true,"count":1});
     document(post.clone()).validate("game").unwrap();
-    let mut zero = post.clone(); zero["count"] = 0.into();
+    let mut zero = post.clone();
+    zero["count"] = 0.into();
     assert!(document(zero).validate("game").is_err());
     let mut doc = document(post);
-    let mut other = doc.sections[0].clone(); other.id = "other".into();
+    let mut other = doc.sections[0].clone();
+    other.id = "other".into();
     doc.sections.push(other);
     assert!(doc.validate("game").is_err());
 }
@@ -275,24 +376,39 @@ fn only_one_nonempty_collection_can_paginate() {
 #[test]
 fn slide_profile_fields_roundtrip_and_validate_limits() {
     let slide = serde_json::json!({"id":"reimu","heading_image":"name.png","details":[{"label":"Ability","value":"Capable of flight"}]});
-    let make = |slide| document(serde_json::json!({"id":"cast","name":"Cast","type":"carousel","slides":[slide]}));
+    let make = |slide| {
+        document(serde_json::json!({"id":"cast","name":"Cast","type":"carousel","slides":[slide]}))
+    };
     let doc = make(slide.clone());
     doc.validate("game").unwrap();
     let value = serde_json::to_value(doc).unwrap();
-    assert_eq!(value["sections"][0]["slides"][0]["details"][0]["value"], "Capable of flight");
-    assert_eq!(value["sections"][0]["slides"][0]["heading_image"], "name.png");
-    let mut bad = slide.clone(); bad["heading_image"] = "javascript:x".into();
+    assert_eq!(
+        value["sections"][0]["slides"][0]["details"][0]["value"],
+        "Capable of flight"
+    );
+    assert_eq!(
+        value["sections"][0]["slides"][0]["heading_image"],
+        "name.png"
+    );
+    let mut bad = slide.clone();
+    bad["heading_image"] = "javascript:x".into();
     assert!(make(bad).validate("game").is_err());
-    let mut bad = slide; bad["details"] = serde_json::json!(vec![serde_json::json!({"label":"A","value":"B"}); 33]);
+    let mut bad = slide;
+    bad["details"] = serde_json::json!(vec![serde_json::json!({"label":"A","value":"B"}); 33]);
     assert!(make(bad).validate("game").is_err());
 }
 
 #[test]
 fn posts_byline_roundtrips_and_rejects_control_text() {
-    let make = |byline| document(serde_json::json!({"id":"blog","name":"Blog","type":"posts","byline":byline}));
+    let make = |byline| {
+        document(serde_json::json!({"id":"blog","name":"Blog","type":"posts","byline":byline}))
+    };
     let doc = make("ZUN");
     doc.validate("blog").unwrap();
-    assert_eq!(serde_json::to_value(doc).unwrap()["sections"][0]["byline"], "ZUN");
+    assert_eq!(
+        serde_json::to_value(doc).unwrap()["sections"][0]["byline"],
+        "ZUN"
+    );
     assert!(make("ZUN\nOther").validate("blog").is_err());
     assert!(make(&"x".repeat(257)).validate("blog").is_err());
 }

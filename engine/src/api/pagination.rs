@@ -51,7 +51,11 @@ mod tests {
 
     #[test]
     fn negative_limit_floors_to_one() {
-        assert_eq!(clamp_limit(Some(-1), 100, 500), 1, "a negative limit must not reach SQLite as unbounded");
+        assert_eq!(
+            clamp_limit(Some(-1), 100, 500),
+            1,
+            "a negative limit must not reach SQLite as unbounded"
+        );
     }
 
     #[test]

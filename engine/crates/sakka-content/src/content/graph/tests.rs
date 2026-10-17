@@ -1,9 +1,17 @@
 use super::*;
 
 fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
-    std::fs::write(project.join("sakka.toml"), "title = \"Visibility\"\nbase_url = \"\"\n").unwrap();
+    std::fs::write(
+        project.join("sakka.toml"),
+        "title = \"Visibility\"\nbase_url = \"\"\n",
+    )
+    .unwrap();
     let mut spaces = HashMap::new();
-    for (slug, visibility) in [("visible", "public"), ("hidden", "unlisted"), ("secret", "private")] {
+    for (slug, visibility) in [
+        ("visible", "public"),
+        ("hidden", "unlisted"),
+        ("secret", "private"),
+    ] {
         let directory = project.join("content").join(slug);
         std::fs::create_dir_all(directory.join("category")).unwrap();
         let metadata = format!("name = \"{slug}\"\nvisibility = \"{visibility}\"\n");
@@ -15,25 +23,40 @@ fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
         ("visible", "unlisted", "visibility = \"unlisted\"\n"),
         ("visible", "private", "visibility = \"private\"\n"),
         ("visible", "draft", "draft = true\n"),
-        ("visible", "future", "publish_at = \"2099-12-31T23:59:59Z\"\n"),
+        (
+            "visible",
+            "future",
+            "publish_at = \"2099-12-31T23:59:59Z\"\n",
+        ),
         ("hidden", "hidden-post", ""),
         ("secret", "secret-post", ""),
     ] {
         std::fs::write(
-            project.join("content").join(space).join("category").join(format!("{slug}.typ")),
+            project
+                .join("content")
+                .join(space)
+                .join("category")
+                .join(format!("{slug}.typ")),
             format!("---\ntitle = \"{slug}\"\ndate = \"2026-01-01\"\n{extra}---\nBody of {slug}"),
-        ).unwrap();
+        )
+        .unwrap();
     }
-    (SiteConfig::load(project).unwrap(), PreloadedConfig {
-        spaces,
-        categories: HashMap::new(),
-        structure_by_theme: HashMap::new(),
-    })
+    (
+        SiteConfig::load(project).unwrap(),
+        PreloadedConfig {
+            spaces,
+            categories: HashMap::new(),
+            structure_by_theme: HashMap::new(),
+        },
+    )
 }
 
 fn loaded_urls(graph: &ContentGraph) -> Vec<String> {
-    let mut urls: Vec<_> = graph.all_content().into_iter()
-        .map(|(id, _, _)| graph.url_path(id, "")).collect();
+    let mut urls: Vec<_> = graph
+        .all_content()
+        .into_iter()
+        .map(|(id, _, _)| graph.url_path(id, ""))
+        .collect();
     urls.sort();
     urls
 }
@@ -43,14 +66,22 @@ fn public_load_excludes_restricted_content_and_keeps_unlisted_urls() {
     let tmp = tempfile::tempdir().unwrap();
     let (config, preloaded) = write_visibility_site(tmp.path());
     for metadata in [None, Some(&preloaded)] {
-        let graph = ContentGraph::load(&tmp.path().join("content"), config.clone(), false, metadata).unwrap();
-        assert_eq!(loaded_urls(&graph), [
-            "/blogs/hidden/category/hidden-post/",
-            "/blogs/visible/category/published/",
-            "/blogs/visible/category/unlisted/",
-        ]);
+        let graph =
+            ContentGraph::load(&tmp.path().join("content"), config.clone(), false, metadata)
+                .unwrap();
+        assert_eq!(
+            loaded_urls(&graph),
+            [
+                "/blogs/hidden/category/hidden-post/",
+                "/blogs/visible/category/published/",
+                "/blogs/visible/category/unlisted/",
+            ]
+        );
         for slug in ["private", "draft", "future", "secret-post"] {
-            assert!(graph.resolve_wikilink(slug).is_none(), "restricted content resolves: {slug}");
+            assert!(
+                graph.resolve_wikilink(slug).is_none(),
+                "restricted content resolves: {slug}"
+            );
         }
     }
 }
@@ -60,16 +91,20 @@ fn explicit_preview_load_retains_restricted_content() {
     let tmp = tempfile::tempdir().unwrap();
     let (config, preloaded) = write_visibility_site(tmp.path());
     for metadata in [None, Some(&preloaded)] {
-        let graph = ContentGraph::load(&tmp.path().join("content"), config.clone(), true, metadata).unwrap();
-        assert_eq!(loaded_urls(&graph), [
-            "/blogs/hidden/category/hidden-post/",
-            "/blogs/secret/category/secret-post/",
-            "/blogs/visible/category/draft/",
-            "/blogs/visible/category/future/",
-            "/blogs/visible/category/private/",
-            "/blogs/visible/category/published/",
-            "/blogs/visible/category/unlisted/",
-        ]);
+        let graph = ContentGraph::load(&tmp.path().join("content"), config.clone(), true, metadata)
+            .unwrap();
+        assert_eq!(
+            loaded_urls(&graph),
+            [
+                "/blogs/hidden/category/hidden-post/",
+                "/blogs/secret/category/secret-post/",
+                "/blogs/visible/category/draft/",
+                "/blogs/visible/category/future/",
+                "/blogs/visible/category/private/",
+                "/blogs/visible/category/published/",
+                "/blogs/visible/category/unlisted/",
+            ]
+        );
     }
 }
 
@@ -94,15 +129,18 @@ fn write_min_site(project_dir: &std::path::Path) {
 fn load_cached_reuses_until_content_changes() {
     // A unique temp dir (distinct from the config test) so its cache key
     // never collides with another test's.
-    let tmp = std::env::temp_dir()
-        .join(format!("sakka-graph-cache-content-{}", std::process::id()));
+    let tmp =
+        std::env::temp_dir().join(format!("sakka-graph-cache-content-{}", std::process::id()));
     std::fs::remove_dir_all(&tmp).ok();
     write_min_site(&tmp);
     let config = SiteConfig::load(&tmp).unwrap();
 
     let g1 = ContentGraph::load_cached(&tmp, config.clone(), false, None).unwrap();
     let g2 = ContentGraph::load_cached(&tmp, config.clone(), false, None).unwrap();
-    assert!(Arc::ptr_eq(&g1, &g2), "unchanged content reuses the cached graph");
+    assert!(
+        Arc::ptr_eq(&g1, &g2),
+        "unchanged content reuses the cached graph"
+    );
 
     // A post edit (different size, robust to coarse mtime) must rebuild.
     std::fs::write(
@@ -118,8 +156,7 @@ fn load_cached_reuses_until_content_changes() {
 
 #[test]
 fn load_cached_invalidates_on_config_change() {
-    let tmp = std::env::temp_dir()
-        .join(format!("sakka-graph-cache-config-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("sakka-graph-cache-config-{}", std::process::id()));
     std::fs::remove_dir_all(&tmp).ok();
     write_min_site(&tmp);
     let config = SiteConfig::load(&tmp).unwrap();
@@ -372,7 +409,12 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
     fn cat_node(graph: &mut DiGraph<NodeKind, EdgeKind>, slug: &str) -> NodeIndex {
         graph.add_node(NodeKind::Category(CategoryData {
             slug: slug.to_string(),
-            config: CategoryConfig { name: slug.to_string(), description: None, icon: None, color: None },
+            config: CategoryConfig {
+                name: slug.to_string(),
+                description: None,
+                icon: None,
+                color: None,
+            },
         }))
     }
 
@@ -669,14 +711,18 @@ fn test_structure_attrs() {
     assert_eq!(g.structure_attrs("vanilla-base"), "");
 
     // A resolved-but-empty structure map also emits nothing.
-    g.structure_by_theme.insert("bare".to_string(), BTreeMap::new());
+    g.structure_by_theme
+        .insert("bare".to_string(), BTreeMap::new());
     assert_eq!(g.structure_attrs("bare"), "");
 
     // Defence in depth: a value carrying attribute-breaking characters (an
     // untrusted manifest's crafted option) is escaped, and a key that isn't a
     // clean identifier is dropped — neither can break out of the <body> tag.
     let mut hostile = BTreeMap::new();
-    hostile.insert("chrome".to_string(), "off\"><script>alert(1)</script>".to_string());
+    hostile.insert(
+        "chrome".to_string(),
+        "off\"><script>alert(1)</script>".to_string(),
+    );
     hostile.insert("bad key\" onmouseover=x".to_string(), "on".to_string());
     g.structure_by_theme.insert("evil".to_string(), hostile);
     let attrs = g.structure_attrs("evil");
@@ -684,8 +730,14 @@ fn test_structure_attrs() {
         attrs,
         " data-chrome=\"off&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""
     );
-    assert!(!attrs.contains("onmouseover"), "non-identifier key dropped: {attrs}");
-    assert!(!attrs.contains('<'), "no raw angle bracket escapes into the body tag: {attrs}");
+    assert!(
+        !attrs.contains("onmouseover"),
+        "non-identifier key dropped: {attrs}"
+    );
+    assert!(
+        !attrs.contains('<'),
+        "no raw angle bracket escapes into the body tag: {attrs}"
+    );
 }
 
 #[test]
@@ -730,7 +782,8 @@ fn clear_unavailable_themes_resets_excluded_space_theme_to_none() {
     g.clear_unavailable_themes(&["broken".to_string()]);
 
     assert_eq!(
-        g.space(space_id).config.theme, None,
+        g.space(space_id).config.theme,
+        None,
         "a space assigned to an excluded theme must fall back to the site default"
     );
 }
@@ -745,7 +798,8 @@ fn clear_unavailable_themes_resets_excluded_homepage_theme_to_none() {
     g.clear_unavailable_themes(&["broken".to_string()]);
 
     assert_eq!(
-        g.config().homepage_theme.as_deref(), None,
+        g.config().homepage_theme.as_deref(),
+        None,
         "a homepage assigned to an excluded theme must fall back to the site default"
     );
 }

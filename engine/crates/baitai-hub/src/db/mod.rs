@@ -56,7 +56,9 @@ pub async fn init(db_path: &Path) -> Result<Pool> {
         .min_connections(1)
         .connect_with(options)
         .await?;
-    sqlx::query("PRAGMA journal_mode=WAL").execute(&pool).await?;
+    sqlx::query("PRAGMA journal_mode=WAL")
+        .execute(&pool)
+        .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     Ok(pool)
 }
@@ -88,9 +90,13 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         // Both tables exist after migration.
         let jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM baitai_jobs")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         let keys: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM baitai_api_keys")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(jobs, 0);
         assert_eq!(keys, 0);
     }

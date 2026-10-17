@@ -60,7 +60,10 @@ const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
 
 /// Decode with explicit `image::Limits`. Factored out so the limit enforcement
 /// is unit-testable with small images + a tight limit.
-fn load_image_with_limits(data: &[u8], limits: image::Limits) -> image::ImageResult<image::DynamicImage> {
+fn load_image_with_limits(
+    data: &[u8],
+    limits: image::Limits,
+) -> image::ImageResult<image::DynamicImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
         .with_guessed_format()
         .map_err(image::ImageError::IoError)?;
@@ -96,8 +99,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
 
     match ext.as_str() {
         "jpg" | "jpeg" => {
-            let img = load_image_limited(data)
-                .context("failed to decode JPEG for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode JPEG for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 95);
             img.write_with_encoder(encoder)
@@ -105,16 +107,14 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(buf.into_inner()))
         }
         "png" => {
-            let img = load_image_limited(data)
-                .context("failed to decode PNG for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode PNG for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Png)
                 .context("failed to re-encode PNG")?;
             Ok(Some(buf.into_inner()))
         }
         "webp" => {
-            let img = load_image_limited(data)
-                .context("failed to decode WebP for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode WebP for sanitization")?;
             let encoder = webp::Encoder::from_image(&img)
                 .map_err(|e| anyhow::anyhow!("WebP sanitize encoder error: {e}"))?;
             // Lossless re-encode to preserve quality while stripping metadata
@@ -122,32 +122,28 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(mem.to_vec()))
         }
         "gif" => {
-            let img = load_image_limited(data)
-                .context("failed to decode GIF for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode GIF for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Gif)
                 .context("failed to re-encode GIF")?;
             Ok(Some(buf.into_inner()))
         }
         "bmp" => {
-            let img = load_image_limited(data)
-                .context("failed to decode BMP for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode BMP for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Bmp)
                 .context("failed to re-encode BMP")?;
             Ok(Some(buf.into_inner()))
         }
         "tif" | "tiff" => {
-            let img = load_image_limited(data)
-                .context("failed to decode TIFF for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode TIFF for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Tiff)
                 .context("failed to re-encode TIFF")?;
             Ok(Some(buf.into_inner()))
         }
         "ico" => {
-            let img = load_image_limited(data)
-                .context("failed to decode ICO for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode ICO for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Ico)
                 .context("failed to re-encode ICO")?;
@@ -158,8 +154,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             // to pixels (stripping all metadata) and re-encode as PNG. The
             // upload pipeline generates AVIF variants from the sanitized
             // source separately via `to_avif()`.
-            let img = load_image_limited(data)
-                .context("failed to decode AVIF for sanitization")?;
+            let img = load_image_limited(data).context("failed to decode AVIF for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Png)
                 .context("failed to re-encode AVIF as PNG for sanitization")?;
@@ -174,8 +169,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
 /// Encode to WebP using libwebp.
 /// Returns `None` if the result is larger than the original.
 pub fn to_webp(source: &[u8], quality: f32) -> Result<Option<Vec<u8>>> {
-    let img = load_image_limited(source)
-        .context("Failed to decode image for WebP conversion")?;
+    let img = load_image_limited(source).context("Failed to decode image for WebP conversion")?;
 
     let encoder = webp::Encoder::from_image(&img)
         .map_err(|e| anyhow::anyhow!("WebP encoder init failed: {}", e))?;
@@ -199,9 +193,12 @@ pub fn to_webp(source: &[u8], quality: f32) -> Result<Option<Vec<u8>>> {
 pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     use std::process::{Command, Stdio};
 
-    if !Command::new("avifenc").arg("--version")
-        .stdout(Stdio::null()).stderr(Stdio::null())
-        .status().is_ok_and(|s| s.success())
+    if !Command::new("avifenc")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
     {
         return Ok(ImageEncodeOutcome::ToolMissing);
     }
@@ -230,23 +227,34 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     let spec = super::confine::clean_tool_spec();
     let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
-    if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
+    if let Err(e) = std::fs::remove_file(&input) {
+        eprintln!("temp cleanup failed for {}: {e}", &input.display());
+    }
     let _ = std::fs::remove_file(&stderr_path);
 
     let out = match run.context("failed to spawn avifenc")? {
         Some(out) => out,
         None => {
-            if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
-            anyhow::bail!("avifenc timed out after {}s and was killed", super::IMAGE_ENCODE_TIMEOUT.as_secs());
+            if let Err(e) = std::fs::remove_file(&output) {
+                eprintln!("temp cleanup failed for {}: {e}", &output.display());
+            }
+            anyhow::bail!(
+                "avifenc timed out after {}s and was killed",
+                super::IMAGE_ENCODE_TIMEOUT.as_secs()
+            );
         }
     };
     if !out.status.success() {
-        if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+        if let Err(e) = std::fs::remove_file(&output) {
+            eprintln!("temp cleanup failed for {}: {e}", &output.display());
+        }
         anyhow::bail!("avifenc exited with status {}", out.status);
     }
 
     let avif_bytes = super::read_output_capped(&output)?;
-    if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+    if let Err(e) = std::fs::remove_file(&output) {
+        eprintln!("temp cleanup failed for {}: {e}", &output.display());
+    }
 
     if avif_bytes.len() < source.len() {
         Ok(ImageEncodeOutcome::Produced(avif_bytes))
@@ -303,7 +311,9 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
     let spec = super::confine::clean_tool_spec();
     let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
-    if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
+    if let Err(e) = std::fs::remove_file(&input) {
+        eprintln!("temp cleanup failed for {}: {e}", &input.display());
+    }
     let _ = std::fs::remove_file(&stderr_path);
 
     // cjxl timed out (killed) or failed to spawn → fall back to the pure-Rust
@@ -316,12 +326,16 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
         }
     };
     if !out.status.success() {
-        if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+        if let Err(e) = std::fs::remove_file(&output) {
+            eprintln!("temp cleanup failed for {}: {e}", &output.display());
+        }
         return Ok(None);
     }
 
     let jxl_bytes = super::read_output_capped(&output)?;
-    if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+    if let Err(e) = std::fs::remove_file(&output) {
+        eprintln!("temp cleanup failed for {}: {e}", &output.display());
+    }
 
     if jxl_bytes.len() < source.len() {
         Ok(Some(jxl_bytes))
@@ -332,21 +346,22 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
 
 /// Built-in pure-Rust JXL encoder (zune-jpegxl).
 fn to_jxl_builtin(source: &[u8]) -> Result<Option<Vec<u8>>> {
-    let img = load_image_limited(source)
-        .context("Failed to decode image for JXL conversion")?;
+    let img = load_image_limited(source).context("Failed to decode image for JXL conversion")?;
     let rgb = img.to_rgb8();
     let (w, h) = (rgb.width() as usize, rgb.height() as usize);
 
     let encoder = zune_jpegxl::JxlSimpleEncoder::new(
         rgb.as_raw(),
         zune_core::options::EncoderOptions::new(
-            w, h,
+            w,
+            h,
             zune_core::colorspace::ColorSpace::RGB,
             zune_core::bit_depth::BitDepth::Eight,
         ),
     );
     let mut buf = Vec::new();
-    encoder.encode(&mut buf)
+    encoder
+        .encode(&mut buf)
         .map_err(|e| anyhow::anyhow!("JXL encode failed: {:?}", e))?;
 
     if buf.len() < source.len() {
@@ -429,7 +444,10 @@ mod tests {
         let jpeg = make_test_jpeg(2, 2);
         let outcome = to_jxl(&jpeg).expect("to_jxl must not error on a valid image");
         assert!(
-            matches!(outcome, ImageEncodeOutcome::NotSmaller | ImageEncodeOutcome::Produced(_)),
+            matches!(
+                outcome,
+                ImageEncodeOutcome::NotSmaller | ImageEncodeOutcome::Produced(_)
+            ),
             "expected NotSmaller or Produced for tiny input, got: {outcome:?}"
         );
         // ToolMissing must never be returned by to_jxl (pure-Rust fallback guarantees).
@@ -449,7 +467,10 @@ mod tests {
     fn load_image_limited_enforces_decode_limits() {
         // A normal image decodes fine under the production limits.
         let jpeg = make_test_jpeg(64, 64);
-        assert!(load_image_limited(&jpeg).is_ok(), "a normal image must decode");
+        assert!(
+            load_image_limited(&jpeg).is_ok(),
+            "a normal image must decode"
+        );
         // A tight dimension limit rejects it — proving the limit is enforced, so a
         // pixel bomb's header-declared dimensions are refused before allocation.
         let mut tiny = image::Limits::default();
@@ -488,7 +509,11 @@ mod tests {
 
         let clean = sanitize_image(&png, "test.png").unwrap().unwrap();
         // Valid PNG magic
-        assert_eq!(&clean[..4], &[0x89, 0x50, 0x4E, 0x47], "should be valid PNG");
+        assert_eq!(
+            &clean[..4],
+            &[0x89, 0x50, 0x4E, 0x47],
+            "should be valid PNG"
+        );
         let img = image::load_from_memory(&clean).unwrap();
         assert_eq!(img.width(), 8);
         assert_eq!(img.height(), 8);
@@ -514,7 +539,10 @@ mod tests {
         jpeg.extend_from_slice(b"<script>alert('xss')</script>");
         // Sanitization decodes pixels only, re-encodes — script bytes are gone
         let clean = sanitize_image(&jpeg, "polyglot.jpg").unwrap().unwrap();
-        assert!(!clean.windows(7).any(|w| w == b"<script"), "script bytes should be gone");
+        assert!(
+            !clean.windows(7).any(|w| w == b"<script"),
+            "script bytes should be gone"
+        );
         // Still a valid image
         let img = image::load_from_memory(&clean).unwrap();
         assert_eq!(img.width(), 8);
@@ -577,7 +605,11 @@ mod tests {
         assert!(clean.is_some(), "ICO must be sanitized, not passed through");
         let clean = clean.unwrap();
         // ICO magic: 00 00 01 00
-        assert_eq!(&clean[..4], &[0x00, 0x00, 0x01, 0x00], "output should be valid ICO");
+        assert_eq!(
+            &clean[..4],
+            &[0x00, 0x00, 0x01, 0x00],
+            "output should be valid ICO"
+        );
     }
 
     #[test]
@@ -585,7 +617,10 @@ mod tests {
         let mut gif = make_test_image(image::ImageFormat::Gif);
         gif.extend_from_slice(b"<script>alert('xss')</script>");
         let clean = sanitize_image(&gif, "polyglot.gif").unwrap().unwrap();
-        assert!(!clean.windows(7).any(|w| w == b"<script"), "script payload should be stripped from GIF");
+        assert!(
+            !clean.windows(7).any(|w| w == b"<script"),
+            "script payload should be stripped from GIF"
+        );
     }
 
     #[test]
@@ -593,7 +628,10 @@ mod tests {
         let mut bmp = make_test_image(image::ImageFormat::Bmp);
         bmp.extend_from_slice(b"<script>alert('xss')</script>");
         let clean = sanitize_image(&bmp, "polyglot.bmp").unwrap().unwrap();
-        assert!(!clean.windows(7).any(|w| w == b"<script"), "script payload should be stripped from BMP");
+        assert!(
+            !clean.windows(7).any(|w| w == b"<script"),
+            "script payload should be stripped from BMP"
+        );
     }
 
     // ── Scalability regression tests ────────────────────────────────────
@@ -610,7 +648,9 @@ mod tests {
         let nonexistent = std::env::temp_dir().join("sakka_test_does_not_exist_12345");
 
         // This is the current pattern — silently drops the Result
-        if let Err(e) = std::fs::remove_file(&nonexistent) { eprintln!("temp cleanup failed for {}: {e}", &nonexistent.display()); }
+        if let Err(e) = std::fs::remove_file(&nonexistent) {
+            eprintln!("temp cleanup failed for {}: {e}", &nonexistent.display());
+        }
 
         // No panic, no error, no log — the failure is invisible.
         // A server running for months could accumulate orphaned temp files

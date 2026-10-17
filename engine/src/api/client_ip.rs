@@ -42,7 +42,10 @@ impl TrustedProxies {
     /// Whether `addr` is one of the trusted proxies.
     pub fn contains(&self, addr: IpAddr) -> bool {
         self.exact.contains(&addr)
-            || self.cidrs.iter().any(|&(net, prefix)| cidr_match(net, prefix, addr))
+            || self
+                .cidrs
+                .iter()
+                .any(|&(net, prefix)| cidr_match(net, prefix, addr))
     }
 
     /// Whether no proxies are trusted — the default. In this mode
@@ -128,7 +131,11 @@ mod tests {
     fn untrusted_peer_ignores_spoofed_xff() {
         let proxies = tp(&["10.0.0.1"]);
         let real = proxies.real_client_ip(ip("203.0.113.9"), Some("1.2.3.4"));
-        assert_eq!(real, ip("203.0.113.9"), "spoofed XFF from an untrusted peer must be ignored");
+        assert_eq!(
+            real,
+            ip("203.0.113.9"),
+            "spoofed XFF from an untrusted peer must be ignored"
+        );
     }
 
     /// Default config (no trusted proxies): `X-Forwarded-For` is never honoured,
@@ -138,7 +145,10 @@ mod tests {
     fn empty_set_always_uses_peer() {
         let proxies = TrustedProxies::default();
         assert!(proxies.is_empty());
-        assert_eq!(proxies.real_client_ip(ip("203.0.113.9"), Some("1.2.3.4")), ip("203.0.113.9"));
+        assert_eq!(
+            proxies.real_client_ip(ip("203.0.113.9"), Some("1.2.3.4")),
+            ip("203.0.113.9")
+        );
     }
 
     /// Behind a trusted proxy that appends the client (nginx
@@ -156,7 +166,11 @@ mod tests {
     fn trusted_chain_skips_trusted_hops() {
         let proxies = tp(&["10.0.0.0/8"]);
         let real = proxies.real_client_ip(ip("10.0.0.1"), Some("203.0.113.9, 10.0.0.2"));
-        assert_eq!(real, ip("203.0.113.9"), "walk past trusted hops to the real client");
+        assert_eq!(
+            real,
+            ip("203.0.113.9"),
+            "walk past trusted hops to the real client"
+        );
     }
 
     /// A hostile client prepends a fake hop; the trusted proxy appends the real
@@ -166,7 +180,11 @@ mod tests {
     fn client_prepended_spoof_is_defeated() {
         let proxies = tp(&["10.0.0.1"]);
         let real = proxies.real_client_ip(ip("10.0.0.1"), Some("9.9.9.9, 203.0.113.9"));
-        assert_eq!(real, ip("203.0.113.9"), "rightmost untrusted hop wins, not the client's fake");
+        assert_eq!(
+            real,
+            ip("203.0.113.9"),
+            "rightmost untrusted hop wins, not the client's fake"
+        );
     }
 
     /// Trusted peer but no `X-Forwarded-For` — fall back to the peer.
@@ -201,14 +219,20 @@ mod tests {
     fn cidr_trusted_range() {
         let proxies = tp(&["172.16.0.0/12"]);
         assert!(proxies.contains(ip("172.16.5.5")));
-        assert_eq!(proxies.real_client_ip(ip("172.16.5.5"), Some("203.0.113.9")), ip("203.0.113.9"));
+        assert_eq!(
+            proxies.real_client_ip(ip("172.16.5.5"), Some("203.0.113.9")),
+            ip("203.0.113.9")
+        );
     }
 
     /// IPv6 peer + client resolve the same way.
     #[test]
     fn ipv6_peer_and_client() {
         let proxies = tp(&["::1"]);
-        assert_eq!(proxies.real_client_ip(ip("::1"), Some("2001:db8::42")), ip("2001:db8::42"));
+        assert_eq!(
+            proxies.real_client_ip(ip("::1"), Some("2001:db8::42")),
+            ip("2001:db8::42")
+        );
     }
 
     /// The header-driven entry point reads `X-Forwarded-For` and applies the

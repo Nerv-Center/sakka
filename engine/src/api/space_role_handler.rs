@@ -10,14 +10,14 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::Serialize;
 
-use crate::api::access::{can_customize_space, user_space_role, SpaceRole};
-use crate::api::auth::AuthUser;
 use crate::api::ApiError;
+use crate::api::access::{SpaceRole, can_customize_space, user_space_role};
+use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
 /// Response body for `GET /spaces/:space/permissions/me`.
@@ -76,12 +76,15 @@ pub async fn get_my_permission(
     let can_read = matches!(visibility, "public" | "unlisted") || role_enum.is_some();
 
     // can_write: author, editor, or space-admin per-space role required.
-    let can_write = matches!(role_enum, Some(SpaceRole::Author | SpaceRole::Editor | SpaceRole::SpaceAdmin));
+    let can_write = matches!(
+        role_enum,
+        Some(SpaceRole::Author | SpaceRole::Editor | SpaceRole::SpaceAdmin)
+    );
     let can_customize = can_customize_space(&state, &auth_user, &space_slug, role_enum).await;
 
     Ok(Json(MySpacePermission {
         space_visibility: space.visibility,
-        role:             role_enum,
+        role: role_enum,
         can_read,
         can_write,
         can_customize,

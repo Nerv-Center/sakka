@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -14,7 +14,7 @@ use super::ApiError;
 
 #[derive(Deserialize)]
 pub struct PaginationQuery {
-    pub limit:  Option<i64>,
+    pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
 
@@ -46,10 +46,15 @@ pub async fn unblock(
     if removed {
         let detail = format!("unblocked ip={ip}");
         let _ = sakka_db::audit::log(
-            &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+            &state.pool,
+            Some(auth_user.id).filter(|&id| id != 0),
             "crawler.honeypot_unblock",
-            None, None, Some(&detail), None,
-        ).await;
+            None,
+            None,
+            Some(&detail),
+            None,
+        )
+        .await;
     }
 
     Ok(Json(RemovedResponse { removed }))
@@ -80,9 +85,16 @@ mod tests {
                 .unwrap();
         }
 
-        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let query = Query(PaginationQuery {
+            limit: Some(-1),
+            offset: Some(-1),
+        });
         let Json(page) = list(State(state), query).await.unwrap();
-        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(
+            page.entries.len(),
+            1,
+            "negative limit must clamp to the floor (1), not disable the cap"
+        );
         assert_eq!(page.total, 5, "total must still report the true count");
     }
 }

@@ -6,7 +6,9 @@
 /// Return `true` if bit `idx` is set in `mask`.
 pub fn has_bit(mask: &[u8], idx: u32) -> bool {
     let byte = (idx / 8) as usize;
-    if byte >= mask.len() { return false; }
+    if byte >= mask.len() {
+        return false;
+    }
     mask[byte] & (1 << (idx % 8)) != 0
 }
 
@@ -14,7 +16,9 @@ pub fn has_bit(mask: &[u8], idx: u32) -> bool {
 pub fn set_bit(mask: &[u8], idx: u32) -> Vec<u8> {
     let byte = (idx / 8) as usize;
     let mut out = mask.to_vec();
-    if byte >= out.len() { out.resize(byte + 1, 0); }
+    if byte >= out.len() {
+        out.resize(byte + 1, 0);
+    }
     out[byte] |= 1 << (idx % 8);
     out
 }
@@ -22,10 +26,14 @@ pub fn set_bit(mask: &[u8], idx: u32) -> Vec<u8> {
 /// Return a new mask with bit `idx` cleared. Trims trailing zero bytes.
 pub fn clear_bit(mask: &[u8], idx: u32) -> Vec<u8> {
     let byte = (idx / 8) as usize;
-    if byte >= mask.len() { return mask.to_vec(); }
+    if byte >= mask.len() {
+        return mask.to_vec();
+    }
     let mut out = mask.to_vec();
     out[byte] &= !(1 << (idx % 8));
-    while out.last() == Some(&0) { out.pop(); }
+    while out.last() == Some(&0) {
+        out.pop();
+    }
     out
 }
 
@@ -38,7 +46,9 @@ pub fn count_bits(mask: &[u8]) -> u32 {
 pub fn set_indices(mask: &[u8]) -> Vec<u32> {
     let mut out = Vec::new();
     for (i, &byte) in mask.iter().enumerate() {
-        if byte == 0 { continue; }
+        if byte == 0 {
+            continue;
+        }
         for bit in 0..8u32 {
             if byte & (1 << bit) != 0 {
                 out.push(i as u32 * 8 + bit);

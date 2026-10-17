@@ -2,17 +2,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
+use petgraph::Direction;
 use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
-use petgraph::Direction;
 
 use chrono::Utc;
 
 use crate::config::SiteConfig;
 
 use super::category::CategoryConfig;
-use super::frontmatter::{parse_frontmatter, Frontmatter};
+use super::frontmatter::{Frontmatter, parse_frontmatter};
 
 /// Map a space type to its URL prefix segment.
 ///
@@ -35,8 +35,8 @@ pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     }
 }
 use super::space::SpaceConfig;
-mod portals;
 mod owned_pages;
+mod portals;
 
 // --- Typed handles ---
 
@@ -179,7 +179,10 @@ impl ContentGraph {
         // Walk spaces
         let mut space_entries: Vec<_> = std::fs::read_dir(content_dir)
             .with_context(|| {
-                format!("Failed to read content directory: {}", content_dir.display())
+                format!(
+                    "Failed to read content directory: {}",
+                    content_dir.display()
+                )
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         space_entries.sort_by_key(|e| e.file_name());
@@ -202,26 +205,29 @@ impl ContentGraph {
 
             let space_config: SpaceConfig = if let Some(pre) = preloaded {
                 // Use DB-backed config
-                pre.spaces.get(&slug).cloned().unwrap_or_else(|| SpaceConfig {
-                    name: slug.clone(),
-                    description: None,
-                    theme: None,
-                    space_type: "blog".to_string(),
-                    layout: None,
-                    sections: None,
-                    cover: None,
-                    cover_focal: None,
-                    cover_video: None,
-                    theme_card_default: None,
-                    card_label: None,
-                    accent_color: None,
-                    card_source: None,
-                    card_animation: None,
-                    visibility: "public".to_string(),
-                    default_visibility: None,
-                    default_license: None,
-                    backend_name: None,
-                })
+                pre.spaces
+                    .get(&slug)
+                    .cloned()
+                    .unwrap_or_else(|| SpaceConfig {
+                        name: slug.clone(),
+                        description: None,
+                        theme: None,
+                        space_type: "blog".to_string(),
+                        layout: None,
+                        sections: None,
+                        cover: None,
+                        cover_focal: None,
+                        cover_video: None,
+                        theme_card_default: None,
+                        card_label: None,
+                        accent_color: None,
+                        card_source: None,
+                        card_animation: None,
+                        visibility: "public".to_string(),
+                        default_visibility: None,
+                        default_license: None,
+                        backend_name: None,
+                    })
             } else {
                 // Fallback: read from TOML file
                 let space_config_path = path.join("_space.toml");
@@ -264,8 +270,8 @@ impl ContentGraph {
             graph.add_edge(site, space_idx, EdgeKind::Contains);
 
             // Walk categories within space
-            let mut cat_entries: Vec<_> = std::fs::read_dir(&path)?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let mut cat_entries: Vec<_> =
+                std::fs::read_dir(&path)?.collect::<std::result::Result<Vec<_>, _>>()?;
             cat_entries.sort_by_key(|e| e.file_name());
 
             for cat_entry in cat_entries {
@@ -285,12 +291,15 @@ impl ContentGraph {
                 }
 
                 let cat_config: CategoryConfig = if let Some(pre) = preloaded {
-                    pre.categories.get(&(slug.clone(), cat_slug.clone())).cloned().unwrap_or_else(|| CategoryConfig {
-                        name: cat_slug.clone(),
-                        description: None,
-                        icon: None,
-                        color: None,
-                    })
+                    pre.categories
+                        .get(&(slug.clone(), cat_slug.clone()))
+                        .cloned()
+                        .unwrap_or_else(|| CategoryConfig {
+                            name: cat_slug.clone(),
+                            description: None,
+                            icon: None,
+                            color: None,
+                        })
                 } else {
                     let cat_config_path = cat_path.join("_category.toml");
                     if cat_config_path.exists() {
@@ -313,8 +322,8 @@ impl ContentGraph {
                 graph.add_edge(space_idx, cat_idx, EdgeKind::Contains);
 
                 // Walk posts within category
-                let mut post_entries: Vec<_> = std::fs::read_dir(&cat_path)?
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let mut post_entries: Vec<_> =
+                    std::fs::read_dir(&cat_path)?.collect::<std::result::Result<Vec<_>, _>>()?;
                 post_entries.sort_by_key(|e| e.file_name());
 
                 let mut content_indices = Vec::new();
@@ -332,15 +341,15 @@ impl ContentGraph {
                         .ok_or_else(|| anyhow!("Invalid post filename"))?
                         .to_string();
 
-                    let raw = std::fs::read_to_string(&post_path).with_context(|| {
-                        format!("Failed to read post: {}", post_path.display())
-                    })?;
+                    let raw = std::fs::read_to_string(&post_path)
+                        .with_context(|| format!("Failed to read post: {}", post_path.display()))?;
 
                     let (frontmatter, typst_body) = parse_frontmatter(&raw).with_context(|| {
                         format!("Failed to parse frontmatter: {}", post_path.display())
                     })?;
 
-                    if !include_drafts && (frontmatter.draft || frontmatter.visibility == "private") {
+                    if !include_drafts && (frontmatter.draft || frontmatter.visibility == "private")
+                    {
                         continue;
                     }
 
@@ -369,11 +378,7 @@ impl ContentGraph {
                                 }))
                             });
                         let episode = frontmatter.episode.unwrap_or(0);
-                        graph.add_edge(
-                            content_idx,
-                            series_idx,
-                            EdgeKind::InSeries { episode },
-                        );
+                        graph.add_edge(content_idx, series_idx, EdgeKind::InSeries { episode });
                     }
 
                     content_indices.push(content_idx);
@@ -412,7 +417,10 @@ impl ContentGraph {
             structure_by_theme,
         };
         cg.rebuild_slug_indexes();
-        if preloaded.is_none() { cg.load_portal_exports(content_dir)?; cg.load_owned_exports(content_dir)?; }
+        if preloaded.is_none() {
+            cg.load_portal_exports(content_dir)?;
+            cg.load_owned_exports(content_dir)?;
+        }
         Ok(cg)
     }
 
@@ -464,10 +472,13 @@ impl ContentGraph {
             }
         }
         let graph = Arc::new(Self::load(&content_dir, config, include_drafts, None)?);
-        GRAPH_CACHE
-            .lock()
-            .unwrap()
-            .insert(key, CachedGraph { signature: sig, graph: Arc::clone(&graph) });
+        GRAPH_CACHE.lock().unwrap().insert(
+            key,
+            CachedGraph {
+                signature: sig,
+                graph: Arc::clone(&graph),
+            },
+        );
         Ok(graph)
     }
 
@@ -582,7 +593,9 @@ impl ContentGraph {
             })
             .collect();
         // Sort by date descending (matches previous SiteTree behavior)
-        contents.sort_by_cached_key(|(_, data)| std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date)));
+        contents.sort_by_cached_key(|(_, data)| {
+            std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date))
+        });
         contents
     }
 
@@ -620,9 +633,10 @@ impl ContentGraph {
                     continue;
                 }
                 if let NodeKind::Content(data) = &self.graph[e.target()]
-                    && data.frontmatter.parent_slug.as_deref() == parent_slug {
-                        result.push((ContentId(e.target()), data));
-                    }
+                    && data.frontmatter.parent_slug.as_deref() == parent_slug
+                {
+                    result.push((ContentId(e.target()), data));
+                }
             }
         }
         result.sort_by(|a, b| a.1.frontmatter.title.cmp(&b.1.frontmatter.title));
@@ -634,9 +648,10 @@ impl ContentGraph {
     pub fn parent_category(&self, content: ContentId) -> (CategoryId, &CategoryData) {
         for e in self.graph.edges_directed(content.0, Direction::Incoming) {
             if *e.weight() == EdgeKind::Contains
-                && let NodeKind::Category(data) = &self.graph[e.source()] {
-                    return (CategoryId(e.source()), data);
-                }
+                && let NodeKind::Category(data) = &self.graph[e.source()]
+            {
+                return (CategoryId(e.source()), data);
+            }
         }
         panic!("Content node has no parent category");
     }
@@ -644,9 +659,10 @@ impl ContentGraph {
     pub fn parent_space_of_category(&self, category: CategoryId) -> (SpaceId, &SpaceData) {
         for e in self.graph.edges_directed(category.0, Direction::Incoming) {
             if *e.weight() == EdgeKind::Contains
-                && let NodeKind::Space(data) = &self.graph[e.source()] {
-                    return (SpaceId(e.source()), data);
-                }
+                && let NodeKind::Space(data) = &self.graph[e.source()]
+            {
+                return (SpaceId(e.source()), data);
+            }
         }
         panic!("Category node has no parent space");
     }
@@ -658,7 +674,9 @@ impl ContentGraph {
 
     /// Find content by slug within a space. O(1) HashMap lookup.
     pub fn find_by_slug_in_space(&self, space: SpaceId, slug: &str) -> Option<ContentId> {
-        self.space_slug_index.get(&(space.0, slug.to_string())).copied()
+        self.space_slug_index
+            .get(&(space.0, slug.to_string()))
+            .copied()
     }
 
     /// Resolve a `[[slug]]` wikilink to a ContentId. O(1) HashMap lookup.
@@ -681,7 +699,10 @@ impl ContentGraph {
         let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
         let prefix = type_prefix(&sub.config.space_type);
-        format!("{}/{}/{}/{}/{}/", base_url, prefix, sub.slug, cat.slug, c.slug)
+        format!(
+            "{}/{}/{}/{}/{}/",
+            base_url, prefix, sub.slug, cat.slug, c.slug
+        )
     }
 
     // --- Tags ---
@@ -699,7 +720,9 @@ impl ContentGraph {
                     continue;
                 }
                 for tag in &content.frontmatter.tags {
-                    tags.entry(tag.clone()).or_default().push((content_id, content));
+                    tags.entry(tag.clone())
+                        .or_default()
+                        .push((content_id, content));
                 }
             }
         }
@@ -769,7 +792,11 @@ impl ContentGraph {
         let is_excluded = |t: &str| excluded.iter().any(|e| e == t);
 
         if let NodeKind::Site(data) = &mut self.graph[self.site]
-            && data.config.homepage_theme.as_deref().is_some_and(is_excluded)
+            && data
+                .config
+                .homepage_theme
+                .as_deref()
+                .is_some_and(is_excluded)
         {
             data.config.homepage_theme = None;
         }
@@ -810,7 +837,9 @@ impl ContentGraph {
         let mut out = String::new();
         for (key, value) in values {
             if key.is_empty()
-                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
             {
                 continue;
             }
@@ -853,9 +882,10 @@ impl ContentGraph {
     pub fn series_of(&self, content: ContentId) -> Option<(SeriesId, &SeriesData, u32)> {
         for e in self.graph.edges_directed(content.0, Direction::Outgoing) {
             if let EdgeKind::InSeries { episode } = e.weight()
-                && let NodeKind::Series(data) = &self.graph[e.target()] {
-                    return Some((SeriesId(e.target()), data, *episode));
-                }
+                && let NodeKind::Series(data) = &self.graph[e.target()]
+            {
+                return Some((SeriesId(e.target()), data, *episode));
+            }
         }
         None
     }
@@ -866,9 +896,10 @@ impl ContentGraph {
             .edges_directed(series.0, Direction::Incoming)
             .filter_map(|e| {
                 if let EdgeKind::InSeries { episode } = e.weight()
-                    && let NodeKind::Content(data) = &self.graph[e.source()] {
-                        return Some((ContentId(e.source()), data, *episode));
-                    }
+                    && let NodeKind::Content(data) = &self.graph[e.source()]
+                {
+                    return Some((ContentId(e.source()), data, *episode));
+                }
                 None
             })
             .collect();
@@ -908,19 +939,32 @@ fn stat_tuple(m: &std::fs::Metadata) -> (u64, u64) {
 /// Used for the handful of config files; the content walk uses the cheaper
 /// [`std::fs::DirEntry::metadata`] instead (see [`collect_graph_inputs`]).
 fn file_stat(path: &Path) -> (u64, u64) {
-    std::fs::metadata(path).map(|m| stat_tuple(&m)).unwrap_or((0, 0))
+    std::fs::metadata(path)
+        .map(|m| stat_tuple(&m))
+        .unwrap_or((0, 0))
 }
 
 /// True for the files [`ContentGraph::load`] actually reads under `content/`:
 /// post bodies (`.typ`) and the per-space / per-category metadata TOMLs.
 fn is_graph_input(path: &Path) -> bool {
-    if path.parent().and_then(Path::file_name).and_then(|n|n.to_str())==Some("_pages") && path.extension().and_then(|n|n.to_str())==Some("json") { return true; }
+    if path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        == Some("_pages")
+        && path.extension().and_then(|n| n.to_str()) == Some("json")
+    {
+        return true;
+    }
     if path.extension().and_then(|e| e.to_str()) == Some("typ") {
         return true;
     }
     matches!(
         path.file_name().and_then(|n| n.to_str()),
-        Some("_space.toml") | Some("_category.toml") | Some("_portal.json") | Some("_navigation.json")
+        Some("_space.toml")
+            | Some("_category.toml")
+            | Some("_portal.json")
+            | Some("_navigation.json")
     )
 }
 

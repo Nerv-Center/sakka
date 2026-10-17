@@ -1,18 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use axum::extract::State;
 use axum::Extension;
 use axum::Json;
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use sakka_content::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
+use sakka_content::config::{SiteConfig, SiteConfigPublic};
 
-use super::settings_manifest::{find, SettingFlag, SettingScope, Store, MANIFEST};
-use super::settings_scoped::{apply_toml_field, rebuild_ip_reputation, toml_field};
 use super::ApiError;
+use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find};
+use super::settings_scoped::{apply_toml_field, rebuild_ip_reputation, toml_field};
 
 /// Key prefixes that contain secrets and must never appear in the
 /// unauthenticated `GET /settings` response.
@@ -64,7 +64,10 @@ const PRIVATE_RUNTIME_KEYS: &[&str] = &[
 /// admin-only operational keys unless the caller is an authenticated admin
 /// (the admin settings UI must read the current registration policy back;
 /// the anonymous-fingerprinting concern only applies to unauthed callers).
-fn filter_secret_keys(mut map: HashMap<String, String>, include_private: bool) -> HashMap<String, String> {
+fn filter_secret_keys(
+    mut map: HashMap<String, String>,
+    include_private: bool,
+) -> HashMap<String, String> {
     map.retain(|key, _| {
         !SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
             && (include_private || !PRIVATE_RUNTIME_KEYS.iter().any(|k| key == *k))
@@ -99,23 +102,26 @@ pub async fn get_settings(
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
 
     let public_config = SiteConfigPublic {
-        title:          overrides.title.unwrap_or_else(|| config.title.clone()),
-        base_url:       config.base_url.clone(),
-        description:    overrides.description.or_else(|| config.description.clone()),
-        default_theme:  overrides.default_theme.or_else(|| config.default_theme.clone()),
+        title: overrides.title.unwrap_or_else(|| config.title.clone()),
+        base_url: config.base_url.clone(),
+        description: overrides.description.or_else(|| config.description.clone()),
+        default_theme: overrides
+            .default_theme
+            .or_else(|| config.default_theme.clone()),
         posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
-        locale:         overrides.locale.or_else(|| config.locale.clone()),
-        date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
+        locale: overrides.locale.or_else(|| config.locale.clone()),
+        date_format: overrides.date_format.or_else(|| config.date_format.clone()),
         default_license: overrides.default_license,
         default_visibility: overrides.default_visibility,
-        editor:         config.editor.clone(),
+        editor: config.editor.clone(),
         allow_custom_js: config.security.allow_custom_js,
         show_license_footer: overrides.show_license_footer.unwrap_or(true),
-        show_license_badge:  overrides.show_license_badge.unwrap_or(true),
+        show_license_badge: overrides.show_license_badge.unwrap_or(true),
     };
 
     let themes = list_themes(&state.project_dir);
-    let runtime_settings = sakka_db::settings::get_all(&state.pool).await
+    let runtime_settings = sakka_db::settings::get_all(&state.pool)
+        .await
         .unwrap_or_default();
 
     // Only authenticated callers receive the project root URI. The endpoint
@@ -123,7 +129,9 @@ pub async fn get_settings(
     // disclosing the host filesystem layout to anonymous probes adds no
     // value for unauthenticated callers and helps server-fingerprinting.
     let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
-    let project_root_uri = auth_user.as_ref().map(|_| path_to_file_uri(&state.project_dir));
+    let project_root_uri = auth_user
+        .as_ref()
+        .map(|_| path_to_file_uri(&state.project_dir));
     // Admins additionally read the operational keys (registration policy etc.)
     // so the settings UI can display current values; they stay hidden from
     // everyone else. In dev mode every request already acts as the __dev__
@@ -165,9 +173,10 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
             let path = entry.path();
             if path.is_dir()
                 && let Some(name) = path.file_name().and_then(|n| n.to_str())
-                    && !name.starts_with('.') {
-                        themes.push(name.to_string());
-                    }
+                && !name.starts_with('.')
+            {
+                themes.push(name.to_string());
+            }
         }
     }
 
@@ -290,14 +299,18 @@ pub async fn export_settings(
     let kv = sakka_db::settings::get_all(&state.pool).await?;
     let config = SiteConfig::load(&state.project_dir)?;
 
-    let instance_keys: HashSet<&str> = MANIFEST.iter()
+    let instance_keys: HashSet<&str> = MANIFEST
+        .iter()
         .filter(|d| d.scope == SettingScope::Instance)
         .map(|d| d.key)
         .collect();
 
     let mut settings = HashMap::new();
     let mut infra = HashMap::new();
-    for def in MANIFEST.iter().filter(|d| d.scope == SettingScope::Instance) {
+    for def in MANIFEST
+        .iter()
+        .filter(|d| d.scope == SettingScope::Instance)
+    {
         if def.has(SettingFlag::Secret) || def.has(SettingFlag::Internal) {
             continue;
         }
@@ -383,9 +396,11 @@ pub async fn import_settings(
     let result = match payload.version {
         EXPORT_VERSION => import_v2(&state, payload.settings, payload.infra, payload.extra).await?,
         1 => import_v1(&state, payload.settings).await?,
-        v => return Err(ApiError::bad_request(format!(
-            "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
-        ))),
+        v => {
+            return Err(ApiError::bad_request(format!(
+                "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
+            )));
+        }
     };
 
     // An import can silently write any subset of the reputation/geoip keys
@@ -399,10 +414,15 @@ pub async fn import_settings(
 
     let detail = format!("imported {} settings", result.imported);
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        None, None, Some(&detail), None,
-    ).await;
+        None,
+        None,
+        Some(&detail),
+        None,
+    )
+    .await;
 
     Ok(Json(result))
 }
@@ -417,7 +437,10 @@ pub async fn import_settings(
 /// there, without the prefix list being updated to match. A key neither
 /// check catches still passes through unfiltered (legacy tolerance: inert
 /// data, not a disclosure risk).
-async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Result<ImportResult, ApiError> {
+async fn import_v1(
+    state: &AppState,
+    settings: HashMap<String, String>,
+) -> Result<ImportResult, ApiError> {
     if settings.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
     }
@@ -433,7 +456,10 @@ async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Resul
     }
 
     let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
-    Ok(ImportResult { imported, skipped_secrets })
+    Ok(ImportResult {
+        imported,
+        skipped_secrets,
+    })
 }
 
 /// v2 import: validate `settings`/`infra` against the manifest before
@@ -489,7 +515,8 @@ async fn import_v2(
     if !unknown.is_empty() {
         unknown.sort_unstable();
         return Err(ApiError::bad_request(format!(
-            "unknown setting key(s): {}", unknown.join(", "),
+            "unknown setting key(s): {}",
+            unknown.join(", "),
         )));
     }
     if !secret.is_empty() {
@@ -502,13 +529,15 @@ async fn import_v2(
     if !wrong_store.is_empty() {
         wrong_store.sort_unstable();
         return Err(ApiError::bad_request(format!(
-            "setting key(s) belong in `infra`, not `settings`: {}", wrong_store.join(", "),
+            "setting key(s) belong in `infra`, not `settings`: {}",
+            wrong_store.join(", "),
         )));
     }
 
     let mut unknown_infra: Vec<&str> = Vec::new();
     for key in infra.keys() {
-        let is_toml_key = find(SettingScope::Instance, key).is_some_and(|def| def.store == Store::Toml);
+        let is_toml_key =
+            find(SettingScope::Instance, key).is_some_and(|def| def.store == Store::Toml);
         if !is_toml_key {
             unknown_infra.push(key.as_str());
         }
@@ -516,7 +545,8 @@ async fn import_v2(
     if !unknown_infra.is_empty() {
         unknown_infra.sort_unstable();
         return Err(ApiError::bad_request(format!(
-            "unknown infra key(s): {}", unknown_infra.join(", "),
+            "unknown infra key(s): {}",
+            unknown_infra.join(", "),
         )));
     }
 
@@ -539,7 +569,10 @@ async fn import_v2(
     // `?` before the next step runs, so there's no interleaved half-write
     // across the three maps.
     if !settings.is_empty() {
-        let entries: Vec<(&str, &str)> = settings.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let entries: Vec<(&str, &str)> = settings
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
         sakka_db::settings::set_batch(&state.pool, &entries).await?;
     }
     if !infra.is_empty() {

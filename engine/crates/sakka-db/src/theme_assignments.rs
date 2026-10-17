@@ -16,9 +16,9 @@ const FALLBACK_THEME: &str = BUILTIN_THEME;
 /// Get the theme assigned to a specific scope.
 /// Returns `None` if no assignment exists.
 pub async fn get(pool: &Pool, scope: &str) -> Result<Option<String>> {
-    let row: Option<(String,)> = sqlx::query_as(
-        crate::sq("SELECT theme_slug FROM theme_assignments WHERE scope = $1"),
-    )
+    let row: Option<(String,)> = sqlx::query_as(crate::sq(
+        "SELECT theme_slug FROM theme_assignments WHERE scope = $1",
+    ))
     .bind(scope)
     .fetch_optional(pool)
     .await?;
@@ -36,12 +36,12 @@ pub async fn resolve(pool: &Pool, scope: &str) -> Result<String> {
 /// Set (upsert) a theme assignment for a scope.
 pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(
-        crate::sq("INSERT INTO theme_assignments (scope, theme_slug, updated_at)
+    sqlx::query(crate::sq(
+        "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
             VALUES ($1, $2, $3)
             ON CONFLICT(scope)
-            DO UPDATE SET theme_slug = excluded.theme_slug, updated_at = excluded.updated_at"),
-    )
+            DO UPDATE SET theme_slug = excluded.theme_slug, updated_at = excluded.updated_at",
+    ))
     .bind(scope)
     .bind(theme_slug)
     .bind(now)
@@ -61,9 +61,9 @@ pub async fn delete(pool: &Pool, scope: &str) -> Result<bool> {
 
 /// List all scopes assigned to a specific theme.
 pub async fn list_for_theme(pool: &Pool, theme_slug: &str) -> Result<Vec<String>> {
-    let rows: Vec<(String,)> = sqlx::query_as(
-        crate::sq("SELECT scope FROM theme_assignments WHERE theme_slug = $1 ORDER BY scope"),
-    )
+    let rows: Vec<(String,)> = sqlx::query_as(crate::sq(
+        "SELECT scope FROM theme_assignments WHERE theme_slug = $1 ORDER BY scope",
+    ))
     .bind(theme_slug)
     .fetch_all(pool)
     .await?;
@@ -72,14 +72,16 @@ pub async fn list_for_theme(pool: &Pool, theme_slug: &str) -> Result<Vec<String>
 
 /// Get the default theme (scope = "default"), falling back to the hardcoded name.
 pub async fn get_default(pool: &Pool) -> Result<String> {
-    Ok(get(pool, "default").await?.unwrap_or_else(|| FALLBACK_THEME.to_string()))
+    Ok(get(pool, "default")
+        .await?
+        .unwrap_or_else(|| FALLBACK_THEME.to_string()))
 }
 
 /// List all assignments as (scope, theme_slug) pairs.
 pub async fn get_all(pool: &Pool) -> Result<Vec<(String, String)>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        crate::sq("SELECT scope, theme_slug FROM theme_assignments ORDER BY scope"),
-    )
+    let rows: Vec<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT scope, theme_slug FROM theme_assignments ORDER BY scope",
+    ))
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -129,7 +131,10 @@ mod tests {
     async fn set_and_get_roundtrip() {
         let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
-        assert_eq!(get(&pool, "default").await.unwrap().unwrap(), "vanilla-base");
+        assert_eq!(
+            get(&pool, "default").await.unwrap().unwrap(),
+            "vanilla-base"
+        );
     }
 
     #[tokio::test]
@@ -144,7 +149,10 @@ mod tests {
     async fn resolve_falls_back_to_default() {
         let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
-        assert_eq!(resolve(&pool, "space.photography").await.unwrap(), "vanilla-base");
+        assert_eq!(
+            resolve(&pool, "space.photography").await.unwrap(),
+            "vanilla-base"
+        );
     }
 
     #[tokio::test]
@@ -154,7 +162,10 @@ mod tests {
         set(&pool, "space.photography", "dark").await.unwrap();
 
         assert_eq!(resolve(&pool, "space.photography").await.unwrap(), "dark");
-        assert_eq!(resolve(&pool, "space.travel").await.unwrap(), "vanilla-base");
+        assert_eq!(
+            resolve(&pool, "space.travel").await.unwrap(),
+            "vanilla-base"
+        );
     }
 
     #[tokio::test]
@@ -234,16 +245,33 @@ mod tests {
     async fn migrate_space_themes_moves_to_assignments() {
         let pool = test_database().await;
         // Create a space with a theme set.
-        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
-            slug: "blog".into(), name: "Blog".into(), description: None,
-            theme: Some("dark".into()), space_type: "blog".into(),
-            layout: None, sections_json: None, cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-        }).await.unwrap();
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "blog".into(),
+                name: "Blog".into(),
+                description: None,
+                theme: Some("dark".into()),
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let migrated = migrate_space_themes(&pool).await.unwrap();
         assert!(migrated);
@@ -259,16 +287,33 @@ mod tests {
     async fn migrate_space_themes_idempotent() {
         let pool = test_database().await;
         // Space with no theme — nothing to migrate.
-        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
-            slug: "plain".into(), name: "Plain".into(), description: None,
-            theme: None, space_type: "blog".into(),
-            layout: None, sections_json: None, cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-        }).await.unwrap();
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "plain".into(),
+                name: "Plain".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let migrated = migrate_space_themes(&pool).await.unwrap();
         assert!(!migrated);
@@ -277,16 +322,33 @@ mod tests {
     #[tokio::test]
     async fn migrate_space_themes_skips_existing_assignment() {
         let pool = test_database().await;
-        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
-            slug: "photos".into(), name: "Photos".into(), description: None,
-            theme: Some("dark".into()), space_type: "blog".into(),
-            layout: None, sections_json: None, cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-        }).await.unwrap();
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "photos".into(),
+                name: "Photos".into(),
+                description: None,
+                theme: Some("dark".into()),
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // Pre-set a different assignment.
         set(&pool, "space.photos", "light").await.unwrap();
@@ -305,24 +367,43 @@ mod tests {
     #[tokio::test]
     async fn regression_space_theme_column_stays_null_after_assignment() {
         let pool = test_database().await;
-        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
-            slug: "test".into(), name: "Test".into(), description: None,
-            theme: None, space_type: "blog".into(),
-            layout: None, sections_json: None, cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-        }).await.unwrap();
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "test".into(),
+                name: "Test".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // Write theme via theme_assignments (the correct path).
         set(&pool, "space.test", "dark").await.unwrap();
 
         // The spaces.theme column must remain null.
         let space = crate::spaces::get(&pool, "test").await.unwrap().unwrap();
-        assert!(space.theme.is_none(),
-            "spaces.theme column must be null — theme lives in theme_assignments");
+        assert!(
+            space.theme.is_none(),
+            "spaces.theme column must be null — theme lives in theme_assignments"
+        );
 
         // But resolve should return the assigned theme.
         assert_eq!(resolve(&pool, "space.test").await.unwrap(), "dark");

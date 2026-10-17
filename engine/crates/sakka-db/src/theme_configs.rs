@@ -13,14 +13,14 @@ pub use palette::get_palette_overrides;
 use anyhow::Result;
 use serde_json::Value;
 
-use super::{q, Pool};
+use super::{Pool, q};
 
 /// Get a single config blob for a theme/scope/key.
 /// Returns `None` if no override exists (caller should use code default).
 pub async fn get(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<Option<Value>> {
-    let row: Option<(String,)> = sqlx::query_as(
-        crate::sq("SELECT config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3"),
-    )
+    let row: Option<(String,)> = sqlx::query_as(crate::sq(
+        "SELECT config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3",
+    ))
     .bind(theme)
     .bind(scope)
     .bind(key)
@@ -35,9 +35,9 @@ pub async fn get(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<Opt
 
 /// Get all config entries for a theme within a single scope.
 pub async fn get_scope(pool: &Pool, theme: &str, scope: &str) -> Result<Vec<(String, Value)>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        crate::sq("SELECT key, config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 ORDER BY key"),
-    )
+    let rows: Vec<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT key, config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 ORDER BY key",
+    ))
     .bind(theme)
     .bind(scope)
     .fetch_all(pool)
@@ -90,21 +90,15 @@ pub async fn get_many_for_key(
 }
 
 /// Set (upsert) a config blob for a theme/scope/key.
-pub async fn set(
-    pool: &Pool,
-    theme: &str,
-    scope: &str,
-    key: &str,
-    config: &Value,
-) -> Result<()> {
+pub async fn set(pool: &Pool, theme: &str, scope: &str, key: &str, config: &Value) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let json_str = serde_json::to_string(config)?;
-    sqlx::query(
-        crate::sq("INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
+    sqlx::query(crate::sq(
+        "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
             VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT(theme_slug, scope, key)
-            DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at"),
-    )
+            DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at",
+    ))
     .bind(theme)
     .bind(scope)
     .bind(key)
@@ -122,12 +116,12 @@ pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
     let mut count = 0u64;
     for (scope, key, config) in &rows {
         let json_str = serde_json::to_string(config)?;
-        sqlx::query(
-            crate::sq("INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
+        sqlx::query(crate::sq(
+            "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
                 VALUES ($1, $2, $3, $4, $5)
                 ON CONFLICT(theme_slug, scope, key)
-                DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at"),
-        )
+                DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at",
+        ))
         .bind(to)
         .bind(scope)
         .bind(key)
@@ -142,9 +136,9 @@ pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
 
 /// Delete a single config entry.
 pub async fn delete(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<bool> {
-    let result = sqlx::query(
-        crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3"),
-    )
+    let result = sqlx::query(crate::sq(
+        "DELETE FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3",
+    ))
     .bind(theme)
     .bind(scope)
     .bind(key)
@@ -164,9 +158,9 @@ pub async fn delete_theme(pool: &Pool, theme: &str) -> Result<u64> {
 
 /// Returns all configs for a theme as (scope, key, config) tuples.
 async fn get_all(pool: &Pool, theme: &str) -> Result<Vec<(String, String, Value)>> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        crate::sq("SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1"),
-    )
+    let rows: Vec<(String, String, String)> = sqlx::query_as(crate::sq(
+        "SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1",
+    ))
     .bind(theme)
     .fetch_all(pool)
     .await?;
@@ -192,9 +186,14 @@ mod tests {
     async fn set_and_get_roundtrip() {
         let pool = test_database().await;
         let config = serde_json::json!({"blur_amount": "10", "placeholder_bg": "#333"});
-        set(&pool, "mytheme", "component", "spoiler", &config).await.unwrap();
+        set(&pool, "mytheme", "component", "spoiler", &config)
+            .await
+            .unwrap();
 
-        let result = get(&pool, "mytheme", "component", "spoiler").await.unwrap().unwrap();
+        let result = get(&pool, "mytheme", "component", "spoiler")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(result["blur_amount"], "10");
         assert_eq!(result["placeholder_bg"], "#333");
     }
@@ -203,21 +202,46 @@ mod tests {
     async fn set_overwrites_existing() {
         let pool = test_database().await;
         let v1 = serde_json::json!({"shape": "sharp"});
-        set(&pool, "mytheme", "component", "cards", &v1).await.unwrap();
+        set(&pool, "mytheme", "component", "cards", &v1)
+            .await
+            .unwrap();
 
         let v2 = serde_json::json!({"shape": "rounded"});
-        set(&pool, "mytheme", "component", "cards", &v2).await.unwrap();
+        set(&pool, "mytheme", "component", "cards", &v2)
+            .await
+            .unwrap();
 
-        let result = get(&pool, "mytheme", "component", "cards").await.unwrap().unwrap();
+        let result = get(&pool, "mytheme", "component", "cards")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(result["shape"], "rounded");
     }
 
     #[tokio::test]
     async fn get_scope_returns_all_keys() {
         let pool = test_database().await;
-        set(&pool, "t", "component", "spoiler", &serde_json::json!({"a": "1"})).await.unwrap();
-        set(&pool, "t", "component", "cards", &serde_json::json!({"b": "2"})).await.unwrap();
-        set(&pool, "t", "portal", "sections", &serde_json::json!([1, 2])).await.unwrap();
+        set(
+            &pool,
+            "t",
+            "component",
+            "spoiler",
+            &serde_json::json!({"a": "1"}),
+        )
+        .await
+        .unwrap();
+        set(
+            &pool,
+            "t",
+            "component",
+            "cards",
+            &serde_json::json!({"b": "2"}),
+        )
+        .await
+        .unwrap();
+        set(&pool, "t", "portal", "sections", &serde_json::json!([1, 2]))
+            .await
+            .unwrap();
 
         let components = get_scope(&pool, "t", "component").await.unwrap();
         assert_eq!(components.len(), 2);
@@ -229,36 +253,93 @@ mod tests {
     #[tokio::test]
     async fn different_themes_are_independent() {
         let pool = test_database().await;
-        set(&pool, "dark", "component", "spoiler", &serde_json::json!({"blur": "20"})).await.unwrap();
-        set(&pool, "light", "component", "spoiler", &serde_json::json!({"blur": "5"})).await.unwrap();
+        set(
+            &pool,
+            "dark",
+            "component",
+            "spoiler",
+            &serde_json::json!({"blur": "20"}),
+        )
+        .await
+        .unwrap();
+        set(
+            &pool,
+            "light",
+            "component",
+            "spoiler",
+            &serde_json::json!({"blur": "5"}),
+        )
+        .await
+        .unwrap();
 
-        let dark = get(&pool, "dark", "component", "spoiler").await.unwrap().unwrap();
+        let dark = get(&pool, "dark", "component", "spoiler")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(dark["blur"], "20");
-        let light = get(&pool, "light", "component", "spoiler").await.unwrap().unwrap();
+        let light = get(&pool, "light", "component", "spoiler")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(light["blur"], "5");
     }
 
     #[tokio::test]
     async fn copy_theme_duplicates_all_scopes() {
         let pool = test_database().await;
-        set(&pool, "src", "component", "spoiler", &serde_json::json!({"x": "1"})).await.unwrap();
-        set(&pool, "src", "portal", "sections", &serde_json::json!([{"type": "hero"}])).await.unwrap();
+        set(
+            &pool,
+            "src",
+            "component",
+            "spoiler",
+            &serde_json::json!({"x": "1"}),
+        )
+        .await
+        .unwrap();
+        set(
+            &pool,
+            "src",
+            "portal",
+            "sections",
+            &serde_json::json!([{"type": "hero"}]),
+        )
+        .await
+        .unwrap();
 
         let count = copy_theme(&pool, "src", "dst").await.unwrap();
         assert_eq!(count, 2);
 
-        let s = get(&pool, "dst", "component", "spoiler").await.unwrap().unwrap();
+        let s = get(&pool, "dst", "component", "spoiler")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(s["x"], "1");
-        let p = get(&pool, "dst", "portal", "sections").await.unwrap().unwrap();
+        let p = get(&pool, "dst", "portal", "sections")
+            .await
+            .unwrap()
+            .unwrap();
         assert!(p.is_array());
     }
 
     #[tokio::test]
     async fn delete_removes_entry() {
         let pool = test_database().await;
-        set(&pool, "t", "component", "spoiler", &serde_json::json!({"a": "1"})).await.unwrap();
+        set(
+            &pool,
+            "t",
+            "component",
+            "spoiler",
+            &serde_json::json!({"a": "1"}),
+        )
+        .await
+        .unwrap();
         assert!(delete(&pool, "t", "component", "spoiler").await.unwrap());
-        assert!(get(&pool, "t", "component", "spoiler").await.unwrap().is_none());
+        assert!(
+            get(&pool, "t", "component", "spoiler")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -270,8 +351,18 @@ mod tests {
     #[tokio::test]
     async fn delete_theme_removes_all() {
         let pool = test_database().await;
-        set(&pool, "t", "component", "spoiler", &serde_json::json!({"a": "1"})).await.unwrap();
-        set(&pool, "t", "portal", "sections", &serde_json::json!([])).await.unwrap();
+        set(
+            &pool,
+            "t",
+            "component",
+            "spoiler",
+            &serde_json::json!({"a": "1"}),
+        )
+        .await
+        .unwrap();
+        set(&pool, "t", "portal", "sections", &serde_json::json!([]))
+            .await
+            .unwrap();
         let count = delete_theme(&pool, "t").await.unwrap();
         assert_eq!(count, 2);
         assert!(get_scope(&pool, "t", "component").await.unwrap().is_empty());
@@ -285,26 +376,49 @@ mod tests {
     async fn get_many_for_key_matches_per_pair_get() {
         let pool = test_database().await;
         let bg_default = serde_json::json!({"effect": "aurora"});
-        let bg_space   = serde_json::json!({"effect": "stars"});
-        let bg_light   = serde_json::json!({"effect": "none"});
-        set(&pool, "dark",  "default",   "background", &bg_default).await.unwrap();
-        set(&pool, "dark",  "space.docs", "background", &bg_space).await.unwrap();
-        set(&pool, "light", "default",   "background", &bg_light).await.unwrap();
+        let bg_space = serde_json::json!({"effect": "stars"});
+        let bg_light = serde_json::json!({"effect": "none"});
+        set(&pool, "dark", "default", "background", &bg_default)
+            .await
+            .unwrap();
+        set(&pool, "dark", "space.docs", "background", &bg_space)
+            .await
+            .unwrap();
+        set(&pool, "light", "default", "background", &bg_light)
+            .await
+            .unwrap();
         // Noise: a different key on the same pair must not leak in.
-        set(&pool, "dark",  "default",   "decoration", &serde_json::json!([{"x": 1}])).await.unwrap();
+        set(
+            &pool,
+            "dark",
+            "default",
+            "decoration",
+            &serde_json::json!([{"x": 1}]),
+        )
+        .await
+        .unwrap();
 
         let pairs = vec![
-            ("dark".to_string(),  "default".to_string()),
-            ("dark".to_string(),  "space.docs".to_string()),
+            ("dark".to_string(), "default".to_string()),
+            ("dark".to_string(), "space.docs".to_string()),
             ("light".to_string(), "default".to_string()),
-            ("dark".to_string(),  "space.missing".to_string()),
+            ("dark".to_string(), "space.missing".to_string()),
         ];
         let map = get_many_for_key(&pool, "background", &pairs).await.unwrap();
 
         assert_eq!(map.len(), 3, "three stored background overrides");
-        assert_eq!(map.get(&("dark".into(), "default".into())).unwrap()["effect"], "aurora");
-        assert_eq!(map.get(&("dark".into(), "space.docs".into())).unwrap()["effect"], "stars");
-        assert_eq!(map.get(&("light".into(), "default".into())).unwrap()["effect"], "none");
+        assert_eq!(
+            map.get(&("dark".into(), "default".into())).unwrap()["effect"],
+            "aurora"
+        );
+        assert_eq!(
+            map.get(&("dark".into(), "space.docs".into())).unwrap()["effect"],
+            "stars"
+        );
+        assert_eq!(
+            map.get(&("light".into(), "default".into())).unwrap()["effect"],
+            "none"
+        );
         assert!(!map.contains_key(&("dark".into(), "space.missing".into())));
 
         // Equivalence with the per-pair `get` for this key.
@@ -317,6 +431,11 @@ mod tests {
     #[tokio::test]
     async fn get_many_for_key_empty_input() {
         let pool = test_database().await;
-        assert!(get_many_for_key(&pool, "background", &[]).await.unwrap().is_empty());
+        assert!(
+            get_many_for_key(&pool, "background", &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

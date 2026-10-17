@@ -22,7 +22,10 @@ pub enum RenderOutcome {
     ToolMissing,
     /// Blender ran but exited non-zero.  Contains the exit code (if the OS
     /// reported one) and the full captured stderr for diagnostics.
-    Failed { exit_code: Option<i32>, stderr: String },
+    Failed {
+        exit_code: Option<i32>,
+        stderr: String,
+    },
 }
 
 /// Options for a single-frame render.
@@ -63,7 +66,14 @@ pub fn is_blender_available() -> bool {
 pub fn blender_variant_path(filename: &str, frame: i64, format: &str) -> String {
     let ext = format.to_lowercase();
     if let Some((dir, name)) = filename.rsplit_once('/') {
-        format!("{}/{}/{}.f{:04}.{}", dir, super::VARIANTS_DIR, name, frame, ext)
+        format!(
+            "{}/{}/{}.f{:04}.{}",
+            dir,
+            super::VARIANTS_DIR,
+            name,
+            frame,
+            ext
+        )
     } else {
         format!("{}/{}.f{:04}.{}", super::VARIANTS_DIR, filename, frame, ext)
     }
@@ -306,16 +316,21 @@ mod tests {
             .iter()
             .position(|s| s == "/tmp/in.blend")
             .expect("input file must be in the arg vector");
-        let factory = a
-            .iter()
-            .position(|s| s == "--factory-startup")
-            .expect("--factory-startup must be present (confined blender must not read user config)");
+        let factory = a.iter().position(|s| s == "--factory-startup").expect(
+            "--factory-startup must be present (confined blender must not read user config)",
+        );
         let autoexec = a
             .iter()
             .position(|s| s == "--disable-autoexec")
             .expect("--disable-autoexec must be present");
-        assert!(factory < load, "--factory-startup must precede the .blend load");
-        assert!(autoexec < load, "--disable-autoexec must precede the .blend load");
+        assert!(
+            factory < load,
+            "--factory-startup must precede the .blend load"
+        );
+        assert!(
+            autoexec < load,
+            "--disable-autoexec must precede the .blend load"
+        );
         // -f stays LAST (it triggers the render; flags after it are ignored).
         assert_eq!(a[a.len() - 2], "-f");
     }
@@ -420,8 +435,14 @@ mod tests {
         }
 
         let blend_bytes = match fs::read(&tmp_blend) {
-            Ok(b) => { let _ = fs::remove_file(&tmp_blend); b }
-            Err(_) => { let _ = fs::remove_file(&tmp_blend); return; }
+            Ok(b) => {
+                let _ = fs::remove_file(&tmp_blend);
+                b
+            }
+            Err(_) => {
+                let _ = fs::remove_file(&tmp_blend);
+                return;
+            }
         };
 
         let opts = BlenderOpts {

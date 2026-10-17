@@ -11,8 +11,7 @@ pub fn render_post_page(
 ) -> Result<String> {
     let (sub_id, _) = graph.parent_space_of_content(content);
     let space_type = graph.space(sub_id).config.space_type.clone();
-    if space_type == "wiki"
-        && engine.has_template(theme_for_space(graph, sub_id), "wiki_page.html")
+    if space_type == "wiki" && engine.has_template(theme_for_space(graph, sub_id), "wiki_page.html")
     {
         return render_wiki_page(engine, graph, content);
     }
@@ -33,7 +32,14 @@ fn render_blog_post_page(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,sub_id,theme,&graph.url_path(content,&graph.config().base_url))?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        sub_id,
+        theme,
+        &graph.url_path(content, &graph.config().base_url),
+    )?;
     ctx.insert(
         "space",
         &SpaceNav {
@@ -54,8 +60,11 @@ fn render_blog_post_page(
     ctx.insert("post", &post_view_from_content(graph, content));
 
     // Prev/next post navigation (by date within the same category)
-    let siblings: Vec<_> = graph.contents_of(cat_id).into_iter()
-        .filter(|(_, data)| public_navigation_entry(data)).collect();
+    let siblings: Vec<_> = graph
+        .contents_of(cat_id)
+        .into_iter()
+        .filter(|(_, data)| public_navigation_entry(data))
+        .collect();
     let mut has_cat_prev = false;
     let mut has_cat_next = false;
     if let Some(pos) = siblings.iter().position(|(cid, _)| *cid == content) {
@@ -90,8 +99,11 @@ fn render_blog_post_page(
         .flat_map(|(cid, _)| graph.contents_of(*cid))
         .filter(|(_, d)| public_navigation_entry(d))
         .collect();
-    space_posts.sort_by_cached_key(|(_, data)| std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date)));
-    let recent_posts: Vec<_> = space_posts.iter()
+    space_posts.sort_by_cached_key(|(_, data)| {
+        std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date))
+    });
+    let recent_posts: Vec<_> = space_posts
+        .iter()
         .filter(|(id, data)| *id != content && data.frontmatter.content_type == "post")
         .take(5)
         .map(|(id, _)| post_card(graph, *id))
@@ -126,14 +138,18 @@ fn render_blog_post_page(
 
     // Admin bar: edit path for this post
     let post_slug = &graph.content(content).slug;
-    ctx.insert("edit_path", &format!("{}/{}/{}", sub_data.slug, cat_data.slug, post_slug));
+    ctx.insert(
+        "edit_path",
+        &format!("{}/{}/{}", sub_data.slug, cat_data.slug, post_slug),
+    );
 
     // Backlinks
     let backlinks: Vec<BacklinkView> = graph
         .backlinks_to(content)
         .iter()
-        .filter(|(id, data)| public_navigation_entry(data)
-            && graph.parent_space_of_content(*id).1.config.is_public())
+        .filter(|(id, data)| {
+            public_navigation_entry(data) && graph.parent_space_of_content(*id).1.config.is_public()
+        })
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
             url: graph.url_path(*cid, &graph.config().base_url),
@@ -163,7 +179,14 @@ fn render_blog_post_page(
         );
     }
 
-    sidebars::render(engine,graph,theme,"post.html",&ctx,SidebarRoute::Article(&sub_data.slug))
+    sidebars::render(
+        engine,
+        graph,
+        theme,
+        "post.html",
+        &ctx,
+        SidebarRoute::Article(&sub_data.slug),
+    )
 }
 
 fn render_wiki_page(
@@ -183,7 +206,14 @@ fn render_wiki_page(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
-    navigation::insert(&mut ctx,engine,graph,sub_id,theme,&graph.url_path(content,&graph.config().base_url))?;
+    navigation::insert(
+        &mut ctx,
+        engine,
+        graph,
+        sub_id,
+        theme,
+        &graph.url_path(content, &graph.config().base_url),
+    )?;
     ctx.insert(
         "space",
         &SpaceNav {
@@ -204,20 +234,24 @@ fn render_wiki_page(
     ctx.insert("post", &post_view_from_content(graph, content));
 
     // Admin bar: edit path for this wiki page
-    ctx.insert("edit_path", &format!("{}/{}/{}", sub_data.slug, cat_data.slug, &content_slug));
+    ctx.insert(
+        "edit_path",
+        &format!("{}/{}/{}", sub_data.slug, cat_data.slug, &content_slug),
+    );
 
     // Parent page breadcrumb
     if let Some(ref parent_slug) = content_parent
-        && let Some(parent_id) = graph.find_by_slug_in_space(sub_id, parent_slug) {
-            let parent_data = graph.content(parent_id);
-            ctx.insert(
-                "parent_page",
-                &WikiAncestorView {
-                    title: parent_data.frontmatter.title.clone(),
-                    url: graph.url_path(parent_id, &graph.config().base_url),
-                },
-            );
-        }
+        && let Some(parent_id) = graph.find_by_slug_in_space(sub_id, parent_slug)
+    {
+        let parent_data = graph.content(parent_id);
+        ctx.insert(
+            "parent_page",
+            &WikiAncestorView {
+                title: parent_data.frontmatter.title.clone(),
+                url: graph.url_path(parent_id, &graph.config().base_url),
+            },
+        );
+    }
 
     // Child pages
     let children: Vec<PostView> = graph
@@ -232,8 +266,9 @@ fn render_wiki_page(
     let backlinks: Vec<BacklinkView> = graph
         .backlinks_to(content)
         .iter()
-        .filter(|(id, data)| public_navigation_entry(data)
-            && graph.parent_space_of_content(*id).1.config.is_public())
+        .filter(|(id, data)| {
+            public_navigation_entry(data) && graph.parent_space_of_content(*id).1.config.is_public()
+        })
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
             url: graph.url_path(*cid, &graph.config().base_url),
@@ -244,15 +279,22 @@ fn render_wiki_page(
     // Sidebar tree with current page highlighted
     ctx.insert("sidebar", &wiki_sidebar(graph, sub_id, Some(&content_slug)));
 
-    sidebars::render(engine,graph,theme,"wiki_page.html",&ctx,SidebarRoute::Article(&sub_data.slug))
+    sidebars::render(
+        engine,
+        graph,
+        theme,
+        "wiki_page.html",
+        &ctx,
+        SidebarRoute::Article(&sub_data.slug),
+    )
 }
 
 pub(super) fn public_navigation_entry(data: &ContentData) -> bool {
-    !data.frontmatter.draft && data.frontmatter.visibility == "public"
+    !data.frontmatter.draft
+        && data.frontmatter.visibility == "public"
         && data.frontmatter.deleted_at.is_none()
         && !crate::content::graph::is_future_publish_at(&data.frontmatter)
 }
-
 
 #[derive(Serialize)]
 pub(super) struct PostView {
@@ -294,7 +336,10 @@ pub(super) fn post_view_from_content(graph: &ContentGraph, content_id: ContentId
         .unwrap_or_default();
     let (lic_name, lic_badge, lic_url) = license_meta(&effective_license);
     let prefix = type_prefix(&sub.config.space_type);
-    let og_image = format!("{}/{}/{}/{}/og-image.png", prefix, sub.slug, cat.slug, data.slug);
+    let og_image = format!(
+        "{}/{}/{}/{}/og-image.png",
+        prefix, sub.slug, cat.slug, data.slug
+    );
     let raw_html = data.compiled_html.clone().unwrap_or_default();
     let rt = read_time(&raw_html);
     let (body, toc) = extract_toc(&raw_html);
@@ -304,7 +349,8 @@ pub(super) fn post_view_from_content(graph: &ContentGraph, content_id: ContentId
         byline: data.frontmatter.byline.clone().unwrap_or_default(),
         date: data.frontmatter.date.clone(),
         date_iso: crate::publication_date::parse(&data.frontmatter.date)
-            .map(|_| data.frontmatter.date.clone()).unwrap_or_default(),
+            .map(|_| data.frontmatter.date.clone())
+            .unwrap_or_default(),
         tags: data.frontmatter.tags.clone(),
         summary: data.frontmatter.summary.clone().unwrap_or_default(),
         slug: data.slug.clone(),
@@ -317,7 +363,10 @@ pub(super) fn post_view_from_content(graph: &ContentGraph, content_id: ContentId
         license_name: lic_name.to_string(),
         license_badge: lic_badge.to_string(),
         license_url: lic_url.to_string(),
-        cover: data.frontmatter.cover.as_deref()
+        cover: data
+            .frontmatter
+            .cover
+            .as_deref()
             .map(|c| format!("{}/media/{}", graph.config().base_url, c))
             .unwrap_or_default(),
         og_image,
@@ -325,4 +374,3 @@ pub(super) fn post_view_from_content(graph: &ContentGraph, content_id: ContentId
         toc,
     }
 }
-

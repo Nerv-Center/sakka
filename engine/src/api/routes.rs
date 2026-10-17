@@ -1,22 +1,26 @@
 //! Registers API routes and their authentication and request limits.
 
-use axum::{extract::DefaultBodyLimit, http::{Method, StatusCode, Request, header, HeaderValue}, middleware::{self, Next}, routing::{get, post}, Router};
-use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use crate::api::{
-    addons, api_tokens_handler, audit_handler, auth, crawlers_handler,
-    honeypot_handler, invitations_handler, oidc, permissions_handler, profile_handler,
-    totp_handler, users_handler, webauthn_handler, build_handler, bundles,
-    components, snippets, categories, home_sections, git_handler,
-    git_remotes_handler, layout, lib_handler, lsp, pages_handler,
-    remix_handler, media, media_config, baitai_handler, baitai_admin_handler,
-    encoding_handler, baitai_control_handler, media_cap_handler, packages, posts,
-    settings, settings_scoped, stats, spaces, tags,
-    themes, trash, preview_handler, firewall_handler, password_handler,
-    post_access_handler, post_contributors_handler, post_shares_handler, space_customization_policy_handler, space_invite_policy_handler,
-    space_role_handler, theme_assignments_handler, theme_configs_handler, user_profile_handler, ApiState,
-    RealClientIp, effective_burst, AUTH_BURST, WRITE_BURST, auth_middleware,
-    enforce_policy, unauthorized_response,
+    AUTH_BURST, ApiState, RealClientIp, WRITE_BURST, addons, api_tokens_handler, audit_handler,
+    auth, auth_middleware, baitai_admin_handler, baitai_control_handler, baitai_handler,
+    build_handler, bundles, categories, components, crawlers_handler, effective_burst,
+    encoding_handler, enforce_policy, firewall_handler, git_handler, git_remotes_handler,
+    home_sections, honeypot_handler, invitations_handler, layout, lib_handler, lsp, media,
+    media_cap_handler, media_config, oidc, packages, pages_handler, password_handler,
+    permissions_handler, post_access_handler, post_contributors_handler, post_shares_handler,
+    posts, preview_handler, profile_handler, remix_handler, settings, settings_scoped, snippets,
+    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
+    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
+    unauthorized_response, user_profile_handler, users_handler, webauthn_handler,
 };
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    http::{HeaderValue, Method, Request, StatusCode, header},
+    middleware::{self, Next},
+    routing::{get, post},
+};
+use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 
 pub fn router(state: ApiState) -> Router {
     // Per-IP rate limits via tower_governor. GCRA semantics: replenishes one
@@ -38,7 +42,7 @@ pub fn router(state: ApiState) -> Router {
     let auth_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
             .key_extractor(RealClientIp)
-            .per_second(90)         // 1 token / 90s = ~10 / 15min sustained
+            .per_second(90) // 1 token / 90s = ~10 / 15min sustained
             .burst_size(effective_burst(dev_mode, AUTH_BURST))
             .finish()
             .expect("governor auth config: non-zero quota"),
@@ -46,9 +50,14 @@ pub fn router(state: ApiState) -> Router {
     let write_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
             .key_extractor(RealClientIp)
-            .per_second(1)          // 60/min sustained
+            .per_second(1) // 60/min sustained
             .burst_size(effective_burst(dev_mode, WRITE_BURST))
-            .methods(vec![Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+            .methods(vec![
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+            ])
             .finish()
             .expect("governor write config: non-zero quota"),
     );
@@ -59,44 +68,56 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/register", post(auth::register))
         .route("/auth/totp/verify", post(totp_handler::verify))
-        .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
-            let mut res = next.run(req).await;
-            res.headers_mut().insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
-            );
-            res
-        }))
+        .layer(middleware::from_fn(
+            |req: Request<axum::body::Body>, next: Next| async move {
+                let mut res = next.run(req).await;
+                res.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+                );
+                res
+            },
+        ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
     // Passkey authentication: strict rate limit + no-store cache, no auth.
     let passkey_auth = Router::new()
-        .route("/auth/passkey/authenticate/start",  post(webauthn_handler::authenticate_start))
-        .route("/auth/passkey/authenticate/finish", post(webauthn_handler::authenticate_finish))
-        .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
-            let mut res = next.run(req).await;
-            res.headers_mut().insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
-            );
-            res
-        }))
+        .route(
+            "/auth/passkey/authenticate/start",
+            post(webauthn_handler::authenticate_start),
+        )
+        .route(
+            "/auth/passkey/authenticate/finish",
+            post(webauthn_handler::authenticate_finish),
+        )
+        .layer(middleware::from_fn(
+            |req: Request<axum::body::Body>, next: Next| async move {
+                let mut res = next.run(req).await;
+                res.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+                );
+                res
+            },
+        ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
     // OIDC routes: start + callback redirect through the browser so they
     // can't carry Cache-Control; exchange is JSON and must not be cached.
     let oidc_routes = Router::new()
         .route("/auth/oidc/start/{name}", get(oidc::start))
-        .route("/auth/oidc/callback",     get(oidc::callback))
-        .route("/auth/oidc/exchange",     post(oidc::exchange))
-        .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
-            let mut res = next.run(req).await;
-            res.headers_mut().insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
-            );
-            res
-        }))
+        .route("/auth/oidc/callback", get(oidc::callback))
+        .route("/auth/oidc/exchange", post(oidc::exchange))
+        .layer(middleware::from_fn(
+            |req: Request<axum::body::Body>, next: Next| async move {
+                let mut res = next.run(req).await;
+                res.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+                );
+                res
+            },
+        ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
     // Anonymous content routes receive the same UA/IP policy as reader pages.
@@ -105,14 +126,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))
-        .route(
-            "/spaces/{space}/categories",
-            get(categories::list),
-        )
-        .route(
-            "/spaces/{space}/{category}/posts",
-            get(posts::list),
-        )
+        .route("/spaces/{space}/categories", get(categories::list))
+        .route("/spaces/{space}/{category}/posts", get(posts::list))
         .route(
             "/spaces/{space}/{category}/posts/{slug}",
             get(posts::get_one),
@@ -121,12 +136,12 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/{category}/posts/{slug}/contributors",
             get(post_contributors_handler::list_for_post),
         )
-        .route(
-            "/users/{identity}",
-            get(user_profile_handler::get_profile),
-        )
+        .route("/users/{identity}", get(user_profile_handler::get_profile))
         .route("/tags", get(tags::list))
-        .route_layer(middleware::from_fn_with_state(state.clone(), crate::serve::crawler_guard::api_middleware));
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::serve::crawler_guard::api_middleware,
+        ));
 
     // Read-only routes don't require auth
     let public = Router::new()
@@ -159,14 +174,35 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/tokens", get(themes::get_tokens))
         .route("/themes/{name}/structure", get(themes::get_structure))
         .route("/themes/{name}/card-styles", get(themes::get_card_styles))
-        .route("/themes/{name}/card-styles/{style}/preview", get(themes::card_style_preview))
-        .route("/themes/{name}/section-styles", get(themes::get_section_styles))
-        .route("/themes/{name}/section-styles/{style}/preview", get(themes::section_style_preview))
+        .route(
+            "/themes/{name}/card-styles/{style}/preview",
+            get(themes::card_style_preview),
+        )
+        .route(
+            "/themes/{name}/section-styles",
+            get(themes::get_section_styles),
+        )
+        .route(
+            "/themes/{name}/section-styles/{style}/preview",
+            get(themes::section_style_preview),
+        )
         .route("/themes/{name}/hero-styles", get(themes::get_hero_styles))
-        .route("/themes/{name}/hero-decorators", get(themes::get_hero_decorators))
-        .route("/themes/{name}/hero-styles/{style}/preview", get(themes::hero_style_preview))
-        .route("/themes/{name}/hero-decorators/{key}/preview", get(themes::hero_decorator_preview))
-        .route("/themes/{name}/home-spaces-preview", get(themes::home_spaces_preview))
+        .route(
+            "/themes/{name}/hero-decorators",
+            get(themes::get_hero_decorators),
+        )
+        .route(
+            "/themes/{name}/hero-styles/{style}/preview",
+            get(themes::hero_style_preview),
+        )
+        .route(
+            "/themes/{name}/hero-decorators/{key}/preview",
+            get(themes::hero_decorator_preview),
+        )
+        .route(
+            "/themes/{name}/home-spaces-preview",
+            get(themes::home_spaces_preview),
+        )
         .route("/themes/{name}/cards/{key}", get(themes::get_card))
         .route("/themes/{name}/sections/{key}", get(themes::get_section))
         .route("/themes/{name}/background", get(themes::get_background))
@@ -183,9 +219,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/layout", get(layout::get_layout))
         .route("/home-sections", get(home_sections::get_home_sections))
         .route("/portal/config", get(home_sections::get_portal_config))
-        .route("/theme-assignments", get(theme_assignments_handler::list_assignments))
-        .route("/theme-configs/{scope}/{key}", get(theme_configs_handler::get_config))
-
+        .route(
+            "/theme-assignments",
+            get(theme_assignments_handler::list_assignments),
+        )
+        .route(
+            "/theme-configs/{scope}/{key}",
+            get(theme_configs_handler::get_config),
+        )
         .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
         // WebSocket connections cannot carry the Authorization header
@@ -195,18 +236,12 @@ pub fn router(state: ApiState) -> Router {
     let protected = Router::new()
         .route("/spaces", post(spaces::create))
         .route("/spaces/{space}", axum::routing::put(spaces::update))
-        .route(
-            "/spaces/{space}/categories",
-            post(categories::create),
-        )
+        .route("/spaces/{space}/categories", post(categories::create))
         .route(
             "/spaces/{space}/categories/{slug}",
             axum::routing::put(categories::update).delete(categories::delete),
         )
-        .route(
-            "/spaces/{space}/{category}/posts",
-            post(posts::create),
-        )
+        .route("/spaces/{space}/{category}/posts", post(posts::create))
         .route(
             "/spaces/{space}/{category}/posts/{slug}",
             axum::routing::put(posts::update).delete(posts::delete),
@@ -220,65 +255,94 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/posts/{slug}/backlinks",
             get(posts::list_backlinks),
         )
-        .route(
-            "/spaces/{space}/posts/light",
-            get(posts::list_lightweight),
-        )
+        .route("/spaces/{space}/posts/light", get(posts::list_lightweight))
         // Per-space management list: full PostEntry rows, RBAC-scoped to what
         // the caller may read (own drafts + private members' content included).
-        .route(
-            "/spaces/{space}/posts",
-            get(posts::list_in_space),
-        )
+        .route("/spaces/{space}/posts", get(posts::list_in_space))
         // Cross-space management list: the house-level counterpart to the
         // per-space list above. Same per-post RBAC, aggregated over every space
         // the caller can read (own drafts + joined private spaces included).
-        .route(
-            "/posts/readable",
-            get(posts::list_readable),
-        )
+        .route("/posts/readable", get(posts::list_readable))
         .route(
             "/media",
             get(media::list)
                 .post(media::upload)
                 .layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
         )
-        .route(
-            "/media/{*filename}",
-            axum::routing::delete(media::delete),
-        )
+        .route("/media/{*filename}", axum::routing::delete(media::delete))
         .route(
             "/media/visibility/{*path}",
             axum::routing::put(media::set_visibility),
         )
-        .route("/settings/instance", get(settings_scoped::get_instance_settings).patch(settings_scoped::patch_instance_settings))
-        .route("/settings/instance/secrets/{key}", axum::routing::put(settings_scoped::put_instance_secret).delete(settings_scoped::delete_instance_secret))
-        .route("/settings/user", get(settings_scoped::get_user_settings).patch(settings_scoped::patch_user_settings))
-        .route("/settings/space/{space}", get(settings_scoped::get_space_settings).patch(settings_scoped::patch_space_settings))
+        .route(
+            "/settings/instance",
+            get(settings_scoped::get_instance_settings)
+                .patch(settings_scoped::patch_instance_settings),
+        )
+        .route(
+            "/settings/instance/secrets/{key}",
+            axum::routing::put(settings_scoped::put_instance_secret)
+                .delete(settings_scoped::delete_instance_secret),
+        )
+        .route(
+            "/settings/user",
+            get(settings_scoped::get_user_settings).patch(settings_scoped::patch_user_settings),
+        )
+        .route(
+            "/settings/space/{space}",
+            get(settings_scoped::get_space_settings).patch(settings_scoped::patch_space_settings),
+        )
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
-        .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
-        .route("/themes/{name}/cards/{key}", axum::routing::put(themes::put_card).delete(themes::delete_card))
+        .route(
+            "/themes/{name}/files/{*path}",
+            axum::routing::put(themes::update_file),
+        )
+        .route(
+            "/themes/{name}/cards/{key}",
+            axum::routing::put(themes::put_card).delete(themes::delete_card),
+        )
         // Live preview of an in-progress card (the editor POSTs {key, spec, css}).
         // Admin-gated in-handler; renders unsaved edits, unlike the GET catalog tile.
         .route("/themes/{name}/card-preview", post(themes::card_preview))
-        .route("/themes/{name}/sections/{key}", axum::routing::put(themes::put_section).delete(themes::delete_section))
+        .route(
+            "/themes/{name}/sections/{key}",
+            axum::routing::put(themes::put_section).delete(themes::delete_section),
+        )
         // Live preview of an in-progress section (the editor POSTs {key, spec, css}).
         // Admin-gated in-handler; the same restrictive CSP as the card-preview.
-        .route("/themes/{name}/section-preview", post(themes::section_preview))
+        .route(
+            "/themes/{name}/section-preview",
+            post(themes::section_preview),
+        )
         // Live preview of a hero section's props: renders the real partial with
         // sample items and returns the bare fragment for the portal editor.
         // Auth-gated (editor feature, sample data only — not Admin).
         .route("/themes/{name}/hero-preview", post(themes::hero_preview))
-        .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
-        .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
-        .route("/themes/{name}/background", axum::routing::put(themes::put_background))
-        .route("/themes/{name}/decoration", axum::routing::put(themes::put_decoration))
+        .route(
+            "/themes/{name}/tokens",
+            axum::routing::put(themes::put_tokens),
+        )
+        .route(
+            "/themes/{name}/structure",
+            axum::routing::put(themes::put_structure),
+        )
+        .route(
+            "/themes/{name}/background",
+            axum::routing::put(themes::put_background),
+        )
+        .route(
+            "/themes/{name}/decoration",
+            axum::routing::put(themes::put_decoration),
+        )
         .route(
             "/themes/{name}/fonts",
             post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
         )
-        .route("/themes/{name}/fonts/{filename}", axum::routing::delete(themes::delete_font))
+        .route(
+            "/themes/{name}/fonts/{filename}",
+            axum::routing::delete(themes::delete_font),
+        )
         // All scopes' token overrides for a theme — the customization-map audit
         // surface (admin-gated in-handler).
         .route("/themes/{name}/overrides", get(themes::get_overrides))
@@ -324,93 +388,239 @@ pub fn router(state: ApiState) -> Router {
         .route("/preview", post(build_handler::preview))
         .route("/git/restore", post(git_handler::restore))
         .route("/git/sync", post(git_handler::trigger_sync))
-        .route("/git/config", get(git_handler::get_config).put(git_handler::update_config))
-        .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
-        .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
-        .route("/media/config", get(media_config::get_config).put(media_config::update_config).delete(media_config::delete_backend))
-        .route("/components/{name}/config", axum::routing::put(components::update_config))
+        .route(
+            "/git/config",
+            get(git_handler::get_config).put(git_handler::update_config),
+        )
+        .route(
+            "/lib/{name}",
+            axum::routing::put(lib_handler::update).delete(lib_handler::delete),
+        )
+        .route(
+            "/bundles/{slug}/freeze",
+            axum::routing::put(bundles::freeze_bundle),
+        )
+        .route(
+            "/media/config",
+            get(media_config::get_config)
+                .put(media_config::update_config)
+                .delete(media_config::delete_backend),
+        )
+        .route(
+            "/components/{name}/config",
+            axum::routing::put(components::update_config),
+        )
         .route("/layout", axum::routing::put(layout::update_layout))
-        .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
+        .route(
+            "/home-sections",
+            axum::routing::put(home_sections::update_home_sections),
+        )
         .route("/home-sections/preview", post(home_sections::preview_home))
-        .route("/home-sections/render", post(home_sections::render_home_endpoint))
-        .route("/portal/config", axum::routing::put(home_sections::update_portal_config))
-        .route("/theme-assignments", axum::routing::put(theme_assignments_handler::set_assignment))
-        .route("/theme-assignments/{scope}", axum::routing::delete(theme_assignments_handler::delete_assignment))
-        .route("/theme-configs/{scope}/{key}", axum::routing::put(theme_configs_handler::set_config))
-        .route("/profile", axum::routing::patch(profile_handler::update_profile))
-        .route("/admin/settings/export",        get(settings::export_settings))
-        .route("/admin/settings/import",        post(settings::import_settings))
-        .route("/admin/audit",                  get(audit_handler::list))
-        .route("/admin/audit/user/{id}",        get(audit_handler::list_for_user))
-        .route("/admin/audit/resource",         get(audit_handler::list_for_resource))
-        .route("/admin/invitations",            get(invitations_handler::list).post(invitations_handler::create))
-        .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
-        .route("/admin/invitations/update",         post(invitations_handler::update_invitation))
-        .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
-        .route("/admin/invitation-themes",      get(invitations_handler::list_themes))
+        .route(
+            "/home-sections/render",
+            post(home_sections::render_home_endpoint),
+        )
+        .route(
+            "/portal/config",
+            axum::routing::put(home_sections::update_portal_config),
+        )
+        .route(
+            "/theme-assignments",
+            axum::routing::put(theme_assignments_handler::set_assignment),
+        )
+        .route(
+            "/theme-assignments/{scope}",
+            axum::routing::delete(theme_assignments_handler::delete_assignment),
+        )
+        .route(
+            "/theme-configs/{scope}/{key}",
+            axum::routing::put(theme_configs_handler::set_config),
+        )
+        .route(
+            "/profile",
+            axum::routing::patch(profile_handler::update_profile),
+        )
+        .route("/admin/settings/export", get(settings::export_settings))
+        .route("/admin/settings/import", post(settings::import_settings))
+        .route("/admin/audit", get(audit_handler::list))
+        .route("/admin/audit/user/{id}", get(audit_handler::list_for_user))
+        .route(
+            "/admin/audit/resource",
+            get(audit_handler::list_for_resource),
+        )
+        .route(
+            "/admin/invitations",
+            get(invitations_handler::list).post(invitations_handler::create),
+        )
+        .route(
+            "/admin/invitations/expired",
+            axum::routing::delete(invitations_handler::purge_expired),
+        )
+        .route(
+            "/admin/invitations/update",
+            post(invitations_handler::update_invitation),
+        )
+        .route(
+            "/admin/invitations/{token_hash}",
+            axum::routing::delete(invitations_handler::revoke),
+        )
+        .route(
+            "/admin/invitation-themes",
+            get(invitations_handler::list_themes),
+        )
         // Git remotes (named per-space content push targets) — admin only.
-        .route("/admin/git-remotes",                 get(git_remotes_handler::list).post(git_remotes_handler::create))
-        .route("/admin/git-remotes/status",          get(git_remotes_handler::status))
-        .route("/admin/git-remotes/{codename}",      axum::routing::put(git_remotes_handler::update).delete(git_remotes_handler::delete))
-        .route("/admin/git-remotes/{codename}/sync", post(git_remotes_handler::sync))
-        .route("/admin/stats",                  get(stats::get_stats))
-        .route("/admin/baitai/jobs",             get(baitai_admin_handler::list_jobs))
-        .route("/admin/baitai/jobs/{id}/retry",  post(baitai_admin_handler::retry_job))
-        .route("/admin/baitai/jobs/{id}/cancel", post(baitai_admin_handler::cancel_job))
-        .route("/admin/baitai/render",           post(baitai_admin_handler::render_job))
-        .route("/admin/encoding/catalog", get(encoding_handler::get_catalog))
-        .route("/admin/encoding/presets", post(encoding_handler::create_preset))
-        .route("/admin/encoding/presets/{id}", axum::routing::put(encoding_handler::update_preset).delete(encoding_handler::delete_preset))
-        .route("/admin/encoding/defaults", axum::routing::put(encoding_handler::set_default))
+        .route(
+            "/admin/git-remotes",
+            get(git_remotes_handler::list).post(git_remotes_handler::create),
+        )
+        .route(
+            "/admin/git-remotes/status",
+            get(git_remotes_handler::status),
+        )
+        .route(
+            "/admin/git-remotes/{codename}",
+            axum::routing::put(git_remotes_handler::update).delete(git_remotes_handler::delete),
+        )
+        .route(
+            "/admin/git-remotes/{codename}/sync",
+            post(git_remotes_handler::sync),
+        )
+        .route("/admin/stats", get(stats::get_stats))
+        .route("/admin/baitai/jobs", get(baitai_admin_handler::list_jobs))
+        .route(
+            "/admin/baitai/jobs/{id}/retry",
+            post(baitai_admin_handler::retry_job),
+        )
+        .route(
+            "/admin/baitai/jobs/{id}/cancel",
+            post(baitai_admin_handler::cancel_job),
+        )
+        .route(
+            "/admin/baitai/render",
+            post(baitai_admin_handler::render_job),
+        )
+        .route(
+            "/admin/encoding/catalog",
+            get(encoding_handler::get_catalog),
+        )
+        .route(
+            "/admin/encoding/presets",
+            post(encoding_handler::create_preset),
+        )
+        .route(
+            "/admin/encoding/presets/{id}",
+            axum::routing::put(encoding_handler::update_preset)
+                .delete(encoding_handler::delete_preset),
+        )
+        .route(
+            "/admin/encoding/defaults",
+            axum::routing::put(encoding_handler::set_default),
+        )
         .route("/admin/encoding/submit", post(encoding_handler::submit))
-        .route("/admin/baitai/jobs/{id}/output/{format}", get(baitai_admin_handler::get_output))
-        .route("/admin/baitai/events",           get(baitai_admin_handler::events))
-        .route("/admin/media",                  get(media::list_admin))
-        .route("/admin/media/bulk-delete",       post(media::bulk_delete))
-        .route("/admin/media/bulk-move",         post(media::bulk_move))
-        .route("/admin/media/move",              post(media::move_file))
-        .route("/admin/media/migrate",            post(media::migrate))
-        .route("/admin/media/download-zip",      post(media::download_zip))
+        .route(
+            "/admin/baitai/jobs/{id}/output/{format}",
+            get(baitai_admin_handler::get_output),
+        )
+        .route("/admin/baitai/events", get(baitai_admin_handler::events))
+        .route("/admin/media", get(media::list_admin))
+        .route("/admin/media/bulk-delete", post(media::bulk_delete))
+        .route("/admin/media/bulk-move", post(media::bulk_move))
+        .route("/admin/media/move", post(media::move_file))
+        .route("/admin/media/migrate", post(media::migrate))
+        .route("/admin/media/download-zip", post(media::download_zip))
         .route("/admin/media/usage/{*filename}", get(media::usage))
-        .route("/admin/remixes",              post(remix_handler::create))
-        .route("/admin/remixes/by-file/{*filename}", get(remix_handler::list_for_file))
-        .route("/admin/remixes/{id}",
+        .route("/admin/remixes", post(remix_handler::create))
+        .route(
+            "/admin/remixes/by-file/{*filename}",
+            get(remix_handler::list_for_file),
+        )
+        .route(
+            "/admin/remixes/{id}",
             get(remix_handler::get_one)
-            .put(remix_handler::update)
-            .delete(remix_handler::delete))
-        .route("/admin/remixes/{id}/usage",   get(remix_handler::usage))
-        .route("/admin/honeypot",             get(honeypot_handler::list))
-        .route("/admin/honeypot/{ip}",        axum::routing::delete(honeypot_handler::unblock))
-        .route("/admin/firewall",             get(firewall_handler::get_status))
-        .route("/admin/firewall/allowlist",   get(firewall_handler::list_allowlist).post(firewall_handler::add_allowlist))
-        .route("/admin/firewall/allowlist/{ip}", axum::routing::delete(firewall_handler::remove_allowlist))
-        .route("/admin/firewall/blocklist",   get(firewall_handler::list_blocklist).post(firewall_handler::add_blocklist))
-        .route("/admin/firewall/blocklist/{ip}", axum::routing::delete(firewall_handler::remove_blocklist))
-        .route("/admin/firewall/log",            get(firewall_handler::get_connection_log))
-        .route("/admin/firewall/move-to-allow",  post(firewall_handler::move_to_allow))
-        .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
-        .route("/admin/crawlers/observation", get(crawlers_handler::observation_status))
-        .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
+                .put(remix_handler::update)
+                .delete(remix_handler::delete),
+        )
+        .route("/admin/remixes/{id}/usage", get(remix_handler::usage))
+        .route("/admin/honeypot", get(honeypot_handler::list))
+        .route(
+            "/admin/honeypot/{ip}",
+            axum::routing::delete(honeypot_handler::unblock),
+        )
+        .route("/admin/firewall", get(firewall_handler::get_status))
+        .route(
+            "/admin/firewall/allowlist",
+            get(firewall_handler::list_allowlist).post(firewall_handler::add_allowlist),
+        )
+        .route(
+            "/admin/firewall/allowlist/{ip}",
+            axum::routing::delete(firewall_handler::remove_allowlist),
+        )
+        .route(
+            "/admin/firewall/blocklist",
+            get(firewall_handler::list_blocklist).post(firewall_handler::add_blocklist),
+        )
+        .route(
+            "/admin/firewall/blocklist/{ip}",
+            axum::routing::delete(firewall_handler::remove_blocklist),
+        )
+        .route(
+            "/admin/firewall/log",
+            get(firewall_handler::get_connection_log),
+        )
+        .route(
+            "/admin/firewall/move-to-allow",
+            post(firewall_handler::move_to_allow),
+        )
+        .route(
+            "/admin/crawlers/robots-preview",
+            get(crawlers_handler::robots_preview),
+        )
+        .route(
+            "/admin/crawlers/observation",
+            get(crawlers_handler::observation_status),
+        )
+        .route(
+            "/admin/crawlers/canary/verify",
+            post(crawlers_handler::canary_verify),
+        )
         .merge(pages_handler::routes())
         .merge(crate::api::space_portals::routes())
         .merge(crate::api::space_pages::routes())
         .merge(crate::api::space_navigation::routes())
-        .route("/auth/password",                 axum::routing::put(password_handler::change_password_handler))
-        .route("/admin/users",                  get(users_handler::list))
-        .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
-        .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))
-        .route("/admin/users/{id}/reset_password", axum::routing::put(password_handler::reset_password_handler))
-        .route("/admin/users/{id}",             axum::routing::delete(users_handler::delete))
+        .route(
+            "/auth/password",
+            axum::routing::put(password_handler::change_password_handler),
+        )
+        .route("/admin/users", get(users_handler::list))
+        .route(
+            "/admin/users/{id}/role",
+            axum::routing::patch(users_handler::update_role),
+        )
+        .route(
+            "/admin/users/{id}/permissions",
+            get(permissions_handler::list_for_user),
+        )
+        .route(
+            "/admin/users/{id}/reset_password",
+            axum::routing::put(password_handler::reset_password_handler),
+        )
+        .route(
+            "/admin/users/{id}",
+            axum::routing::delete(users_handler::delete),
+        )
         // Caller's own per-space role (any authenticated user, not admin-only)
         .route(
             "/spaces/{space}/permissions/me",
             get(space_role_handler::get_my_permission),
         )
-        .route("/admin/spaces/{space}/permissions",
-               get(permissions_handler::list_for_space))
-        .route("/admin/spaces/{space}/permissions/{user_id}",
-               axum::routing::put(permissions_handler::set)
-               .delete(permissions_handler::delete))
+        .route(
+            "/admin/spaces/{space}/permissions",
+            get(permissions_handler::list_for_space),
+        )
+        .route(
+            "/admin/spaces/{space}/permissions/{user_id}",
+            axum::routing::put(permissions_handler::set).delete(permissions_handler::delete),
+        )
         // Per-space invite delegation ceiling — instance admin ONLY (enforced
         // by enforce_policy via the Admin classification in policy.rs; unlike
         // the permissions routes above, a space-admin of this space cannot
@@ -418,52 +628,90 @@ pub fn router(state: ApiState) -> Router {
         // role a space-admin may grant, via a direct permission PUT
         // (permissions_handler::check_role_ceiling) or an invite token
         // (invitations_handler::create_for_space) — both share this ceiling.
-        .route("/admin/spaces", get(space_customization_policy_handler::list_admin_spaces))
-        .route("/admin/spaces/{space}/invite-policy",
-               get(space_invite_policy_handler::get_invite_policy)
-               .put(space_invite_policy_handler::set_invite_policy))
-        .route("/admin/spaces/{space}/customization-policy",
-               get(space_customization_policy_handler::get_customization_policy)
-               .put(space_customization_policy_handler::set_customization_policy))
+        .route(
+            "/admin/spaces",
+            get(space_customization_policy_handler::list_admin_spaces),
+        )
+        .route(
+            "/admin/spaces/{space}/invite-policy",
+            get(space_invite_policy_handler::get_invite_policy)
+                .put(space_invite_policy_handler::set_invite_policy),
+        )
+        .route(
+            "/admin/spaces/{space}/customization-policy",
+            get(space_customization_policy_handler::get_customization_policy)
+                .put(space_customization_policy_handler::set_customization_policy),
+        )
         // Space members — list (share suggestions, writers) + invite-by-username
         // (space-admin). The handlers gate themselves per-space.
-        .route("/spaces/{space}/members",
-               get(permissions_handler::list_members)
-               .post(permissions_handler::invite_member))
+        .route(
+            "/spaces/{space}/members",
+            get(permissions_handler::list_members).post(permissions_handler::invite_member),
+        )
         // Space-scoped invitations — space-admin of this space (or instance
         // admin). The handlers enforce require_space_admin + the trust model
         // (forced scope, role ceiling, caps); this layer only needs Auth.
-        .route("/spaces/{space}/invitations",
-               get(invitations_handler::list_for_space)
-               .post(invitations_handler::create_for_space))
-        .route("/spaces/{space}/invitations/{token_hash}",
-               axum::routing::delete(invitations_handler::revoke_for_space))
+        .route(
+            "/spaces/{space}/invitations",
+            get(invitations_handler::list_for_space).post(invitations_handler::create_for_space),
+        )
+        .route(
+            "/spaces/{space}/invitations/{token_hash}",
+            axum::routing::delete(invitations_handler::revoke_for_space),
+        )
         // Per-space media — readable-scoped contributor listing (the
         // non-admin counterpart to GET /admin/media?space=). The handler
         // gates on require_space_read (404 for unreadable private spaces).
         .route("/spaces/{space}/media", get(media::list_for_space))
         // Post access control
-        .route("/admin/posts/{space}/{category}/{slug}/access",
-            get(post_access_handler::list_access).post(post_access_handler::grant_access))
-        .route("/admin/posts/{space}/{category}/{slug}/access/{user_id}",
-            axum::routing::delete(post_access_handler::revoke_access))
-        .route("/admin/posts/{space}/{category}/{slug}/share",
-            post(post_access_handler::create_share_link))
-        .route("/admin/posts/{space}/{category}/{slug}/share/revoke",
-            post(post_access_handler::revoke_share_links))
+        .route(
+            "/admin/posts/{space}/{category}/{slug}/access",
+            get(post_access_handler::list_access).post(post_access_handler::grant_access),
+        )
+        .route(
+            "/admin/posts/{space}/{category}/{slug}/access/{user_id}",
+            axum::routing::delete(post_access_handler::revoke_access),
+        )
+        .route(
+            "/admin/posts/{space}/{category}/{slug}/share",
+            post(post_access_handler::create_share_link),
+        )
+        .route(
+            "/admin/posts/{space}/{category}/{slug}/share/revoke",
+            post(post_access_handler::revoke_share_links),
+        )
         // Author-driven draft sharing (post_shares; author-gated per-handler)
-        .route("/spaces/{space}/{category}/posts/{slug}/shares",
-            get(post_shares_handler::list_shares).post(post_shares_handler::add_share))
-        .route("/spaces/{space}/{category}/posts/{slug}/shares/{username}",
-            axum::routing::delete(post_shares_handler::remove_share))
+        .route(
+            "/spaces/{space}/{category}/posts/{slug}/shares",
+            get(post_shares_handler::list_shares).post(post_shares_handler::add_share),
+        )
+        .route(
+            "/spaces/{space}/{category}/posts/{slug}/shares/{username}",
+            axum::routing::delete(post_shares_handler::remove_share),
+        )
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
-        .route("/auth/passkey/register/start",  post(webauthn_handler::register_start))
-        .route("/auth/passkey/register/finish", post(webauthn_handler::register_finish))
-        .route("/auth/passkeys",                get(webauthn_handler::list_passkeys))
-        .route("/auth/passkeys/{id}",           axum::routing::delete(webauthn_handler::delete_passkey))
-        .route("/auth/tokens",                  get(api_tokens_handler::list).post(api_tokens_handler::create))
-        .route("/auth/tokens/{id}",             axum::routing::delete(api_tokens_handler::delete))
+        .route(
+            "/auth/passkey/register/start",
+            post(webauthn_handler::register_start),
+        )
+        .route(
+            "/auth/passkey/register/finish",
+            post(webauthn_handler::register_finish),
+        )
+        .route("/auth/passkeys", get(webauthn_handler::list_passkeys))
+        .route(
+            "/auth/passkeys/{id}",
+            axum::routing::delete(webauthn_handler::delete_passkey),
+        )
+        .route(
+            "/auth/tokens",
+            get(api_tokens_handler::list).post(api_tokens_handler::create),
+        )
+        .route(
+            "/auth/tokens/{id}",
+            axum::routing::delete(api_tokens_handler::delete),
+        )
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))
@@ -473,12 +721,24 @@ pub fn router(state: ApiState) -> Router {
         .route("/lsp/status", get(lsp::lsp_status))
         // Store preview HTML and return a single-use token for the theme editor iframe.
         .route("/preview/html", post(preview_handler::store_preview))
-        .route("/auth/totp/status",        get(totp_handler::status))
-        .route("/auth/totp/setup/start",   post(totp_handler::setup_start))
-        .route("/auth/totp/setup/confirm", post(totp_handler::setup_confirm))
-        .route("/auth/totp",               axum::routing::delete(totp_handler::delete_totp))
-        .layer(middleware::from_fn_with_state(state.clone(), enforce_policy))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .route("/auth/totp/status", get(totp_handler::status))
+        .route("/auth/totp/setup/start", post(totp_handler::setup_start))
+        .route(
+            "/auth/totp/setup/confirm",
+            post(totp_handler::setup_confirm),
+        )
+        .route(
+            "/auth/totp",
+            axum::routing::delete(totp_handler::delete_totp),
+        )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            enforce_policy,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         // Write tier: 60/min per IP, restricted to mutation methods only.
         // The `methods()` filter on the GovernorConfig means GET/HEAD/OPTIONS
         // pass through without counting toward the burst.
@@ -516,4 +776,3 @@ pub fn router(state: ApiState) -> Router {
         // stay route-scoped.
         .with_state(state)
 }
-

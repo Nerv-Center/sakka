@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::access;
@@ -15,45 +15,45 @@ use super::ApiError;
 
 #[derive(Debug, Serialize)]
 pub struct ApiTokenEntry {
-    pub id:           i64,
-    pub name:         String,
-    pub token_hash:   String,
-    pub scope:        String,
-    pub created_at:   i64,
+    pub id: i64,
+    pub name: String,
+    pub token_hash: String,
+    pub scope: String,
+    pub created_at: i64,
     pub last_used_at: Option<i64>,
-    pub expires_at:   Option<i64>,
+    pub expires_at: Option<i64>,
 }
 
 impl From<sakka_db::api_tokens::ApiTokenRow> for ApiTokenEntry {
     fn from(r: sakka_db::api_tokens::ApiTokenRow) -> Self {
         ApiTokenEntry {
-            id:           r.id,
-            name:         r.name,
-            token_hash:   r.token_hash,
-            scope:        r.scope,
-            created_at:   r.created_at,
+            id: r.id,
+            name: r.name,
+            token_hash: r.token_hash,
+            scope: r.scope,
+            created_at: r.created_at,
             last_used_at: r.last_used_at,
-            expires_at:   r.expires_at,
+            expires_at: r.expires_at,
         }
     }
 }
 
 #[derive(Debug, Serialize)]
 pub struct CreateTokenResponse {
-    pub token:      String,   // raw token — shown once
-    pub id:         i64,
-    pub name:       String,
-    pub scope:      String,
+    pub token: String, // raw token — shown once
+    pub id: i64,
+    pub name: String,
+    pub scope: String,
     pub created_at: i64,
     pub expires_at: Option<i64>,
 }
 
 #[derive(Deserialize)]
 pub struct CreateTokenRequest {
-    pub name:              String,
-    pub expires_in_days:   Option<u32>,
+    pub name: String,
+    pub expires_in_days: Option<u32>,
     /// "user" (default) or "baitai". Non-"user" scopes require admin.
-    pub scope:             Option<String>,
+    pub scope: Option<String>,
 }
 
 /// `GET /api/auth/tokens`
@@ -80,7 +80,9 @@ pub async fn create(
         return Err(ApiError::bad_request("token name must not be empty"));
     }
     if name.len() > 64 {
-        return Err(ApiError::bad_request("token name must be at most 64 characters"));
+        return Err(ApiError::bad_request(
+            "token name must be at most 64 characters",
+        ));
     }
 
     let scope = payload.scope.as_deref().unwrap_or("user");
@@ -96,7 +98,8 @@ pub async fn create(
     let token_hash = sha256_hex(&raw_token);
 
     let now = chrono::Utc::now().timestamp();
-    let expires_at = payload.expires_in_days
+    let expires_at = payload
+        .expires_in_days
         .map(|days| now + (days as i64) * 86400);
 
     let id = sakka_db::api_tokens::create(
@@ -106,7 +109,8 @@ pub async fn create(
         &token_hash,
         scope,
         expires_at,
-    ).await?;
+    )
+    .await?;
 
     Ok(Json(CreateTokenResponse {
         token: raw_token,
@@ -158,7 +162,11 @@ mod tests {
     }
 
     fn make_auth_user(id: i64) -> AuthUser {
-        AuthUser { id, username: "testuser".to_string(), role: "admin".to_string() }
+        AuthUser {
+            id,
+            username: "testuser".to_string(),
+            role: "admin".to_string(),
+        }
     }
 
     async fn create_user(state: &AppState, username: &str) -> i64 {
@@ -353,9 +361,7 @@ mod tests {
         .await
         .unwrap();
 
-        let Json(entries) = list(State(state), Extension(auth))
-            .await
-            .unwrap();
+        let Json(entries) = list(State(state), Extension(auth)).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "my-token");
     }
@@ -391,9 +397,7 @@ mod tests {
         assert_eq!(resp.deleted, created.id);
 
         // Confirm it's gone
-        let Json(entries) = list(State(state), Extension(auth))
-            .await
-            .unwrap();
+        let Json(entries) = list(State(state), Extension(auth)).await.unwrap();
         assert!(entries.is_empty());
     }
 
@@ -405,8 +409,16 @@ mod tests {
         let uid_a = create_user(&state, "alice").await;
         let uid_b = create_user(&state, "bob").await;
 
-        let auth_a = AuthUser { id: uid_a, username: "alice".to_string(), role: "admin".to_string() };
-        let auth_b = AuthUser { id: uid_b, username: "bob".to_string(), role: "admin".to_string() };
+        let auth_a = AuthUser {
+            id: uid_a,
+            username: "alice".to_string(),
+            role: "admin".to_string(),
+        };
+        let auth_b = AuthUser {
+            id: uid_b,
+            username: "bob".to_string(),
+            role: "admin".to_string(),
+        };
 
         // Alice creates a token
         let Json(created) = create(
@@ -422,13 +434,9 @@ mod tests {
         .unwrap();
 
         // Bob tries to delete it → 404
-        let err = delete(
-            State(state),
-            Extension(auth_b),
-            Path(created.id),
-        )
-        .await
-        .unwrap_err();
+        let err = delete(State(state), Extension(auth_b), Path(created.id))
+            .await
+            .unwrap_err();
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -438,13 +446,9 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state, "testuser").await;
 
-        let err = delete(
-            State(state),
-            Extension(make_auth_user(uid)),
-            Path(999),
-        )
-        .await
-        .unwrap_err();
+        let err = delete(State(state), Extension(make_auth_user(uid)), Path(999))
+            .await
+            .unwrap_err();
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -455,7 +459,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state, "testuser").await;
-        let non_admin = AuthUser { id: uid, username: "testuser".to_string(), role: "user".to_string() };
+        let non_admin = AuthUser {
+            id: uid,
+            username: "testuser".to_string(),
+            role: "user".to_string(),
+        };
 
         let err = create(
             State(state),
@@ -481,9 +489,19 @@ mod tests {
             let err = create(
                 State(state.clone()),
                 Extension(admin.clone()),
-                Json(CreateTokenRequest { name: "t".to_string(), expires_in_days: None, scope: Some(bad.to_string()) }),
-            ).await.unwrap_err();
-            assert_eq!(err.0, StatusCode::BAD_REQUEST, "scope {bad:?} must be rejected");
+                Json(CreateTokenRequest {
+                    name: "t".to_string(),
+                    expires_in_days: None,
+                    scope: Some(bad.to_string()),
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(
+                err.0,
+                StatusCode::BAD_REQUEST,
+                "scope {bad:?} must be rejected"
+            );
         }
     }
 }

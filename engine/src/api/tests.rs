@@ -57,7 +57,9 @@ async fn firewall_gates_the_public_surface_not_just_api() {
         async move {
             let req = Request::builder()
                 .uri(path)
-                .extension(ConnectInfo(format!("{ip}:40000").parse::<SocketAddr>().unwrap()))
+                .extension(ConnectInfo(
+                    format!("{ip}:40000").parse::<SocketAddr>().unwrap(),
+                ))
                 .body(Body::empty())
                 .unwrap();
             app.oneshot(req).await.unwrap().status()
@@ -65,7 +67,10 @@ async fn firewall_gates_the_public_surface_not_just_api() {
     };
 
     // The blocklisted IP is denied the PUBLIC /media surface, not just /api.
-    assert_eq!(get_from("/media/x.png", "9.9.9.9").await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        get_from("/media/x.png", "9.9.9.9").await,
+        StatusCode::FORBIDDEN
+    );
     // A non-blocklisted IP is served /media.
     assert_eq!(get_from("/media/x.png", "1.2.3.4").await, StatusCode::OK);
 }
@@ -105,7 +110,11 @@ fn slug_rejects_null_bytes() {
 // ── RBAC checks ───────────────────────────────────────────────────
 
 fn user(role: &str) -> auth::AuthUser {
-    auth::AuthUser { id: 1, username: "test".into(), role: role.into() }
+    auth::AuthUser {
+        id: 1,
+        username: "test".into(),
+        role: role.into(),
+    }
 }
 
 #[test]
@@ -129,20 +138,32 @@ fn require_owner_or_admin_admin_always_passes() {
 
 #[test]
 fn require_owner_or_admin_author_own_post() {
-    let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
+    let u = auth::AuthUser {
+        id: 42,
+        username: "author1".into(),
+        role: "author".into(),
+    };
     assert!(require_owner_or_admin(&u, Some(42)).is_ok());
 }
 
 #[test]
 fn require_owner_or_admin_author_other_post() {
-    let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
+    let u = auth::AuthUser {
+        id: 42,
+        username: "author1".into(),
+        role: "author".into(),
+    };
     assert!(require_owner_or_admin(&u, Some(99)).is_err());
 }
 
 #[test]
 fn require_owner_or_admin_author_legacy_post() {
     // Legacy posts have author_id = None — only system admins can touch them
-    let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
+    let u = auth::AuthUser {
+        id: 42,
+        username: "author1".into(),
+        role: "author".into(),
+    };
     assert!(require_owner_or_admin(&u, None).is_err());
 }
 
@@ -214,9 +235,18 @@ fn regression_firewall_handlers_require_admin() {
         .iter()
         .filter(|p| p.path.starts_with("/admin/firewall"))
         .collect();
-    assert!(!routes.is_empty(), "no /admin/firewall routes in ROUTE_POLICIES");
+    assert!(
+        !routes.is_empty(),
+        "no /admin/firewall routes in ROUTE_POLICIES"
+    );
     for p in routes {
-        assert_eq!(p.auth, AuthLevel::Admin, "{} {} must be Admin", p.method, p.path);
+        assert_eq!(
+            p.auth,
+            AuthLevel::Admin,
+            "{} {} must be Admin",
+            p.method,
+            p.path
+        );
     }
 }
 
@@ -257,8 +287,12 @@ fn regression_git_config_read_requires_admin() {
 #[test]
 fn regression_post_create_rejects_viewer() {
     let src = include_str!("posts/mutations.rs");
-    let pc = src.find("pub async fn create").expect("create handler must exist");
-    let next = src[pc + 1..].find("pub async fn").map_or(src.len(), |p| p + pc + 1);
+    let pc = src
+        .find("pub async fn create")
+        .expect("create handler must exist");
+    let next = src[pc + 1..]
+        .find("pub async fn")
+        .map_or(src.len(), |p| p + pc + 1);
     let body = &src[pc..next];
     assert!(
         body.contains("require_content_creator") || body.contains("require_author"),
@@ -270,8 +304,12 @@ fn regression_post_create_rejects_viewer() {
 #[test]
 fn regression_media_upload_rejects_viewer() {
     let src = include_str!("media/mod.rs");
-    let up = src.find("pub async fn upload").expect("upload handler must exist");
-    let next = src[up + 1..].find("pub async fn").map_or(src.len(), |p| p + up + 1);
+    let up = src
+        .find("pub async fn upload")
+        .expect("upload handler must exist");
+    let next = src[up + 1..]
+        .find("pub async fn")
+        .map_or(src.len(), |p| p + up + 1);
     let body = &src[up..next];
     assert!(
         body.contains("require_content_creator") || body.contains("require_author"),
@@ -293,7 +331,7 @@ fn media_filename_accepts_valid_paths() {
 fn media_filename_rejects_emoji() {
     assert!(validate_media_filename("\u{1f4da}").is_err()); // 📚
     assert!(validate_media_filename("\u{1f4dd}").is_err()); // 📝
-    assert!(validate_media_filename("\u{2705}").is_err());  // ✅
+    assert!(validate_media_filename("\u{2705}").is_err()); // ✅
 }
 
 #[test]
@@ -325,10 +363,10 @@ fn media_filename_rejects_non_ascii_graphic() {
 
 mod global_token_ua {
     use super::*;
+    use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use axum::routing::get;
-    use axum::Router;
     use tempfile::TempDir;
     use tower::ServiceExt; // for oneshot
 
@@ -497,7 +535,9 @@ fn regression_totp_replay_protection() {
 #[test]
 fn regression_totp_delete_requires_password() {
     let src = include_str!("totp_handler.rs");
-    let delete_fn = src.find("pub async fn delete_totp").expect("delete_totp must exist");
+    let delete_fn = src
+        .find("pub async fn delete_totp")
+        .expect("delete_totp must exist");
     let next_fn = src[delete_fn + 1..]
         .find("pub async fn")
         .map_or(src.len(), |p| p + delete_fn + 1);
@@ -674,9 +714,7 @@ fn security_cookie_token_missing() {
 fn security_cookie_token_no_header() {
     use axum::http::Request;
 
-    let req = Request::builder()
-        .body(axum::body::Body::empty())
-        .unwrap();
+    let req = Request::builder().body(axum::body::Body::empty()).unwrap();
 
     assert!(cookie_token(&req).is_none());
 }
@@ -692,9 +730,13 @@ fn security_cookie_token_no_header() {
 #[test]
 fn regression_cli_reset_password_invalidates_sessions() {
     let src = include_str!("../commands/server.rs");
-    let fn_start = src.find("fn reset_password").expect("reset_password must exist");
+    let fn_start = src
+        .find("fn reset_password")
+        .expect("reset_password must exist");
     // Scope to the function body (up to the next top-level fn)
-    let fn_end = src[fn_start + 1..].find("\nfn ").or_else(|| src[fn_start + 1..].find("\npub fn "))
+    let fn_end = src[fn_start + 1..]
+        .find("\nfn ")
+        .or_else(|| src[fn_start + 1..].find("\npub fn "))
         .map_or(src.len(), |p| p + fn_start + 1);
     let body = &src[fn_start..fn_end];
     assert!(
@@ -710,8 +752,12 @@ fn regression_cli_reset_password_invalidates_sessions() {
 #[test]
 fn regression_serve_media_canonicalizes_paths() {
     let src = include_str!("../serve/handlers.rs");
-    let fn_start = src.find("async fn serve_media").expect("serve_media must exist");
-    let fn_end = src[fn_start + 1..].find("\nasync fn ").or_else(|| src[fn_start + 1..].find("\nfn "))
+    let fn_start = src
+        .find("async fn serve_media")
+        .expect("serve_media must exist");
+    let fn_end = src[fn_start + 1..]
+        .find("\nasync fn ")
+        .or_else(|| src[fn_start + 1..].find("\nfn "))
         .map_or(src.len(), |p| p + fn_start + 1);
     let body = &src[fn_start..fn_end];
     assert!(
@@ -727,8 +773,12 @@ fn regression_serve_media_canonicalizes_paths() {
 #[test]
 fn regression_try_extract_auth_checks_cookies() {
     let src = include_str!("posts.rs");
-    let fn_start = src.find("async fn try_extract_auth").expect("try_extract_auth must exist");
-    let fn_end = src[fn_start + 1..].find("\nasync fn ").or_else(|| src[fn_start + 1..].find("\nfn "))
+    let fn_start = src
+        .find("async fn try_extract_auth")
+        .expect("try_extract_auth must exist");
+    let fn_end = src[fn_start + 1..]
+        .find("\nasync fn ")
+        .or_else(|| src[fn_start + 1..].find("\nfn "))
         .map_or(src.len(), |p| p + fn_start + 1);
     let body = &src[fn_start..fn_end];
     assert!(

@@ -85,7 +85,10 @@ fn post_nav_space_crosses_categories() {
     // news1 is alone in its category — no category siblings
     // but at space level, prev=tut1, next=tut2
     let news1_id = space_posts[1].0;
-    let pos = space_posts.iter().position(|(cid, _)| *cid == news1_id).unwrap();
+    let pos = space_posts
+        .iter()
+        .position(|(cid, _)| *cid == news1_id)
+        .unwrap();
     assert_eq!(pos, 1);
     // Space prev (older) = tut1
     assert_eq!(space_posts[pos + 1].1.frontmatter.title, "Tutorial 1");
@@ -110,8 +113,14 @@ fn post_nav_space_not_needed_when_category_covers() {
     // For "second": has_cat_prev=true (first), no cat_next (boundary)
     // For "first": no cat_prev (boundary), has_cat_next=true (second)
     // Space-level only kicks in for directions without category nav
-    let first_pos = siblings.iter().position(|(_, d)| d.frontmatter.title == "First").unwrap();
-    let second_pos = siblings.iter().position(|(_, d)| d.frontmatter.title == "Second").unwrap();
+    let first_pos = siblings
+        .iter()
+        .position(|(_, d)| d.frontmatter.title == "First")
+        .unwrap();
+    let second_pos = siblings
+        .iter()
+        .position(|(_, d)| d.frontmatter.title == "Second")
+        .unwrap();
     // "Second" is newest → pos 0, "First" is oldest → pos 1
     assert_eq!(second_pos, 0);
     assert_eq!(first_pos, 1);

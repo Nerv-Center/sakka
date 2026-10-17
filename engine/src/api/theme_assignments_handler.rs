@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::Deserialize;
 
+use super::ApiError;
 use crate::api::responses::OkResponse;
 use crate::serve::AppState;
-use super::ApiError;
 
 #[derive(Deserialize)]
 pub struct AssignBody {
@@ -27,13 +27,11 @@ pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
-
     // Validate scope format
-    if body.scope != "default"
-        && body.scope != "homepage"
-        && !body.scope.starts_with("space.")
-    {
-        return Err(ApiError::bad_request("Invalid scope. Must be 'default', 'homepage', or 'space.<slug>'"));
+    if body.scope != "default" && body.scope != "homepage" && !body.scope.starts_with("space.") {
+        return Err(ApiError::bad_request(
+            "Invalid scope. Must be 'default', 'homepage', or 'space.<slug>'",
+        ));
     }
 
     // Validate the theme slug (rejects empty, path traversal, slashes, null bytes)
@@ -50,9 +48,10 @@ pub async fn delete_assignment(
     State(state): State<Arc<AppState>>,
     Path(scope): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
-
     if scope == "default" {
-        return Err(ApiError::bad_request("Cannot delete the default assignment"));
+        return Err(ApiError::bad_request(
+            "Cannot delete the default assignment",
+        ));
     }
 
     sakka_db::theme_assignments::delete(&state.pool, &scope).await?;

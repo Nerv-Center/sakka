@@ -28,7 +28,8 @@ pub(super) fn apply_cache_headers(path: &str, res: &mut axum::response::Response
         // API and CMS handlers own their authentication/cache policy.
         return;
     };
-    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
 }
 
 /// Apply the resolved site security headers to `res`, but never overwrite a
@@ -40,7 +41,10 @@ pub(super) fn apply_cache_headers(path: &str, res: &mut axum::response::Response
 /// prefix means every CSP-setting route is honored — the prior `/api/preview/`
 /// prefix check silently downgraded the card-preview endpoints, whose paths
 /// (`/api/themes/.../card-preview`, `.../preview`) don't start with that prefix.
-pub(super) fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderName, HeaderValue)]) {
+pub(super) fn apply_security_headers(
+    res: &mut axum::response::Response,
+    hdrs: &[(HeaderName, HeaderValue)],
+) {
     let handler_set_csp = res.headers().contains_key(header::CONTENT_SECURITY_POLICY);
     for (name, value) in hdrs {
         if handler_set_csp && name == header::CONTENT_SECURITY_POLICY {
@@ -72,11 +76,20 @@ pub(crate) async fn build_ip_reputation_config(
         Ok(s::get(pool, key).await?.filter(|v| !v.is_empty()))
     }
     async fn load_bool(pool: &db::Pool, key: &str) -> Result<bool> {
-        Ok(load_setting(pool, key).await?.map(|v| v == "true").unwrap_or(false))
+        Ok(load_setting(pool, key)
+            .await?
+            .map(|v| v == "true")
+            .unwrap_or(false))
     }
     async fn load_csv(pool: &db::Pool, key: &str) -> Result<Vec<String>> {
-        Ok(load_setting(pool, key).await?
-            .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
+        Ok(load_setting(pool, key)
+            .await?
+            .map(|v| {
+                v.split(',')
+                    .map(|c| c.trim().to_string())
+                    .filter(|c| !c.is_empty())
+                    .collect()
+            })
             .unwrap_or_default())
     }
 
@@ -86,25 +99,29 @@ pub(crate) async fn build_ip_reputation_config(
 
     Ok(Some(sakka_security::ip_reputation::IpReputationConfig {
         enabled: true,
-        block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD).await?
-            .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
+        block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD)
+            .await?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(IP_REP_DEFAULT_THRESHOLD),
         cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
-        abuseipdb_key:    load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await?,
-        crowdsec_url:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await?,
-        crowdsec_key:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await?,
+        abuseipdb_key: load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await?,
+        crowdsec_url: load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await?,
+        crowdsec_key: load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await?,
         getipintel_email: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await?,
         // A malformed value reads as "unset", which lands on the
         // provider's documented free tier — the same conservative fallback
         // an empty field gets. Guessing a larger number from a typo is the
         // one outcome that could get this instance refused.
-        abuseipdb_daily_quota: load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_DAILY_QUOTA).await?
+        abuseipdb_daily_quota: load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_DAILY_QUOTA)
+            .await?
             .and_then(|v| v.parse().ok()),
-        getipintel_minute_quota: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_MINUTE_QUOTA).await?
+        getipintel_minute_quota: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_MINUTE_QUOTA)
+            .await?
             .and_then(|v| v.parse().ok()),
         skip_private: true,
         block_tor: load_bool(pool, s::IP_REPUTATION_BLOCK_TOR).await?,
         block_vpn: load_bool(pool, s::IP_REPUTATION_BLOCK_VPN).await?,
-        geoip_path:              load_setting(pool, "geoip.mmdb_path").await?,
+        geoip_path: load_setting(pool, "geoip.mmdb_path").await?,
         geoip_blocked_countries: load_csv(pool, "geoip.blocked_countries").await?,
         geoip_allowed_countries: load_csv(pool, "geoip.allowed_countries").await?,
     }))
@@ -150,7 +167,8 @@ pub(crate) async fn build_ip_reputation_checker_with_carried(
 
 /// Build the IP-reputation checker with nothing carried over from a prior
 /// instance. Used at server startup, where no earlier checker exists yet.
-pub(crate) async fn build_ip_reputation_checker(pool: &db::Pool) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
+pub(crate) async fn build_ip_reputation_checker(
+    pool: &db::Pool,
+) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
     build_ip_reputation_checker_with_carried(pool, Default::default()).await
 }
-

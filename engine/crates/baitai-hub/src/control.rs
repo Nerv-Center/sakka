@@ -10,7 +10,7 @@ use axum::{Extension, Json, Router};
 use baitai_types::HubSubmit;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{submit_auth, KeyId};
+use crate::auth::{KeyId, submit_auth};
 use crate::{HubError, HubState};
 
 /// Per-submit-key cap on in-flight (`pending` + `processing`) jobs. Bounds queue
@@ -51,10 +51,18 @@ async fn submit(
     if req.media_filename.len() > MAX_FIELD_LEN
         || req.download_url.len() > MAX_FIELD_LEN
         || req.backend.len() > MAX_FIELD_LEN
-        || req.space.as_deref().is_some_and(|s| s.len() > MAX_FIELD_LEN)
-        || req.outputs.iter().any(|o| o.url.len() > MAX_FIELD_LEN || o.format.len() > 64)
+        || req
+            .space
+            .as_deref()
+            .is_some_and(|s| s.len() > MAX_FIELD_LEN)
+        || req
+            .outputs
+            .iter()
+            .any(|o| o.url.len() > MAX_FIELD_LEN || o.format.len() > 64)
     {
-        return Err(HubError::bad_request("a media path or capability URL is too long"));
+        return Err(HubError::bad_request(
+            "a media path or capability URL is too long",
+        ));
     }
     // Per-key queue quota: cap in-flight jobs so a single (possibly leaked) submit
     // key can't fill the queue/disk. The key drains its quota as jobs complete.
@@ -140,9 +148,12 @@ mod tests {
         // No auth → 401.
         let res = crate::router(st.clone())
             .oneshot(
-                Request::builder().method("POST").uri("/v1/jobs")
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/jobs")
                     .header("content-type", "application/json")
-                    .body(Body::from(submit_body())).unwrap(),
+                    .body(Body::from(submit_body()))
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -150,10 +161,13 @@ mod tests {
         // A worker key must not submit.
         let res = crate::router(st)
             .oneshot(
-                Request::builder().method("POST").uri("/v1/jobs")
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/jobs")
                     .header("authorization", "Bearer wkey")
                     .header("content-type", "application/json")
-                    .body(Body::from(submit_body())).unwrap(),
+                    .body(Body::from(submit_body()))
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -169,17 +183,25 @@ mod tests {
             "backend": "local", "quality": 80, "params": null,
             "download_url": "/media-cap/r",
             "outputs": [{"format": "avif", "url": "/media-cap/w"}]
-        }).to_string();
+        })
+        .to_string();
         let res = crate::router(st)
             .oneshot(
-                Request::builder().method("POST").uri("/v1/jobs")
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/jobs")
                     .header("authorization", "Bearer skey")
                     .header("content-type", "application/json")
-                    .body(Body::from(body)).unwrap(),
+                    .body(Body::from(body))
+                    .unwrap(),
             )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "oversized field must be rejected");
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "oversized field must be rejected"
+        );
     }
 
     #[tokio::test]
@@ -187,18 +209,26 @@ mod tests {
         let st = state_with_key("submit", "skey").await;
         let res = crate::router(st.clone())
             .oneshot(
-                Request::builder().method("POST").uri("/v1/jobs")
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/jobs")
                     .header("authorization", "Bearer skey")
                     .header("content-type", "application/json")
-                    .body(Body::from(submit_body())).unwrap(),
+                    .body(Body::from(submit_body()))
+                    .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let parsed: SubmitResponse = serde_json::from_slice(&bytes).unwrap();
 
-        let row = crate::db::jobs::get(&st.pool, parsed.job_id).await.unwrap().unwrap();
+        let row = crate::db::jobs::get(&st.pool, parsed.job_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.media_filename, "blog/cat.png");
         assert_eq!(row.download_url.as_deref(), Some("/media-cap/r"));
         assert!(row.outputs_json.as_deref().unwrap().contains("avif"));
@@ -206,14 +236,18 @@ mod tests {
         // Status endpoint returns it.
         let res = crate::router(st)
             .oneshot(
-                Request::builder().uri(format!("/v1/jobs/{}", parsed.job_id))
+                Request::builder()
+                    .uri(format!("/v1/jobs/{}", parsed.job_id))
                     .header("authorization", "Bearer skey")
-                    .body(Body::empty()).unwrap(),
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let s: JobStatus = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(s.status, "pending");
     }

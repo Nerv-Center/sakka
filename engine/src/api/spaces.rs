@@ -1,18 +1,18 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::http::HeaderMap;
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use sakka_content::content::space::{validate_sections, Section};
+use sakka_content::content::space::{Section, validate_sections};
 use sakka_db::spaces::SpaceRow;
 
-use super::{validate_media_filename, validate_slug, ApiError};
+use super::{ApiError, validate_media_filename, validate_slug};
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceInfo {
@@ -83,7 +83,9 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>, category_count: i64
 /// `space.{slug}` scope string only ever gets built in one place.
 pub(crate) async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
     sakka_db::theme_assignments::get(pool, &format!("space.{slug}"))
-        .await.ok().flatten()
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Gate every sections write behind the engine's validation: known types,
@@ -99,16 +101,21 @@ fn check_sections(sections: &[Section]) -> Result<(), ApiError> {
 fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), ApiError> {
     if let Some(l) = label {
         if l.chars().count() > 40 {
-            return Err(ApiError::bad_request("card_label must be 40 characters or fewer"));
+            return Err(ApiError::bad_request(
+                "card_label must be 40 characters or fewer",
+            ));
         }
     }
     if let Some(a) = accent {
         if !a.is_empty() {
-            let ok = a.strip_prefix('#')
+            let ok = a
+                .strip_prefix('#')
                 .filter(|h| h.len() == 3 || h.len() == 6)
                 .map_or(false, |h| h.chars().all(|c| c.is_ascii_hexdigit()));
             if !ok {
-                return Err(ApiError::bad_request("accent_color must be a hex color like #21bc6b"));
+                return Err(ApiError::bad_request(
+                    "accent_color must be a hex color like #21bc6b",
+                ));
             }
         }
     }
@@ -124,12 +131,16 @@ fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<()
     use sakka_content::content::space::{CARD_ANIMATIONS, CARD_SOURCES};
     if let Some(s) = source {
         if !s.is_empty() && !CARD_SOURCES.contains(&s) {
-            return Err(ApiError::bad_request("card_source must be one of: auto, og, video, animation"));
+            return Err(ApiError::bad_request(
+                "card_source must be one of: auto, og, video, animation",
+            ));
         }
     }
     if let Some(a) = animation {
         if !a.is_empty() && !CARD_ANIMATIONS.contains(&a) {
-            return Err(ApiError::bad_request("card_animation is not a known animation"));
+            return Err(ApiError::bad_request(
+                "card_animation is not a known animation",
+            ));
         }
     }
     Ok(())
@@ -148,7 +159,9 @@ pub async fn list(
     // (so a member still sees "their" spaces, but neither kind is discoverable
     // to an outsider).
     let rows = if auth_user.is_none() {
-        rows.into_iter().filter(|r| r.visibility == "public").collect::<Vec<_>>()
+        rows.into_iter()
+            .filter(|r| r.visibility == "public")
+            .collect::<Vec<_>>()
     } else {
         let user = auth_user.as_ref().unwrap();
         // Collect this user's per-space roles in one query.
@@ -163,18 +176,23 @@ pub async fn list(
     };
 
     // Batch-load all theme assignments in one query to avoid N+1.
-    let all_assignments = sakka_db::theme_assignments::get_all(&state.pool).await
+    let all_assignments = sakka_db::theme_assignments::get_all(&state.pool)
+        .await
         .unwrap_or_default();
-    let theme_map: std::collections::HashMap<String, String> = all_assignments.into_iter()
+    let theme_map: std::collections::HashMap<String, String> = all_assignments
+        .into_iter()
         .filter(|(scope, _)| scope.starts_with("space."))
         .map(|(scope, theme)| (scope[6..].to_string(), theme))
         .collect();
     let category_counts = sakka_db::categories::counts_by_space(&state.pool).await?;
-    let spaces = rows.into_iter().map(|row| {
-        let theme = theme_map.get(&row.slug).cloned();
-        let count = category_counts.get(&row.slug).copied().unwrap_or(0);
-        space_info_from_row(row, theme, count)
-    }).collect();
+    let spaces = rows
+        .into_iter()
+        .map(|row| {
+            let theme = theme_map.get(&row.slug).cloned();
+            let count = category_counts.get(&row.slug).copied().unwrap_or(0);
+            space_info_from_row(row, theme, count)
+        })
+        .collect();
     Ok(Json(spaces))
 }
 
@@ -225,29 +243,48 @@ pub async fn create(
 ) -> Result<Json<SpaceInfo>, ApiError> {
     let slug = slug::slugify(&payload.name);
     if slug.is_empty() {
-        return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
+        return Err(ApiError::bad_request(
+            "Name resolves to empty slug after sanitization",
+        ));
     }
     validate_slug(&slug)?;
 
     if sakka_db::spaces::exists(&state.pool, &slug).await? {
-        return Err(ApiError::conflict(format!("Space '{}' already exists", slug)));
+        return Err(ApiError::conflict(format!(
+            "Space '{}' already exists",
+            slug
+        )));
     }
 
     if let Some(ref sections) = payload.sections {
         check_sections(sections)?;
     }
     let sections_json = payload.sections.as_ref().and_then(|s| {
-        if s.is_empty() { None } else { serde_json::to_string(s).ok() }
+        if s.is_empty() {
+            None
+        } else {
+            serde_json::to_string(s).ok()
+        }
     });
 
-    check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
-    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
+    check_card_identity(
+        payload.card_label.as_deref(),
+        payload.accent_color.as_deref(),
+    )?;
+    check_card_source(
+        payload.card_source.as_deref(),
+        payload.card_animation.as_deref(),
+    )?;
 
     if let Some(ref cover) = payload.cover {
-        if !cover.is_empty() { validate_media_filename(cover)?; }
+        if !cover.is_empty() {
+            validate_media_filename(cover)?;
+        }
     }
     if let Some(ref cover_video) = payload.cover_video {
-        if !cover_video.is_empty() { validate_media_filename(cover_video)?; }
+        if !cover_video.is_empty() {
+            validate_media_filename(cover_video)?;
+        }
     }
 
     // Write theme to theme_assignments (single source of truth), not the row.
@@ -278,9 +315,9 @@ pub async fn create(
             let t = l.trim().to_string();
             if t.is_empty() { None } else { Some(t) }
         }),
-        accent_color: payload.accent_color.and_then(|a| {
-            if a.is_empty() { None } else { Some(a) }
-        }),
+        accent_color: payload
+            .accent_color
+            .and_then(|a| if a.is_empty() { None } else { Some(a) }),
         card_source: payload.card_source,
         card_animation: payload.card_animation,
     };
@@ -293,30 +330,47 @@ pub async fn create(
     sakka_db::permissions::set(&state.pool, auth_user.id, &slug, "space-admin").await?;
 
     // Auto-create default "general" category
-    sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
-        space: slug.clone(),
-        slug: "general".into(),
-        name: "General".into(),
-        description: None,
-        icon: None,
-        color: None,
-        sort_order: 0,
-    }).await?;
+    sakka_db::categories::insert(
+        &state.pool,
+        &sakka_db::categories::CategoryRow {
+            space: slug.clone(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await?;
 
     // Create content directory (posts still live on filesystem)
-    let dir = state.project_dir.join("content").join(&slug).join("general");
+    let dir = state
+        .project_dir
+        .join("content")
+        .join(&slug)
+        .join("general");
     std::fs::create_dir_all(&dir)?;
 
-    state.commit_queue.commit(format!("Create space {}", slug)).await;
+    state
+        .commit_queue
+        .commit(format!("Create space {}", slug))
+        .await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
     let slug_audit = slug.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::SPACE_CREATE,
-            Some("space"), Some(&slug_audit), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::SPACE_CREATE,
+            Some("space"),
+            Some(&slug_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
@@ -353,14 +407,26 @@ pub async fn update(
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
-    crate::api::space_portals::check_legacy_write(&state,&space,payload.layout.is_some() || payload.sections.is_some() || payload.space_type.as_deref().is_some_and(|kind|kind!="blog")).await?;
+    crate::api::space_portals::check_legacy_write(
+        &state,
+        &space,
+        payload.layout.is_some()
+            || payload.sections.is_some()
+            || payload
+                .space_type
+                .as_deref()
+                .is_some_and(|kind| kind != "blog"),
+    )
+    .await?;
 
     let mut row = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
 
     // Apply updates
-    if let Some(name) = payload.name { row.name = name; }
+    if let Some(name) = payload.name {
+        row.name = name;
+    }
     if let Some(desc) = payload.description {
         row.description = if desc.is_empty() { None } else { Some(desc) };
     }
@@ -372,9 +438,15 @@ pub async fn update(
             sakka_db::theme_assignments::set(&state.pool, &scope, &theme).await?;
         }
     }
-    if let Some(space_type) = payload.space_type { row.space_type = space_type; }
+    if let Some(space_type) = payload.space_type {
+        row.space_type = space_type;
+    }
     if let Some(layout) = payload.layout {
-        row.layout = if layout.is_empty() { None } else { Some(layout) };
+        row.layout = if layout.is_empty() {
+            None
+        } else {
+            Some(layout)
+        };
     }
     if let Some(sections) = payload.sections {
         check_sections(&sections)?;
@@ -385,17 +457,31 @@ pub async fn update(
         };
     }
     if let Some(cover) = payload.cover {
-        if !cover.is_empty() { validate_media_filename(&cover)?; }
+        if !cover.is_empty() {
+            validate_media_filename(&cover)?;
+        }
         row.cover = if cover.is_empty() { None } else { Some(cover) };
     }
     if let Some(cv) = payload.cover_video {
-        if !cv.is_empty() { validate_media_filename(&cv)?; }
+        if !cv.is_empty() {
+            validate_media_filename(&cv)?;
+        }
         row.cover_video = if cv.is_empty() { None } else { Some(cv) };
     }
-    check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
-    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
+    check_card_identity(
+        payload.card_label.as_deref(),
+        payload.accent_color.as_deref(),
+    )?;
+    check_card_source(
+        payload.card_source.as_deref(),
+        payload.card_animation.as_deref(),
+    )?;
     if let Some(l) = payload.card_label {
-        row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
+        row.card_label = if l.trim().is_empty() {
+            None
+        } else {
+            Some(l.trim().to_string())
+        };
     }
     if let Some(a) = payload.accent_color {
         row.accent_color = if a.is_empty() { None } else { Some(a) };
@@ -411,9 +497,10 @@ pub async fn update(
         row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
     }
     if let Some(vis) = payload.visibility
-        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {
-            row.visibility = vis;
-        }
+        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str())
+    {
+        row.visibility = vis;
+    }
     if let Some(dv) = payload.default_visibility {
         row.default_visibility = if dv.is_empty() { None } else { Some(dv) };
     }
@@ -428,9 +515,13 @@ pub async fn update(
         if gr.is_empty() {
             row.git_remote = None;
         } else {
-            if sakka_db::git_remotes::get(&state.pool, &gr).await?.is_none() {
+            if sakka_db::git_remotes::get(&state.pool, &gr)
+                .await?
+                .is_none()
+            {
                 return Err(ApiError::bad_request(format!(
-                    "Git remote '{}' does not exist", gr
+                    "Git remote '{}' does not exist",
+                    gr
                 )));
             }
             row.git_remote = Some(gr);
@@ -442,16 +533,23 @@ pub async fn update(
                 let sp = space.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
-                        eprintln!("Warning: initial mirror for space '{}' to '{}' failed: {}", sp, cn, e);
+                        eprintln!(
+                            "Warning: initial mirror for space '{}' to '{}' failed: {}",
+                            sp, cn, e
+                        );
                     }
-                }).await;
+                })
+                .await;
             }
         }
     }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;
 
-    state.commit_queue.commit(format!("Update space {}", space)).await;
+    state
+        .commit_queue
+        .commit(format!("Update space {}", space))
+        .await;
 
     // A space's theme / type / layout / visibility all change rendered output;
     // rebuild so the edit shows on the site (parity with /theme-assignments,
@@ -463,9 +561,15 @@ pub async fn update(
     let space_audit = space.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::SPACE_UPDATE,
-            Some("space"), Some(&space_audit), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::SPACE_UPDATE,
+            Some("space"),
+            Some(&space_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
@@ -503,10 +607,21 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
                     ..Default::default()
                 },
                 // No default: an absent limit means "all remaining posts".
-                FieldDef { name: "limit", label: "Posts to show", field_type: "number", default: None, options: vec![], ..Default::default() },
+                FieldDef {
+                    name: "limit",
+                    label: "Posts to show",
+                    field_type: "number",
+                    default: None,
+                    options: vec![],
+                    ..Default::default()
+                },
             ],
         },
-        SectionTypeDef { name: "masthead", label: "Masthead", fields: vec![] },
+        SectionTypeDef {
+            name: "masthead",
+            label: "Masthead",
+            fields: vec![],
+        },
         // NOTE: this SPACE `hero` (catalog-driven decorator×hero banner) is a
         // distinct type from the home-page `hero` in
         // `home_sections::section_type_defs` (title/subtitle/cta). Separate
@@ -515,34 +630,122 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
             name: "hero",
             label: "Hero",
             fields: vec![
-                FieldDef { name: "hero_style",    label: "Hero style",  field_type: "hero_style",    default: Some(serde_json::json!("focus")), ..Default::default() },
-                FieldDef { name: "decorator",     label: "Decorator",   field_type: "hero_decorator",default: Some(serde_json::json!("rune")),  ..Default::default() },
-                FieldDef { name: "source",        label: "What the hero features", field_type: "select", default: Some(serde_json::json!("recent")), options: vec!["recent", "picked"],
-                           group: Some("Content"), ..Default::default() },
-                FieldDef { name: "slugs",         label: "Picked posts", field_type: "slugs", default: Some(serde_json::json!([])),
-                           group: Some("Content"),
-                           show_when: Some(super::home_sections::ShowWhen { field: "source", eq: serde_json::json!("picked") }),
-                           ..Default::default() },
-                FieldDef { name: "limit",         label: "Items shown", field_type: "number", default: Some(serde_json::json!(5)),
-                           group: Some("Content"), ..Default::default() },
-                FieldDef { name: "top_bar",       label: "Site nav rides inside the band", field_type: "boolean", default: Some(serde_json::json!(false)),
-                           group: Some("Band"), ..Default::default() },
-                FieldDef { name: "sidebar_bg",    label: "Sidebar backdrop", field_type: "select", default: Some(serde_json::json!("transparent")), options: vec!["transparent", "solid"],
-                           group: Some("Band"), control: Some("segmented"), ..Default::default() },
-                FieldDef { name: "hero_image",    label: "Image",       field_type: "image", default: None,
-                           group: Some("Mascot"), collapsible: true,
-                           hint: Some("A character or emblem pinned to the hero band."),
-                           ..Default::default() },
-                FieldDef { name: "mascot_size",   label: "Size",        field_type: "select", default: Some(serde_json::json!("lg")), options: vec!["sm", "md", "lg", "xl"],
-                           group: Some("Mascot"), collapsible: true, control: Some("segmented"), ..Default::default() },
-                FieldDef { name: "mascot_layer",  label: "Layer",       field_type: "select", default: Some(serde_json::json!("behind")), options: vec!["behind", "front"],
-                           group: Some("Mascot"), collapsible: true, control: Some("segmented"),
-                           hint: Some("Behind: peeks out from under the hero content. In front: overlaps it."),
-                           ..Default::default() },
-                FieldDef { name: "mascot_anchor", label: "Anchor",      field_type: "select", default: Some(serde_json::json!("bottom-right")), options: vec!["bottom-right", "bottom-left", "right", "bottom-center"],
-                           group: Some("Mascot"), collapsible: true, control: Some("segmented"), ..Default::default() },
-                FieldDef { name: "mascot_flip",   label: "Mirror horizontally", field_type: "boolean", default: Some(serde_json::json!(false)),
-                           group: Some("Mascot"), collapsible: true, ..Default::default() },
+                FieldDef {
+                    name: "hero_style",
+                    label: "Hero style",
+                    field_type: "hero_style",
+                    default: Some(serde_json::json!("focus")),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "decorator",
+                    label: "Decorator",
+                    field_type: "hero_decorator",
+                    default: Some(serde_json::json!("rune")),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "source",
+                    label: "What the hero features",
+                    field_type: "select",
+                    default: Some(serde_json::json!("recent")),
+                    options: vec!["recent", "picked"],
+                    group: Some("Content"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "slugs",
+                    label: "Picked posts",
+                    field_type: "slugs",
+                    default: Some(serde_json::json!([])),
+                    group: Some("Content"),
+                    show_when: Some(super::home_sections::ShowWhen {
+                        field: "source",
+                        eq: serde_json::json!("picked"),
+                    }),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "limit",
+                    label: "Items shown",
+                    field_type: "number",
+                    default: Some(serde_json::json!(5)),
+                    group: Some("Content"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "top_bar",
+                    label: "Site nav rides inside the band",
+                    field_type: "boolean",
+                    default: Some(serde_json::json!(false)),
+                    group: Some("Band"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "sidebar_bg",
+                    label: "Sidebar backdrop",
+                    field_type: "select",
+                    default: Some(serde_json::json!("transparent")),
+                    options: vec!["transparent", "solid"],
+                    group: Some("Band"),
+                    control: Some("segmented"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "hero_image",
+                    label: "Image",
+                    field_type: "image",
+                    default: None,
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    hint: Some("A character or emblem pinned to the hero band."),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_size",
+                    label: "Size",
+                    field_type: "select",
+                    default: Some(serde_json::json!("lg")),
+                    options: vec!["sm", "md", "lg", "xl"],
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    control: Some("segmented"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_layer",
+                    label: "Layer",
+                    field_type: "select",
+                    default: Some(serde_json::json!("behind")),
+                    options: vec!["behind", "front"],
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    control: Some("segmented"),
+                    hint: Some(
+                        "Behind: peeks out from under the hero content. In front: overlaps it.",
+                    ),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_anchor",
+                    label: "Anchor",
+                    field_type: "select",
+                    default: Some(serde_json::json!("bottom-right")),
+                    options: vec!["bottom-right", "bottom-left", "right", "bottom-center"],
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    control: Some("segmented"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_flip",
+                    label: "Mirror horizontally",
+                    field_type: "boolean",
+                    default: Some(serde_json::json!(false)),
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    ..Default::default()
+                },
             ],
         },
     ]

@@ -60,20 +60,24 @@ pub async fn get_stats(
     let content_bytes = dir_size(&project_dir.join("content"));
     let output_bytes = dir_size(&state.output_dir);
     let db_bytes = std::fs::metadata(project_dir.join("sakka.db"))
-        .map(|m| m.len()).unwrap_or(0);
+        .map(|m| m.len())
+        .unwrap_or(0);
     let total_bytes = media_bytes + content_bytes + output_bytes + db_bytes;
 
     // Free disk space via fs2
     let disk_free = available_space(project_dir).unwrap_or(0);
 
     // Storage quota from settings (0 = unlimited)
-    let quota = sakka_db::settings::get(&state.pool, "storage_quota").await
-        .ok().flatten()
+    let quota = sakka_db::settings::get(&state.pool, "storage_quota")
+        .await
+        .ok()
+        .flatten()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
 
     // Media type breakdown from database
-    let rows = sakka_db::media::list(&state.pool, 10_000, 0).await
+    let rows = sakka_db::media::list(&state.pool, 10_000, 0)
+        .await
         .unwrap_or_default();
 
     let mut images: u64 = 0;

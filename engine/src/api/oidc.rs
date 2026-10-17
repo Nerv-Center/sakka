@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Redirect};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Redirect};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,11 +12,14 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::serve::{AppState, OidcFlowState};
-use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
+use sakka_auth::{
+    classify_ip,
+    mac::{MacDecision, MfaRequirement},
+};
 
-use axum::http::{header, HeaderValue};
-use super::auth::{AuthResponse, UserInfo, SESSION_TTL_SECS, session_cookie};
+use super::auth::{AuthResponse, SESSION_TTL_SECS, UserInfo, session_cookie};
 use super::{ApiError, ClientIp};
+use axum::http::{HeaderValue, header};
 
 type ApiState = Arc<AppState>;
 
@@ -28,11 +31,20 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
     const TABLE: [u8; 128] = {
         let mut t = [0xFFu8; 128];
         let mut i = 0u8;
-        while i < 26 { t[(b'A' + i) as usize] = i; i += 1; }
+        while i < 26 {
+            t[(b'A' + i) as usize] = i;
+            i += 1;
+        }
         i = 0;
-        while i < 26 { t[(b'a' + i) as usize] = 26 + i; i += 1; }
+        while i < 26 {
+            t[(b'a' + i) as usize] = 26 + i;
+            i += 1;
+        }
         i = 0;
-        while i < 10 { t[(b'0' + i) as usize] = 52 + i; i += 1; }
+        while i < 10 {
+            t[(b'0' + i) as usize] = 52 + i;
+            i += 1;
+        }
         t[b'-' as usize] = 62;
         t[b'_' as usize] = 63;
         t
@@ -43,10 +55,16 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
     let mut buf = 0u32;
     let mut bits = 0u32;
     for &b in bytes {
-        if b == b'=' { continue; }
-        if b >= 128 { return None; }
+        if b == b'=' {
+            continue;
+        }
+        if b >= 128 {
+            return None;
+        }
         let val = TABLE[b as usize];
-        if val == 0xFF { return None; }
+        if val == 0xFF {
+            return None;
+        }
         buf = (buf << 6) | val as u32;
         bits += 6;
         if bits >= 8 {
@@ -59,14 +77,21 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 }
 
 fn base64url_encode(input: &[u8]) -> String {
-    const CHARS: &[u8] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     let mut i = 0;
     while i < input.len() {
         let b0 = input[i] as usize;
-        let b1 = if i + 1 < input.len() { input[i + 1] as usize } else { 0 };
-        let b2 = if i + 2 < input.len() { input[i + 2] as usize } else { 0 };
+        let b1 = if i + 1 < input.len() {
+            input[i + 1] as usize
+        } else {
+            0
+        };
+        let b2 = if i + 2 < input.len() {
+            input[i + 2] as usize
+        } else {
+            0
+        };
         out.push(CHARS[b0 >> 2] as char);
         out.push(CHARS[((b0 & 0x3) << 4) | (b1 >> 4)] as char);
         if i + 1 < input.len() {
@@ -102,8 +127,7 @@ fn validate_id_token(
     expected_audience: &str,
     expected_nonce: &str,
 ) -> Result<(), String> {
-    let claims = decode_jwt_claims(id_token)
-        .ok_or("failed to decode id_token JWT payload")?;
+    let claims = decode_jwt_claims(id_token).ok_or("failed to decode id_token JWT payload")?;
 
     // iss: must match the provider's issuer URL (if known)
     if let Some(expected_iss) = expected_issuer {
@@ -111,7 +135,9 @@ fn validate_id_token(
         let expected_trimmed = expected_iss.trim_end_matches('/');
         let iss_trimmed = iss.trim_end_matches('/');
         if iss_trimmed != expected_trimmed {
-            return Err(format!("id_token iss mismatch: expected {expected_trimmed}, got {iss_trimmed}"));
+            return Err(format!(
+                "id_token iss mismatch: expected {expected_trimmed}, got {iss_trimmed}"
+            ));
         }
     }
 
@@ -148,13 +174,13 @@ fn validate_id_token(
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct OidcProviderInfo {
-    pub name:         String,
+    pub name: String,
     pub display_name: String,
 }
 
 #[derive(Deserialize)]
 pub struct CallbackQuery {
-    pub code:  Option<String>,
+    pub code: Option<String>,
     pub state: Option<String>,
     pub error: Option<String>,
 }
@@ -197,11 +223,7 @@ fn derive_username(userinfo: &serde_json::Value) -> String {
     let raw = userinfo["preferred_username"]
         .as_str()
         .or_else(|| userinfo["login"].as_str())
-        .or_else(|| {
-            userinfo["email"]
-                .as_str()
-                .and_then(|e| e.split('@').next())
-        })
+        .or_else(|| userinfo["email"].as_str().and_then(|e| e.split('@').next()))
         .or_else(|| userinfo["name"].as_str())
         .unwrap_or("user");
     sanitise_username(raw)
@@ -212,14 +234,12 @@ fn derive_username(userinfo: &serde_json::Value) -> String {
 // ---------------------------------------------------------------------------
 
 /// `GET /auth/oidc/providers` — list configured OIDC providers (public).
-pub async fn list_providers(
-    State(state): State<ApiState>,
-) -> Json<Vec<OidcProviderInfo>> {
+pub async fn list_providers(State(state): State<ApiState>) -> Json<Vec<OidcProviderInfo>> {
     let providers = state
         .oidc_providers
         .iter()
         .map(|p| OidcProviderInfo {
-            name:         p.name.clone(),
+            name: p.name.clone(),
             display_name: p.display_name.clone(),
         })
         .collect();
@@ -348,12 +368,12 @@ pub async fn callback(
 
     // --- exchange code for tokens (blocking HTTP) ---
     let token_result = {
-        let token_url  = meta.token_url.clone();
-        let client_id  = meta.client_id.clone();
+        let token_url = meta.token_url.clone();
+        let client_id = meta.client_id.clone();
         let client_sec = meta.client_secret.clone();
-        let redir      = flow.redirect_uri.clone();
-        let code_c     = code.clone();
-        let verifier   = flow.pkce_verifier.clone();
+        let redir = flow.redirect_uri.clone();
+        let code_c = code.clone();
+        let verifier = flow.pkce_verifier.clone();
 
         tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
             let form_body = url::form_urlencoded::Serializer::new(String::new())
@@ -369,7 +389,10 @@ pub async fn callback(
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .send(form_body.as_str())
                 .map_err(|e| e.to_string())?;
-            let body = resp.into_body().read_to_string().map_err(|e| e.to_string())?;
+            let body = resp
+                .into_body()
+                .read_to_string()
+                .map_err(|e| e.to_string())?;
             serde_json::from_str(&body).map_err(|e| e.to_string())
         })
         .await
@@ -409,7 +432,10 @@ pub async fn callback(
     } else if meta.issuer.is_some() {
         // Discovery-based OIDC providers MUST return an id_token when
         // openid scope is requested. Missing id_token is suspicious.
-        tracing::warn!("OIDC provider '{}': no id_token in token response", meta.name);
+        tracing::warn!(
+            "OIDC provider '{}': no id_token in token response",
+            meta.name
+        );
         return Redirect::to("/_kanri/login?oidc_error=no_id_token");
     }
     // Manual OAuth2 providers (no issuer) may legitimately omit id_token.
@@ -417,14 +443,17 @@ pub async fn callback(
     // --- fetch userinfo (blocking HTTP) ---
     let userinfo_result = {
         let userinfo_url = meta.userinfo_url.clone();
-        let bearer       = access_token.clone();
+        let bearer = access_token.clone();
 
         tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
             let resp = ureq::get(&userinfo_url)
                 .header("Authorization", &format!("Bearer {bearer}"))
                 .call()
                 .map_err(|e| e.to_string())?;
-            let body = resp.into_body().read_to_string().map_err(|e| e.to_string())?;
+            let body = resp
+                .into_body()
+                .read_to_string()
+                .map_err(|e| e.to_string())?;
             serde_json::from_str(&body).map_err(|e| e.to_string())
         })
         .await
@@ -464,7 +493,9 @@ pub async fn callback(
         Ok(Some(u)) => u,
         _ => return Redirect::to("/_kanri/login?oidc_error=user_error"),
     };
-    let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
+    let mac_config = sakka_db::mac::load_config(&state.pool)
+        .await
+        .unwrap_or_default();
     let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
     // Apply the same admin-WAN MFA floor the password path enforces: an admin on
     // a non-local zone with an Optional policy is upgraded to Required. Without
@@ -498,8 +529,8 @@ pub async fn callback(
                 }
                 map.insert(mfa_token.clone(), (user_id, now));
             }
-            let encoded = url::form_urlencoded::byte_serialize(mfa_token.as_bytes())
-                .collect::<String>();
+            let encoded =
+                url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
             return Redirect::to(&format!("/_kanri/login?oidc_mfa={}", encoded));
         }
         _ => {}
@@ -528,7 +559,10 @@ pub async fn callback(
         if map.len() >= 200 {
             return Redirect::to("/_kanri/login?oidc_error=too_many_requests");
         }
-        map.insert(exchange_code.clone(), (Zeroizing::new(session_token), user_id, now));
+        map.insert(
+            exchange_code.clone(),
+            (Zeroizing::new(session_token), user_id, now),
+        );
     }
 
     let dest = format!("/_kanri/login?oidc_code={exchange_code}");
@@ -568,15 +602,16 @@ pub async fn exchange(
         Json(AuthResponse {
             token: token_str,
             user: UserInfo {
-                id:                   user.id,
-                username:             user.username,
-                role:                 user.role.clone(),
-                display_name:         user.display_name,
-                default_bundle:       sakka_auth::default_bundle_for_role(&user.role),
+                id: user.id,
+                username: user.username,
+                role: user.role.clone(),
+                display_name: user.display_name,
+                default_bundle: sakka_auth::default_bundle_for_role(&user.role),
                 public_contributions: user.public_contributions,
             },
         }),
-    ).into_response())
+    )
+        .into_response())
 }
 
 // ---------------------------------------------------------------------------
@@ -584,9 +619,9 @@ pub async fn exchange(
 // ---------------------------------------------------------------------------
 
 async fn find_or_create_user(
-    state:    &AppState,
+    state: &AppState,
     provider: &str,
-    sub:      &str,
+    sub: &str,
     userinfo: &serde_json::Value,
 ) -> anyhow::Result<i64> {
     use super::auth_core::{IdentityResolver, OidcIdentityResolver};
@@ -594,15 +629,23 @@ async fn find_or_create_user(
     let resolver = OidcIdentityResolver::new(state.pool.clone());
 
     // Fast path: identity already linked
-    if let Some(uid) = resolver.resolve(provider, sub).await
+    if let Some(uid) = resolver
+        .resolve(provider, sub)
+        .await
         .map_err(|e| anyhow::anyhow!("{e}"))?
     {
         // Verify the user row still exists (shouldn't be deleted, but be safe)
-        if sakka_db::users::find_by_id(&state.pool, uid).await?.is_some() {
+        if sakka_db::users::find_by_id(&state.pool, uid)
+            .await?
+            .is_some()
+        {
             return Ok(uid);
         }
         // User deleted but identity row remains — clean it up and recreate
-        resolver.unlink(provider, uid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        resolver
+            .unlink(provider, uid)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
     }
 
     // Derive a username from userinfo claims
@@ -624,14 +667,13 @@ async fn find_or_create_user(
         {
             // `"*"` is not a valid hash — verify_password always returns false,
             // so password-based login is impossible for OIDC-only accounts.
-            let uid = sakka_db::users::create(
-                &state.pool,
-                &candidate,
-                "*",
-                sakka_db::users::Role::User,
-            )
-            .await?;
-            resolver.link(provider, sub, uid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let uid =
+                sakka_db::users::create(&state.pool, &candidate, "*", sakka_db::users::Role::User)
+                    .await?;
+            resolver
+                .link(provider, sub, uid)
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
             tracing::info!("OIDC: created new user '{candidate}' for {provider}:{sub}");
             return Ok(uid);
         }
@@ -661,7 +703,10 @@ mod tests {
     fn test_sanitise_username_short() {
         // Very short results get padded
         let result = sanitise_username("al");
-        assert!(result.len() >= 3, "result '{result}' must be at least 3 chars");
+        assert!(
+            result.len() >= 3,
+            "result '{result}' must be at least 3 chars"
+        );
     }
 
     #[test]

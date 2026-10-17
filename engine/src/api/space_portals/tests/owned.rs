@@ -3,11 +3,32 @@ use super::*;
 #[tokio::test]
 async fn portal_publish_reports_unpublished_targets_as_authoring_conflicts() {
     let (_tmp, state, admin) = app().await;
-    let (_, page) = call(state.clone(), &admin, "POST", "/spaces/news/pages", json!({"title":"Cast","slug":"cast"})).await;
+    let (_, page) = call(
+        state.clone(),
+        &admin,
+        "POST",
+        "/spaces/news/pages",
+        json!({"title":"Cast","slug":"cast"}),
+    )
+    .await;
     let portal = json!({"document":{"version":3,"sections":[{"id":"links","name":"Links","type":"buttons","items":[{"label":"Cast","target":{"kind":"page","scope":{"kind":"this_space"},"key":page["key"]}}]}]}});
-    let (status, saved) = call(state.clone(), &admin, "PUT", "/spaces/news/portal/editor", json!({"draft":portal,"expected_revision":0})).await;
+    let (status, saved) = call(
+        state.clone(),
+        &admin,
+        "PUT",
+        "/spaces/news/portal/editor",
+        json!({"draft":portal,"expected_revision":0}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    let (status, error) = call(state, &admin, "POST", "/spaces/news/portal/publish", json!({"expected_revision":saved["revision"],"request_id":"unpublished-target"})).await;
+    let (status, error) = call(
+        state,
+        &admin,
+        "POST",
+        "/spaces/news/portal/publish",
+        json!({"expected_revision":saved["revision"],"request_id":"unpublished-target"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
     assert_eq!(error["error"], "Destination page is not published");
 }

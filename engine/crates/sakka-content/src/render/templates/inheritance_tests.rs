@@ -11,12 +11,27 @@ fn nested_theme_templates_and_cache_follow_all_ancestors() {
     fs::write(grandchild.join("theme.toml"), "inherits = \"child\"\n").unwrap();
     fs::write(grandchild.join("shared.html"), "GRANDCHILD").unwrap();
     let before = TemplateEngine::load_cached(tmp.path(), "grandchild").unwrap();
-    assert_eq!(before.render("grandchild", "home.html", &Context::new()).unwrap(), "BASE-HOME");
-    assert_eq!(before.render("grandchild", "shared.html", &Context::new()).unwrap(), "GRANDCHILD");
+    assert_eq!(
+        before
+            .render("grandchild", "home.html", &Context::new())
+            .unwrap(),
+        "BASE-HOME"
+    );
+    assert_eq!(
+        before
+            .render("grandchild", "shared.html", &Context::new())
+            .unwrap(),
+        "GRANDCHILD"
+    );
     fs::write(tmp.path().join("base/home.html"), "CHANGED BASE HOME").unwrap();
     let after = TemplateEngine::load_cached(tmp.path(), "grandchild").unwrap();
     assert!(!Arc::ptr_eq(&before, &after));
-    assert_eq!(after.render("grandchild", "home.html", &Context::new()).unwrap(), "CHANGED BASE HOME");
+    assert_eq!(
+        after
+            .render("grandchild", "home.html", &Context::new())
+            .unwrap(),
+        "CHANGED BASE HOME"
+    );
 }
 
 #[test]
@@ -25,7 +40,11 @@ fn theme_inheritance_rejects_cycles_and_external_paths() {
     setup_fixture(tmp.path());
     fs::write(tmp.path().join("base/theme.toml"), "inherits = \"child\"\n").unwrap();
     assert!(TemplateEngine::load(tmp.path(), &["child"]).is_err());
-    fs::write(tmp.path().join("child/theme.toml"), "inherits = \"../outside\"\n").unwrap();
+    fs::write(
+        tmp.path().join("child/theme.toml"),
+        "inherits = \"../outside\"\n",
+    )
+    .unwrap();
     assert!(TemplateEngine::load(tmp.path(), &["child"]).is_err());
 }
 
@@ -50,8 +69,10 @@ fn setup_fixture(tmp_root: &std::path::Path) {
 }
 
 fn tmp_dir(suffix: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir()
-        .join(format!("sakka_theme_inherit_test_{suffix}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "sakka_theme_inherit_test_{suffix}_{}",
+        std::process::id()
+    ));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -94,15 +115,18 @@ fn inherited_template_falls_back_to_base() {
     let root = tmp_dir("load_inherit");
     setup_fixture(&root);
 
-    let engine = TemplateEngine::load(&root, &["base", "child"])
-        .expect("load should succeed");
+    let engine = TemplateEngine::load(&root, &["base", "child"]).expect("load should succeed");
     let ctx = Context::new();
 
     // child has no home.html — must fall back to base's copy.
     let out = engine
         .render("child", "home.html", &ctx)
         .expect("render child/home.html should succeed");
-    assert_eq!(out.trim(), "BASE-HOME", "child should inherit home.html from base");
+    assert_eq!(
+        out.trim(),
+        "BASE-HOME",
+        "child should inherit home.html from base"
+    );
 
     fs::remove_dir_all(&root).ok();
 }
@@ -112,15 +136,18 @@ fn child_template_overrides_base() {
     let root = tmp_dir("load_override");
     setup_fixture(&root);
 
-    let engine = TemplateEngine::load(&root, &["base", "child"])
-        .expect("load should succeed");
+    let engine = TemplateEngine::load(&root, &["base", "child"]).expect("load should succeed");
     let ctx = Context::new();
 
     // child has its own shared.html — it must win over base's copy.
     let out = engine
         .render("child", "shared.html", &ctx)
         .expect("render child/shared.html should succeed");
-    assert_eq!(out.trim(), "CHILD-SHARED", "child's shared.html must override base");
+    assert_eq!(
+        out.trim(),
+        "CHILD-SHARED",
+        "child's shared.html must override base"
+    );
 
     fs::remove_dir_all(&root).ok();
 }
@@ -130,15 +157,18 @@ fn base_theme_is_unaffected_by_inheritance() {
     let root = tmp_dir("load_base_unchanged");
     setup_fixture(&root);
 
-    let engine = TemplateEngine::load(&root, &["base", "child"])
-        .expect("load should succeed");
+    let engine = TemplateEngine::load(&root, &["base", "child"]).expect("load should succeed");
     let ctx = Context::new();
 
     // base loads its own templates; child's overrides must not bleed back.
     let out = engine
         .render("base", "shared.html", &ctx)
         .expect("render base/shared.html should succeed");
-    assert_eq!(out.trim(), "BASE-SHARED", "base must not be affected by child's override");
+    assert_eq!(
+        out.trim(),
+        "BASE-SHARED",
+        "base must not be affected by child's override"
+    );
 
     fs::remove_dir_all(&root).ok();
 }
@@ -148,8 +178,7 @@ fn child_has_template_from_base() {
     let root = tmp_dir("has_template_inherit");
     setup_fixture(&root);
 
-    let engine = TemplateEngine::load(&root, &["base", "child"])
-        .expect("load should succeed");
+    let engine = TemplateEngine::load(&root, &["base", "child"]).expect("load should succeed");
 
     // home.html is registered for child (inherited from base).
     assert!(
@@ -175,7 +204,10 @@ fn missing_base_dir_returns_error() {
     fs::write(child.join("page.html"), "CHILD").unwrap();
 
     let result = TemplateEngine::load(&root, &["child"]);
-    assert!(result.is_err(), "load must fail when inherited base dir is missing");
+    assert!(
+        result.is_err(),
+        "load must fail when inherited base dir is missing"
+    );
 
     fs::remove_dir_all(&root).ok();
 }
@@ -187,14 +219,16 @@ fn missing_base_dir_returns_error() {
 /// future refactor silently breaking one layer.
 #[test]
 fn terminal_inherits_across_layers_on_real_scaffold() {
-    use crate::render::manifest::{resolve_token_layers, ThemeManifest};
-    let scaffold =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    use crate::render::manifest::{ThemeManifest, resolve_token_layers};
+    let scaffold = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
 
     // Tokens: base = vanilla-base set, delta = terminal's own.
     let (base, delta) = resolve_token_layers(&scaffold, "terminal").unwrap();
     assert!(delta.is_some(), "terminal carries a delta layer");
-    assert!(base.contains("\"paper\""), "base is the vanilla-base token set");
+    assert!(
+        base.contains("\"paper\""),
+        "base is the vanilla-base token set"
+    );
 
     // Templates: terminal inherits the base templates it does not override.
     let engine = TemplateEngine::load(&scaffold, &["vanilla-base", "terminal"]).unwrap();
@@ -204,7 +238,9 @@ fn terminal_inherits_across_layers_on_real_scaffold() {
     );
 
     // Manifest: per-theme by design — terminal curates its OWN editable surface.
-    let manifest = ThemeManifest::load(&scaffold.join("terminal")).unwrap().unwrap();
+    let manifest = ThemeManifest::load(&scaffold.join("terminal"))
+        .unwrap()
+        .unwrap();
     assert_eq!(manifest.inherits.as_deref(), Some("vanilla-base"));
     assert!(
         manifest.editable.contains_key("color.accent"),
@@ -223,12 +259,18 @@ fn load_cached_reuses_until_templates_change() {
 
     let e1 = TemplateEngine::load_cached(&tmp, "t").unwrap();
     let e2 = TemplateEngine::load_cached(&tmp, "t").unwrap();
-    assert!(Arc::ptr_eq(&e1, &e2), "unchanged templates reuse the cached engine");
+    assert!(
+        Arc::ptr_eq(&e1, &e2),
+        "unchanged templates reuse the cached engine"
+    );
 
     // A content edit (different size, so robust to coarse mtime) must rebuild.
     std::fs::write(theme.join("page.html"), "<p>two — longer than before</p>").unwrap();
     let e3 = TemplateEngine::load_cached(&tmp, "t").unwrap();
-    assert!(!Arc::ptr_eq(&e1, &e3), "a template edit invalidates the cache");
+    assert!(
+        !Arc::ptr_eq(&e1, &e3),
+        "a template edit invalidates the cache"
+    );
 
     std::fs::remove_dir_all(&tmp).ok();
 }

@@ -17,9 +17,9 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
+use super::{ApiError, validate_slug};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{validate_slug, ApiError};
 
 #[derive(Deserialize)]
 pub struct ShareUserRequest {
@@ -28,7 +28,7 @@ pub struct ShareUserRequest {
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SharedUser {
-    pub user_id:  i64,
+    pub user_id: i64,
     pub username: String,
 }
 
@@ -38,11 +38,11 @@ pub struct SharedUser {
 /// author — a draft's existence must not leak to a non-author. There is no
 /// admin bypass: per the model, a draft is invisible even to system admins.
 async fn require_post_author(
-    state:     &Arc<AppState>,
+    state: &Arc<AppState>,
     auth_user: &AuthUser,
-    space:     &str,
-    category:  &str,
-    slug:      &str,
+    space: &str,
+    category: &str,
+    slug: &str,
 ) -> Result<(), ApiError> {
     let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
         .await
@@ -69,7 +69,8 @@ pub async fn list_shares(
         .await
         .map_err(|e| ApiError::internal(format!("list shares failed: {e}")))?;
     Ok(Json(
-        users.into_iter()
+        users
+            .into_iter()
             .map(|(user_id, username)| SharedUser { user_id, username })
             .collect(),
     ))
@@ -94,14 +95,21 @@ pub async fn add_share(
         .ok_or_else(|| ApiError::not_found(format!("User '{}' not found", body.username)))?;
 
     if target.id == auth_user.id {
-        return Err(ApiError::bad_request("You already have access to your own draft"));
+        return Err(ApiError::bad_request(
+            "You already have access to your own draft",
+        ));
     }
 
     sakka_db::post_shares::add(&state.pool, &space, &category, &slug, target.id)
         .await
         .map_err(|e| ApiError::internal(format!("add share failed: {e}")))?;
 
-    list_shares(State(state), Extension(auth_user), Path((space, category, slug))).await
+    list_shares(
+        State(state),
+        Extension(auth_user),
+        Path((space, category, slug)),
+    )
+    .await
 }
 
 /// `DELETE /spaces/{space}/{category}/posts/{slug}/shares/{username}` — revoke a
@@ -125,5 +133,10 @@ pub async fn remove_share(
             .map_err(|e| ApiError::internal(format!("remove share failed: {e}")))?;
     }
 
-    list_shares(State(state), Extension(auth_user), Path((space, category, slug))).await
+    list_shares(
+        State(state),
+        Extension(auth_user),
+        Path((space, category, slug)),
+    )
+    .await
 }

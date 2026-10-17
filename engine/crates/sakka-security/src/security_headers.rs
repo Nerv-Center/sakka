@@ -22,7 +22,10 @@ pub struct HeadersConfig {
 /// by ammonia's HTML sanitizer before content reaches the reader.
 const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
-pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
+pub fn resolve_security_headers(
+    config: &HeadersConfig,
+    base_url: &str,
+) -> Vec<(HeaderName, HeaderValue)> {
     let mut headers = Vec::new();
 
     let pairs: &[(&Option<String>, &str, &str)] = &[
@@ -64,19 +67,22 @@ pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(
             && let (Ok(n), Ok(val)) = (
                 HeaderName::from_bytes(name.as_bytes()),
                 HeaderValue::from_str(v),
-            ) {
-                headers.push((n, val));
-            }
+            )
+        {
+            headers.push((n, val));
+        }
     }
 
     // Auto-add HSTS when base_url uses HTTPS (1 year, includeSubDomains).
     let is_https = url::Url::parse(base_url)
         .map(|u| u.scheme() == "https")
         .unwrap_or(false);
-    if is_https
-        && let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
-            headers.push((n, HeaderValue::from_static("max-age=31536000; includeSubDomains")));
-        }
+    if is_https && let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
+        headers.push((
+            n,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        ));
+    }
 
     headers
 }
@@ -89,8 +95,13 @@ mod tests {
     fn hsts_added_for_https_base_url() {
         let config = HeadersConfig::default();
         let headers = resolve_security_headers(&config, "https://example.com");
-        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
-        assert!(hsts.is_some(), "HSTS header must be present for HTTPS base_url");
+        let hsts = headers
+            .iter()
+            .find(|(n, _)| n == "strict-transport-security");
+        assert!(
+            hsts.is_some(),
+            "HSTS header must be present for HTTPS base_url"
+        );
         assert_eq!(
             hsts.unwrap().1.to_str().unwrap(),
             "max-age=31536000; includeSubDomains"
@@ -101,7 +112,9 @@ mod tests {
     fn hsts_not_added_for_http_base_url() {
         let config = HeadersConfig::default();
         let headers = resolve_security_headers(&config, "http://localhost:8080");
-        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
+        let hsts = headers
+            .iter()
+            .find(|(n, _)| n == "strict-transport-security");
         assert!(hsts.is_none(), "HSTS must NOT be added for HTTP base_url");
     }
 
@@ -116,9 +129,13 @@ mod tests {
         assert!(names.contains(&"referrer-policy"));
         assert!(names.contains(&"permissions-policy"));
 
-        let csp = headers.iter()
+        let csp = headers
+            .iter()
             .find(|(name, _)| name == "content-security-policy")
-            .unwrap().1.to_str().unwrap();
+            .unwrap()
+            .1
+            .to_str()
+            .unwrap();
         assert!(csp.contains("object-src 'none'"));
         assert!(csp.contains("base-uri 'self'"));
         assert!(csp.contains("frame-ancestors 'self'"));
@@ -142,11 +159,13 @@ mod tests {
             ..Default::default()
         };
         let headers = resolve_security_headers(&config, "http://localhost");
-        let rp = headers.iter().find(|(n, _)| n == "referrer-policy").unwrap();
+        let rp = headers
+            .iter()
+            .find(|(n, _)| n == "referrer-policy")
+            .unwrap();
         assert_eq!(rp.1.to_str().unwrap(), "no-referrer");
     }
 }
-
 
 #[cfg(test)]
 mod video_provider_tests {

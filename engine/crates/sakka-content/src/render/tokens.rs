@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -28,7 +28,10 @@ pub fn emit_css(base_json: &str, delta_json: Option<&str>) -> Result<String> {
 /// layered on top (the editor's starting state).
 pub fn token_values(base_json: &str, delta_json: Option<&str>) -> Result<BTreeMap<String, String>> {
     let resolved = resolve_merged(base_json, delta_json)?;
-    Ok(resolved.into_iter().map(|(path, t)| (path, t.value)).collect())
+    Ok(resolved
+        .into_iter()
+        .map(|(path, t)| (path, t.value))
+        .collect())
 }
 
 /// Resolve the merged token set to a `path → dark value` map, for tokens that
@@ -156,10 +159,7 @@ fn flatten_and_merge(
 
 /// Flatten, merge, and resolve aliases (alpha applied). The merged-then-resolved
 /// pipeline shared by [`emit_css`] and [`token_values`].
-fn resolve_merged(
-    base_json: &str,
-    delta_json: Option<&str>,
-) -> Result<BTreeMap<String, Token>> {
+fn resolve_merged(base_json: &str, delta_json: Option<&str>) -> Result<BTreeMap<String, Token>> {
     let merged = flatten_and_merge(base_json, delta_json)?;
     resolve_aliases(&merged)
 }
@@ -233,10 +233,7 @@ fn flatten_tokens(json: &str) -> Result<BTreeMap<String, RawToken>> {
 fn parse_raw_token(val: &Value) -> Result<RawToken> {
     let obj = val.as_object().context("token must be an object")?;
 
-    let raw_value = obj
-        .get("$value")
-        .cloned()
-        .context("token missing $value")?;
+    let raw_value = obj.get("$value").cloned().context("token missing $value")?;
 
     let css_var = obj
         .get("$extensions")
@@ -362,9 +359,7 @@ fn resolve_value(
                         alias_path,
                     );
                 }
-                bail!(
-                    "token {current_path}: alias '{s}' references unknown path '{alias_path}'"
-                );
+                bail!("token {current_path}: alias '{s}' references unknown path '{alias_path}'");
             }
             Ok(s.clone())
         }
@@ -380,9 +375,7 @@ fn resolve_value(
         }
         Value::Bool(b) => Ok(b.to_string()),
         Value::Null => Ok(String::new()),
-        other => bail!(
-            "token {current_path}: unsupported $value type: {other:?}"
-        ),
+        other => bail!("token {current_path}: unsupported $value type: {other:?}"),
     }
 }
 
@@ -399,9 +392,12 @@ fn parse_alias(s: &str) -> Option<&str> {
 /// If `alpha` is set and `value` is a `#rrggbb` string, convert to
 /// `rgba(r,g,b,alpha)`.  Otherwise return `value` unchanged.
 fn apply_alpha(value: &str, alpha: Option<f64>, path: &str) -> Result<String> {
-    let Some(a) = alpha else { return Ok(value.to_owned()) };
-    let (r, g, b) = hex_to_rgb(value)
-        .with_context(|| format!("token {path}: alpha set but value '{value}' is not a valid #rrggbb color"))?;
+    let Some(a) = alpha else {
+        return Ok(value.to_owned());
+    };
+    let (r, g, b) = hex_to_rgb(value).with_context(|| {
+        format!("token {path}: alpha set but value '{value}' is not a valid #rrggbb color")
+    })?;
     Ok(format!("rgba({r}, {g}, {b}, {})", format_float(a)))
 }
 
@@ -423,7 +419,10 @@ fn decl_value(value: &str, css_string: bool) -> String {
 
 fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
     // Collect tokens that have a cssVar, sorted by path (BTreeMap is already sorted).
-    let emittable: Vec<&Token> = resolved.values().filter(|t| !t.css_var.is_empty()).collect();
+    let emittable: Vec<&Token> = resolved
+        .values()
+        .filter(|t| !t.css_var.is_empty())
+        .collect();
 
     let mut root_lines: Vec<String> = emittable
         .iter()
@@ -448,7 +447,13 @@ fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
     if !dark_tokens.is_empty() {
         let mut dark_lines: Vec<String> = dark_tokens
             .iter()
-            .map(|t| format!("  {}: {};", t.css_var, decl_value(t.dark.as_deref().unwrap(), t.css_string)))
+            .map(|t| {
+                format!(
+                    "  {}: {};",
+                    t.css_var,
+                    decl_value(t.dark.as_deref().unwrap(), t.css_string)
+                )
+            })
             .collect();
         dark_lines.sort();
 
@@ -533,11 +538,20 @@ mod tests {
     fn token_dark_values_returns_color_dark_only() {
         let dark = token_dark_values(BASE_JSON, None).unwrap();
         // Colors carry a `.dark` value in vanilla-base.
-        assert_eq!(dark.get("color.accent").map(String::as_str), Some("#60a5fa"));
+        assert_eq!(
+            dark.get("color.accent").map(String::as_str),
+            Some("#60a5fa")
+        );
         assert_eq!(dark.get("color.paper").map(String::as_str), Some("#141414"));
         // Mode-independent tokens (fonts, dimensions, ornament) carry no dark value.
-        assert!(!dark.contains_key("type.font-body"), "font omitted: {dark:?}");
-        assert!(!dark.contains_key("dimension.radius"), "radius omitted: {dark:?}");
+        assert!(
+            !dark.contains_key("type.font-body"),
+            "font omitted: {dark:?}"
+        );
+        assert!(
+            !dark.contains_key("dimension.radius"),
+            "radius omitted: {dark:?}"
+        );
     }
 
     #[test]
@@ -592,8 +606,14 @@ mod tests {
             }
         }"##;
         let out = emit_css(json, None).unwrap();
-        assert!(out.contains("--base: #aabbcc;"), "base token present: {out}");
-        assert!(out.contains("--alias: #aabbcc;"), "alias resolves to base: {out}");
+        assert!(
+            out.contains("--base: #aabbcc;"),
+            "base token present: {out}"
+        );
+        assert!(
+            out.contains("--alias: #aabbcc;"),
+            "alias resolves to base: {out}"
+        );
     }
 
     #[test]
@@ -629,7 +649,10 @@ mod tests {
         assert!(out.contains("--max-width: 48rem;"), "max-width: {out}");
 
         // Typography numeric tokens
-        assert!(out.contains("--display-weight: 700;"), "display-weight: {out}");
+        assert!(
+            out.contains("--display-weight: 700;"),
+            "display-weight: {out}"
+        );
         assert!(out.contains("--leading: 1.6;"), "leading: {out}");
 
         // Ornament is a CSS-string token, so an empty value emits quoted: `--ornament: "";`
@@ -718,7 +741,10 @@ mod tests {
         let out = emit_css(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
 
         // These are in base only — must be inherited
-        assert!(out.contains("--max-width: 48rem;"), "inherited max-width: {out}");
+        assert!(
+            out.contains("--max-width: 48rem;"),
+            "inherited max-width: {out}"
+        );
         assert!(out.contains("--radius: 8px;"), "inherited radius: {out}");
 
         // --font-meta is only in base
@@ -765,7 +791,10 @@ mod tests {
             }
         }"##;
         let out = emit_css(json, None).unwrap();
-        assert!(out.contains("--visible: #aabbcc;"), "alias from hidden token: {out}");
+        assert!(
+            out.contains("--visible: #aabbcc;"),
+            "alias from hidden token: {out}"
+        );
         // The hidden token's value should not be emitted as a bare line
         let lines: Vec<&str> = out.lines().collect();
         let has_hidden_decl = lines.iter().any(|l| {
@@ -892,8 +921,14 @@ mod tests {
         // A path defined only in the delta (terminal) and one defined only in
         // base (radius) must both resolve to their cssVar through the merge.
         let map = token_css_vars(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
-        assert_eq!(map.get("color.accent").map(String::as_str), Some("--accent"));
-        assert_eq!(map.get("dimension.radius").map(String::as_str), Some("--radius"));
+        assert_eq!(
+            map.get("color.accent").map(String::as_str),
+            Some("--accent")
+        );
+        assert_eq!(
+            map.get("dimension.radius").map(String::as_str),
+            Some("--radius")
+        );
     }
 
     #[test]
@@ -909,18 +944,36 @@ mod tests {
         // Current value of an overridden-in-delta token and an inherited-from-base
         // token, both visible before any user override.
         let vals = token_values(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
-        assert_eq!(vals.get("color.accent").map(String::as_str), Some("#7fdc8a"));
-        assert_eq!(vals.get("dimension.radius").map(String::as_str), Some("8px"));
+        assert_eq!(
+            vals.get("color.accent").map(String::as_str),
+            Some("#7fdc8a")
+        );
+        assert_eq!(
+            vals.get("dimension.radius").map(String::as_str),
+            Some("8px")
+        );
     }
 
     #[test]
     fn emit_overrides_css_emits_only_overridden_vars() {
         let mut overrides = BTreeMap::new();
         overrides.insert("color.accent".to_string(), "#ffb000".to_string());
-        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides, &BTreeMap::new()).unwrap();
-        assert!(css.contains("--accent: #ffb000;"), "override emitted: {css}");
+        let css = emit_overrides_css(
+            BASE_JSON,
+            Some(TERMINAL_DELTA),
+            &overrides,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(
+            css.contains("--accent: #ffb000;"),
+            "override emitted: {css}"
+        );
         // Only the overridden var — not the rest of the vocabulary.
-        assert!(!css.contains("--bg:"), "non-overridden var must not emit: {css}");
+        assert!(
+            !css.contains("--bg:"),
+            "non-overridden var must not emit: {css}"
+        );
         assert!(css.starts_with(":root {"), "wrapped in :root block: {css}");
     }
 
@@ -930,16 +983,34 @@ mod tests {
         overrides.insert("color.accent".to_string(), "#ffb000".to_string()); // valid
         overrides.insert("color.nonsense".to_string(), "#000000".to_string()); // unknown path
         overrides.insert("color.paper".to_string(), "red;}body{x:y".to_string()); // unsafe value
-        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides, &BTreeMap::new()).unwrap();
-        assert!(css.contains("--accent: #ffb000;"), "valid override kept: {css}");
+        let css = emit_overrides_css(
+            BASE_JSON,
+            Some(TERMINAL_DELTA),
+            &overrides,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(
+            css.contains("--accent: #ffb000;"),
+            "valid override kept: {css}"
+        );
         assert!(!css.contains("nonsense"), "unknown path dropped: {css}");
         assert!(!css.contains("body{"), "unsafe value dropped: {css}");
-        assert!(!css.contains("--bg:"), "paper override dropped (unsafe): {css}");
+        assert!(
+            !css.contains("--bg:"),
+            "paper override dropped (unsafe): {css}"
+        );
     }
 
     #[test]
     fn emit_overrides_css_empty_yields_empty_string() {
-        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let css = emit_overrides_css(
+            BASE_JSON,
+            Some(TERMINAL_DELTA),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         assert!(css.is_empty(), "no overrides → empty CSS, got: {css:?}");
     }
 
@@ -979,6 +1050,9 @@ mod tests {
             assert!(!is_safe_css_value(v), "should reject {v:?}");
         }
         // Over the length cap.
-        assert!(!is_safe_css_value(&"a".repeat(300)), "should reject overlong value");
+        assert!(
+            !is_safe_css_value(&"a".repeat(300)),
+            "should reject overlong value"
+        );
     }
 }

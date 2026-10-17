@@ -5,14 +5,14 @@ use crate::page_document::{
     ManagedSnippet, PageDocument, PageSection, PageSectionProps, SnippetPlacement, scoped_css,
 };
 use anyhow::bail;
+mod catalog;
+mod collections;
+mod fragment;
+mod links;
+mod owner;
 mod pagination;
 mod sections;
-mod fragment;
-mod owner;
-mod collections;
-mod catalog;
-mod links;
-pub(super) use fragment::{sidebar_fragment, prepare_sidebar_feeds, SidebarFeeds};
+pub(super) use fragment::{SidebarFeeds, prepare_sidebar_feeds, sidebar_fragment};
 pub use pagination::section_page_count;
 
 /// Public post choices available to a space's Portal, including its own
@@ -23,10 +23,23 @@ pub fn portal_collection_posts(graph: &ContentGraph, space: SpaceId) -> Vec<Cont
 
 /// Distinct authored credits per space from the same public pool used by feeds.
 pub fn collection_bylines(graph: &ContentGraph) -> Vec<(String, String)> {
-    all_public_posts(graph).into_iter().filter_map(|id| {
-        let byline = graph.content(id).frontmatter.byline.as_ref().filter(|value| !value.is_empty())?;
-        Some((graph.parent_space_of_content(id).1.slug.clone(), byline.clone()))
-    }).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+    all_public_posts(graph)
+        .into_iter()
+        .filter_map(|id| {
+            let byline = graph
+                .content(id)
+                .frontmatter
+                .byline
+                .as_ref()
+                .filter(|value| !value.is_empty())?;
+            Some((
+                graph.parent_space_of_content(id).1.slug.clone(),
+                byline.clone(),
+            ))
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 /// Render one validated document using the same theme and feed partials as the site.
@@ -119,20 +132,78 @@ impl<'a> SectionPageRenderer<'a> {
         run_scripts: bool,
         preview: bool,
     ) -> Result<Self> {
-        Self::owned(engine, graph, themes_dir, title, owner::Owner::Page(slug), document, snippets, run_scripts, preview)
+        Self::owned(
+            engine,
+            graph,
+            themes_dir,
+            title,
+            owner::Owner::Page(slug),
+            document,
+            snippets,
+            run_scripts,
+            preview,
+        )
     }
 
     /// Render an authored blog-space index with immutable ownership and theme.
-    pub fn for_portal(engine: &'a TemplateEngine, graph: &'a ContentGraph, themes_dir: &'a Path, space: SpaceId, document: &'a PageDocument, snippets: &'a [ManagedSnippet], run_scripts: bool, preview: bool) -> Result<Self> {
-        Self::owned(engine, graph, themes_dir, &graph.space(space).config.name, owner::Owner::SpacePortal(space), document, snippets, run_scripts, preview)
+    pub fn for_portal(
+        engine: &'a TemplateEngine,
+        graph: &'a ContentGraph,
+        themes_dir: &'a Path,
+        space: SpaceId,
+        document: &'a PageDocument,
+        snippets: &'a [ManagedSnippet],
+        run_scripts: bool,
+        preview: bool,
+    ) -> Result<Self> {
+        Self::owned(
+            engine,
+            graph,
+            themes_dir,
+            &graph.space(space).config.name,
+            owner::Owner::SpacePortal(space),
+            document,
+            snippets,
+            run_scripts,
+            preview,
+        )
     }
 
     /// Supporting pages use their owner's theme and a stable CSS/script identity.
-    pub fn for_space_page(engine:&'a TemplateEngine,graph:&'a ContentGraph,themes_dir:&'a Path,space:SpaceId,page:&'a crate::space_page::SpacePageSnapshot,snippets:&'a [ManagedSnippet],run_scripts:bool,preview:bool)->Result<Self> {
-        Self::owned(engine,graph,themes_dir,&page.draft.title,owner::Owner::SpacePage(space,page),&page.draft.document,snippets,run_scripts,preview)
+    pub fn for_space_page(
+        engine: &'a TemplateEngine,
+        graph: &'a ContentGraph,
+        themes_dir: &'a Path,
+        space: SpaceId,
+        page: &'a crate::space_page::SpacePageSnapshot,
+        snippets: &'a [ManagedSnippet],
+        run_scripts: bool,
+        preview: bool,
+    ) -> Result<Self> {
+        Self::owned(
+            engine,
+            graph,
+            themes_dir,
+            &page.draft.title,
+            owner::Owner::SpacePage(space, page),
+            &page.draft.document,
+            snippets,
+            run_scripts,
+            preview,
+        )
     }
 
-    fn owned(engine: &'a TemplateEngine, graph: &'a ContentGraph, themes_dir: &'a Path, title: &'a str, owner: owner::Owner<'a>, document: &'a PageDocument, snippets: &'a [ManagedSnippet], run_scripts: bool, preview: bool) -> Result<Self> {
+    fn owned(
+        engine: &'a TemplateEngine,
+        graph: &'a ContentGraph,
+        themes_dir: &'a Path,
+        title: &'a str,
+        owner: owner::Owner<'a>,
+        document: &'a PageDocument,
+        snippets: &'a [ManagedSnippet],
+        run_scripts: bool,
+        preview: bool,
+    ) -> Result<Self> {
         owner.check(graph, document)?;
         let slug = owner.slug(graph);
         let posts = collections::public_posts(graph, owner);
@@ -169,8 +240,16 @@ impl<'a> SectionPageRenderer<'a> {
 
     /// External script source scoped to this document's immutable owner.
     pub fn scripts(&self) -> Result<String> {
-        if !self.run_scripts { return Ok(String::new()); }
-        document_scripts(self.document, self.snippets, self.slug, &self.owner.root(self.graph), &self.owner.section_prefix(self.graph))
+        if !self.run_scripts {
+            return Ok(String::new());
+        }
+        document_scripts(
+            self.document,
+            self.snippets,
+            self.slug,
+            &self.owner.root(self.graph),
+            &self.owner.section_prefix(self.graph),
+        )
     }
 
     /// Render a one-based page using the prepared public collections.
@@ -190,10 +269,16 @@ impl<'a> SectionPageRenderer<'a> {
         if page == 0 || page > self.page_count {
             bail!("Page number is outside this collection");
         }
-        let space = self.owner.space().map(|id| (id, graph.space(id))).or_else(|| document
-            .space
-            .as_ref()
-            .and_then(|slug| graph.spaces().into_iter().find(|(_, s)| &s.slug == slug)));
+        let space = self
+            .owner
+            .space()
+            .map(|id| (id, graph.space(id)))
+            .or_else(|| {
+                document
+                    .space
+                    .as_ref()
+                    .and_then(|slug| graph.spaces().into_iter().find(|(_, s)| &s.slug == slug))
+            });
         let theme = document
             .theme
             .as_deref()
@@ -206,7 +291,16 @@ impl<'a> SectionPageRenderer<'a> {
         let mut ctx = Context::new();
         insert_site_scoped(&mut ctx, graph, theme, &scope);
         insert_nav(&mut ctx, graph);
-        if let Some((id,_))=space { navigation::insert(&mut ctx,engine,graph,id,theme,&pagination::url(&self.owner.public_base(graph),page))?; }
+        if let Some((id, _)) = space {
+            navigation::insert(
+                &mut ctx,
+                engine,
+                graph,
+                id,
+                theme,
+                &pagination::url(&self.owner.public_base(graph), page),
+            )?;
+        }
         ctx.insert("page_title", title);
         ctx.insert(
             "page_url",
@@ -217,7 +311,14 @@ impl<'a> SectionPageRenderer<'a> {
             let base_path = format!("/{}/{}", type_prefix(&data.config.space_type), data.slug);
             ctx.insert("space", &serde_json::json!({"name":data.config.name,"slug":data.slug,"description":data.config.description.clone().unwrap_or_default(),"base_path":base_path,"post_count":graph.post_count_for_space(id),"space_type":data.config.space_type}));
             ctx.insert("admin_path", &format!("spaces/{}", data.slug));
-            ctx.insert("categories", &graph.categories_of(id).iter().map(|(_, c)| serde_json::json!({"name":c.config.name,"slug":c.slug})).collect::<Vec<_>>());
+            ctx.insert(
+                "categories",
+                &graph
+                    .categories_of(id)
+                    .iter()
+                    .map(|(_, c)| serde_json::json!({"name":c.config.name,"slug":c.slug}))
+                    .collect::<Vec<_>>(),
+            );
         } else {
             ctx.insert("space", &serde_json::json!({"name":title,"description":"","slug":"","base_path":format!("/{slug}")}));
             ctx.insert("categories", &Vec::<String>::new());
@@ -266,12 +367,15 @@ impl<'a> SectionPageRenderer<'a> {
                 page,
                 public_base: &public_base,
                 root_prefix: &section_prefix,
-                owner_key: space.and_then(|(_,s)|graph.owner_key(&s.slug)),
+                owner_key: space.and_then(|(_, s)| graph.owner_key(&s.slug)),
             };
             content.push_str(&renderer.render(&document.sections, true)?);
         }
         content.push_str("</div>");
-        if !preview && run_scripts && !document_scripts(document, snippets, slug, &page_id, &section_prefix)?.is_empty() {
+        if !preview
+            && run_scripts
+            && !document_scripts(document, snippets, slug, &page_id, &section_prefix)?.is_empty()
+        {
             let script_path = self.owner.script_path(graph);
             scripts = format!(
                 "<script src=\"{}/static/{script_path}\" defer></script>",
@@ -279,18 +383,26 @@ impl<'a> SectionPageRenderer<'a> {
             );
         }
         ctx.insert("content", &content);
-        ctx.insert(
-            "has_hero_heading",
-            &has_hero_heading(&document.sections),
-        );
+        ctx.insert("has_hero_heading", &has_hero_heading(&document.sections));
         let template = if engine.has_template(theme, "section_page.html") {
             "section_page.html"
         } else {
             "page.html"
         };
-        let audience = if let Some(id)=self.owner.space() { SidebarRoute::Archive(&graph.space(id).slug) } else { SidebarRoute::Page { slug, space: space.map(|(_,s)|s.slug.as_str()) } };
-        let no_sidebar=matches!(self.owner,owner::Owner::SpacePage(_,page) if page.draft.sidebar==crate::space_page::SpacePageSidebar::None);
-        let html = if no_sidebar { engine.render(theme,template,&ctx)? } else { sidebars::render(engine, graph, theme, template, &ctx, audience)? };
+        let audience = if let Some(id) = self.owner.space() {
+            SidebarRoute::Archive(&graph.space(id).slug)
+        } else {
+            SidebarRoute::Page {
+                slug,
+                space: space.map(|(_, s)| s.slug.as_str()),
+            }
+        };
+        let no_sidebar = matches!(self.owner,owner::Owner::SpacePage(_,page) if page.draft.sidebar==crate::space_page::SpacePageSidebar::None);
+        let html = if no_sidebar {
+            engine.render(theme, template, &ctx)?
+        } else {
+            sidebars::render(engine, graph, theme, template, &ctx, audience)?
+        };
         // CSS scanner permits strings: escaping a closing style tag keeps authored
         // text inside its stylesheet even when a string contains HTML markup.
         let css = css.replace('<', "\\3c ");
@@ -357,10 +469,22 @@ pub fn section_page_scripts(
     snippets: &[ManagedSnippet],
     slug: &str,
 ) -> Result<String> {
-    document_scripts(document, snippets, slug, &format!("page-{slug}"), "section-")
+    document_scripts(
+        document,
+        snippets,
+        slug,
+        &format!("page-{slug}"),
+        "section-",
+    )
 }
 
-pub(super) fn document_scripts(document: &PageDocument, snippets: &[ManagedSnippet], slug: &str, root: &str, section_prefix: &str) -> Result<String> {
+pub(super) fn document_scripts(
+    document: &PageDocument,
+    snippets: &[ManagedSnippet],
+    slug: &str,
+    root: &str,
+    section_prefix: &str,
+) -> Result<String> {
     document.validate(slug)?;
     let mut out = String::new();
     let mut attach = |id: Option<&str>, root: String| -> Result<()> {
@@ -383,7 +507,10 @@ pub(super) fn document_scripts(document: &PageDocument, snippets: &[ManagedSnipp
     }
     for section in document.all_sections()? {
         if section.script_enabled {
-            attach(section.script.as_deref(), format!("{section_prefix}{}", section.id))?;
+            attach(
+                section.script.as_deref(),
+                format!("{section_prefix}{}", section.id),
+            )?;
         }
     }
     Ok(out)
@@ -391,12 +518,12 @@ pub(super) fn document_scripts(document: &PageDocument, snippets: &[ManagedSnipp
 
 /// Add preview-only selection messaging without giving the parent DOM access.
 pub fn page_editor_preview(html: &str, test_scripts: bool) -> String {
-    document_editor_preview(html,test_scripts,"")
+    document_editor_preview(html, test_scripts, "")
 }
 
 /// Limit selection controls to the document being edited when shared sections
 /// and a page both contain a section with the same local identity.
-pub fn document_editor_preview(html: &str, test_scripts: bool, root_id:&str) -> String {
+pub fn document_editor_preview(html: &str, test_scripts: bool, root_id: &str) -> String {
     let bridge = include_str!("section_page/preview.js").replace(
         "TEST_INTERACTION",
         if test_scripts { "true" } else { "false" },
@@ -405,12 +532,15 @@ pub fn document_editor_preview(html: &str, test_scripts: bool, root_id:&str) -> 
     let end = html.rfind("</body>").unwrap_or(html.len());
     html.insert_str(
         end,
-        &format!("<script data-sakka-preview-script data-editor-root=\"{}\">{bridge}</script>",escape_attr(root_id)),
+        &format!(
+            "<script data-sakka-preview-script data-editor-root=\"{}\">{bridge}</script>",
+            escape_attr(root_id)
+        ),
     );
     html
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod portal_tests;
+#[cfg(test)]
+mod tests;

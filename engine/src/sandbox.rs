@@ -18,9 +18,8 @@
 use std::path::Path;
 
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, NetPort, RestrictionStatus, RulesetStatus,
-    Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
-    path_beneath_rules,
+    ABI, Access, AccessFs, AccessNet, NetPort, RestrictionStatus, Ruleset, RulesetAttr,
+    RulesetCreatedAttr, RulesetError, RulesetStatus, path_beneath_rules,
 };
 
 /// Apply Landlock filesystem + network restrictions to the current process.
@@ -28,7 +27,11 @@ use landlock::{
 /// Call this **after** loading config and opening the DB, but **before**
 /// `axum::serve` starts accepting connections.  All spawned threads and
 /// child processes (avifenc, cjxl, ffmpeg) inherit the sandbox.
-pub fn apply(project_dir: &Path, port: u16, worker_images: &[std::path::PathBuf]) -> Result<(), RulesetError> {
+pub fn apply(
+    project_dir: &Path,
+    port: u16,
+    worker_images: &[std::path::PathBuf],
+) -> Result<(), RulesetError> {
     let abi = ABI::V5;
 
     // Paths the server legitimately needs read access to.
@@ -65,7 +68,10 @@ pub fn apply(project_dir: &Path, port: u16, worker_images: &[std::path::PathBuf]
         // These exact executables may live outside the site and /usr. Their
         // children install a separate, strict worker policy before any input.
         // Do not grant the executable's parent directory or the live site to it.
-        .add_rules(path_beneath_rules(worker_images.iter().filter(|path| path.is_file()), AccessFs::ReadFile | AccessFs::Execute))?
+        .add_rules(path_beneath_rules(
+            worker_images.iter().filter(|path| path.is_file()),
+            AccessFs::ReadFile | AccessFs::Execute,
+        ))?
         .add_rules(path_beneath_rules(rw_paths, AccessFs::from_all(abi)))?
         // Server listen port
         .add_rule(NetPort::new(port, AccessNet::BindTcp))?

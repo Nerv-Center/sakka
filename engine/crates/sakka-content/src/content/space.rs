@@ -95,7 +95,14 @@ pub const CARD_ANIMATIONS: &[&str] = &["drift", "aurora", "shimmer", "mesh"];
 /// (e.g. `glass`, `dominant`), the exact bug such a filter once caused. Retained
 /// only as a record of the legacy names the template still aliases
 /// (`gallery` -> `glass`, `standard` -> default).
-pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "chapter", "minimal", "goo"];
+pub const CARD_STYLES: &[&str] = &[
+    "standard",
+    "editorial",
+    "gallery",
+    "chapter",
+    "minimal",
+    "goo",
+];
 
 /// The resolved card-identity visual a card style renders. og:card is the floor.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -119,20 +126,42 @@ pub enum CardVisual {
 /// Order honors the spec: an explicit source wins; a cover-less space resolves
 /// to `None` (the theme-nameplate). `og` is an explicit opt-in, not the floor.
 pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
-    let og = || CardVisual::Og { src: format!("{}/og-image.png", base_path) };
-    let cover = || cfg.cover.as_deref().filter(|c| !c.is_empty())
-        .map(|c| CardVisual::Cover { src: format!("/media/{}", c) });
+    let og = || CardVisual::Og {
+        src: format!("{}/og-image.png", base_path),
+    };
+    let cover = || {
+        cfg.cover
+            .as_deref()
+            .filter(|c| !c.is_empty())
+            .map(|c| CardVisual::Cover {
+                src: format!("/media/{}", c),
+            })
+    };
     match cfg.card_source.as_deref().unwrap_or("auto") {
         "og" => og(),
-        "video" => cfg.cover_video.as_deref().filter(|v| !v.is_empty())
+        "video" => cfg
+            .cover_video
+            .as_deref()
+            .filter(|v| !v.is_empty())
             .map(|v| CardVisual::Video {
                 src: format!("/media/{}", v),
-                poster: cfg.cover.as_deref().filter(|c| !c.is_empty()).map(|c| format!("/media/{}", c)).unwrap_or_default(),
+                poster: cfg
+                    .cover
+                    .as_deref()
+                    .filter(|c| !c.is_empty())
+                    .map(|c| format!("/media/{}", c))
+                    .unwrap_or_default(),
             })
             .or_else(cover)
             .unwrap_or(CardVisual::None),
-        "animation" => match cfg.card_animation.as_deref().filter(|a| CARD_ANIMATIONS.contains(a)) {
-            Some(a) => CardVisual::Animation { anim: a.to_string() },
+        "animation" => match cfg
+            .card_animation
+            .as_deref()
+            .filter(|a| CARD_ANIMATIONS.contains(a))
+        {
+            Some(a) => CardVisual::Animation {
+                anim: a.to_string(),
+            },
             None => CardVisual::None,
         },
         _ => cover().unwrap_or(CardVisual::None),
@@ -235,7 +264,10 @@ fn posts_section(style: &str, limit: Option<i64>) -> Section {
     if let Some(n) = limit {
         props.insert("limit".to_string(), toml::Value::Integer(n));
     }
-    Section { section_type: "posts".to_string(), props }
+    Section {
+        section_type: "posts".to_string(),
+        props,
+    }
 }
 
 /// Expand a preset name into its section array. Presets now compose `posts`
@@ -243,10 +275,7 @@ fn posts_section(style: &str, limit: Option<i64>) -> Section {
 pub fn expand_preset(name: &str) -> Vec<Section> {
     match name {
         "cards" => vec![posts_section("grid", None)],
-        "magazine" => vec![
-            posts_section("hero", Some(4)),
-            posts_section("grid", None),
-        ],
+        "magazine" => vec![posts_section("hero", Some(4)), posts_section("grid", None)],
         "masonry" => vec![posts_section("masonry", None)],
         "list" => vec![posts_section("list", None)],
         "broadsheet" => vec![
@@ -261,9 +290,10 @@ pub fn expand_preset(name: &str) -> Vec<Section> {
 /// Resolve sections from config: sections > layout preset > "cards".
 pub fn resolve_sections(config: &SpaceConfig) -> Vec<Section> {
     if let Some(sections) = &config.sections
-        && !sections.is_empty() {
-            return sections.clone();
-        }
+        && !sections.is_empty()
+    {
+        return sections.clone();
+    }
     let preset = config.layout.as_deref().unwrap_or("cards");
     expand_preset(preset)
 }
@@ -298,9 +328,10 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
         let int_prop = |key: &str| -> Result<Option<i64>, String> {
             match sec.props.get(key) {
                 None => Ok(None),
-                Some(v) => v.as_integer().map(Some).ok_or_else(|| {
-                    format!("Section {i}: '{key}' must be an integer")
-                }),
+                Some(v) => v
+                    .as_integer()
+                    .map(Some)
+                    .ok_or_else(|| format!("Section {i}: '{key}' must be an integer")),
             }
         };
         if let Some(limit) = int_prop("limit")? {
@@ -319,16 +350,19 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
         // keys still pass (templates ignore them; rejecting breaks forward compat).
         let str_enum = |key: &str, allowed: &[&str]| -> Result<(), String> {
             match sec.props.get(key).and_then(|v| v.as_str()) {
-                Some(v) if !allowed.contains(&v) => Err(format!(
-                    "Section {i}: '{key}' must be one of {allowed:?}"
-                )),
+                Some(v) if !allowed.contains(&v) => {
+                    Err(format!("Section {i}: '{key}' must be one of {allowed:?}"))
+                }
                 _ => Ok(()),
             }
         };
         str_enum("source", &["recent", "picked", "spaces"])?;
         str_enum("mascot_size", &["sm", "md", "lg", "xl"])?;
         str_enum("mascot_layer", &["behind", "front"])?;
-        str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
+        str_enum(
+            "mascot_anchor",
+            &["bottom-right", "bottom-left", "right", "bottom-center"],
+        )?;
         str_enum("sidebar_bg", &["transparent", "solid"])?;
 
         // Style-bound props: `space_index.html` interpolates both of these raw
@@ -425,7 +459,10 @@ mod tests {
     fn validate_rejects_unknown_type() {
         let bad = vec![section("post_carousel", &[])];
         let err = validate_sections(&bad).unwrap_err();
-        assert!(err.contains("Unknown section type 'post_carousel'"), "{err}");
+        assert!(
+            err.contains("Unknown section type 'post_carousel'"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -441,7 +478,10 @@ mod tests {
             let err = validate_sections(&s).unwrap_err();
             assert!(err.contains("'limit' must be between 1 and 100"), "{err}");
         }
-        let ok = vec![section("post_grid", &[("limit", 1)]), section("post_list", &[("limit", 100)])];
+        let ok = vec![
+            section("post_grid", &[("limit", 1)]),
+            section("post_list", &[("limit", 100)]),
+        ];
         assert!(validate_sections(&ok).is_ok());
     }
 
@@ -449,7 +489,10 @@ mod tests {
     fn validate_rejects_out_of_range_sidebar_count() {
         let s = vec![section("post_hero", &[("sidebar_count", 11)])];
         let err = validate_sections(&s).unwrap_err();
-        assert!(err.contains("'sidebar_count' must be between 0 and 10"), "{err}");
+        assert!(
+            err.contains("'sidebar_count' must be between 0 and 10"),
+            "{err}"
+        );
         let ok = vec![section("post_lead", &[("sidebar_count", 0)])];
         assert!(validate_sections(&ok).is_ok());
     }
@@ -458,7 +501,10 @@ mod tests {
     fn validate_rejects_non_integer_prop() {
         let mut props = HashMap::new();
         props.insert("limit".to_string(), toml::Value::String("six".into()));
-        let s = vec![Section { section_type: "post_grid".into(), props }];
+        let s = vec![Section {
+            section_type: "post_grid".into(),
+            props,
+        }];
         let err = validate_sections(&s).unwrap_err();
         assert!(err.contains("'limit' must be an integer"), "{err}");
     }
@@ -468,7 +514,10 @@ mod tests {
         let mut props = HashMap::new();
         props.insert("columns".to_string(), toml::Value::Integer(3));
         props.insert("future_knob".to_string(), toml::Value::String("x".into()));
-        let s = vec![Section { section_type: "post_masonry".into(), props }];
+        let s = vec![Section {
+            section_type: "post_masonry".into(),
+            props,
+        }];
         assert!(validate_sections(&s).is_ok());
     }
 
@@ -482,7 +531,10 @@ mod tests {
     fn section_with_str_prop(section_type: &str, key: &str, value: &str) -> Section {
         let mut props = HashMap::new();
         props.insert(key.to_string(), toml::Value::String(value.to_string()));
-        Section { section_type: section_type.to_string(), props }
+        Section {
+            section_type: section_type.to_string(),
+            props,
+        }
     }
 
     #[test]
@@ -521,7 +573,11 @@ mod tests {
 
     #[test]
     fn validate_accepts_plain_background_image_filename() {
-        let s = vec![section_with_str_prop("posts", "background_image", "cover.jpg")];
+        let s = vec![section_with_str_prop(
+            "posts",
+            "background_image",
+            "cover.jpg",
+        )];
         assert!(validate_sections(&s).is_ok());
     }
 
@@ -532,7 +588,11 @@ mod tests {
         // background_color/background_image (which reach the style="..." sink
         // in space_index.html), this key reaches no sink, so even
         // injection-shaped characters must not be over-restricted.
-        let s = vec![section_with_str_prop("posts", "future_knob", "anything;goes:here")];
+        let s = vec![section_with_str_prop(
+            "posts",
+            "future_knob",
+            "anything;goes:here",
+        )];
         assert!(validate_sections(&s).is_ok());
     }
 
@@ -686,10 +746,16 @@ mod tests {
         // section_style — the arrangement's feature/sidebar split is CSS.
         let mut props = HashMap::new();
         props.insert("section_style".into(), toml::Value::String("hero".into()));
-        let all = Section { section_type: "posts".into(), props: props.clone() };
+        let all = Section {
+            section_type: "posts".into(),
+            props: props.clone(),
+        };
         assert_eq!(section_post_demand(&all), None);
         props.insert("limit".into(), toml::Value::Integer(5));
-        let capped = Section { section_type: "posts".into(), props };
+        let capped = Section {
+            section_type: "posts".into(),
+            props,
+        };
         assert_eq!(section_post_demand(&capped), Some(5));
     }
 
@@ -806,35 +872,79 @@ columns = 4
 
     // ── resolve_card_visual ──
 
-    fn cfg(source: Option<&str>, cover: Option<&str>, video: Option<&str>, anim: Option<&str>) -> SpaceConfig {
+    fn cfg(
+        source: Option<&str>,
+        cover: Option<&str>,
+        video: Option<&str>,
+        anim: Option<&str>,
+    ) -> SpaceConfig {
         SpaceConfig {
-            name: "S".into(), description: None, theme: None, space_type: "blog".into(),
-            layout: None, sections: None, cover: cover.map(String::from),
+            name: "S".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections: None,
+            cover: cover.map(String::from),
             cover_focal: None,
-            cover_video: video.map(String::from), theme_card_default: None,
-            card_label: None, accent_color: None, visibility: "public".into(),
-            default_visibility: None, default_license: None, backend_name: None,
-            card_source: source.map(String::from), card_animation: anim.map(String::from),
+            cover_video: video.map(String::from),
+            theme_card_default: None,
+            card_label: None,
+            accent_color: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            backend_name: None,
+            card_source: source.map(String::from),
+            card_animation: anim.map(String::from),
         }
     }
 
     #[test]
     fn resolve_card_visual_covers_every_source() {
         let bp = "/blogs/s";
-        assert!(matches!(resolve_card_visual(&cfg(Some("auto"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
-        assert!(matches!(resolve_card_visual(&cfg(None, None, None, None), bp), CardVisual::None));
-        assert!(matches!(resolve_card_visual(&cfg(Some("og"), Some("c.jpg"), None, None), bp), CardVisual::Og{..}));
-        assert!(matches!(resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), Some("v.mp4"), None), bp), CardVisual::Video{..}));
-        assert!(matches!(resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
-        assert!(matches!(resolve_card_visual(&cfg(Some("video"), None, None, None), bp), CardVisual::None));
-        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), bp), CardVisual::None));
-        assert!(matches!(resolve_card_visual(&cfg(Some("garbage"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("auto"), Some("c.jpg"), None, None), bp),
+            CardVisual::Cover { .. }
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(None, None, None, None), bp),
+            CardVisual::None
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("og"), Some("c.jpg"), None, None), bp),
+            CardVisual::Og { .. }
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), Some("v.mp4"), None), bp),
+            CardVisual::Video { .. }
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), None, None), bp),
+            CardVisual::Cover { .. }
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("video"), None, None, None), bp),
+            CardVisual::None
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), bp),
+            CardVisual::None
+        ));
+        assert!(matches!(
+            resolve_card_visual(&cfg(Some("garbage"), Some("c.jpg"), None, None), bp),
+            CardVisual::Cover { .. }
+        ));
     }
 
     #[test]
     fn card_sources_catalog() {
-        assert!(CARD_SOURCES.contains(&"auto") && CARD_SOURCES.contains(&"og")
-            && CARD_SOURCES.contains(&"video") && CARD_SOURCES.contains(&"animation"));
+        assert!(
+            CARD_SOURCES.contains(&"auto")
+                && CARD_SOURCES.contains(&"og")
+                && CARD_SOURCES.contains(&"video")
+                && CARD_SOURCES.contains(&"animation")
+        );
     }
 
     #[test]
@@ -843,13 +953,28 @@ columns = 4
         // None (the theme-nameplate floor), not the og:card.
         let id = CARD_ANIMATIONS[0];
         let c = cfg(Some("animation"), None, None, Some(id));
-        assert!(matches!(resolve_card_visual(&c, "/blogs/s"), CardVisual::Animation { ref anim } if anim == id));
-        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), "/blogs/s"), CardVisual::None));
+        assert!(
+            matches!(resolve_card_visual(&c, "/blogs/s"), CardVisual::Animation { ref anim } if anim == id)
+        );
+        assert!(matches!(
+            resolve_card_visual(
+                &cfg(Some("animation"), None, None, Some("nope")),
+                "/blogs/s"
+            ),
+            CardVisual::None
+        ));
     }
 
     #[test]
     fn card_styles_catalog() {
-        for s in ["standard", "editorial", "gallery", "chapter", "minimal", "goo"] {
+        for s in [
+            "standard",
+            "editorial",
+            "gallery",
+            "chapter",
+            "minimal",
+            "goo",
+        ] {
             assert!(CARD_STYLES.contains(&s), "{s} missing from CARD_STYLES");
         }
     }
@@ -857,40 +982,72 @@ columns = 4
     #[test]
     fn hero_section_type_is_known_and_demands_limit_or_default() {
         let mut props = std::collections::HashMap::new();
-        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
-        let sec = Section { section_type: "hero".to_string(), props };
+        props.insert(
+            "hero_style".to_string(),
+            toml::Value::String("focus".into()),
+        );
+        let sec = Section {
+            section_type: "hero".to_string(),
+            props,
+        };
         assert!(SECTION_TYPES.contains(&"hero"));
         assert_eq!(section_post_demand(&sec), Some(5)); // default when no limit
 
         let mut props2 = std::collections::HashMap::new();
         props2.insert("limit".to_string(), toml::Value::Integer(3));
-        let sec2 = Section { section_type: "hero".to_string(), props: props2 };
+        let sec2 = Section {
+            section_type: "hero".to_string(),
+            props: props2,
+        };
         assert_eq!(section_post_demand(&sec2), Some(3));
     }
 
     #[test]
     fn validate_sections_rejects_bad_hero_enums() {
         let mut props = std::collections::HashMap::new();
-        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
-        props.insert("mascot_size".to_string(), toml::Value::String("huge".into()));
-        let bad = vec![Section { section_type: "hero".to_string(), props }];
+        props.insert(
+            "hero_style".to_string(),
+            toml::Value::String("focus".into()),
+        );
+        props.insert(
+            "mascot_size".to_string(),
+            toml::Value::String("huge".into()),
+        );
+        let bad = vec![Section {
+            section_type: "hero".to_string(),
+            props,
+        }];
         assert!(validate_sections(&bad).is_err());
 
         let mut ok = std::collections::HashMap::new();
-        ok.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        ok.insert(
+            "hero_style".to_string(),
+            toml::Value::String("focus".into()),
+        );
         ok.insert("mascot_size".to_string(), toml::Value::String("xl".into()));
         ok.insert("source".to_string(), toml::Value::String("recent".into()));
-        ok.insert("sidebar_bg".to_string(), toml::Value::String("solid".into()));
-        let good = vec![Section { section_type: "hero".to_string(), props: ok }];
+        ok.insert(
+            "sidebar_bg".to_string(),
+            toml::Value::String("solid".into()),
+        );
+        let good = vec![Section {
+            section_type: "hero".to_string(),
+            props: ok,
+        }];
         assert!(validate_sections(&good).is_ok());
     }
 
     #[test]
     fn validate_sections_accepts_spaces_source() {
         let mut props = std::collections::HashMap::new();
-        props.insert("source".to_string(), toml::Value::String("spaces".to_string()));
-        let sections = vec![Section { section_type: "hero".to_string(), props }];
+        props.insert(
+            "source".to_string(),
+            toml::Value::String("spaces".to_string()),
+        );
+        let sections = vec![Section {
+            section_type: "hero".to_string(),
+            props,
+        }];
         assert!(validate_sections(&sections).is_ok());
     }
-
 }

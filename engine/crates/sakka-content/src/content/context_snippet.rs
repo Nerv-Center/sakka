@@ -74,9 +74,18 @@ mod tests {
         let result = extract_context_snippet(source, "rust", 20);
         assert!(result.is_some());
         let s = result.unwrap();
-        assert!(s.contains("[[rust]]"), "snippet should contain the wikilink: {s}");
-        assert!(s.contains("text"), "should include some leading context: {s}");
-        assert!(s.contains("trailing"), "should include some trailing context: {s}");
+        assert!(
+            s.contains("[[rust]]"),
+            "snippet should contain the wikilink: {s}"
+        );
+        assert!(
+            s.contains("text"),
+            "should include some leading context: {s}"
+        );
+        assert!(
+            s.contains("trailing"),
+            "should include some trailing context: {s}"
+        );
     }
 
     #[test]
@@ -85,7 +94,10 @@ mod tests {
         let result = extract_context_snippet(source, "slug", 80);
         assert!(result.is_some());
         let s = result.unwrap();
-        assert!(s.contains("[[slug|Custom Display]]"), "should find wikilink with display text: {s}");
+        assert!(
+            s.contains("[[slug|Custom Display]]"),
+            "should find wikilink with display text: {s}"
+        );
     }
 
     #[test]
@@ -100,7 +112,10 @@ mod tests {
         let result = extract_context_snippet(source, "slug", 80);
         assert!(result.is_some());
         let s = result.unwrap();
-        assert!(!s.starts_with('…'), "no leading ellipsis when at start: {s}");
+        assert!(
+            !s.starts_with('…'),
+            "no leading ellipsis when at start: {s}"
+        );
     }
 
     #[test]

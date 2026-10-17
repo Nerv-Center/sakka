@@ -6,8 +6,8 @@ use axum::Json;
 use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
 
-use crate::serve::AppState;
 use super::ApiError;
+use crate::serve::AppState;
 
 const INDEX_URL: &str = "https://packages.typst.org/preview/index.json";
 const CACHE_TTL: Duration = Duration::from_secs(3600); // 1 hour
@@ -115,9 +115,10 @@ impl PackageCache {
 
         // Return cached if still fresh
         if let Some(ref cached) = *guard
-            && cached.fetched_at.elapsed() < CACHE_TTL {
-                return Ok((cached.packages.clone(), cached.categories.clone()));
-            }
+            && cached.fetched_at.elapsed() < CACHE_TTL
+        {
+            return Ok((cached.packages.clone(), cached.categories.clone()));
+        }
 
         // Try to fetch fresh data
         match fetch_and_dedup() {
@@ -199,7 +200,8 @@ fn fetch_and_dedup() -> Result<(Vec<PackageEntry>, Vec<String>), String> {
         by_name
             .entry(raw.name)
             .and_modify(|existing| {
-                if compare_versions(&entry.version, &existing.version) == std::cmp::Ordering::Greater
+                if compare_versions(&entry.version, &existing.version)
+                    == std::cmp::Ordering::Greater
                 {
                     *existing = entry.clone();
                 }
@@ -285,7 +287,10 @@ pub async fn search_packages(
     // Not routed through `api::pagination`: these are `usize` page/per_page
     // params (negatives are rejected during deserialization) paging an
     // in-memory Vec, not a SQL `LIMIT`/`OFFSET` pair.
-    let per_page = params.per_page.unwrap_or(DEFAULT_PER_PAGE).min(MAX_PER_PAGE);
+    let per_page = params
+        .per_page
+        .unwrap_or(DEFAULT_PER_PAGE)
+        .min(MAX_PER_PAGE);
     let page = params.page.unwrap_or(1).max(1);
     let skip = (page - 1) * per_page;
 
@@ -314,10 +319,7 @@ mod tests {
             compare_versions("1.3.0", "1.2.9"),
             std::cmp::Ordering::Greater
         );
-        assert_eq!(
-            compare_versions("0.9.0", "1.0.0"),
-            std::cmp::Ordering::Less
-        );
+        assert_eq!(compare_versions("0.9.0", "1.0.0"), std::cmp::Ordering::Less);
         assert_eq!(
             compare_versions("2.0.0", "1.99.99"),
             std::cmp::Ordering::Greater

@@ -13,7 +13,7 @@
 
 use crate::css_addon::Addon;
 use crate::render::tokens::is_safe_css_value;
-use sakka_css::{scan, ScanContext, ScanResult};
+use sakka_css::{ScanContext, ScanResult, scan};
 
 /// A catalog slot: one decoratable region.
 #[derive(Debug, Clone, Copy)]
@@ -90,8 +90,13 @@ pub fn scan_for_slot(
     container_override: Option<&str>,
 ) -> Result<ScanResult, String> {
     let slot = slot(slot_id).ok_or_else(|| format!("unknown slot `{slot_id}`"))?;
-    let scope_selector = container_override.unwrap_or(slot.default_container).to_string();
-    let ctx = ScanContext { scope_selector, addon_id: addon_id.to_string() };
+    let scope_selector = container_override
+        .unwrap_or(slot.default_container)
+        .to_string();
+    let ctx = ScanContext {
+        scope_selector,
+        addon_id: addon_id.to_string(),
+    };
     Ok(scan(css, &ctx))
 }
 
@@ -179,16 +184,30 @@ mod tests {
         let r = scan_for_slot(".frame { color: red; }", "card", "my-addon", None).unwrap();
         assert!(!r.rejected, "{:?}", r.findings);
         let css = r.scoped_css.unwrap();
-        assert!(css.contains(".sakka-card"), "scoped under the card container: {css}");
+        assert!(
+            css.contains(".sakka-card"),
+            "scoped under the card container: {css}"
+        );
     }
 
     #[test]
     fn scan_for_slot_honours_container_override() {
-        let r = scan_for_slot(".frame { color: red; }", "card", "my-addon", Some(".theme-card"))
-            .unwrap();
+        let r = scan_for_slot(
+            ".frame { color: red; }",
+            "card",
+            "my-addon",
+            Some(".theme-card"),
+        )
+        .unwrap();
         let css = r.scoped_css.unwrap();
-        assert!(css.contains(".theme-card"), "theme container override used: {css}");
-        assert!(!css.contains(".sakka-card"), "default container not used when overridden: {css}");
+        assert!(
+            css.contains(".theme-card"),
+            "theme container override used: {css}"
+        );
+        assert!(
+            !css.contains(".sakka-card"),
+            "default container not used when overridden: {css}"
+        );
     }
 
     #[test]
@@ -200,7 +219,10 @@ mod tests {
     fn scan_for_slot_still_enforces_security() {
         // The slot entry point must not bypass the sandbox.
         let r = scan_for_slot("@import url('//evil.test');", "card", "x", None).unwrap();
-        assert!(r.rejected, "security must still apply through the slot entry point");
+        assert!(
+            r.rejected,
+            "security must still apply through the slot entry point"
+        );
     }
 
     // ── scan_placement: addon + params → final CSS ─────────────────────────────
@@ -211,32 +233,67 @@ mod tests {
         for (name, default) in params {
             map.insert(
                 name.to_string(),
-                AddonParam { label: None, default: default.to_string(), ..Default::default() },
+                AddonParam {
+                    label: None,
+                    default: default.to_string(),
+                    ..Default::default()
+                },
             );
         }
         crate::css_addon::Addon {
             id: id.to_string(),
-            manifest: AddonManifest { name: None, slots: Vec::new(), params: map, meta: None },
+            manifest: AddonManifest {
+                name: None,
+                slots: Vec::new(),
+                params: map,
+                meta: None,
+            },
             css: css.to_string(),
         }
     }
 
     #[test]
     fn scan_placement_injects_default_params() {
-        let addon = addon_with_params("scanlines", ".x { opacity: var(--opacity); }", &[("opacity", "0.2")]);
+        let addon = addon_with_params(
+            "scanlines",
+            ".x { opacity: var(--opacity); }",
+            &[("opacity", "0.2")],
+        );
         let r = scan_placement(&addon, "page-background", None, &serde_json::json!({})).unwrap();
         let css = r.scoped_css.unwrap();
-        assert!(css.contains("--opacity: 0.2"), "manifest default injected: {css}");
-        assert!(css.contains(".sakka-page"), "params + addon under the slot container: {css}");
+        assert!(
+            css.contains("--opacity: 0.2"),
+            "manifest default injected: {css}"
+        );
+        assert!(
+            css.contains(".sakka-page"),
+            "params + addon under the slot container: {css}"
+        );
     }
 
     #[test]
     fn scan_placement_override_beats_default() {
-        let addon = addon_with_params("scanlines", ".x { opacity: var(--opacity); }", &[("opacity", "0.2")]);
-        let r = scan_placement(&addon, "page-background", None, &serde_json::json!({"opacity": 0.7})).unwrap();
+        let addon = addon_with_params(
+            "scanlines",
+            ".x { opacity: var(--opacity); }",
+            &[("opacity", "0.2")],
+        );
+        let r = scan_placement(
+            &addon,
+            "page-background",
+            None,
+            &serde_json::json!({"opacity": 0.7}),
+        )
+        .unwrap();
         let css = r.scoped_css.unwrap();
-        assert!(css.contains("--opacity: 0.7"), "placement override used: {css}");
-        assert!(!css.contains("0.2"), "manifest default not used when overridden: {css}");
+        assert!(
+            css.contains("--opacity: 0.7"),
+            "placement override used: {css}"
+        );
+        assert!(
+            !css.contains("0.2"),
+            "manifest default not used when overridden: {css}"
+        );
     }
 
     #[test]
@@ -246,7 +303,10 @@ mod tests {
         let evil = serde_json::json!({"bg": "red; } body { display: none"});
         let r = scan_placement(&addon, "card", None, &evil).unwrap();
         let css = r.scoped_css.unwrap();
-        assert!(!css.contains("display: none"), "injection neutralised: {css}");
+        assert!(
+            !css.contains("display: none"),
+            "injection neutralised: {css}"
+        );
         assert!(!css.contains("--bg: red"), "unsafe value dropped: {css}");
     }
 
@@ -256,14 +316,20 @@ mod tests {
         let r = scan_placement(&addon, "card", None, &serde_json::json!({"b": "2"})).unwrap();
         let css = r.scoped_css.unwrap();
         assert!(css.contains("--a: 1"), "declared param present: {css}");
-        assert!(!css.contains("--b"), "undeclared placement param ignored: {css}");
+        assert!(
+            !css.contains("--b"),
+            "undeclared placement param ignored: {css}"
+        );
     }
 
     #[test]
     fn scan_placement_rejected_css_returns_findings() {
         let addon = addon_with_params("x", "@import url('//evil.test');", &[]);
         let r = scan_placement(&addon, "card", None, &serde_json::json!({})).unwrap();
-        assert!(r.rejected, "a malicious addon is still rejected through scan_placement");
+        assert!(
+            r.rejected,
+            "a malicious addon is still rejected through scan_placement"
+        );
         assert!(r.scoped_css.is_none());
     }
 
@@ -283,23 +349,42 @@ mod tests {
         // Rich controls: params declare a range slider with bounds, not bare
         // text — so the editor renders sliders rather than free-text fields.
         let vignette = &addon.manifest.params["vignette"];
-        assert_eq!(vignette.control, crate::render::manifest::ControlKind::Range);
+        assert_eq!(
+            vignette.control,
+            crate::render::manifest::ControlKind::Range
+        );
         assert_eq!(vignette.min.as_deref(), Some("0"));
         assert_eq!(vignette.max.as_deref(), Some("1"));
 
         let r = scan_placement(&addon, "page-background", None, &serde_json::json!({}))
             .expect("page-background is a known slot");
-        assert!(!r.rejected, "shipped addon must pass the sandbox: {:?}", r.findings);
+        assert!(
+            !r.rejected,
+            "shipped addon must pass the sandbox: {:?}",
+            r.findings
+        );
         let css = r.scoped_css.expect("a clean scan yields scoped CSS");
 
         // Bound under the page-background container, with the manifest defaults
         // injected so the addon's var() references resolve, and both backdrop
         // layers (vignette + scanlines) carried through.
-        assert!(css.contains(".sakka-page"), "scoped under the slot container: {css}");
-        assert!(css.contains("--vignette: 0.35"), "vignette default injected: {css}");
+        assert!(
+            css.contains(".sakka-page"),
+            "scoped under the slot container: {css}"
+        );
+        assert!(
+            css.contains("--vignette: 0.35"),
+            "vignette default injected: {css}"
+        );
         assert!(css.contains("--gap: 3px"), "gap default injected: {css}");
-        assert!(css.contains("radial-gradient"), "vignette layer present: {css}");
-        assert!(css.contains("repeating-linear-gradient"), "scanline layer present: {css}");
+        assert!(
+            css.contains("radial-gradient"),
+            "vignette layer present: {css}"
+        );
+        assert!(
+            css.contains("repeating-linear-gradient"),
+            "scanline layer present: {css}"
+        );
     }
 
     /// Every shipped built-in must scan clean on the slot it targets, so a new
@@ -310,7 +395,11 @@ mod tests {
         let addons_root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/addons");
         let addons = crate::css_addon::list_installed(&addons_root);
-        assert!(addons.len() >= 3, "expected the shipped built-ins, found {}", addons.len());
+        assert!(
+            addons.len() >= 3,
+            "expected the shipped built-ins, found {}",
+            addons.len()
+        );
         for addon in &addons {
             let slot = addon
                 .manifest

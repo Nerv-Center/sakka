@@ -13,26 +13,31 @@ pub(super) async fn seed_post_with_parent(
     parent_category: Option<&str>,
     parent_slug: Option<&str>,
 ) {
-    sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
-        space:           space.into(),
-        category:        category.into(),
-        slug:            slug.into(),
-        title:           slug.into(),
-        date:            "2026-01-01".into(),
-        summary:         None,
-        draft:           false,
-        sticky:          false,
-        visibility:      "public".into(),
-        publish_at:      None,
-        content_type:    "post".into(),
-        parent_category: parent_category.map(str::to_owned),
-        parent_slug:     parent_slug.map(str::to_owned),
-        tags:            "[]".into(),
-        file_mtime:      0,
-        author_id:       None,
-        license:         None,
-        cover:           None,
-    }).await.unwrap();
+    sakka_db::posts::upsert(
+        pool,
+        &sakka_db::posts::PostRow {
+            space: space.into(),
+            category: category.into(),
+            slug: slug.into(),
+            title: slug.into(),
+            date: "2026-01-01".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".into(),
+            publish_at: None,
+            content_type: "post".into(),
+            parent_category: parent_category.map(str::to_owned),
+            parent_slug: parent_slug.map(str::to_owned),
+            tags: "[]".into(),
+            file_mtime: 0,
+            author_id: None,
+            license: None,
+            cover: None,
+        },
+    )
+    .await
+    .unwrap();
 }
 
 /// Both parent fields None → no error (top-level page).
@@ -40,9 +45,7 @@ pub(super) async fn seed_post_with_parent(
 async fn parent_none_none_is_valid() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let result = validate_parent_assignment(
-        &state, "docs", "general", "my-page", None, None,
-    ).await;
+    let result = validate_parent_assignment(&state, "docs", "general", "my-page", None, None).await;
     assert!(result.is_ok(), "top-level page should be valid");
 }
 
@@ -51,10 +54,12 @@ async fn parent_none_none_is_valid() {
 async fn parent_category_only_is_rejected() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let result = validate_parent_assignment(
-        &state, "docs", "general", "my-page", Some("guides"), None,
-    ).await;
-    let err = result.err().expect("mixed parent fields should be rejected");
+    let result =
+        validate_parent_assignment(&state, "docs", "general", "my-page", Some("guides"), None)
+            .await;
+    let err = result
+        .err()
+        .expect("mixed parent fields should be rejected");
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -63,10 +68,11 @@ async fn parent_category_only_is_rejected() {
 async fn parent_slug_only_is_rejected() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let result = validate_parent_assignment(
-        &state, "docs", "general", "my-page", None, Some("intro"),
-    ).await;
-    let err = result.err().expect("mixed parent fields should be rejected");
+    let result =
+        validate_parent_assignment(&state, "docs", "general", "my-page", None, Some("intro")).await;
+    let err = result
+        .err()
+        .expect("mixed parent fields should be rejected");
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -77,9 +83,13 @@ async fn self_reference_is_rejected() {
     let state = make_state(tmp.path()).await;
     let result = validate_parent_assignment(
         &state,
-        "docs", "general", "my-page",
-        Some("general"), Some("my-page"),
-    ).await;
+        "docs",
+        "general",
+        "my-page",
+        Some("general"),
+        Some("my-page"),
+    )
+    .await;
     let err = result.err().expect("self-reference should be rejected");
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
@@ -92,14 +102,15 @@ async fn same_slug_different_category_is_not_self_ref() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     // Parent is in "other" category (file absent); expect 404, not 400.
-    let result = validate_parent_assignment(
-        &state,
-        "docs", "general", "api",
-        Some("other"), Some("api"),
-    ).await;
-    let err = result.err().expect("missing parent should produce an error");
+    let result =
+        validate_parent_assignment(&state, "docs", "general", "api", Some("other"), Some("api"))
+            .await;
+    let err = result
+        .err()
+        .expect("missing parent should produce an error");
     assert_eq!(
-        err.0, axum::http::StatusCode::NOT_FOUND,
+        err.0,
+        axum::http::StatusCode::NOT_FOUND,
         "cross-category same-slug must produce 404 (not 400 self-ref)"
     );
 }
@@ -112,9 +123,13 @@ async fn missing_parent_file_is_not_found() {
     // No file created for (docs/guides/intro.typ)
     let result = validate_parent_assignment(
         &state,
-        "docs", "general", "child",
-        Some("guides"), Some("intro"),
-    ).await;
+        "docs",
+        "general",
+        "child",
+        Some("guides"),
+        Some("intro"),
+    )
+    .await;
     let err = result.err().expect("absent parent should produce 404");
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
@@ -128,10 +143,17 @@ async fn valid_parent_same_category_is_accepted() {
     create_post_on_disk(tmp.path(), "docs", "general", "parent");
     let result = validate_parent_assignment(
         &state,
-        "docs", "general", "child",
-        Some("general"), Some("parent"),
-    ).await;
-    assert!(result.is_ok(), "valid same-category parent should be accepted");
+        "docs",
+        "general",
+        "child",
+        Some("general"),
+        Some("parent"),
+    )
+    .await;
+    assert!(
+        result.is_ok(),
+        "valid same-category parent should be accepted"
+    );
 }
 
 /// Parent exists on disk in a different category → no error.
@@ -142,10 +164,17 @@ async fn valid_parent_different_category_is_accepted() {
     create_post_on_disk(tmp.path(), "docs", "guides", "intro");
     let result = validate_parent_assignment(
         &state,
-        "docs", "general", "child",
-        Some("guides"), Some("intro"),
-    ).await;
-    assert!(result.is_ok(), "valid cross-category parent should be accepted");
+        "docs",
+        "general",
+        "child",
+        Some("guides"),
+        Some("intro"),
+    )
+    .await;
+    assert!(
+        result.is_ok(),
+        "valid cross-category parent should be accepted"
+    );
 }
 
 /// Cycle detection: during CREATE the new post has no DB row yet, so it
@@ -173,18 +202,28 @@ async fn cycle_check_noop_on_create_same_category() {
     create_post_on_disk(tmp.path(), "docs", "general", "grandparent");
 
     // DB: parent → grandparent (top-level)
-    seed_post_with_parent(&state.pool, "docs", "general", "parent",
-        Some("general"), Some("grandparent")).await;
-    seed_post_with_parent(&state.pool, "docs", "general", "grandparent",
-        None, None).await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "general",
+        "parent",
+        Some("general"),
+        Some("grandparent"),
+    )
+    .await;
+    seed_post_with_parent(&state.pool, "docs", "general", "grandparent", None, None).await;
 
     // "child" doesn't exist in DB yet.  walk_ancestors("parent") returns
     // [grandparent, parent] — never reaches child.
     let result = validate_parent_assignment(
         &state,
-        "docs", "general", "child",
-        Some("general"), Some("parent"),
-    ).await;
+        "docs",
+        "general",
+        "child",
+        Some("general"),
+        Some("parent"),
+    )
+    .await;
     assert!(
         result.is_ok(),
         "new post cannot be in any existing ancestor chain; no cycle detected"
@@ -203,18 +242,28 @@ async fn cycle_check_noop_on_create_cross_category() {
     create_post_on_disk(tmp.path(), "docs", "guides", "overview");
 
     // DB: guides/intro → guides/overview (top-level)
-    seed_post_with_parent(&state.pool, "docs", "guides", "intro",
-        Some("guides"), Some("overview")).await;
-    seed_post_with_parent(&state.pool, "docs", "guides", "overview",
-        None, None).await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "guides",
+        "intro",
+        Some("guides"),
+        Some("overview"),
+    )
+    .await;
+    seed_post_with_parent(&state.pool, "docs", "guides", "overview", None, None).await;
 
     // "reference/api" doesn't exist in DB.  walk_ancestors("guides/intro")
     // = [guides/overview, guides/intro] — no reference/api entry.
     let result = validate_parent_assignment(
         &state,
-        "docs", "reference", "api",
-        Some("guides"), Some("intro"),
-    ).await;
+        "docs",
+        "reference",
+        "api",
+        Some("guides"),
+        Some("intro"),
+    )
+    .await;
     assert!(
         result.is_ok(),
         "new post cannot be in any existing ancestor chain; no cycle detected"
@@ -237,23 +286,44 @@ async fn cycle_check_fires_when_slug_exists_in_db() {
     create_post_on_disk(tmp.path(), "docs", "general", "grandparent");
 
     // DB: parent → grandparent → existing-child (the "new" slug already has a row)
-    seed_post_with_parent(&state.pool, "docs", "general", "parent",
-        Some("general"), Some("grandparent")).await;
-    seed_post_with_parent(&state.pool, "docs", "general", "grandparent",
-        Some("general"), Some("existing-child")).await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "general",
+        "parent",
+        Some("general"),
+        Some("grandparent"),
+    )
+    .await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "general",
+        "grandparent",
+        Some("general"),
+        Some("existing-child"),
+    )
+    .await;
     // "existing-child" has its own DB row (already in the tree)
-    seed_post_with_parent(&state.pool, "docs", "general", "existing-child",
-        None, None).await;
+    seed_post_with_parent(&state.pool, "docs", "general", "existing-child", None, None).await;
 
     let result = validate_parent_assignment(
         &state,
-        "docs", "general", "existing-child",
-        Some("general"), Some("parent"),
-    ).await;
-    let err = result.err().expect("cycle through existing DB row must be rejected");
+        "docs",
+        "general",
+        "existing-child",
+        Some("general"),
+        Some("parent"),
+    )
+    .await;
+    let err = result
+        .err()
+        .expect("cycle through existing DB row must be rejected");
     assert_eq!(
-        err.0, axum::http::StatusCode::CONFLICT,
-        "cycle must return 409 when slug already in DB ancestry, got {}", err.0
+        err.0,
+        axum::http::StatusCode::CONFLICT,
+        "cycle must return 409 when slug already in DB ancestry, got {}",
+        err.0
     );
 }
 
@@ -268,22 +338,41 @@ async fn cycle_check_fires_cross_category_when_slug_exists_in_db() {
     create_post_on_disk(tmp.path(), "docs", "guides", "overview");
 
     // DB: guides/intro → guides/overview → reference/existing-api
-    seed_post_with_parent(&state.pool, "docs", "guides", "intro",
-        Some("guides"), Some("overview")).await;
-    seed_post_with_parent(&state.pool, "docs", "guides", "overview",
-        Some("reference"), Some("existing-api")).await;
-    seed_post_with_parent(&state.pool, "docs", "reference", "existing-api",
-        None, None).await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "guides",
+        "intro",
+        Some("guides"),
+        Some("overview"),
+    )
+    .await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "guides",
+        "overview",
+        Some("reference"),
+        Some("existing-api"),
+    )
+    .await;
+    seed_post_with_parent(&state.pool, "docs", "reference", "existing-api", None, None).await;
 
     let result = validate_parent_assignment(
         &state,
-        "docs", "reference", "existing-api",
-        Some("guides"), Some("intro"),
-    ).await;
+        "docs",
+        "reference",
+        "existing-api",
+        Some("guides"),
+        Some("intro"),
+    )
+    .await;
     let err = result.err().expect("cross-category cycle must be rejected");
     assert_eq!(
-        err.0, axum::http::StatusCode::CONFLICT,
-        "cross-category cycle must return 409, got {}", err.0
+        err.0,
+        axum::http::StatusCode::CONFLICT,
+        "cross-category cycle must return 409, got {}",
+        err.0
     );
 }
 
@@ -309,14 +398,19 @@ async fn cycle_check_does_not_false_positive_on_cross_category_slug_collision() 
     let state = make_state(tmp.path()).await;
 
     // (reference, api) — real post, root
-    seed_post_with_parent(&state.pool, "docs", "reference", "api",
-        None, None).await;
+    seed_post_with_parent(&state.pool, "docs", "reference", "api", None, None).await;
     // (guides, api) — distinct post, same slug, different category
-    seed_post_with_parent(&state.pool, "docs", "guides", "api",
-        None, None).await;
+    seed_post_with_parent(&state.pool, "docs", "guides", "api", None, None).await;
     // (reference, sessions) — its parent is (reference, api)
-    seed_post_with_parent(&state.pool, "docs", "reference", "sessions",
-        Some("reference"), Some("api")).await;
+    seed_post_with_parent(
+        &state.pool,
+        "docs",
+        "reference",
+        "sessions",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
     // The parent post (reference, sessions) must exist on disk for the
     // parent-exists check to pass.
@@ -333,7 +427,8 @@ async fn cycle_check_does_not_false_positive_on_cross_category_slug_collision() 
         "api",             // slug of the post being updated
         Some("reference"), // desired parent_category
         Some("sessions"),  // desired parent_slug
-    ).await;
+    )
+    .await;
 
     assert!(
         result.is_ok(),
@@ -354,12 +449,17 @@ async fn update_validates_parent_change() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "author_upd1",
+        &state.pool,
+        "author_upd1",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed P1 (no parent).
     create_post_on_disk(tmp.path(), "docs", "general", "p1");
@@ -367,22 +467,31 @@ async fn update_validates_parent_change() {
 
     // Call update: set parent to a nonexistent post (ghost/missing).
     // The .typ file for ghost/missing does NOT exist on disk.
-    let auth_user = AuthUser { id: user_id, username: "author_upd1".into(), role: "admin".into() };
+    let auth_user = AuthUser {
+        id: user_id,
+        username: "author_upd1".into(),
+        role: "admin".into(),
+    };
     let result = update(
         State(state.clone()),
         Extension(auth_user),
         Path(("docs".into(), "general".into(), "p1".into())),
         Json(UpdatePost {
             parent_category: Some("general".into()),
-            parent_slug:     Some("missing".into()),
+            parent_slug: Some("missing".into()),
             ..Default::default()
         }),
-    ).await;
+    )
+    .await;
 
-    let err = result.err().expect("pointing at nonexistent parent must be rejected");
+    let err = result
+        .err()
+        .expect("pointing at nonexistent parent must be rejected");
     assert_eq!(
-        err.0, axum::http::StatusCode::NOT_FOUND,
-        "nonexistent parent must produce 404, got {}", err.0
+        err.0,
+        axum::http::StatusCode::NOT_FOUND,
+        "nonexistent parent must produce 404, got {}",
+        err.0
     );
 }
 
@@ -398,12 +507,17 @@ async fn update_rejects_cycle_when_reparenting() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "author_upd2",
+        &state.pool,
+        "author_upd2",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed A (top-level) and B (parent = A) on disk and in DB.
     create_post_on_disk(tmp.path(), "docs", "general", "node-a");
@@ -411,29 +525,41 @@ async fn update_rejects_cycle_when_reparenting() {
     create_post_in_db(&state.pool, "docs", "general", "node-a", user_id).await;
     // B already has parent = A in the DB so walk_ancestors("node-b") = ["node-a"].
     seed_post_with_parent(
-        &state.pool, "docs", "general", "node-b",
-        Some("general"), Some("node-a"),
-    ).await;
+        &state.pool,
+        "docs",
+        "general",
+        "node-b",
+        Some("general"),
+        Some("node-a"),
+    )
+    .await;
 
     // Try to update A so its parent points to B.
     // walk_ancestors("node-b") reaches ["node-a"], which is the post being
     // updated → cycle.
-    let auth_user = AuthUser { id: user_id, username: "author_upd2".into(), role: "admin".into() };
+    let auth_user = AuthUser {
+        id: user_id,
+        username: "author_upd2".into(),
+        role: "admin".into(),
+    };
     let result = update(
         State(state.clone()),
         Extension(auth_user),
         Path(("docs".into(), "general".into(), "node-a".into())),
         Json(UpdatePost {
             parent_category: Some("general".into()),
-            parent_slug:     Some("node-b".into()),
+            parent_slug: Some("node-b".into()),
             ..Default::default()
         }),
-    ).await;
+    )
+    .await;
 
     let err = result.err().expect("cycle reparenting must be rejected");
     assert_eq!(
-        err.0, axum::http::StatusCode::CONFLICT,
-        "cycle must produce 409, got {}", err.0
+        err.0,
+        axum::http::StatusCode::CONFLICT,
+        "cycle must produce 409, got {}",
+        err.0
     );
 }
 
@@ -449,24 +575,38 @@ async fn update_cascades_slug_rename_to_children() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "author_upd3",
+        &state.pool,
+        "author_upd3",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed api (top-level) and auth (child of api).
     create_post_on_disk(tmp.path(), "docs", "reference", "api");
     create_post_on_disk(tmp.path(), "docs", "reference", "auth");
     create_post_in_db(&state.pool, "docs", "reference", "api", user_id).await;
     seed_post_with_parent(
-        &state.pool, "docs", "reference", "auth",
-        Some("reference"), Some("api"),
-    ).await;
+        &state.pool,
+        "docs",
+        "reference",
+        "auth",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
     // Rename api → api-v2 via the update handler.
-    let auth_user = AuthUser { id: user_id, username: "author_upd3".into(), role: "admin".into() };
+    let auth_user = AuthUser {
+        id: user_id,
+        username: "author_upd3".into(),
+        role: "admin".into(),
+    };
     let result = update(
         State(state.clone()),
         Extension(auth_user),
@@ -475,14 +615,19 @@ async fn update_cascades_slug_rename_to_children() {
             slug: Some("api-v2".into()),
             ..Default::default()
         }),
-    ).await;
-    assert!(result.is_ok(), "slug rename must succeed: {:?}", result.err());
+    )
+    .await;
+    assert!(
+        result.is_ok(),
+        "slug rename must succeed: {:?}",
+        result.err()
+    );
 
     // Verify cascade: children_of("api-v2") must now include "auth", which
     // means auth's parent_slug was retargeted from "api" → "api-v2".
-    let children = sakka_db::posts::children_of(
-        &state.pool, "docs", "reference", "api-v2",
-    ).await.expect("children_of must succeed");
+    let children = sakka_db::posts::children_of(&state.pool, "docs", "reference", "api-v2")
+        .await
+        .expect("children_of must succeed");
     assert!(
         children.iter().any(|r| r.slug == "auth"),
         "auth must appear as a child of api-v2 after cascade; got {:?}",
@@ -502,34 +647,48 @@ async fn update_self_reference_rejected() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "author_upd4",
+        &state.pool,
+        "author_upd4",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed post X (top-level, no parent).
     create_post_on_disk(tmp.path(), "docs", "general", "post-x");
     create_post_in_db(&state.pool, "docs", "general", "post-x", user_id).await;
 
     // Try to set X's parent to X itself.
-    let auth_user = AuthUser { id: user_id, username: "author_upd4".into(), role: "admin".into() };
+    let auth_user = AuthUser {
+        id: user_id,
+        username: "author_upd4".into(),
+        role: "admin".into(),
+    };
     let result = update(
         State(state.clone()),
         Extension(auth_user),
         Path(("docs".into(), "general".into(), "post-x".into())),
         Json(UpdatePost {
             parent_category: Some("general".into()),
-            parent_slug:     Some("post-x".into()),
+            parent_slug: Some("post-x".into()),
             ..Default::default()
         }),
-    ).await;
+    )
+    .await;
 
-    let err = result.err().expect("self-reference via update must be rejected");
+    let err = result
+        .err()
+        .expect("self-reference via update must be rejected");
     assert_eq!(
-        err.0, axum::http::StatusCode::BAD_REQUEST,
-        "self-reference must produce 400, got {}", err.0
+        err.0,
+        axum::http::StatusCode::BAD_REQUEST,
+        "self-reference must produce 400, got {}",
+        err.0
     );
 }
 
@@ -548,12 +707,17 @@ async fn update_self_reference_via_simultaneous_rename_rejected() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "author_upd5",
+        &state.pool,
+        "author_upd5",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed foo (top-level, no parent) in category "notes".
     create_post_on_disk(tmp.path(), "docs", "notes", "foo");
@@ -562,25 +726,32 @@ async fn update_self_reference_via_simultaneous_rename_rejected() {
     // PATCH foo: rename slug to "bar" AND set parent to (notes, bar).
     // After the hoist this must be detected as a self-reference because
     // the validation now sees the would-be new slug ("bar").
-    let auth_user = AuthUser { id: user_id, username: "author_upd5".into(), role: "admin".into() };
+    let auth_user = AuthUser {
+        id: user_id,
+        username: "author_upd5".into(),
+        role: "admin".into(),
+    };
     let result = update(
         State(state.clone()),
         Extension(auth_user),
         Path(("docs".into(), "notes".into(), "foo".into())),
         Json(UpdatePost {
-            slug:            Some("bar".into()),
+            slug: Some("bar".into()),
             parent_category: Some("notes".into()),
-            parent_slug:     Some("bar".into()),
+            parent_slug: Some("bar".into()),
             ..Default::default()
         }),
-    ).await;
+    )
+    .await;
 
     let err = result
         .err()
         .expect("rename-to-self + parent-to-new-self must be rejected");
     assert_eq!(
-        err.0, axum::http::StatusCode::BAD_REQUEST,
-        "self-reference via simultaneous rename must produce 400, got {}", err.0
+        err.0,
+        axum::http::StatusCode::BAD_REQUEST,
+        "self-reference via simultaneous rename must produce 400, got {}",
+        err.0
     );
 }
 
@@ -601,21 +772,31 @@ async fn trash_destroy_orphans_children() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "trash_orphan_admin",
+        &state.pool,
+        "trash_orphan_admin",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed parent (top-level) + child (parent = parent_post).
     create_post_on_disk(tmp.path(), "docs", "general", "parent_post");
     create_post_on_disk(tmp.path(), "docs", "general", "child_post");
     create_post_in_db(&state.pool, "docs", "general", "parent_post", user_id).await;
     seed_post_with_parent(
-        &state.pool, "docs", "general", "child_post",
-        Some("general"), Some("parent_post"),
-    ).await;
+        &state.pool,
+        "docs",
+        "general",
+        "child_post",
+        Some("general"),
+        Some("parent_post"),
+    )
+    .await;
 
     let auth_user = AuthUser {
         id: user_id,
@@ -629,36 +810,48 @@ async fn trash_destroy_orphans_children() {
         State(state.clone()),
         Extension(auth_user.clone()),
         Path(("docs".into(), "general".into(), "parent_post".into())),
-    ).await.expect("soft delete must succeed");
+    )
+    .await
+    .expect("soft delete must succeed");
 
     // Verify child still points at the (now trashed) parent — children_of
     // still returns it because child.parent_slug is unchanged.
-    let children_after_soft = sakka_db::posts::children_of(
-        &state.pool, "docs", "general", "parent_post",
-    ).await.expect("children_of must succeed");
+    let children_after_soft =
+        sakka_db::posts::children_of(&state.pool, "docs", "general", "parent_post")
+            .await
+            .expect("children_of must succeed");
     assert!(
         children_after_soft.iter().any(|r| r.slug == "child_post"),
         "soft-trash must leave child's parent refs intact so restore can re-attach; got {:?}",
-        children_after_soft.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        children_after_soft
+            .iter()
+            .map(|r| &r.slug)
+            .collect::<Vec<_>>()
     );
 
     // Step 2: hard-delete parent from trash. This must orphan the child.
     let _ = crate::api::trash::destroy(
         State(state.clone()),
         Path(("docs".into(), "general".into(), "parent_post".into())),
-    ).await.expect("hard purge must succeed");
+    )
+    .await
+    .expect("hard purge must succeed");
 
     // Verify child is now orphaned: children_of("parent_post") must be
     // empty because the child's parent_category + parent_slug were
     // cleared by orphan_children.
-    let children_after_purge = sakka_db::posts::children_of(
-        &state.pool, "docs", "general", "parent_post",
-    ).await.expect("children_of must succeed");
+    let children_after_purge =
+        sakka_db::posts::children_of(&state.pool, "docs", "general", "parent_post")
+            .await
+            .expect("children_of must succeed");
     assert!(
         children_after_purge.is_empty(),
         "hard-purging the parent must orphan children (parent_* both NULL); \
          got children still pointing at parent: {:?}",
-        children_after_purge.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        children_after_purge
+            .iter()
+            .map(|r| &r.slug)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -684,21 +877,31 @@ async fn soft_trash_then_restore_preserves_child_subtree() {
     let state = make_state(tmp.path()).await;
 
     let user_id = sakka_db::users::create(
-        &state.pool, "restore_admin",
+        &state.pool,
+        "restore_admin",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "docs", "author")
+        .await
+        .unwrap();
 
     // Seed parent (top-level) + child (parent = parent_post).
     create_post_on_disk(tmp.path(), "docs", "general", "parent_post");
     create_post_on_disk(tmp.path(), "docs", "general", "child_post");
     create_post_in_db(&state.pool, "docs", "general", "parent_post", user_id).await;
     seed_post_with_parent(
-        &state.pool, "docs", "general", "child_post",
-        Some("general"), Some("parent_post"),
-    ).await;
+        &state.pool,
+        "docs",
+        "general",
+        "child_post",
+        Some("general"),
+        Some("parent_post"),
+    )
+    .await;
 
     let auth_user = AuthUser {
         id: user_id,
@@ -712,16 +915,22 @@ async fn soft_trash_then_restore_preserves_child_subtree() {
         State(state.clone()),
         Extension(auth_user.clone()),
         Path(("docs".into(), "general".into(), "parent_post".into())),
-    ).await.expect("soft delete must succeed");
+    )
+    .await
+    .expect("soft delete must succeed");
 
     // Confirm soft-trash leaves the child's parent refs intact.
-    let children_after_soft = sakka_db::posts::children_of(
-        &state.pool, "docs", "general", "parent_post",
-    ).await.expect("children_of must succeed");
+    let children_after_soft =
+        sakka_db::posts::children_of(&state.pool, "docs", "general", "parent_post")
+            .await
+            .expect("children_of must succeed");
     assert!(
         children_after_soft.iter().any(|r| r.slug == "child_post"),
         "soft-trash must leave child's parent refs intact so restore can re-attach; got {:?}",
-        children_after_soft.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        children_after_soft
+            .iter()
+            .map(|r| &r.slug)
+            .collect::<Vec<_>>()
     );
 
     // Step 2: restore parent from .trash/. This re-`upsert`s the parent's
@@ -729,7 +938,9 @@ async fn soft_trash_then_restore_preserves_child_subtree() {
     let _ = crate::api::trash::restore(
         State(state.clone()),
         Path(("docs".into(), "general".into(), "parent_post".into())),
-    ).await.expect("restore must succeed");
+    )
+    .await
+    .expect("restore must succeed");
 
     // The parent's DB row must exist again — list_all and scan for it.
     // (find_author_id returns None both for "no row" and "row with
@@ -739,23 +950,31 @@ async fn soft_trash_then_restore_preserves_child_subtree() {
         .await
         .expect("list_all must succeed");
     assert!(
-        all_rows.iter().any(|r|
-            r.space == "docs" && r.category == "general" && r.slug == "parent_post"
-        ),
+        all_rows
+            .iter()
+            .any(|r| r.space == "docs" && r.category == "general" && r.slug == "parent_post"),
         "restore must re-`upsert` the parent's DB row; got rows: {:?}",
-        all_rows.iter().map(|r| (&r.space, &r.category, &r.slug)).collect::<Vec<_>>()
+        all_rows
+            .iter()
+            .map(|r| (&r.space, &r.category, &r.slug))
+            .collect::<Vec<_>>()
     );
 
     // And the child's parent refs still resolve to the restored parent
     // — proving the subtree re-attached because the refs were never
     // cleared by the soft-delete path.
-    let children_after_restore = sakka_db::posts::children_of(
-        &state.pool, "docs", "general", "parent_post",
-    ).await.expect("children_of must succeed");
+    let children_after_restore =
+        sakka_db::posts::children_of(&state.pool, "docs", "general", "parent_post")
+            .await
+            .expect("children_of must succeed");
     assert!(
-        children_after_restore.iter().any(|r| r.slug == "child_post"),
+        children_after_restore
+            .iter()
+            .any(|r| r.slug == "child_post"),
         "restoring the parent must re-attach the child subtree; got children: {:?}",
-        children_after_restore.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        children_after_restore
+            .iter()
+            .map(|r| &r.slug)
+            .collect::<Vec<_>>()
     );
 }
-

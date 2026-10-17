@@ -1,6 +1,6 @@
 use super::*;
-use axum::http::StatusCode;
 use crate::api::settings_scoped::patch_space_settings;
+use axum::http::StatusCode;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -9,29 +9,67 @@ async fn directory_batches_category_counts_without_disclosing_hidden_spaces() {
     let state = make_state(tmp.path()).await;
     let admin = create_user(&state, "owner", sakka_db::users::Role::Admin).await;
     let slug = create_space_as_admin(&state, admin, "circle-000").await;
-    let base = sakka_db::spaces::get(&state.pool, &slug).await.unwrap().unwrap();
+    let base = sakka_db::spaces::get(&state.pool, &slug)
+        .await
+        .unwrap()
+        .unwrap();
     for i in 1..302 {
         let mut row = base.clone();
         row.slug = format!("circle-{i:03}");
         row.name = row.slug.clone();
-        row.visibility = match i { 300 => "private", 301 => "unlisted", _ => "public" }.into();
+        row.visibility = match i {
+            300 => "private",
+            301 => "unlisted",
+            _ => "public",
+        }
+        .into();
         sakka_db::spaces::insert(&state.pool, &row).await.unwrap();
         for j in 0..(i % 3) {
-            sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
-                space: row.slug.clone(), slug: format!("category-{j}"), name: "Category".into(),
-                description: None, icon: None, color: None, sort_order: j,
-            }).await.unwrap();
+            sakka_db::categories::insert(
+                &state.pool,
+                &sakka_db::categories::CategoryRow {
+                    space: row.slug.clone(),
+                    slug: format!("category-{j}"),
+                    name: "Category".into(),
+                    description: None,
+                    icon: None,
+                    color: None,
+                    sort_order: j,
+                },
+            )
+            .await
+            .unwrap();
         }
     }
-    let result = serde_json::to_value(list(State(state.clone()), HeaderMap::new()).await.unwrap().0).unwrap();
+    let result = serde_json::to_value(
+        list(State(state.clone()), HeaderMap::new())
+            .await
+            .unwrap()
+            .0,
+    )
+    .unwrap();
     let rows = result.as_array().unwrap();
     assert_eq!(rows.len(), 300);
-    for (slug, expected) in [("circle-000", 1), ("circle-002", 2), ("circle-003", 0), ("circle-299", 2)] {
+    for (slug, expected) in [
+        ("circle-000", 1),
+        ("circle-002", 2),
+        ("circle-003", 0),
+        ("circle-299", 2),
+    ] {
         let row = rows.iter().find(|r| r["slug"] == slug).unwrap();
         assert_eq!(row["category_count"], expected, "count for {slug}");
     }
-    assert!(rows.iter().all(|r| r["slug"] != "circle-300" && r["slug"] != "circle-301"));
-    let detail = serde_json::to_value(get_one(State(state), Path("circle-002".into()), HeaderMap::new()).await.unwrap().0).unwrap();
+    assert!(
+        rows.iter()
+            .all(|r| r["slug"] != "circle-300" && r["slug"] != "circle-301")
+    );
+    let detail = serde_json::to_value(
+        get_one(State(state), Path("circle-002".into()), HeaderMap::new())
+            .await
+            .unwrap()
+            .0,
+    )
+    .unwrap();
     assert_eq!(detail["category_count"], 2);
 }
 
@@ -70,15 +108,25 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
 
 async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
     let hash = crate::api::auth_core::hash_password("password12345").unwrap();
-    sakka_db::users::create(&state.pool, username, &hash, role).await.unwrap()
+    sakka_db::users::create(&state.pool, username, &hash, role)
+        .await
+        .unwrap()
 }
 
 fn admin_auth(id: i64) -> AuthUser {
-    AuthUser { id, username: "admin".to_string(), role: "admin".to_string() }
+    AuthUser {
+        id,
+        username: "admin".to_string(),
+        role: "admin".to_string(),
+    }
 }
 
 fn user_auth(id: i64) -> AuthUser {
-    AuthUser { id, username: "member".to_string(), role: "user".to_string() }
+    AuthUser {
+        id,
+        username: "member".to_string(),
+        role: "user".to_string(),
+    }
 }
 
 /// Create a space via the create handler (as a system admin) and return the slug.
@@ -125,8 +173,12 @@ async fn update_sets_and_clears_cover_video() {
         Extension(admin_auth(admin_id)),
         Path(space.clone()),
         Json(UpdateSpace {
-            name: None, description: None, theme: None, space_type: None,
-            layout: None, sections: None,
+            name: None,
+            description: None,
+            theme: None,
+            space_type: None,
+            layout: None,
+            sections: None,
             cover: Some("poster.jpg".into()),
             cover_remix_id: None,
             cover_video: Some("loop.webm".into()),
@@ -134,8 +186,11 @@ async fn update_sets_and_clears_cover_video() {
             accent_color: None,
             card_source: None,
             card_animation: None,
-            visibility: None, default_visibility: None, default_license: None,
-            backend_name: None, git_remote: None,
+            visibility: None,
+            default_visibility: None,
+            default_license: None,
+            backend_name: None,
+            git_remote: None,
         }),
     )
     .await
@@ -143,7 +198,10 @@ async fn update_sets_and_clears_cover_video() {
     assert_eq!(resp.0.cover_video.as_deref(), Some("loop.webm"));
 
     // Persisted on the row.
-    let row = sakka_db::spaces::get(&state.pool, &space).await.unwrap().unwrap();
+    let row = sakka_db::spaces::get(&state.pool, &space)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(row.cover_video.as_deref(), Some("loop.webm"));
 
     // An empty string clears the video but leaves the image cover (poster).
@@ -152,16 +210,24 @@ async fn update_sets_and_clears_cover_video() {
         Extension(admin_auth(admin_id)),
         Path(space.clone()),
         Json(UpdateSpace {
-            name: None, description: None, theme: None, space_type: None,
-            layout: None, sections: None, cover: None,
+            name: None,
+            description: None,
+            theme: None,
+            space_type: None,
+            layout: None,
+            sections: None,
+            cover: None,
             cover_remix_id: None,
             cover_video: Some(String::new()),
             card_label: None,
             accent_color: None,
             card_source: None,
             card_animation: None,
-            visibility: None, default_visibility: None, default_license: None,
-            backend_name: None, git_remote: None,
+            visibility: None,
+            default_visibility: None,
+            default_license: None,
+            backend_name: None,
+            git_remote: None,
         }),
     )
     .await
@@ -198,9 +264,18 @@ async fn space_admin_can_update_own_space_settings() {
     .await
     .expect("space-admin update must succeed");
 
-    assert_eq!(resp.0.settings.values["name"], serde_json::json!("Updated Name"));
-    assert_eq!(resp.0.settings.values["description"], serde_json::json!("A new desc"));
-    assert_eq!(resp.0.settings.values["default_license"], serde_json::json!("CC-BY-4.0"));
+    assert_eq!(
+        resp.0.settings.values["name"],
+        serde_json::json!("Updated Name")
+    );
+    assert_eq!(
+        resp.0.settings.values["description"],
+        serde_json::json!("A new desc")
+    );
+    assert_eq!(
+        resp.0.settings.values["default_license"],
+        serde_json::json!("CC-BY-4.0")
+    );
 }
 
 /// Presentation fields (layout, cover image/video) are settable by a PLAIN
@@ -232,9 +307,18 @@ async fn space_admin_can_update_presentation() {
     .await
     .expect("space-admin presentation update must succeed");
 
-    assert_eq!(resp.0.settings.values["layout"], serde_json::json!("magazine"));
-    assert_eq!(resp.0.settings.values["cover"], serde_json::json!("poster.jpg"));
-    assert_eq!(resp.0.settings.values["cover_video"], serde_json::json!("loop.webm"));
+    assert_eq!(
+        resp.0.settings.values["layout"],
+        serde_json::json!("magazine")
+    );
+    assert_eq!(
+        resp.0.settings.values["cover"],
+        serde_json::json!("poster.jpg")
+    );
+    assert_eq!(
+        resp.0.settings.values["cover_video"],
+        serde_json::json!("loop.webm")
+    );
 
     // null clears, matching the scoped API's clear-to-inherit convention
     // (the legacy handler used an empty string for the same outcome).
@@ -247,7 +331,11 @@ async fn space_admin_can_update_presentation() {
     .await
     .expect("clearing presentation must succeed");
     assert!(resp.0.settings.values.get("cover_video").is_none());
-    assert_eq!(resp.0.settings.values["cover"], serde_json::json!("poster.jpg"), "untouched fields persist");
+    assert_eq!(
+        resp.0.settings.values["cover"],
+        serde_json::json!("poster.jpg"),
+        "untouched fields persist"
+    );
 
     // A malicious media path is rejected at the boundary — the manifest's
     // `cover`/`cover_video` validate hook (ported from the legacy
@@ -257,7 +345,10 @@ async fn space_admin_can_update_presentation() {
         State(state.clone()),
         Extension(user_auth(sa_id)),
         Path(space_slug.clone()),
-        Json(patch_body(&[("cover", serde_json::json!("../../etc/passwd"))])),
+        Json(patch_body(&[(
+            "cover",
+            serde_json::json!("../../etc/passwd"),
+        )])),
     )
     .await
     .unwrap_err();
@@ -315,15 +406,22 @@ async fn space_admin_can_edit_sections() {
     .expect("space-admin sections update must succeed");
 
     assert_eq!(
-        resp.0.settings.values["sections"], serde_json::json!(sections_json),
+        resp.0.settings.values["sections"],
+        serde_json::json!(sections_json),
         "sections round-trip through the PATCH response",
     );
-    assert!(resp.0.settings.values.get("layout").is_none(), "explicit sections clear the preset");
+    assert!(
+        resp.0.settings.values.get("layout").is_none(),
+        "explicit sections clear the preset"
+    );
 
     // Persisted, not just echoed — reconstruct the typed SpaceInfo the
     // same way the deleted handler's own response did, off the freshly
     // re-fetched row.
-    let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+    let row = sakka_db::spaces::get(&state.pool, &space_slug)
+        .await
+        .unwrap()
+        .unwrap();
     let stored = row.sections_json.clone().expect("sections_json persisted");
     assert!(stored.contains("post_grid"));
     let info = space_info_from_row(row, None, 1);
@@ -346,7 +444,10 @@ async fn space_admin_can_edit_sections() {
     .await
     .expect("clearing sections must succeed");
     assert!(resp.0.settings.values.get("sections").is_none());
-    let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+    let row = sakka_db::spaces::get(&state.pool, &space_slug)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(row.sections_json.is_none());
 }
 
@@ -357,43 +458,73 @@ async fn space_admin_can_set_card_identity_and_bad_values_rejected() {
     let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
     let space_slug = create_space_as_admin(&state, admin_id, "chapters").await;
     let sa_id = create_user(&state, "sa-card", sakka_db::users::Role::User).await;
-    sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin").await.unwrap();
+    sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+        .await
+        .unwrap();
 
     // Valid: label + hex accent persist.
     let resp = patch_space_settings(
-        State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
+        State(state.clone()),
+        Extension(user_auth(sa_id)),
+        Path(space_slug.clone()),
         Json(patch_body(&[
             ("card_label", serde_json::json!("Chapter 1")),
             ("accent_color", serde_json::json!("#21bc6b")),
         ])),
-    ).await.expect("valid card identity must save");
-    assert_eq!(resp.0.settings.values["card_label"], serde_json::json!("Chapter 1"));
-    assert_eq!(resp.0.settings.values["accent_color"], serde_json::json!("#21bc6b"));
+    )
+    .await
+    .expect("valid card identity must save");
+    assert_eq!(
+        resp.0.settings.values["card_label"],
+        serde_json::json!("Chapter 1")
+    );
+    assert_eq!(
+        resp.0.settings.values["accent_color"],
+        serde_json::json!("#21bc6b")
+    );
 
     // null clears (the scoped API's clear-to-inherit convention; the
     // legacy handler used an empty string for the same outcome).
     let resp = patch_space_settings(
-        State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
+        State(state.clone()),
+        Extension(user_auth(sa_id)),
+        Path(space_slug.clone()),
         Json(patch_body(&[("accent_color", serde_json::Value::Null)])),
-    ).await.expect("clear must save");
+    )
+    .await
+    .expect("clear must save");
     assert!(resp.0.settings.values.get("accent_color").is_none());
 
     // Invalid hex rejected — the manifest's `accent_color` validate hook
     // (ported from the legacy handler's `check_card_identity` as part of
     // this migration).
     let err = patch_space_settings(
-        State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
-        Json(patch_body(&[("accent_color", serde_json::json!("not-a-color"))])),
-    ).await.unwrap_err();
+        State(state.clone()),
+        Extension(user_auth(sa_id)),
+        Path(space_slug.clone()),
+        Json(patch_body(&[(
+            "accent_color",
+            serde_json::json!("not-a-color"),
+        )])),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 
     // Over-length label rejected — the manifest's `card_label` validate
     // hook (ported from the legacy handler's `check_card_identity` as
     // part of this migration).
     let err = patch_space_settings(
-        State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
-        Json(patch_body(&[("card_label", serde_json::json!("x".repeat(41)))])),
-    ).await.unwrap_err();
+        State(state.clone()),
+        Extension(user_auth(sa_id)),
+        Path(space_slug.clone()),
+        Json(patch_body(&[(
+            "card_label",
+            serde_json::json!("x".repeat(41)),
+        )])),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 }
 
@@ -407,10 +538,8 @@ async fn sections_validation_guards_all_write_paths() {
     let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
     let space_slug = create_space_as_admin(&state, admin_id, "guarded").await;
 
-    let unknown: Vec<Section> = serde_json::from_value(
-        serde_json::json!([{ "type": "post_carousel" }]),
-    )
-    .unwrap();
+    let unknown: Vec<Section> =
+        serde_json::from_value(serde_json::json!([{ "type": "post_carousel" }])).unwrap();
     let unknown_json = serde_json::to_string(&unknown).unwrap();
     // The manifest's `sections` validate hook (upgraded from a
     // shape-only "is this a JSON array" check to the engine's own
@@ -427,22 +556,31 @@ async fn sections_validation_guards_all_write_paths() {
     .unwrap_err();
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 
-    let bad_limit: Vec<Section> = serde_json::from_value(
-        serde_json::json!([{ "type": "post_grid", "limit": 0 }]),
-    )
-    .unwrap();
+    let bad_limit: Vec<Section> =
+        serde_json::from_value(serde_json::json!([{ "type": "post_grid", "limit": 0 }])).unwrap();
     let err = update(
         State(state.clone()),
         Extension(admin_auth(admin_id)),
         Path(space_slug.clone()),
         Json(UpdateSpace {
-            name: None, description: None, theme: None, space_type: None,
-            layout: None, sections: Some(bad_limit), cover: None,
-            cover_remix_id: None, cover_video: None,
-            card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-            visibility: None, default_visibility: None,
-            default_license: None, backend_name: None, git_remote: None,
+            name: None,
+            description: None,
+            theme: None,
+            space_type: None,
+            layout: None,
+            sections: Some(bad_limit),
+            cover: None,
+            cover_remix_id: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+            visibility: None,
+            default_visibility: None,
+            default_license: None,
+            backend_name: None,
+            git_remote: None,
         }),
     )
     .await
@@ -450,7 +588,10 @@ async fn sections_validation_guards_all_write_paths() {
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 
     // Nothing was persisted by the rejected writes.
-    let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+    let row = sakka_db::spaces::get(&state.pool, &space_slug)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(row.sections_json.is_none());
 }
 
@@ -464,7 +605,8 @@ async fn section_types_catalog_matches_engine_vocabulary() {
     for t in &catalog {
         assert!(
             sakka_content::content::space::SECTION_TYPES.contains(&t.name),
-            "catalog type '{}' must be engine-known", t.name
+            "catalog type '{}' must be engine-known",
+            t.name
         );
     }
     // Every field name in the catalog must be one the engine actually consumes.
@@ -487,7 +629,11 @@ async fn section_types_catalog_matches_engine_vocabulary() {
         }
     }
     let posts = catalog.iter().find(|t| t.name == "posts").unwrap();
-    let style = posts.fields.iter().find(|f| f.name == "section_style").unwrap();
+    let style = posts
+        .fields
+        .iter()
+        .find(|f| f.name == "section_style")
+        .unwrap();
     assert_eq!(style.field_type, "section_style");
     assert_eq!(style.default, Some(serde_json::json!("grid")));
     let masthead = catalog.iter().find(|t| t.name == "masthead").unwrap();
@@ -520,7 +666,10 @@ async fn system_admin_can_update_space_settings() {
     .await
     .expect("system admin must be able to update space settings");
 
-    assert_eq!(resp.0.settings.values["name"], serde_json::json!("Admin Updated"));
+    assert_eq!(
+        resp.0.settings.values["name"],
+        serde_json::json!("Admin Updated")
+    );
 }
 
 #[tokio::test]
@@ -634,7 +783,10 @@ async fn space_settings_update_preserves_infra_fields() {
         .unwrap()
         .expect("space must still exist after settings update");
 
-    assert_eq!(after.name, "Renamed", "name must be updated by narrow endpoint");
+    assert_eq!(
+        after.name, "Renamed",
+        "name must be updated by narrow endpoint"
+    );
     assert_eq!(
         after.git_remote.as_deref(),
         Some("origin-mirror"),

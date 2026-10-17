@@ -1,17 +1,17 @@
-use anyhow::Result;
 use super::{Pool, q};
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct UserRow {
-    pub id:            i64,
-    pub username:      String,
+    pub id: i64,
+    pub username: String,
     pub password_hash: String,
-    pub role:          String,
-    pub created_at:    i64,
-    pub updated_at:    i64,
+    pub role: String,
+    pub created_at: i64,
+    pub updated_at: i64,
     // Added by migration 0006
-    pub display_name:  Option<String>,
-    pub email:         Option<String>,
+    pub display_name: Option<String>,
+    pub email: Option<String>,
     /// When true, this user's edits surface in public contributor stacks.
     /// Defaults to `false` (opt-out / privacy-by-default). Added by
     /// migration 0054.
@@ -33,7 +33,7 @@ impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
             Role::Admin => "admin",
-            Role::User  => "user",
+            Role::User => "user",
         }
     }
 }
@@ -46,19 +46,14 @@ impl std::fmt::Display for Role {
 
 /// Insert a new user. Returns the auto-assigned id.
 /// `password_hash` must be an argon2id hash — never store plaintext.
-pub async fn create(
-    pool:          &Pool,
-    username:      &str,
-    password_hash: &str,
-    role:          Role,
-) -> Result<i64> {
+pub async fn create(pool: &Pool, username: &str, password_hash: &str, role: Role) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
 
-    let id = sqlx::query_scalar::<_, i64>(
-        crate::sq("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id"),
-    )
+         RETURNING id",
+    ))
     .bind(username)
     .bind(password_hash)
     .bind(role.as_str())
@@ -76,22 +71,24 @@ pub async fn create(
 /// requests therefore cannot both observe an empty user table and create two
 /// administrators with the same one-time setup token.
 pub async fn create_first_admin(
-    pool:          &Pool,
-    username:      &str,
+    pool: &Pool,
+    username: &str,
     password_hash: &str,
 ) -> Result<Option<i64>> {
     let mut tx = pool.begin().await?;
 
     #[cfg(feature = "sqlite")]
-    sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
+    sqlx::query("PRAGMA busy_timeout = 5000")
+        .execute(&mut *tx)
+        .await?;
 
     let now = chrono::Utc::now().timestamp();
-    let claimed = sqlx::query_scalar::<_, i32>(
-        crate::sq("INSERT INTO bootstrap_claim (id, claimed_at)
+    let claimed = sqlx::query_scalar::<_, i32>(crate::sq(
+        "INSERT INTO bootstrap_claim (id, claimed_at)
          VALUES (1, $1)
          ON CONFLICT(id) DO NOTHING
-         RETURNING id"),
-    )
+         RETURNING id",
+    ))
     .bind(now)
     .fetch_optional(&mut *tx)
     .await?;
@@ -101,11 +98,11 @@ pub async fn create_first_admin(
         return Ok(None);
     }
 
-    let user_id = sqlx::query_scalar::<_, i64>(
-        crate::sq("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+    let user_id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, 'admin', $3, $4)
-         RETURNING id"),
-    )
+         RETURNING id",
+    ))
     .bind(username)
     .bind(password_hash)
     .bind(now)
@@ -134,19 +131,18 @@ pub async fn find_by_username(pool: &Pool, username: &str) -> Result<Option<User
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<UserRow>> {
-    let rows = sqlx::query_as::<_, UserRow>(
-        crate::sq("SELECT * FROM users ORDER BY created_at ASC"),
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows =
+        sqlx::query_as::<_, UserRow>(crate::sq("SELECT * FROM users ORDER BY created_at ASC"))
+            .fetch_all(pool)
+            .await?;
     Ok(rows)
 }
 
 /// Paginated user list.
 pub async fn list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<UserRow>> {
-    let rows = sqlx::query_as::<_, UserRow>(
-        crate::sq("SELECT * FROM users ORDER BY created_at ASC LIMIT $1 OFFSET $2"),
-    )
+    let rows = sqlx::query_as::<_, UserRow>(crate::sq(
+        "SELECT * FROM users ORDER BY created_at ASC LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -164,23 +160,24 @@ pub async fn count(pool: &Pool) -> Result<i64> {
 
 /// Number of users with the admin role.
 pub async fn count_admins(pool: &Pool) -> Result<i64> {
-    let count = sqlx::query_scalar::<_, i64>(
-        crate::sq("SELECT COUNT(*) FROM users WHERE role = $1"),
-    )
-    .bind(Role::Admin.as_str())
-    .fetch_one(pool)
-    .await?;
+    let count =
+        sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM users WHERE role = $1"))
+            .bind(Role::Admin.as_str())
+            .fetch_one(pool)
+            .await?;
     Ok(count)
 }
 
 pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(crate::sq("UPDATE users SET role = $1, updated_at = $2 WHERE id = $3"))
-        .bind(role.as_str())
-        .bind(now)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
+    ))
+    .bind(role.as_str())
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -195,15 +192,11 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
 /// Update the password hash for a user by username.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
-pub async fn update_password(
-    pool:     &Pool,
-    username: &str,
-    new_hash: &str,
-) -> Result<bool> {
+pub async fn update_password(pool: &Pool, username: &str, new_hash: &str) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
-    let rows = sqlx::query(
-        crate::sq("UPDATE users SET password_hash = $1, updated_at = $2 WHERE username = $3"),
-    )
+    let rows = sqlx::query(crate::sq(
+        "UPDATE users SET password_hash = $1, updated_at = $2 WHERE username = $3",
+    ))
     .bind(new_hash)
     .bind(now)
     .bind(username)
@@ -215,15 +208,11 @@ pub async fn update_password(
 /// Update the password hash for a user by id.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
-pub async fn update_password_by_id(
-    pool:     &Pool,
-    id:       i64,
-    new_hash: &str,
-) -> Result<bool> {
+pub async fn update_password_by_id(pool: &Pool, id: i64, new_hash: &str) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
-    let rows = sqlx::query(
-        crate::sq("UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3"),
-    )
+    let rows = sqlx::query(crate::sq(
+        "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3",
+    ))
     .bind(new_hash)
     .bind(now)
     .bind(id)
@@ -237,11 +226,13 @@ pub async fn update_password_by_id(
 /// Defaults to `false` (privacy-by-default). When `true`, this user's edits
 /// surface in public contributor stacks; when `false`, they remain hidden.
 pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> Result<()> {
-    sqlx::query(crate::sq("UPDATE users SET public_contributions = $1 WHERE id = $2"))
-        .bind(opted_in)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE users SET public_contributions = $1 WHERE id = $2",
+    ))
+    .bind(opted_in)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -250,9 +241,9 @@ pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> R
 /// Missing users return `false` (deny by default — callers must never reveal
 /// nonexistent ids by treating "missing" differently from "opted out").
 pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
-    let row: Option<(bool,)> = sqlx::query_as(
-        crate::sq("SELECT public_contributions FROM users WHERE id = $1"),
-    )
+    let row: Option<(bool,)> = sqlx::query_as(crate::sq(
+        "SELECT public_contributions FROM users WHERE id = $1",
+    ))
     .bind(id)
     .fetch_optional(pool)
     .await?;
@@ -264,11 +255,13 @@ pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
 /// username instead. Callers are responsible for trimming/validating —
 /// this is a plain setter, matching [`set_public_contributions`].
 pub async fn set_display_name(pool: &Pool, id: i64, display_name: Option<&str>) -> Result<()> {
-    sqlx::query(crate::sq("UPDATE users SET display_name = $1 WHERE id = $2"))
-        .bind(display_name)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE users SET display_name = $1 WHERE id = $2",
+    ))
+    .bind(display_name)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -287,8 +280,7 @@ pub async fn public_contributor_ids(
         return Ok(out);
     }
     for chunk in ids.chunks(500) {
-        let placeholders: Vec<String> =
-            (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
         let raw = format!(
             "SELECT id FROM users WHERE public_contributions = TRUE AND id IN ({})",
             placeholders.join(", "),
@@ -311,14 +303,19 @@ mod tests {
     use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
-        create(pool, username, "$2b$hash", Role::User).await.unwrap()
+        create(pool, username, "$2b$hash", Role::User)
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
     async fn test_create_and_find_by_id() {
         let pool = test_database().await;
         let id = make_user(&pool, "alice").await;
-        let user = find_by_id(&pool, id).await.unwrap().expect("user must exist");
+        let user = find_by_id(&pool, id)
+            .await
+            .unwrap()
+            .expect("user must exist");
         assert_eq!(user.username, "alice");
         assert_eq!(user.role, "user");
         assert_eq!(user.password_hash, "$2b$hash");
@@ -328,7 +325,10 @@ mod tests {
     async fn test_find_by_username() {
         let pool = test_database().await;
         make_user(&pool, "bob").await;
-        let user = find_by_username(&pool, "bob").await.unwrap().expect("must find bob");
+        let user = find_by_username(&pool, "bob")
+            .await
+            .unwrap()
+            .expect("must find bob");
         assert_eq!(user.username, "bob");
     }
 
@@ -391,14 +391,24 @@ mod tests {
     async fn test_sql_injection_in_username() {
         let pool = test_database().await;
         let injection = "'; DROP TABLE users; --";
-        let id = create(&pool, injection, "$2b$hash", Role::User).await.unwrap();
+        let id = create(&pool, injection, "$2b$hash", Role::User)
+            .await
+            .unwrap();
 
         // Table must survive and the user must be findable.
-        let user = find_by_id(&pool, id).await.unwrap().expect("user must exist after injection");
+        let user = find_by_id(&pool, id)
+            .await
+            .unwrap()
+            .expect("user must exist after injection");
         assert_eq!(user.username, injection);
 
         // A legitimately different username must not match.
-        assert!(find_by_username(&pool, "legit-user").await.unwrap().is_none());
+        assert!(
+            find_by_username(&pool, "legit-user")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// Unicode in username must round-trip correctly.
@@ -406,7 +416,9 @@ mod tests {
     async fn test_unicode_username() {
         let pool = test_database().await;
         let username = "用户-🦀-المستخدم";
-        let id = create(&pool, username, "$2b$hash", Role::User).await.unwrap();
+        let id = create(&pool, username, "$2b$hash", Role::User)
+            .await
+            .unwrap();
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.username, username);
         assert_eq!(user.role, "user");
@@ -420,7 +432,9 @@ mod tests {
         let pool = test_database().await;
         let id = make_user(&pool, "grace").await;
 
-        let updated = update_password(&pool, "grace", "$2b$newhash").await.unwrap();
+        let updated = update_password(&pool, "grace", "$2b$newhash")
+            .await
+            .unwrap();
         assert!(updated);
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.password_hash, "$2b$newhash");
@@ -434,9 +448,9 @@ mod tests {
     #[tokio::test]
     async fn test_role_display() {
         assert_eq!(Role::Admin.as_str(), "admin");
-        assert_eq!(Role::User.as_str(),  "user");
+        assert_eq!(Role::User.as_str(), "user");
         assert_eq!(Role::Admin.to_string(), "admin");
-        assert_eq!(Role::User.to_string(),  "user");
+        assert_eq!(Role::User.to_string(), "user");
     }
 
     /// created_at and updated_at are set on create; updated_at advances on role change.
@@ -492,7 +506,9 @@ mod tests {
     #[tokio::test]
     async fn regression_user_role_accepted() {
         let pool = test_database().await;
-        let id = create(&pool, "newuser", "$2b$hash", Role::User).await.unwrap();
+        let id = create(&pool, "newuser", "$2b$hash", Role::User)
+            .await
+            .unwrap();
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.role, "user");
     }
@@ -521,10 +537,14 @@ mod tests {
         let pool = test_database().await;
         assert_eq!(count_admins(&pool).await.unwrap(), 0);
 
-        let id1 = create(&pool, "admin1", "$2b$hash", Role::Admin).await.unwrap();
+        let id1 = create(&pool, "admin1", "$2b$hash", Role::Admin)
+            .await
+            .unwrap();
         assert_eq!(count_admins(&pool).await.unwrap(), 1);
 
-        let _id2 = create(&pool, "admin2", "$2b$hash", Role::Admin).await.unwrap();
+        let _id2 = create(&pool, "admin2", "$2b$hash", Role::Admin)
+            .await
+            .unwrap();
         assert_eq!(count_admins(&pool).await.unwrap(), 2);
 
         // Non-admin doesn't affect count
@@ -541,9 +561,14 @@ mod tests {
     #[tokio::test]
     async fn public_contributions_defaults_to_false() {
         let pool = crate::test_support::pool().await;
-        let uid = create(&pool, "alice",
-                         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-                         Role::Admin).await.unwrap();
+        let uid = create(
+            &pool,
+            "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            Role::Admin,
+        )
+        .await
+        .unwrap();
         let row = find_by_id(&pool, uid).await.unwrap().expect("user exists");
         assert!(!row.public_contributions, "default must be opt-out");
     }
@@ -551,35 +576,59 @@ mod tests {
     #[tokio::test]
     async fn set_public_contributions_toggles_value() {
         let pool = crate::test_support::pool().await;
-        let uid = create(&pool, "alice",
-                         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-                         Role::Admin).await.unwrap();
+        let uid = create(
+            &pool,
+            "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            Role::Admin,
+        )
+        .await
+        .unwrap();
 
         set_public_contributions(&pool, uid, true).await.unwrap();
         let row1 = find_by_id(&pool, uid).await.unwrap().unwrap();
-        assert!(row1.public_contributions, "should be opted in after toggle on");
+        assert!(
+            row1.public_contributions,
+            "should be opted in after toggle on"
+        );
 
         set_public_contributions(&pool, uid, false).await.unwrap();
         let row2 = find_by_id(&pool, uid).await.unwrap().unwrap();
-        assert!(!row2.public_contributions, "should be opted out after toggle off");
+        assert!(
+            !row2.public_contributions,
+            "should be opted out after toggle off"
+        );
     }
 
     #[tokio::test]
     async fn is_public_contributor_returns_false_for_missing_user() {
         let pool = crate::test_support::pool().await;
-        assert!(!is_public_contributor(&pool, 9999).await.unwrap(),
-                "missing user should return false (deny by default)");
+        assert!(
+            !is_public_contributor(&pool, 9999).await.unwrap(),
+            "missing user should return false (deny by default)"
+        );
     }
 
     #[tokio::test]
     async fn is_public_contributor_returns_true_after_opt_in() {
         let pool = crate::test_support::pool().await;
-        let uid = create(&pool, "alice",
-                         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-                         Role::Admin).await.unwrap();
-        assert!(!is_public_contributor(&pool, uid).await.unwrap(), "default false");
+        let uid = create(
+            &pool,
+            "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            Role::Admin,
+        )
+        .await
+        .unwrap();
+        assert!(
+            !is_public_contributor(&pool, uid).await.unwrap(),
+            "default false"
+        );
         set_public_contributions(&pool, uid, true).await.unwrap();
-        assert!(is_public_contributor(&pool, uid).await.unwrap(), "true after opt-in");
+        assert!(
+            is_public_contributor(&pool, uid).await.unwrap(),
+            "true after opt-in"
+        );
     }
 
     /// The batched lookup must agree with N individual `is_public_contributor`
@@ -589,11 +638,17 @@ mod tests {
     #[tokio::test]
     async fn public_contributor_ids_matches_per_user_check() {
         let pool = crate::test_support::pool().await;
-        let opted_in_a  = create(&pool, "in_a",  "$2b$hash", Role::User).await.unwrap();
-        let opted_in_b  = create(&pool, "in_b",  "$2b$hash", Role::User).await.unwrap();
-        let opted_out_c = create(&pool, "out_c", "$2b$hash", Role::User).await.unwrap();
-        set_public_contributions(&pool, opted_in_a, true).await.unwrap();
-        set_public_contributions(&pool, opted_in_b, true).await.unwrap();
+        let opted_in_a = create(&pool, "in_a", "$2b$hash", Role::User).await.unwrap();
+        let opted_in_b = create(&pool, "in_b", "$2b$hash", Role::User).await.unwrap();
+        let opted_out_c = create(&pool, "out_c", "$2b$hash", Role::User)
+            .await
+            .unwrap();
+        set_public_contributions(&pool, opted_in_a, true)
+            .await
+            .unwrap();
+        set_public_contributions(&pool, opted_in_b, true)
+            .await
+            .unwrap();
         // opted_out_c left at default (false).
 
         let ids = [opted_in_a, opted_in_b, opted_out_c, 9999 /* missing */];
@@ -607,7 +662,10 @@ mod tests {
 
         // Equivalence with the per-user check.
         for &id in &ids {
-            assert_eq!(set.contains(&id), is_public_contributor(&pool, id).await.unwrap());
+            assert_eq!(
+                set.contains(&id),
+                is_public_contributor(&pool, id).await.unwrap()
+            );
         }
     }
 
@@ -623,8 +681,12 @@ mod tests {
     #[tokio::test]
     async fn set_display_name_stores_value() {
         let pool = crate::test_support::pool().await;
-        let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
-        set_display_name(&pool, uid, Some("Alice W.")).await.unwrap();
+        let uid = create(&pool, "alice", "$2b$hash", Role::User)
+            .await
+            .unwrap();
+        set_display_name(&pool, uid, Some("Alice W."))
+            .await
+            .unwrap();
         let row = find_by_id(&pool, uid).await.unwrap().unwrap();
         assert_eq!(row.display_name.as_deref(), Some("Alice W."));
     }
@@ -632,8 +694,12 @@ mod tests {
     #[tokio::test]
     async fn set_display_name_none_clears_to_null() {
         let pool = crate::test_support::pool().await;
-        let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
-        set_display_name(&pool, uid, Some("Alice W.")).await.unwrap();
+        let uid = create(&pool, "alice", "$2b$hash", Role::User)
+            .await
+            .unwrap();
+        set_display_name(&pool, uid, Some("Alice W."))
+            .await
+            .unwrap();
         set_display_name(&pool, uid, None).await.unwrap();
         let row = find_by_id(&pool, uid).await.unwrap().unwrap();
         assert_eq!(row.display_name, None);
@@ -642,7 +708,9 @@ mod tests {
     #[tokio::test]
     async fn set_display_name_defaults_to_null() {
         let pool = crate::test_support::pool().await;
-        let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
+        let uid = create(&pool, "alice", "$2b$hash", Role::User)
+            .await
+            .unwrap();
         let row = find_by_id(&pool, uid).await.unwrap().unwrap();
         assert_eq!(row.display_name, None, "no display name set at creation");
     }
@@ -650,9 +718,17 @@ mod tests {
     #[tokio::test]
     async fn first_admin_claim_creates_exactly_one_administrator() {
         let pool = crate::test_support::pool().await;
-        let id = create_first_admin(&pool, "first-admin", "hash").await.unwrap().unwrap();
+        let id = create_first_admin(&pool, "first-admin", "hash")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(find_by_id(&pool, id).await.unwrap().unwrap().role, "admin");
-        assert_eq!(create_first_admin(&pool, "second-admin", "hash").await.unwrap(), None);
+        assert_eq!(
+            create_first_admin(&pool, "second-admin", "hash")
+                .await
+                .unwrap(),
+            None
+        );
         assert_eq!(count(&pool).await.unwrap(), 1);
         crate::test_support::cleanup(pool).await;
     }

@@ -134,8 +134,19 @@ mod tests {
     #[test]
     fn inject_page_scripts_delegates_to_ext_with_no_new() {
         let html = "<html><head></head><body></body></html>";
-        let a = inject_page_scripts(html, "https://example.com", Some("edit/post"), Some("spaces/s"));
-        let b = inject_page_scripts_ext(html, "https://example.com", Some("edit/post"), Some("spaces/s"), None);
+        let a = inject_page_scripts(
+            html,
+            "https://example.com",
+            Some("edit/post"),
+            Some("spaces/s"),
+        );
+        let b = inject_page_scripts_ext(
+            html,
+            "https://example.com",
+            Some("edit/post"),
+            Some("spaces/s"),
+            None,
+        );
         assert_eq!(a, b);
     }
 }

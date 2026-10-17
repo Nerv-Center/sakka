@@ -37,7 +37,9 @@ impl AnalyticsConfig {
     pub fn snippet(&self) -> String {
         match self.provider {
             Provider::Plausible => {
-                let src = self.script_url.as_deref()
+                let src = self
+                    .script_url
+                    .as_deref()
                     .unwrap_or("https://plausible.io/js/script.js");
                 format!(
                     r#"<script defer data-domain="{}" src="{}"></script>"#,
@@ -57,7 +59,9 @@ impl AnalyticsConfig {
                 )
             }
             Provider::Fathom => {
-                let src = self.script_url.as_deref()
+                let src = self
+                    .script_url
+                    .as_deref()
                     .unwrap_or("https://cdn.usefathom.com/script.js");
                 format!(
                     r#"<script defer data-site="{}" src="{}"></script>"#,
@@ -90,10 +94,7 @@ impl AnalyticsConfig {
                     Some(u) if !u.is_empty() => u,
                     _ => return String::new(),
                 };
-                format!(
-                    r#"<script defer src="{}"></script>"#,
-                    escape_attr(src),
-                )
+                format!(r#"<script defer src="{}"></script>"#, escape_attr(src),)
             }
         }
     }

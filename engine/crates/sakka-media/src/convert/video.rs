@@ -20,7 +20,10 @@ pub enum TranscodeOutcome {
     ToolMissing,
     /// ffmpeg ran but exited non-zero. Contains the exit code (if the OS
     /// reported one) and the full captured stderr for "why it failed".
-    Failed { exit_code: Option<i32>, stderr: String },
+    Failed {
+        exit_code: Option<i32>,
+        stderr: String,
+    },
 }
 
 /// Check whether ffmpeg is available on PATH.
@@ -42,7 +45,6 @@ pub fn is_probe_available() -> bool {
         .status()
         .is_ok_and(|s| s.success())
 }
-
 
 /// Parsed source specs extracted from a video file via ffprobe.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -95,7 +97,13 @@ fn parse_probe_json(json: &str) -> Option<VideoProbe> {
         .and_then(|d| d.as_str())
         .and_then(|s| s.parse::<f64>().ok())?;
 
-    Some(VideoProbe { codec, width, height, fps, duration_secs })
+    Some(VideoProbe {
+        codec,
+        width,
+        height,
+        fps,
+        duration_secs,
+    })
 }
 
 /// Probe a video's source specs via `ffprobe`.
@@ -125,8 +133,15 @@ pub fn probe(source: &[u8], src_name: &str) -> Option<VideoProbe> {
     // and ffprobe is bounded so a crafted file cannot hang the process (it was
     // previously an untimed, unconfined `.output()` in the server process).
     let mut cmd = Command::new("ffprobe");
-    cmd.args(["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format"])
-        .arg(&input);
+    cmd.args([
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_streams",
+        "-show_format",
+    ])
+    .arg(&input);
     let stderr_path = dir.join(format!("baitai_probe_err_{id}.log"));
     let spec = super::confine::clean_tool_spec();
     let run = super::run_with_timeout_capturing_stdout(
@@ -257,7 +272,10 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
         // Cap height to max_height AND force even dims (libx264/yuv420p requires
         // width%2==0 && height%2==0). Single-quotes around the height expression
         // protect the comma inside min() from ffmpeg's filtergraph parser.
-        cmd.args(["-vf", &format!("scale=-2:'trunc(min(ih,{})/2)*2'", opts.max_height)]);
+        cmd.args([
+            "-vf",
+            &format!("scale=-2:'trunc(min(ih,{})/2)*2'", opts.max_height),
+        ]);
     } else if !opts.av1 {
         // No cap, but H.264 still needs even dimensions — round both down to even
         // without any resize. libsvtav1 accepts odd dims so AV1 skips this.
@@ -266,17 +284,29 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
     // AV1 with no cap: no scale filter (libsvtav1 handles odd dimensions natively).
 
     if opts.av1 {
-        cmd.args(["-c:v", "libsvtav1", "-crf", &opts.crf.to_string(), "-preset", "8"]);
+        cmd.args([
+            "-c:v",
+            "libsvtav1",
+            "-crf",
+            &opts.crf.to_string(),
+            "-preset",
+            "8",
+        ]);
     } else {
         cmd.args([
-            "-c:v", "libx264",
-            "-crf", &opts.crf.to_string(),
-            "-preset", "medium",
-            "-pix_fmt", "yuv420p",
+            "-c:v",
+            "libx264",
+            "-crf",
+            &opts.crf.to_string(),
+            "-preset",
+            "medium",
+            "-pix_fmt",
+            "yuv420p",
         ]);
     }
 
-    cmd.args(["-c:a", "aac", "-movflags", "+faststart"]).arg(&output);
+    cmd.args(["-c:a", "aac", "-movflags", "+faststart"])
+        .arg(&output);
 
     // Run with a hard timeout — a crafted input must not hang/peg the worker —
     // AND under per-subprocess confinement (landlock + rlimits + scrubbed env on
@@ -284,7 +314,8 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
     // failure.
     let stderr_path = dir.join(format!("baitai_err_{id}.log"));
     let spec = super::confine::clean_tool_spec();
-    let run_res = super::run_with_timeout(cmd, super::VIDEO_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
+    let run_res =
+        super::run_with_timeout(cmd, super::VIDEO_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
     // Always remove the input + stderr temp regardless of outcome.
     let _ = std::fs::remove_file(&input);
     let _ = std::fs::remove_file(&stderr_path);
@@ -365,12 +396,18 @@ mod tests {
 
     #[test]
     fn video_variant_path_flat_mp4() {
-        assert_eq!(video_variant_path("clip.mkv", "mp4"), ".variants/clip.mkv.mp4");
+        assert_eq!(
+            video_variant_path("clip.mkv", "mp4"),
+            ".variants/clip.mkv.mp4"
+        );
     }
 
     #[test]
     fn video_variant_path_flat_av1() {
-        assert_eq!(video_variant_path("clip.mkv", "av1"), ".variants/clip.mkv.av1.mp4");
+        assert_eq!(
+            video_variant_path("clip.mkv", "av1"),
+            ".variants/clip.mkv.av1.mp4"
+        );
     }
 
     #[test]
@@ -393,15 +430,23 @@ mod tests {
 
     #[test]
     fn transcode_handles_odd_dimensions_h264() {
-        if !is_available() { return; }
+        if !is_available() {
+            return;
+        }
         // Generate a 63x63 (odd×odd) source clip. testsrc may reject odd sizes in
         // some builds, so generate 64x64 and crop to 63x63 to guarantee odd input.
         let tmp = std::env::temp_dir().join(format!("sm_odd_{}.mkv", rand::random::<u64>()));
         let ok = std::process::Command::new("ffmpeg")
             .args([
-                "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=10",
-                "-vf", "crop=63:63",
-                "-pix_fmt", "yuv420p",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=1:size=64x64:rate=10",
+                "-vf",
+                "crop=63:63",
+                "-pix_fmt",
+                "yuv420p",
             ])
             .arg(&tmp)
             .stdout(std::process::Stdio::null())
@@ -409,12 +454,23 @@ mod tests {
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if !ok { let _ = std::fs::remove_file(&tmp); return; }
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        }
         let src = std::fs::read(&tmp).unwrap();
         let _ = std::fs::remove_file(&tmp);
         // odd 63×63, no cap, H.264 → must produce output (not ToolMissing/Failed)
-        let out = transcode(&src, "odd.mkv", &VideoOpts { crf: 28, max_height: 0, av1: false })
-            .unwrap();
+        let out = transcode(
+            &src,
+            "odd.mkv",
+            &VideoOpts {
+                crf: 28,
+                max_height: 0,
+                av1: false,
+            },
+        )
+        .unwrap();
         assert!(
             matches!(out, TranscodeOutcome::Produced(ref b) if !b.is_empty()),
             "odd-dimension H.264 transcode must produce output, got: {out:?}"
@@ -423,16 +479,38 @@ mod tests {
 
     #[test]
     fn transcode_normalizes_to_mp4_when_ffmpeg_present() {
-        if !is_available() { return; } // ffmpeg-gated: skip cleanly when absent
+        if !is_available() {
+            return;
+        } // ffmpeg-gated: skip cleanly when absent
         // Generate a 1-second tiny test clip with ffmpeg's testsrc, then transcode it.
         let tmp = std::env::temp_dir().join(format!("sm_src_{}.mkv", rand::random::<u64>()));
         let ok = std::process::Command::new("ffmpeg")
-            .args(["-y","-f","lavfi","-i","testsrc=duration=1:size=64x64:rate=10","-pix_fmt","yuv420p"])
-            .arg(&tmp).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-            .status().map(|s| s.success()).unwrap_or(false);
-        if !ok { let _ = std::fs::remove_file(&tmp); return; }
-        let src = std::fs::read(&tmp).unwrap(); let _ = std::fs::remove_file(&tmp);
-        let opts = VideoOpts { crf: 28, max_height: 0, av1: false };
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=1:size=64x64:rate=10",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&tmp)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        }
+        let src = std::fs::read(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        let opts = VideoOpts {
+            crf: 28,
+            max_height: 0,
+            av1: false,
+        };
         let out = transcode(&src, "in.mkv", &opts).unwrap();
         assert!(
             matches!(out, TranscodeOutcome::Produced(ref b) if !b.is_empty()),
@@ -445,12 +523,18 @@ mod tests {
     /// code rather than `Produced` or `ToolMissing`.
     #[test]
     fn transcode_invalid_input_returns_failed_with_stderr() {
-        if !is_available() { return; } // ffmpeg-gated: skip when absent
+        if !is_available() {
+            return;
+        } // ffmpeg-gated: skip when absent
 
         // A file named ".mkv" whose content is clearly not a Matroska stream
         // causes ffmpeg to fail at demux and exit non-zero.
         let garbage: &[u8] = b"THIS IS NOT A VIDEO FILE\xFF\xFE\x00\x01";
-        let opts = VideoOpts { crf: 28, max_height: 0, av1: false };
+        let opts = VideoOpts {
+            crf: 28,
+            max_height: 0,
+            av1: false,
+        };
         let out = transcode(garbage, "bad.mkv", &opts).unwrap();
 
         match out {
@@ -509,8 +593,16 @@ mod tests {
         assert_eq!(p.width, 1920);
         assert_eq!(p.height, 1080);
         // 60000/1001 ≈ 59.94; allow ±0.1
-        assert!((p.fps - 59.94).abs() < 0.1, "fps should be ~59.94, got {}", p.fps);
-        assert!((p.duration_secs - 123.456).abs() < 0.001, "duration should be 123.456, got {}", p.duration_secs);
+        assert!(
+            (p.fps - 59.94).abs() < 0.1,
+            "fps should be ~59.94, got {}",
+            p.fps
+        );
+        assert!(
+            (p.duration_secs - 123.456).abs() < 0.001,
+            "duration should be 123.456, got {}",
+            p.duration_secs
+        );
     }
 
     /// Non-video stream (audio-only) → None.
@@ -531,27 +623,45 @@ mod tests {
             "format": { "duration": "10.0" }
         }"#;
         let p = parse_probe_json(json).expect("must parse");
-        assert!((p.fps - 30.0).abs() < 0.001, "fps should be 30.0, got {}", p.fps);
+        assert!(
+            (p.fps - 30.0).abs() < 0.001,
+            "fps should be 30.0, got {}",
+            p.fps
+        );
     }
 
     /// End-to-end probe with a real clip generated by ffmpeg testsrc (gated on
     /// ffprobe and ffmpeg both being present).
     #[test]
     fn probe_real_clip() {
-        if !is_probe_available() || !is_available() { return; }
+        if !is_probe_available() || !is_available() {
+            return;
+        }
 
         // Generate a 1-second 64x64 test clip.
         let tmp = std::env::temp_dir().join(format!("probe_src_{}.mp4", rand::random::<u64>()));
         let ok = std::process::Command::new("ffmpeg")
-            .args(["-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=30",
-                   "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=1:size=64x64:rate=30",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
             .arg(&tmp)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if !ok { let _ = std::fs::remove_file(&tmp); return; }
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        }
 
         let src = std::fs::read(&tmp).unwrap();
         let _ = std::fs::remove_file(&tmp);
@@ -563,5 +673,4 @@ mod tests {
         assert!(p.fps > 0.0, "fps must be positive");
         assert!(p.duration_secs > 0.0, "duration must be positive");
     }
-
 }

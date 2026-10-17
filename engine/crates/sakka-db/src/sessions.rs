@@ -1,22 +1,17 @@
+use super::Pool;
 use anyhow::Result;
 use sakka_auth::sha256_hex;
-use super::Pool;
 
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
-pub async fn create(
-    pool:     &Pool,
-    token:    &str,
-    user_id:  i64,
-    ttl_secs: i64,
-) -> Result<()> {
+pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Result<()> {
     let hash = sha256_hex(token);
     let now = chrono::Utc::now().timestamp();
     let expires_at = now + ttl_secs;
 
-    sqlx::query(
-        crate::sq("INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1, $2, $3, $4)"),
-    )
+    sqlx::query(crate::sq(
+        "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1, $2, $3, $4)",
+    ))
     .bind(&hash)
     .bind(now)
     .bind(expires_at)
@@ -33,10 +28,10 @@ pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
     let hash = sha256_hex(token);
     let now = chrono::Utc::now().timestamp();
 
-    let row: Option<(i64,)> = sqlx::query_as(
-        crate::sq("SELECT user_id FROM sessions
-         WHERE token = $1 AND expires_at > $2 AND user_id IS NOT NULL"),
-    )
+    let row: Option<(i64,)> = sqlx::query_as(crate::sq(
+        "SELECT user_id FROM sessions
+         WHERE token = $1 AND expires_at > $2 AND user_id IS NOT NULL",
+    ))
     .bind(&hash)
     .bind(now)
     .fetch_optional(pool)
@@ -120,8 +115,14 @@ mod tests {
 
         delete_expired(&pool).await.unwrap();
 
-        assert!(find_for_user(&pool, "valid-tok").await.unwrap().is_some(), "valid session must survive cleanup");
-        assert!(find_for_user(&pool, "expired-tok").await.unwrap().is_none(), "expired session must be removed");
+        assert!(
+            find_for_user(&pool, "valid-tok").await.unwrap().is_some(),
+            "valid session must survive cleanup"
+        );
+        assert!(
+            find_for_user(&pool, "expired-tok").await.unwrap().is_none(),
+            "expired session must be removed"
+        );
     }
 
     /// Multiple sessions must be independent — one does not leak into another.
@@ -163,7 +164,10 @@ mod tests {
         let token = "tok-🦀-日本語-العربية";
         create(&pool, token, uid, 3600).await.unwrap();
         assert!(find_for_user(&pool, token).await.unwrap().is_some());
-        assert!(find_for_user(&pool, "tok-🦀").await.unwrap().is_none(), "partial match must not succeed");
+        assert!(
+            find_for_user(&pool, "tok-🦀").await.unwrap().is_none(),
+            "partial match must not succeed"
+        );
     }
 
     /// find_for_user returns the user_id for a valid session.
@@ -277,6 +281,9 @@ mod tests {
 
         // Insert a session referencing a nonexistent user
         let result = create(&pool, "fk-test-token", 99999, 3600).await;
-        assert!(result.is_err(), "FK violation must prevent inserting session for nonexistent user");
+        assert!(
+            result.is_err(),
+            "FK violation must prevent inserting session for nonexistent user"
+        );
     }
 }

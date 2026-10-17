@@ -10,16 +10,24 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
 }
 
 fn theme_q(theme: Option<&str>) -> axum::extract::Query<ThemeQuery> {
-    axum::extract::Query(ThemeQuery { theme: theme.map(String::from) })
+    axum::extract::Query(ThemeQuery {
+        theme: theme.map(String::from),
+    })
 }
 
 async fn preview_html(state: Arc<AppState>, token: String) -> String {
-    let response = crate::api::preview_handler::get_preview(
-        State(state), axum::extract::Path(token),
-    ).await.into_response();
+    let response =
+        crate::api::preview_handler::get_preview(State(state), axum::extract::Path(token))
+            .await
+            .into_response();
     assert_eq!(response.status(), axum::http::StatusCode::OK);
-    assert_eq!(response.headers()[axum::http::header::CACHE_CONTROL], "no-store");
-    let html = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024).await.unwrap();
+    assert_eq!(
+        response.headers()[axum::http::header::CACHE_CONTROL],
+        "no-store"
+    );
+    let html = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024)
+        .await
+        .unwrap();
     String::from_utf8(html.to_vec()).unwrap()
 }
 
@@ -43,14 +51,18 @@ async fn portal_config_round_trips_through_instance_settings() {
     ).await.expect("portal update must succeed");
 
     // GET echoes it back...
-    let Json(cfg) = get_portal_config(State(state.clone()), theme_q(None)).await.unwrap();
+    let Json(cfg) = get_portal_config(State(state.clone()), theme_q(None))
+        .await
+        .unwrap();
     assert_eq!(cfg.nav_links[0]["label"], "Docs");
     assert_eq!(cfg.header.logo_url, "logo.png");
     assert_eq!(cfg.header.show_title, "false");
     assert_eq!(cfg.footer.text, "made with sakka");
 
     // ...and the BUILD sees the same values (the live store).
-    let ov = sakka_db::settings::get_site_overrides(&state.pool).await.unwrap();
+    let ov = sakka_db::settings::get_site_overrides(&state.pool)
+        .await
+        .unwrap();
     assert_eq!(ov.logo_url.as_deref(), Some("logo.png"));
     assert_eq!(ov.footer_text.as_deref(), Some("made with sakka"));
     assert_eq!(ov.show_title, Some(false));
@@ -84,20 +96,31 @@ async fn update_omitting_header_and_footer_leaves_previously_saved_values_untouc
     // Second write (the portal editor's save path today) sends sections
     // + nav_links only — header/footer both absent.
     let _ = update_portal_config(
-        State(state.clone()), theme_q(None),
+        State(state.clone()),
+        theme_q(None),
         Json(UpdatePortalConfig {
             sections: Some(vec![serde_json::json!({"type": "spaces"})]),
             nav_links: Some(serde_json::json!([{"label": "Docs", "url": "/docs"}])),
             header: None,
             footer: None,
         }),
-    ).await.expect("second update must succeed");
+    )
+    .await
+    .expect("second update must succeed");
 
-    let Json(cfg) = get_portal_config(State(state), theme_q(None)).await.unwrap();
-    assert_eq!(cfg.header.logo_url, "logo.png", "header must survive an update that omits it");
+    let Json(cfg) = get_portal_config(State(state), theme_q(None))
+        .await
+        .unwrap();
+    assert_eq!(
+        cfg.header.logo_url, "logo.png",
+        "header must survive an update that omits it"
+    );
     assert_eq!(cfg.header.logo_position, "right");
     assert_eq!(cfg.header.show_title, "false");
-    assert_eq!(cfg.footer.text, "made with sakka", "footer must survive an update that omits it");
+    assert_eq!(
+        cfg.footer.text, "made with sakka",
+        "footer must survive an update that omits it"
+    );
     // The fields that WERE sent on the second write did apply.
     assert_eq!(cfg.nav_links[0]["label"], "Docs");
 }
@@ -110,17 +133,27 @@ async fn theme_param_is_ignored() {
     let state = make_state(tmp.path()).await;
 
     let _ = update_portal_config(
-        State(state.clone()), theme_q(Some("zine")),
+        State(state.clone()),
+        theme_q(Some("zine")),
         Json(UpdatePortalConfig {
             sections: None,
             nav_links: Some(serde_json::json!([{"label": "A", "url": "/a"}])),
-            header: None, footer: None,
+            header: None,
+            footer: None,
         }),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    let Json(a) = get_portal_config(State(state.clone()), theme_q(Some("zine"))).await.unwrap();
-    let Json(b) = get_portal_config(State(state.clone()), theme_q(Some("terminal"))).await.unwrap();
-    let Json(c) = get_portal_config(State(state.clone()), theme_q(None)).await.unwrap();
+    let Json(a) = get_portal_config(State(state.clone()), theme_q(Some("zine")))
+        .await
+        .unwrap();
+    let Json(b) = get_portal_config(State(state.clone()), theme_q(Some("terminal")))
+        .await
+        .unwrap();
+    let Json(c) = get_portal_config(State(state.clone()), theme_q(None))
+        .await
+        .unwrap();
     assert_eq!(a.nav_links, b.nav_links);
     assert_eq!(b.nav_links, c.nav_links);
     assert_eq!(a.nav_links[0]["label"], "A");
@@ -132,22 +165,31 @@ async fn update_rejects_bad_sections_and_nav_links() {
     let state = make_state(tmp.path()).await;
 
     let err = update_portal_config(
-        State(state.clone()), theme_q(None),
+        State(state.clone()),
+        theme_q(None),
         Json(UpdatePortalConfig {
             sections: Some(vec![serde_json::json!({"type": "bogus"})]),
-            nav_links: None, header: None, footer: None,
+            nav_links: None,
+            header: None,
+            footer: None,
         }),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
     let err = update_portal_config(
-        State(state), theme_q(None),
+        State(state),
+        theme_q(None),
         Json(UpdatePortalConfig {
             sections: None,
             nav_links: Some(serde_json::json!({"not": "an array"})),
-            header: None, footer: None,
+            header: None,
+            footer: None,
         }),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -160,7 +202,10 @@ fn home_hero_type_def_exposes_catalog_fields() {
     assert!(names.contains(&"decorator"));
     assert!(names.contains(&"source"));
     assert!(names.contains(&"mascot_size"));
-    assert!(!names.contains(&"slugs"), "home hero has no picked-by-slug source");
+    assert!(
+        !names.contains(&"slugs"),
+        "home hero has no picked-by-slug source"
+    );
     let source = hero.fields.iter().find(|f| f.name == "source").unwrap();
     assert_eq!(source.options, vec!["spaces", "recent"]);
 }
@@ -168,21 +213,35 @@ fn home_hero_type_def_exposes_catalog_fields() {
 #[test]
 fn home_validate_rejects_bad_hero_source_and_mascot() {
     let bad_source = vec![serde_json::json!({"type":"hero","source":"picked"})];
-    assert!(validate_sections(&bad_source).is_err(), "picked is not a home source");
+    assert!(
+        validate_sections(&bad_source).is_err(),
+        "picked is not a home source"
+    );
     let bad_mascot = vec![serde_json::json!({"type":"hero","mascot_size":"huge"})];
     assert!(validate_sections(&bad_mascot).is_err());
-    let ok = vec![serde_json::json!({"type":"hero","source":"recent","mascot_size":"xl","sidebar_bg":"solid"})];
+    let ok = vec![
+        serde_json::json!({"type":"hero","source":"recent","mascot_size":"xl","sidebar_bg":"solid"}),
+    ];
     assert!(validate_sections(&ok).is_ok());
 }
 
 #[test]
 fn home_validate_rejects_out_of_range_hero_limit() {
     let zero = vec![serde_json::json!({"type":"hero","source":"spaces","limit":0})];
-    assert!(validate_sections(&zero).is_err(), "limit 0 is below the 1..=100 bound");
+    assert!(
+        validate_sections(&zero).is_err(),
+        "limit 0 is below the 1..=100 bound"
+    );
     let over = vec![serde_json::json!({"type":"hero","source":"spaces","limit":101})];
-    assert!(validate_sections(&over).is_err(), "limit 101 is above the 1..=100 bound");
+    assert!(
+        validate_sections(&over).is_err(),
+        "limit 101 is above the 1..=100 bound"
+    );
     let ok = vec![serde_json::json!({"type":"hero","source":"spaces","limit":50})];
-    assert!(validate_sections(&ok).is_ok(), "limit 50 is within the 1..=100 bound");
+    assert!(
+        validate_sections(&ok).is_ok(),
+        "limit 50 is within the 1..=100 bound"
+    );
 }
 
 /// `preview_home` (the "server preview" button) must enforce the same
@@ -195,8 +254,9 @@ fn home_validate_rejects_out_of_range_hero_limit() {
 async fn preview_endpoint_rejects_too_many_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let sections: Vec<serde_json::Value> =
-        (0..21).map(|_| serde_json::json!({ "type": "spaces" })).collect();
+    let sections: Vec<serde_json::Value> = (0..21)
+        .map(|_| serde_json::json!({ "type": "spaces" }))
+        .collect();
     let err = preview_home(
         State(state),
         theme_q(None),
@@ -241,17 +301,30 @@ async fn preview_home_returns_retrievable_html_without_mutating_public_output() 
     let Json(result) = preview_home(
         State(state.clone()),
         theme_q(None),
-        Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
-    ).await.expect("server preview must render successfully");
+        Json(UpdateSections {
+            sections: vec![serde_json::json!({ "type": "spaces" })],
+        }),
+    )
+    .await
+    .expect("server preview must render successfully");
 
-    assert!(std::fs::read_to_string(&homepage).unwrap() == "published homepage",
-        "server preview must not overwrite the published homepage");
-    assert!(std::fs::read_to_string(&legacy_preview).unwrap() == "existing public preview",
-        "server preview must not overwrite files in public output");
+    assert!(
+        std::fs::read_to_string(&homepage).unwrap() == "published homepage",
+        "server preview must not overwrite the published homepage"
+    );
+    assert!(
+        std::fs::read_to_string(&legacy_preview).unwrap() == "existing public preview",
+        "server preview must not overwrite files in public output"
+    );
     let json = serde_json::to_value(result).unwrap();
-    let token = json["token"].as_str().expect("server preview must return a token");
+    let token = json["token"]
+        .as_str()
+        .expect("server preview must return a token");
     let html = preview_html(state, token.to_string()).await;
-    assert!(html.contains(r#"data-scope="homepage""#), "token serves the production home template");
+    assert!(
+        html.contains(r#"data-scope="homepage""#),
+        "token serves the production home template"
+    );
 }
 
 /// The server-side Portal preview renders the PRODUCTION home template
@@ -269,13 +342,17 @@ async fn preview_home_renders_the_production_home_template() {
     let Json(response) = preview_home(
         State(state.clone()),
         theme_q(None),
-        Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
+        Json(UpdateSections {
+            sections: vec![serde_json::json!({ "type": "spaces" })],
+        }),
     )
     .await
     .expect("server preview must render home.html, not a missing test-home.html");
 
-    assert!(!tmp.path().join("public/_home-preview.html").exists(),
-        "server preview must not create a public preview file");
+    assert!(
+        !tmp.path().join("public/_home-preview.html").exists(),
+        "server preview must not create a public preview file"
+    );
     let html = preview_html(state, response.token).await;
     assert!(
         html.contains(r#"data-scope="homepage""#),
@@ -313,13 +390,17 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
     let Json(response) = preview_home(
         State(state.clone()),
         theme_q(None),
-        Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
+        Json(UpdateSections {
+            sections: vec![serde_json::json!({ "type": "spaces" })],
+        }),
     )
     .await
     .expect("an unrelated space's dangling theme must not fail the home preview");
 
-    assert!(!tmp.path().join("public/_home-preview.html").exists(),
-        "server preview must not create a public preview file");
+    assert!(
+        !tmp.path().join("public/_home-preview.html").exists(),
+        "server preview must not create a public preview file"
+    );
     let html = preview_html(state, response.token).await;
     assert!(
         html.contains(r#"data-scope="homepage""#),
@@ -330,11 +411,17 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
 #[test]
 fn validate_rejects_malformed_bg_color() {
     let bad = vec![serde_json::json!({"type":"spaces","bg_color":"red;position:fixed"})];
-    assert!(validate_sections(&bad).is_err(), "CSS-injection bg_color must be rejected");
+    assert!(
+        validate_sections(&bad).is_err(),
+        "CSS-injection bg_color must be rejected"
+    );
     let hex = vec![serde_json::json!({"type":"spaces","bg_color":"#1a2b3c"})];
     assert!(validate_sections(&hex).is_ok(), "a hex color is allowed");
     let named = vec![serde_json::json!({"type":"text","bg_color":"rebeccapurple"})];
-    assert!(validate_sections(&named).is_ok(), "a CSS named color is allowed");
+    assert!(
+        validate_sections(&named).is_ok(),
+        "a CSS named color is allowed"
+    );
 }
 
 /// `home.html` interpolates `section.sticky_height` raw into an inline
@@ -347,7 +434,10 @@ fn validate_rejects_malformed_sticky_height() {
         "type": "spaces", "sticky": true,
         "sticky_height": "200vh;position:fixed;inset:0"
     })];
-    assert!(validate_sections(&bad).is_err(), "CSS-injection sticky_height must be rejected");
+    assert!(
+        validate_sections(&bad).is_err(),
+        "CSS-injection sticky_height must be rejected"
+    );
     for good in ["200vh", "640px", "50%"] {
         let ok = vec![serde_json::json!({
             "type": "spaces", "sticky": true, "sticky_height": good
@@ -371,9 +461,15 @@ fn validate_rejects_css_injection_in_bg_image() {
         "type": "spaces",
         "bg_image": "x');position:fixed;inset:0;background:red;--x:url('"
     })];
-    assert!(validate_sections(&bad).is_err(), "CSS-injection bg_image must be rejected");
+    assert!(
+        validate_sections(&bad).is_err(),
+        "CSS-injection bg_image must be rejected"
+    );
     let ok = vec![serde_json::json!({"type":"spaces","bg_image":"cover.jpg"})];
-    assert!(validate_sections(&ok).is_ok(), "a plain filename is allowed");
+    assert!(
+        validate_sections(&ok).is_ok(),
+        "a plain filename is allowed"
+    );
 }
 
 /// The render-to-token preview endpoint enforces the same section cap as the
@@ -385,8 +481,9 @@ fn validate_rejects_css_injection_in_bg_image() {
 async fn render_endpoint_rejects_too_many_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let sections: Vec<serde_json::Value> =
-        (0..21).map(|_| serde_json::json!({ "type": "spaces" })).collect();
+    let sections: Vec<serde_json::Value> = (0..21)
+        .map(|_| serde_json::json!({ "type": "spaces" }))
+        .collect();
     let err = render_home_endpoint(
         State(state),
         Json(RenderHome {
@@ -432,8 +529,11 @@ fn hero_field_schema_carries_groups_and_conditions() {
     // Shared layout fields: Band group + the conditional scroll distance.
     let layout = serde_json::to_value(layout_fields()).unwrap();
     let sticky_h = layout
-        .as_array().unwrap().iter()
-        .find(|f| f["name"] == "sticky_height").unwrap();
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "sticky_height")
+        .unwrap();
     assert_eq!(sticky_h["group"], "Band");
     assert_eq!(sticky_h["show_when"]["field"], "sticky");
     assert_eq!(sticky_h["show_when"]["eq"], true);
@@ -447,14 +547,26 @@ fn hero_field_schema_carries_groups_and_conditions() {
 #[test]
 fn posts_type_def_replaces_the_legacy_pair_with_a_source_toggle() {
     let defs = section_type_defs();
-    assert!(defs.iter().any(|d| d.name == "posts"), "the merged posts type must be in the catalog");
-    assert!(!defs.iter().any(|d| d.name == "recent_posts"), "recent_posts is no longer a distinct editor type");
-    assert!(!defs.iter().any(|d| d.name == "featured_posts"), "featured_posts is no longer a distinct editor type");
+    assert!(
+        defs.iter().any(|d| d.name == "posts"),
+        "the merged posts type must be in the catalog"
+    );
+    assert!(
+        !defs.iter().any(|d| d.name == "recent_posts"),
+        "recent_posts is no longer a distinct editor type"
+    );
+    assert!(
+        !defs.iter().any(|d| d.name == "featured_posts"),
+        "featured_posts is no longer a distinct editor type"
+    );
 
     let posts = defs.iter().find(|d| d.name == "posts").unwrap();
     let names: Vec<&str> = posts.fields.iter().map(|f| f.name).collect();
     for expected in ["source", "layout", "title", "count", "space", "slugs"] {
-        assert!(names.contains(&expected), "posts fields must include {expected}");
+        assert!(
+            names.contains(&expected),
+            "posts fields must include {expected}"
+        );
     }
 
     let by_name = |n: &str| posts.fields.iter().find(|f| f.name == n).unwrap();
@@ -467,17 +579,25 @@ fn posts_type_def_replaces_the_legacy_pair_with_a_source_toggle() {
 
     // count/space only apply while source="recent"; slugs only while source="featured".
     for recent_only in ["count", "space"] {
-        let sw = by_name(recent_only).show_when.as_ref()
+        let sw = by_name(recent_only)
+            .show_when
+            .as_ref()
             .unwrap_or_else(|| panic!("{recent_only} needs show_when"));
         assert_eq!(sw.field, "source");
         assert_eq!(sw.eq, serde_json::json!("recent"));
     }
-    let slugs_sw = by_name("slugs").show_when.as_ref().expect("slugs needs show_when");
+    let slugs_sw = by_name("slugs")
+        .show_when
+        .as_ref()
+        .expect("slugs needs show_when");
     assert_eq!(slugs_sw.field, "source");
     assert_eq!(slugs_sw.eq, serde_json::json!("featured"));
 
     // title has no show_when: it's shared by both sources.
-    assert!(by_name("title").show_when.is_none(), "title applies to both sources");
+    assert!(
+        by_name("title").show_when.is_none(),
+        "title applies to both sources"
+    );
 }
 
 /// `recent_posts`/`featured_posts` are retired from the editor's type
@@ -487,7 +607,10 @@ fn posts_type_def_replaces_the_legacy_pair_with_a_source_toggle() {
 fn valid_types_accepts_posts_and_keeps_legacy_names_valid_forever() {
     for t in ["posts", "recent_posts", "featured_posts"] {
         let sections = vec![serde_json::json!({"type": t})];
-        assert!(validate_sections(&sections).is_ok(), "'{t}' must remain a valid section type");
+        assert!(
+            validate_sections(&sections).is_ok(),
+            "'{t}' must remain a valid section type"
+        );
     }
 }
 
@@ -503,17 +626,32 @@ fn valid_types_accepts_posts_and_keeps_legacy_names_valid_forever() {
 #[test]
 fn home_validate_rejects_bad_posts_source_but_leaves_legacy_names_unvalidated() {
     let bad = vec![serde_json::json!({"type":"posts","source":"bogus"})];
-    assert!(validate_sections(&bad).is_err(), "an invalid posts source must be rejected");
+    assert!(
+        validate_sections(&bad).is_err(),
+        "an invalid posts source must be rejected"
+    );
 
     let recent = vec![serde_json::json!({"type":"posts","source":"recent"})];
-    assert!(validate_sections(&recent).is_ok(), "source:\"recent\" is valid");
+    assert!(
+        validate_sections(&recent).is_ok(),
+        "source:\"recent\" is valid"
+    );
     let featured = vec![serde_json::json!({"type":"posts","source":"featured","slugs":[]})];
-    assert!(validate_sections(&featured).is_ok(), "source:\"featured\" is valid");
+    assert!(
+        validate_sections(&featured).is_ok(),
+        "source:\"featured\" is valid"
+    );
 
     let legacy_recent = vec![serde_json::json!({"type":"recent_posts","source":"bogus"})];
-    assert!(validate_sections(&legacy_recent).is_ok(), "recent_posts never validates a source field");
+    assert!(
+        validate_sections(&legacy_recent).is_ok(),
+        "recent_posts never validates a source field"
+    );
     let legacy_featured = vec![serde_json::json!({"type":"featured_posts","source":"bogus"})];
-    assert!(validate_sections(&legacy_featured).is_ok(), "featured_posts never validates a source field");
+    assert!(
+        validate_sections(&legacy_featured).is_ok(),
+        "featured_posts never validates a source field"
+    );
 }
 
 #[test]
@@ -533,7 +671,10 @@ fn normalize_legacy_posts_converts_both_legacy_shapes_and_carries_fields() {
 
     assert_eq!(out[1]["type"], "posts");
     assert_eq!(out[1]["source"], "featured");
-    assert_eq!(out[1]["title"], "Staff Picks", "featured_posts fields carry through");
+    assert_eq!(
+        out[1]["title"], "Staff Picks",
+        "featured_posts fields carry through"
+    );
     assert_eq!(out[1]["slugs"][0], "a/b/c");
     assert_eq!(out[1]["layout"], "masonry");
 }
@@ -546,7 +687,10 @@ fn normalize_legacy_posts_passes_through_stored_posts_and_other_types_unchanged(
         serde_json::json!({"type":"hero","source":"spaces"}),
     ];
     let out = normalize_legacy_posts(input.clone());
-    assert_eq!(out, input, "a stored \"posts\" section, and unrelated types, must pass through byte-identical");
+    assert_eq!(
+        out, input,
+        "a stored \"posts\" section, and unrelated types, must pass through byte-identical"
+    );
 }
 
 /// End-to-end: a homepage saved before this feature (legacy-typed
@@ -566,7 +710,9 @@ async fn get_home_sections_normalizes_legacy_stored_sections() {
         ] }),
     ).await.expect("seeding legacy sections must succeed: recent_posts/featured_posts stay valid");
 
-    let Json(resp) = get_home_sections(State(state.clone()), theme_q(None)).await.unwrap();
+    let Json(resp) = get_home_sections(State(state.clone()), theme_q(None))
+        .await
+        .unwrap();
     assert_eq!(resp.sections[0]["type"], "posts");
     assert_eq!(resp.sections[0]["source"], "recent");
     assert_eq!(resp.sections[0]["count"], 3);
@@ -592,11 +738,18 @@ async fn get_portal_config_normalizes_legacy_stored_sections() {
     let state = make_state(tmp.path()).await;
 
     let _ = update_home_sections(
-        State(state.clone()), theme_q(None),
-        Json(UpdateSections { sections: vec![serde_json::json!({"type":"recent_posts"})] }),
-    ).await.unwrap();
+        State(state.clone()),
+        theme_q(None),
+        Json(UpdateSections {
+            sections: vec![serde_json::json!({"type":"recent_posts"})],
+        }),
+    )
+    .await
+    .unwrap();
 
-    let Json(cfg) = get_portal_config(State(state), theme_q(None)).await.unwrap();
+    let Json(cfg) = get_portal_config(State(state), theme_q(None))
+        .await
+        .unwrap();
     assert_eq!(cfg.sections[0]["type"], "posts");
     assert_eq!(cfg.sections[0]["source"], "recent");
 }

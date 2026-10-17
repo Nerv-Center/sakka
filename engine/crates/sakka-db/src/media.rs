@@ -1,20 +1,20 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use anyhow::Result;
 use super::{Pool, q};
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct MediaRow {
-    pub filename:     String,
+    pub filename: String,
     pub content_type: String,
-    pub size:         i64,
-    pub sha256:       String,
-    pub uploaded_at:  i64,
-    pub uploaded_by:  Option<i64>,
-    pub backend:      String,
-    pub is_private:   bool,
-    pub probe_json:   Option<String>,
+    pub size: i64,
+    pub sha256: String,
+    pub uploaded_at: i64,
+    pub uploaded_by: Option<i64>,
+    pub backend: String,
+    pub is_private: bool,
+    pub probe_json: Option<String>,
 }
 
 /// Executor-generic so callers can pass either `&Pool` (the common case) or a
@@ -67,8 +67,7 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
     // `filename` is the primary key — one bind per name.  Chunk well under
     // SQLite's default 999-variable statement ceiling.
     for chunk in filenames.chunks(500) {
-        let placeholders: Vec<String> =
-            (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
         let raw = format!(
             "SELECT * FROM media WHERE filename IN ({})",
             placeholders.join(", "),
@@ -88,29 +87,33 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
 /// Toggle the `is_private` flag for a media file by canonical filename.
 /// Affects zero rows if the file doesn't exist (no error).
 pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Result<()> {
-    sqlx::query(crate::sq("UPDATE media SET is_private = $1 WHERE filename = $2"))
-        .bind(is_private)
-        .bind(filename)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE media SET is_private = $1 WHERE filename = $2",
+    ))
+    .bind(is_private)
+    .bind(filename)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 /// Set the `probe_json` column for a media file identified by canonical filename.
 /// Affects zero rows if the file does not exist (no error).
 pub async fn set_probe_json(pool: &Pool, filename: &str, probe_json: &str) -> Result<()> {
-    sqlx::query(crate::sq("UPDATE media SET probe_json = $1 WHERE filename = $2"))
-        .bind(probe_json)
-        .bind(filename)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE media SET probe_json = $1 WHERE filename = $2",
+    ))
+    .bind(probe_json)
+    .bind(filename)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
-    let rows = sqlx::query_as::<_, MediaRow>(
-        crate::sq("SELECT * FROM media ORDER BY uploaded_at DESC LIMIT $1 OFFSET $2"),
-    )
+    let rows = sqlx::query_as::<_, MediaRow>(crate::sq(
+        "SELECT * FROM media ORDER BY uploaded_at DESC LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -124,9 +127,9 @@ pub async fn list_by_uploader(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MediaRow>> {
-    let rows = sqlx::query_as::<_, MediaRow>(
-        crate::sq("SELECT * FROM media WHERE uploaded_by = $1 ORDER BY uploaded_at DESC LIMIT $2 OFFSET $3"),
-    )
+    let rows = sqlx::query_as::<_, MediaRow>(crate::sq(
+        "SELECT * FROM media WHERE uploaded_by = $1 ORDER BY uploaded_at DESC LIMIT $2 OFFSET $3",
+    ))
     .bind(user_id)
     .bind(limit)
     .bind(offset)
@@ -138,7 +141,7 @@ pub async fn list_by_uploader(
 /// Media row enriched with the uploader's display name (LEFT JOIN on users).
 #[derive(Debug, Clone)]
 pub struct MediaRowWithUser {
-    pub row:              MediaRow,
+    pub row: MediaRow,
     pub uploaded_by_name: Option<String>,
 }
 
@@ -147,14 +150,27 @@ pub async fn list_with_usernames(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MediaRowWithUser>> {
-    let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, String, bool, Option<String>)>(
-        crate::sq("SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            i64,
+            String,
+            i64,
+            Option<i64>,
+            String,
+            bool,
+            Option<String>,
+        ),
+    >(crate::sq(
+        "SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
                 m.backend, m.is_private, COALESCE(u.display_name, u.username) AS uploader_name
          FROM media m
          LEFT JOIN users u ON u.id = m.uploaded_by
          ORDER BY m.uploaded_at DESC
-         LIMIT $1 OFFSET $2"),
-    )
+         LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -162,12 +178,34 @@ pub async fn list_with_usernames(
 
     Ok(rows
         .into_iter()
-        .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private, uploader_name)| {
-            MediaRowWithUser {
-                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private, probe_json: None },
-                uploaded_by_name: uploader_name,
-            }
-        })
+        .map(
+            |(
+                filename,
+                content_type,
+                size,
+                sha256,
+                uploaded_at,
+                uploaded_by,
+                backend,
+                is_private,
+                uploader_name,
+            )| {
+                MediaRowWithUser {
+                    row: MediaRow {
+                        filename,
+                        content_type,
+                        size,
+                        sha256,
+                        uploaded_at,
+                        uploaded_by,
+                        backend,
+                        is_private,
+                        probe_json: None,
+                    },
+                    uploaded_by_name: uploader_name,
+                }
+            },
+        )
         .collect())
 }
 
@@ -177,18 +215,17 @@ pub async fn list_with_usernames(
 /// caller is not allowed to see in a single bulk query (rather than one
 /// per filesystem entry).
 pub async fn list_private(pool: &Pool) -> Result<Vec<MediaRow>> {
-    let rows = sqlx::query_as::<_, MediaRow>(
-        crate::sq("SELECT * FROM media WHERE is_private = TRUE"),
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows =
+        sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE is_private = TRUE"))
+            .fetch_all(pool)
+            .await?;
     Ok(rows)
 }
 
 pub async fn list_by_backend(pool: &Pool, backend: &str) -> Result<Vec<MediaRow>> {
-    let rows = sqlx::query_as::<_, MediaRow>(
-        crate::sq("SELECT * FROM media WHERE backend = $1 ORDER BY filename"),
-    )
+    let rows = sqlx::query_as::<_, MediaRow>(crate::sq(
+        "SELECT * FROM media WHERE backend = $1 ORDER BY filename",
+    ))
     .bind(backend)
     .fetch_all(pool)
     .await?;
@@ -242,9 +279,7 @@ pub async fn move_rows(pool: &Pool, moves: &[(String, MediaRow)]) -> Result<()> 
             .with_context(|| format!("writing moved media row '{}'", new_row.filename))?;
     }
 
-    tx.commit()
-        .await
-        .context("committing media bulk-move")?;
+    tx.commit().await.context("committing media bulk-move")?;
     Ok(())
 }
 
@@ -298,15 +333,15 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
             .to_string();
 
         let row = MediaRow {
-            filename:     filename.clone(),
+            filename: filename.clone(),
             content_type,
             size,
-            sha256:       sha256.clone(),
-            uploaded_at:  now,
-            uploaded_by:  None,
-            backend:      "local".into(),
-            is_private:   false,
-            probe_json:   None,
+            sha256: sha256.clone(),
+            uploaded_at: now,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
         };
 
         upsert(pool, &row).await?;
@@ -329,15 +364,15 @@ mod tests {
 
     fn make_row(filename: &str) -> MediaRow {
         MediaRow {
-            filename:     filename.to_string(),
+            filename: filename.to_string(),
             content_type: "image/png".to_string(),
-            size:         1024,
-            sha256:       "abcdef1234567890".to_string(),
-            uploaded_at:  chrono::Utc::now().timestamp(),
-            uploaded_by:  None,
-            backend:      "local".into(),
-            is_private:   false,
-            probe_json:   None,
+            size: 1024,
+            sha256: "abcdef1234567890".to_string(),
+            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
         }
     }
 
@@ -382,7 +417,10 @@ mod tests {
         assert_eq!(map.len(), 2, "only existing files present");
         for name in &requested {
             let single = find(&pool, name).await.unwrap();
-            assert_eq!(map.get(name).map(|r| r.filename.clone()), single.map(|r| r.filename));
+            assert_eq!(
+                map.get(name).map(|r| r.filename.clone()),
+                single.map(|r| r.filename)
+            );
         }
         assert_eq!(map.get("a.png").unwrap().backend, "local");
         assert!(!map.contains_key("missing.png"));
@@ -410,16 +448,28 @@ mod tests {
         delete(&mut *tx, "old.png").await.unwrap();
         upsert(&mut *tx, &make_row("new.png")).await.unwrap();
         tx.commit().await.unwrap();
-        assert!(find(&pool, "old.png").await.unwrap().is_none(), "old removed after commit");
-        assert!(find(&pool, "new.png").await.unwrap().is_some(), "new present after commit");
+        assert!(
+            find(&pool, "old.png").await.unwrap().is_none(),
+            "old removed after commit"
+        );
+        assert!(
+            find(&pool, "new.png").await.unwrap().is_some(),
+            "new present after commit"
+        );
 
         // Rollback path: a dropped (uncommitted) transaction leaves no trace.
         let mut tx = pool.begin().await.unwrap();
         delete(&mut *tx, "new.png").await.unwrap();
         upsert(&mut *tx, &make_row("ghost.png")).await.unwrap();
         drop(tx); // no commit → rollback
-        assert!(find(&pool, "new.png").await.unwrap().is_some(), "delete rolled back");
-        assert!(find(&pool, "ghost.png").await.unwrap().is_none(), "insert rolled back");
+        assert!(
+            find(&pool, "new.png").await.unwrap().is_some(),
+            "delete rolled back"
+        );
+        assert!(
+            find(&pool, "ghost.png").await.unwrap().is_none(),
+            "insert rolled back"
+        );
     }
 
     /// `move_rows` migrates every pair atomically: old rows gone, new rows
@@ -436,10 +486,22 @@ mod tests {
         ];
         move_rows(&pool, &moves).await.unwrap();
 
-        assert!(find(&pool, "a.png").await.unwrap().is_none(), "old a removed");
-        assert!(find(&pool, "b.png").await.unwrap().is_none(), "old b removed");
-        assert!(find(&pool, "space/a.png").await.unwrap().is_some(), "new a present");
-        assert!(find(&pool, "space/b.png").await.unwrap().is_some(), "new b present");
+        assert!(
+            find(&pool, "a.png").await.unwrap().is_none(),
+            "old a removed"
+        );
+        assert!(
+            find(&pool, "b.png").await.unwrap().is_none(),
+            "old b removed"
+        );
+        assert!(
+            find(&pool, "space/a.png").await.unwrap().is_some(),
+            "new a present"
+        );
+        assert!(
+            find(&pool, "space/b.png").await.unwrap().is_some(),
+            "new b present"
+        );
     }
 
     /// Empty input is a no-op and opens no transaction.
@@ -456,15 +518,15 @@ mod tests {
         upsert(&pool, &row).await.unwrap();
 
         let updated = MediaRow {
-            filename:     "doc.pdf".to_string(),
+            filename: "doc.pdf".to_string(),
             content_type: "application/pdf".to_string(),
-            size:         2048,
-            sha256:       "newsha256".to_string(),
-            uploaded_at:  row.uploaded_at + 1,
-            uploaded_by:  None,
-            backend:      "local".into(),
-            is_private:   false,
-            probe_json:   None,
+            size: 2048,
+            sha256: "newsha256".to_string(),
+            uploaded_at: row.uploaded_at + 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
         };
         upsert(&pool, &updated).await.unwrap();
 
@@ -495,15 +557,15 @@ mod tests {
         let now = chrono::Utc::now().timestamp();
         for i in 0..3_u32 {
             let row = MediaRow {
-                filename:     format!("img{i}.png"),
+                filename: format!("img{i}.png"),
                 content_type: "image/png".to_string(),
-                size:         100,
-                sha256:       format!("sha{i}"),
-                uploaded_at:  now + i as i64,
-                uploaded_by:  None,
-                backend:      "local".into(),
-                is_private:   false,
-                probe_json:   None,
+                size: 100,
+                sha256: format!("sha{i}"),
+                uploaded_at: now + i as i64,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -613,15 +675,15 @@ mod tests {
         let pool = test_database().await;
         let injection = "'; DROP TABLE media; --";
         let row = MediaRow {
-            filename:     injection.to_string(),
+            filename: injection.to_string(),
             content_type: "image/png".to_string(),
-            size:         1,
-            sha256:       "sha".to_string(),
-            uploaded_at:  0,
-            uploaded_by:  None,
-            backend:      "local".into(),
-            is_private:   false,
-            probe_json:   None,
+            size: 1,
+            sha256: "sha".to_string(),
+            uploaded_at: 0,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, injection).await.unwrap().expect("must survive");
@@ -634,15 +696,15 @@ mod tests {
         let pool = test_database().await;
         let filename = "照片-🦀-صورة.jpg";
         let row = MediaRow {
-            filename:     filename.to_string(),
+            filename: filename.to_string(),
             content_type: "image/jpeg".to_string(),
-            size:         512,
-            sha256:       "unisha".to_string(),
-            uploaded_at:  0,
-            uploaded_by:  None,
-            backend:      "local".into(),
-            is_private:   false,
-            probe_json:   None,
+            size: 512,
+            sha256: "unisha".to_string(),
+            uploaded_at: 0,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, filename).await.unwrap().unwrap();
@@ -656,15 +718,15 @@ mod tests {
         let now = chrono::Utc::now().timestamp();
         for i in 0..5_u32 {
             let row = MediaRow {
-                filename:     format!("page{i}.png"),
+                filename: format!("page{i}.png"),
                 content_type: "image/png".to_string(),
-                size:         100,
-                sha256:       format!("sha{i}"),
-                uploaded_at:  now + i as i64,
-                uploaded_by:  None,
-                backend:      "local".into(),
-                is_private:   false,
-                probe_json:   None,
+                size: 100,
+                sha256: format!("sha{i}"),
+                uploaded_at: now + i as i64,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -706,12 +768,14 @@ mod tests {
         let uid = make_user(&pool, "alice").await;
 
         // Set a display name on the user.
-        sqlx::query(crate::sq("UPDATE users SET display_name = $1 WHERE id = $2"))
-            .bind("Alice W.")
-            .bind(uid)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE users SET display_name = $1 WHERE id = $2",
+        ))
+        .bind("Alice W.")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let mut row = make_row("photo.png");
         row.uploaded_by = Some(uid);
@@ -725,11 +789,17 @@ mod tests {
         assert_eq!(results.len(), 2);
 
         // Find the one with an uploader.
-        let with_user = results.iter().find(|r| r.row.filename == "photo.png").unwrap();
+        let with_user = results
+            .iter()
+            .find(|r| r.row.filename == "photo.png")
+            .unwrap();
         assert_eq!(with_user.uploaded_by_name.as_deref(), Some("Alice W."));
 
         // The anonymous one should have None.
-        let without_user = results.iter().find(|r| r.row.filename == "anon.png").unwrap();
+        let without_user = results
+            .iter()
+            .find(|r| r.row.filename == "anon.png")
+            .unwrap();
         assert!(without_user.uploaded_by_name.is_none());
     }
 
@@ -750,22 +820,24 @@ mod tests {
 
     fn make_row_with_privacy(filename: &str, is_private: bool) -> MediaRow {
         MediaRow {
-            filename:     filename.to_string(),
+            filename: filename.to_string(),
             content_type: "image/png".to_string(),
-            size:         100,
-            sha256:       "deadbeef".to_string(),
-            uploaded_at:  1000,
-            uploaded_by:  None,
-            backend:      "local".to_string(),
+            size: 100,
+            sha256: "deadbeef".to_string(),
+            uploaded_at: 1000,
+            uploaded_by: None,
+            backend: "local".to_string(),
             is_private,
-            probe_json:   None,
+            probe_json: None,
         }
     }
 
     #[tokio::test]
     async fn upsert_persists_is_private() {
         let pool = test_database().await;
-        upsert(&pool, &make_row_with_privacy("test/private.png", true)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/private.png", true))
+            .await
+            .unwrap();
         let row = find(&pool, "test/private.png").await.unwrap().unwrap();
         assert!(row.is_private);
     }
@@ -773,7 +845,9 @@ mod tests {
     #[tokio::test]
     async fn upsert_persists_public_default() {
         let pool = test_database().await;
-        upsert(&pool, &make_row_with_privacy("test/public.png", false)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/public.png", false))
+            .await
+            .unwrap();
         let row = find(&pool, "test/public.png").await.unwrap().unwrap();
         assert!(!row.is_private);
     }
@@ -781,7 +855,9 @@ mod tests {
     #[tokio::test]
     async fn set_visibility_flips_the_column() {
         let pool = test_database().await;
-        upsert(&pool, &make_row_with_privacy("test/file.png", false)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/file.png", false))
+            .await
+            .unwrap();
 
         set_visibility(&pool, "test/file.png", true).await.unwrap();
         let row1 = find(&pool, "test/file.png").await.unwrap().unwrap();
@@ -795,8 +871,12 @@ mod tests {
     #[tokio::test]
     async fn list_private_includes_only_private_media() {
         let pool = test_database().await;
-        upsert(&pool, &make_row_with_privacy("test/private.png", true)).await.unwrap();
-        upsert(&pool, &make_row_with_privacy("test/public.png", false)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/private.png", true))
+            .await
+            .unwrap();
+        upsert(&pool, &make_row_with_privacy("test/public.png", false))
+            .await
+            .unwrap();
 
         let rows = list_private(&pool).await.unwrap();
         assert_eq!(rows.len(), 1);
@@ -807,16 +887,22 @@ mod tests {
     async fn set_visibility_on_missing_file_is_noop() {
         let pool = test_database().await;
         // Should not error, just affect zero rows.
-        set_visibility(&pool, "nonexistent.png", true).await.unwrap();
+        set_visibility(&pool, "nonexistent.png", true)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
     async fn upsert_preserves_is_private_on_conflict() {
         let pool = test_database().await;
-        upsert(&pool, &make_row_with_privacy("doc.pdf", true)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("doc.pdf", true))
+            .await
+            .unwrap();
         // Simulates a re-upload: same filename, but caller mistakenly passes
         // is_private=false. The ON CONFLICT clause must preserve the original.
-        upsert(&pool, &make_row_with_privacy("doc.pdf", false)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("doc.pdf", false))
+            .await
+            .unwrap();
         let found = find(&pool, "doc.pdf").await.unwrap().unwrap();
         assert!(found.is_private, "ON CONFLICT must NOT clobber is_private");
     }
@@ -825,7 +911,8 @@ mod tests {
     async fn set_probe_json_round_trips() {
         let pool = test_database().await;
         upsert(&pool, &make_row("video.mp4")).await.unwrap();
-        let probe = r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":60.0}"#;
+        let probe =
+            r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":60.0}"#;
         set_probe_json(&pool, "video.mp4", probe).await.unwrap();
         let found = find(&pool, "video.mp4").await.unwrap().unwrap();
         assert_eq!(found.probe_json.as_deref(), Some(probe));
@@ -837,5 +924,4 @@ mod tests {
         // Must not error even if the file does not exist.
         set_probe_json(&pool, "ghost.mp4", "{}").await.unwrap();
     }
-
 }

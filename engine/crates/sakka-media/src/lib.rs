@@ -15,7 +15,9 @@ use sakka_content::config::{BackendConfig, MediaConfig};
 
 /// Discriminator for the underlying backend type. The wire format
 /// (Serialize) maps to lowercase strings `"local"` / `"s3"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum BackendKind {
     Local,
@@ -79,12 +81,7 @@ pub enum OutputAccess {
 #[async_trait]
 pub trait MediaBackend: Send + Sync {
     /// Upload a file, returning the created entry.
-    async fn upload(
-        &self,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> Result<MediaEntry>;
+    async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry>;
 
     /// Read a file's raw bytes by filename.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
@@ -150,7 +147,8 @@ pub fn is_meta_path(name: &str) -> bool {
         return false;
     }
     // No segment can be empty, start with '.', or be '..'
-    rest.split('/').all(|seg| !seg.is_empty() && !seg.starts_with('.'))
+    rest.split('/')
+        .all(|seg| !seg.is_empty() && !seg.starts_with('.'))
 }
 
 /// Check if a filename uses a space-scoped path: `{space-slug}/filename.ext`.
@@ -162,12 +160,22 @@ pub fn is_scoped_path(name: &str) -> bool {
     };
     // Prefix must be a valid slug: non-empty, alphanumeric + hyphens + underscores.
     // Reject _meta (handled by is_meta_path) and any prefix starting with '_'.
-    if prefix.is_empty() || prefix.starts_with('_') || !prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if prefix.is_empty()
+        || prefix.starts_with('_')
+        || !prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return false;
     }
     // Rest must be a simple filename: non-empty, no slashes, no backslashes,
     // no null bytes, doesn't start with '.'
-    if rest.is_empty() || rest.contains('/') || rest.contains('\\') || rest.contains('\0') || rest.starts_with('.') {
+    if rest.is_empty()
+        || rest.contains('/')
+        || rest.contains('\\')
+        || rest.contains('\0')
+        || rest.starts_with('.')
+    {
         return false;
     }
     true
@@ -217,7 +225,9 @@ pub fn is_variant_path(name: &str) -> bool {
     // Prefix must be a valid slug (same as is_scoped_path).
     if prefix.is_empty()
         || prefix.starts_with('_')
-        || !prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || !prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         return false;
     }
@@ -272,9 +282,9 @@ fn create_single_backend(
         "s3" => s3::S3Backend::from_backend_config(config, name)
             .map(|b| Arc::new(b) as Arc<dyn MediaBackend>),
         #[cfg(not(feature = "s3"))]
-        "s3" => anyhow::bail!(
-            "S3 support not compiled in. Rebuild with `--features s3` to enable it."
-        ),
+        "s3" => {
+            anyhow::bail!("S3 support not compiled in. Rebuild with `--features s3` to enable it.")
+        }
         other => anyhow::bail!(
             "Unknown media backend type '{}' for backend '{}'. Use 'local' or 's3'.",
             other,
@@ -301,18 +311,15 @@ pub fn create_backends(
 }
 
 /// Legacy: create a single backend from flat `MediaConfig` fields.
-pub fn create_backend(
-    config: &MediaConfig,
-    project_dir: &Path,
-) -> Result<Arc<dyn MediaBackend>> {
+pub fn create_backend(config: &MediaConfig, project_dir: &Path) -> Result<Arc<dyn MediaBackend>> {
     match config.backend.as_str() {
         "local" => Ok(Arc::new(local::LocalBackend::new(project_dir))),
         #[cfg(feature = "s3")]
         "s3" => s3::S3Backend::new(config).map(|b| Arc::new(b) as Arc<dyn MediaBackend>),
         #[cfg(not(feature = "s3"))]
-        "s3" => anyhow::bail!(
-            "S3 support not compiled in. Rebuild with `--features s3` to enable it."
-        ),
+        "s3" => {
+            anyhow::bail!("S3 support not compiled in. Rebuild with `--features s3` to enable it.")
+        }
         other => anyhow::bail!("Unknown media backend: '{}'. Use 'local' or 's3'.", other),
     }
 }
@@ -323,7 +330,10 @@ mod backend_kind_tests {
 
     #[test]
     fn backend_kind_serialization() {
-        assert_eq!(serde_json::to_string(&BackendKind::Local).unwrap(), "\"local\"");
+        assert_eq!(
+            serde_json::to_string(&BackendKind::Local).unwrap(),
+            "\"local\""
+        );
         assert_eq!(serde_json::to_string(&BackendKind::S3).unwrap(), "\"s3\"");
     }
 

@@ -16,16 +16,16 @@ pub fn detect(filename: &str) -> MediaKind {
 
     match ext {
         // Images
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "jxl"
-        | "bmp" | "tiff" | "tif" | "ico" | "svg" => MediaKind::Image,
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "jxl" | "bmp" | "tiff" | "tif"
+        | "ico" | "svg" => MediaKind::Image,
 
         // Video
-        "mp4" | "webm" | "mkv" | "mov" | "avi" | "flv" | "wmv"
-        | "m4v" | "ogv" | "3gp" => MediaKind::Video,
+        "mp4" | "webm" | "mkv" | "mov" | "avi" | "flv" | "wmv" | "m4v" | "ogv" | "3gp" => {
+            MediaKind::Video
+        }
 
         // Audio
-        "mp3" | "ogg" | "wav" | "flac" | "aac" | "m4a" | "wma"
-        | "opus" => MediaKind::Audio,
+        "mp3" | "ogg" | "wav" | "flac" | "aac" | "m4a" | "wma" | "opus" => MediaKind::Audio,
 
         _ => MediaKind::Other,
     }
@@ -35,9 +35,7 @@ pub fn detect(filename: &str) -> MediaKind {
 /// Only raster formats with broad decoder support qualify.
 pub fn is_image_convertible(filename: &str) -> bool {
     let lower = filename.to_ascii_lowercase();
-    lower.ends_with(".jpg")
-        || lower.ends_with(".jpeg")
-        || lower.ends_with(".png")
+    lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png")
 }
 
 /// Check whether a video file can be processed by ffmpeg.

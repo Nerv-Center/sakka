@@ -10,24 +10,38 @@ mod sidebars;
 async fn publish_acknowledges_request_while_another_build_holds_writer() {
     let (tmp, state, token) = app().await;
     sakka_db::page_drafts::create(
-        &state.pool, "queued-page", &initial_draft("Queued page", "blank-sections"),
+        &state.pool,
+        "queued-page",
+        &initial_draft("Queued page", "blank-sections"),
         "blank-sections",
-    ).await.unwrap();
-    let generation = crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    )
+    .await
+    .unwrap();
+    let generation =
+        crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
     let app = crate::api::router(state.clone()).layer(
         tower_http::timeout::TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT, std::time::Duration::from_secs(1),
+            StatusCode::GATEWAY_TIMEOUT,
+            std::time::Duration::from_secs(1),
         ),
     );
-    let response = app.oneshot(request(
-        "POST", "/admin/pages/queued-page/publish", &token,
-        serde_json::json!({"expected_revision": 0}),
-    )).await.unwrap();
+    let response = app
+        .oneshot(request(
+            "POST",
+            "/admin/pages/queued-page/publish",
+            &token,
+            serde_json::json!({"expected_revision": 0}),
+        ))
+        .await
+        .unwrap();
     // Release before asserting so even a failed assertion cannot strand the
     // detached publisher behind this test's cross-process writer lock.
     drop(generation);
-    assert_eq!(response.status(), StatusCode::ACCEPTED,
-        "publication must acknowledge before the build finishes, not return 504");
+    assert_eq!(
+        response.status(),
+        StatusCode::ACCEPTED,
+        "publication must acknowledge before the build finishes, not return 504"
+    );
 }
 
 async fn app() -> (tempfile::TempDir, Arc<AppState>, String) {
@@ -202,20 +216,45 @@ async fn invalid_css_and_new_scripts_cannot_bypass_save_or_preview() {
 async fn nested_scripts_cannot_bypass_save_or_preview_policy() {
     let (_tmp, state, token) = app().await;
     let empty = initial_draft("Game", "blank-sections");
-    sakka_db::page_drafts::create(&state.pool, "game", &empty, "blank-sections").await.unwrap();
+    sakka_db::page_drafts::create(&state.pool, "game", &empty, "blank-sections")
+        .await
+        .unwrap();
     let app = crate::api::router(state.clone());
     let mut draft = empty;
     draft.document.sections = serde_json::from_value(serde_json::json!([
         {"id":"tabs","name":"Tabs","type":"tabs","tabs":[{"id":"first","label":"First","sections":[
             {"id":"child","name":"Child","type":"text","script":"new-script","script_enabled":true}
         ]}]}
-    ])).unwrap();
-    for (method, path) in [("PUT", "/admin/pages/game/editor"), ("POST", "/admin/pages/game/preview")] {
-        let response = app.clone().oneshot(request(method, path, &token,
-            serde_json::json!({"draft":draft,"expected_revision":0}))).await.unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} must inspect nested script attachments");
+    ]))
+    .unwrap();
+    for (method, path) in [
+        ("PUT", "/admin/pages/game/editor"),
+        ("POST", "/admin/pages/game/preview"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                method,
+                path,
+                &token,
+                serde_json::json!({"draft":draft,"expected_revision":0}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "{method} must inspect nested script attachments"
+        );
     }
-    assert_eq!(sakka_db::page_drafts::get(&state.pool,"game").await.unwrap().unwrap().revision,0);
+    assert_eq!(
+        sakka_db::page_drafts::get(&state.pool, "game")
+            .await
+            .unwrap()
+            .unwrap()
+            .revision,
+        0
+    );
 }
 
 #[tokio::test]
@@ -375,9 +414,16 @@ async fn publish_response_keeps_its_revision_when_another_tab_saves_during_build
 async fn finish_publication(state: &AppState, id: &str) -> sakka_db::publications::Operation {
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
-            let op = sakka_db::publications::get(&state.pool, id).await.unwrap().unwrap();
-            if !matches!(op.status.as_str(), "queued" | "building") { return op; }
+            let op = sakka_db::publications::get(&state.pool, id)
+                .await
+                .unwrap()
+                .unwrap();
+            if !matches!(op.status.as_str(), "queued" | "building") {
+                return op;
+            }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-    }).await.expect("publication finishes")
+    })
+    .await
+    .expect("publication finishes")
 }

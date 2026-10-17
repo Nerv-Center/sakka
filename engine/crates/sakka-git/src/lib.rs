@@ -69,8 +69,8 @@ fn open_or_init(project_dir: &Path) -> Result<Repository> {
     match Repository::open(project_dir) {
         Ok(repo) => Ok(repo),
         Err(_) => {
-            let repo = Repository::init(project_dir)
-                .context("Failed to initialize git repository")?;
+            let repo =
+                Repository::init(project_dir).context("Failed to initialize git repository")?;
 
             // Create .gitignore
             let gitignore = "public/\n.sakka-cache\ntarget/\nweb/node_modules/\nweb/dist/\n";
@@ -85,14 +85,7 @@ fn open_or_init(project_dir: &Path) -> Result<Repository> {
                 let tree = repo.find_tree(tree_oid)?;
                 let sig = signature()?;
 
-                repo.commit(
-                    Some("HEAD"),
-                    &sig,
-                    &sig,
-                    "Initial commit",
-                    &tree,
-                    &[],
-                )?;
+                repo.commit(Some("HEAD"), &sig, &sig, "Initial commit", &tree, &[])?;
             }
 
             // Set HEAD to main branch
@@ -127,24 +120,18 @@ fn commit_content_impl(project_dir: &Path, message: &str) -> Result<Option<Oid>>
 
     // Check if there are actual changes vs HEAD
     if let Ok(head) = repo.head()
-        && let Ok(head_commit) = head.peel_to_commit() {
-            let head_tree = head_commit.tree()?;
-            let diff = repo.diff_tree_to_tree(Some(&head_tree), Some(&tree), None)?;
-            if diff.deltas().count() == 0 {
-                return Ok(None);
-            }
-
-            let sig = signature()?;
-            let oid = repo.commit(
-                Some("HEAD"),
-                &sig,
-                &sig,
-                message,
-                &tree,
-                &[&head_commit],
-            )?;
-            return Ok(Some(oid));
+        && let Ok(head_commit) = head.peel_to_commit()
+    {
+        let head_tree = head_commit.tree()?;
+        let diff = repo.diff_tree_to_tree(Some(&head_tree), Some(&tree), None)?;
+        if diff.deltas().count() == 0 {
+            return Ok(None);
         }
+
+        let sig = signature()?;
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &[&head_commit])?;
+        return Ok(Some(oid));
+    }
 
     // No HEAD yet — first content commit
     let sig = signature()?;
@@ -200,11 +187,7 @@ pub fn squash_post_commits(
     let reset_target = current;
 
     // Soft reset: moves HEAD back but keeps working tree + index intact
-    repo.reset(
-        reset_target.as_object(),
-        git2::ResetType::Soft,
-        None,
-    )?;
+    repo.reset(reset_target.as_object(), git2::ResetType::Soft, None)?;
 
     // Re-stage and commit — themes and lib only (content in codename repos)
     let mut index = repo.index()?;
@@ -223,14 +206,7 @@ pub fn squash_post_commits(
     }
 
     let sig = signature()?;
-    let oid = repo.commit(
-        Some("HEAD"),
-        &sig,
-        &sig,
-        message,
-        &tree,
-        &[&reset_target],
-    )?;
+    let oid = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &[&reset_target])?;
 
     Ok(Some(oid))
 }
@@ -251,10 +227,7 @@ fn commit_only_modifies(repo: &Repository, commit: &Commit, rel_path: &str) -> R
     let mut has_other = false;
 
     for delta in diff.deltas() {
-        let path = delta
-            .new_file()
-            .path()
-            .or_else(|| delta.old_file().path());
+        let path = delta.new_file().path().or_else(|| delta.old_file().path());
 
         match path.and_then(|p| p.to_str()) {
             Some(p) if p == rel_path => has_target = true,
@@ -270,11 +243,7 @@ fn commit_only_modifies(repo: &Repository, commit: &Commit, rel_path: &str) -> R
 
 /// Get version history for a specific file path (relative to project_dir).
 /// Returns newest-first, capped at `limit`.
-pub fn file_history(
-    project_dir: &Path,
-    rel_path: &str,
-    limit: usize,
-) -> Result<Vec<VersionEntry>> {
+pub fn file_history(project_dir: &Path, rel_path: &str, limit: usize) -> Result<Vec<VersionEntry>> {
     let repo = match Repository::open(project_dir) {
         Ok(r) => r,
         Err(_) => return Ok(Vec::new()),
@@ -311,8 +280,8 @@ pub fn file_history(
 
         let changed = match (&current_blob, &parent_blob) {
             (Some(cur), Some(par)) => cur != par,
-            (Some(_), None) => true,   // file was added
-            (None, Some(_)) => true,   // file was deleted
+            (Some(_), None) => true, // file was added
+            (None, Some(_)) => true, // file was deleted
             (None, None) => false,
         };
 
@@ -325,7 +294,12 @@ pub fn file_history(
                 .unwrap_or_default();
 
             let raw_msg = commit.message().unwrap_or("");
-            let subject = commit.summary().ok().flatten().unwrap_or(raw_msg).to_string();
+            let subject = commit
+                .summary()
+                .ok()
+                .flatten()
+                .unwrap_or(raw_msg)
+                .to_string();
             let note = raw_msg
                 .find("\n\n")
                 .map(|pos| raw_msg[pos + 2..].trim())
@@ -359,8 +333,8 @@ pub fn file_at_version(
     match tree.get_path(Path::new(rel_path)) {
         Ok(entry) => {
             let blob = repo.find_blob(entry.id())?;
-            let content = std::str::from_utf8(blob.content())
-                .context("File content is not valid UTF-8")?;
+            let content =
+                std::str::from_utf8(blob.content()).context("File content is not valid UTF-8")?;
             Ok(Some(content.to_string()))
         }
         Err(_) => Ok(None),
@@ -451,10 +425,7 @@ pub fn push_to_remote(project_dir: &Path, auth: &AuthMethod) -> Result<()> {
     let mut callbacks = git2::RemoteCallbacks::new();
 
     match auth {
-        AuthMethod::Token {
-            username,
-            token,
-        } => {
+        AuthMethod::Token { username, token } => {
             let u = username.clone();
             let t = token.clone();
             callbacks.credentials(move |_url, _username_from_url, _allowed_types| {
@@ -462,7 +433,9 @@ pub fn push_to_remote(project_dir: &Path, auth: &AuthMethod) -> Result<()> {
             });
         }
         AuthMethod::Ssh { .. } => {
-            anyhow::bail!("SSH authentication is not supported in this build. Use HTTPS with a personal access token instead.");
+            anyhow::bail!(
+                "SSH authentication is not supported in this build. Use HTTPS with a personal access token instead."
+            );
         }
         AuthMethod::None => {}
     }
@@ -773,10 +746,7 @@ pub fn push_codename(
     let mut push_opts = git2::PushOptions::new();
     push_opts.remote_callbacks(callbacks);
 
-    remote.push(
-        &["refs/heads/main:refs/heads/main"],
-        Some(&mut push_opts),
-    )?;
+    remote.push(&["refs/heads/main:refs/heads/main"], Some(&mut push_opts))?;
 
     Ok(())
 }
@@ -791,13 +761,15 @@ pub fn codename_repo_status(project_dir: &Path, codename: &str) -> Result<RepoSt
 fn repo_status_at(repo_path: &Path) -> Result<RepoStatus> {
     let repo = match Repository::open(repo_path) {
         Ok(r) => r,
-        Err(_) => return Ok(RepoStatus {
-            initialized: false,
-            has_remote: false,
-            remote_url: None,
-            unpushed_count: 0,
-            total_versions: 0,
-        }),
+        Err(_) => {
+            return Ok(RepoStatus {
+                initialized: false,
+                has_remote: false,
+                remote_url: None,
+                unpushed_count: 0,
+                total_versions: 0,
+            });
+        }
     };
 
     let remote_url = repo
@@ -806,7 +778,11 @@ fn repo_status_at(repo_path: &Path) -> Result<RepoStatus> {
         .and_then(|r| r.url().ok().map(String::from));
     let has_remote = remote_url.is_some();
     let total = count_commits(&repo);
-    let unpushed = if has_remote { count_unpushed(&repo) } else { total };
+    let unpushed = if has_remote {
+        count_unpushed(&repo)
+    } else {
+        total
+    };
 
     Ok(RepoStatus {
         initialized: true,
@@ -860,7 +836,9 @@ pub fn codename_restore_file(
     content_rel_path: &str,
 ) -> Result<()> {
     let repo_path = project_dir.join(".repos").join(codename);
-    let inner = content_rel_path.strip_prefix("content/").unwrap_or(content_rel_path);
+    let inner = content_rel_path
+        .strip_prefix("content/")
+        .unwrap_or(content_rel_path);
 
     let content = file_at_version(&repo_path, commit_id, inner)?
         .ok_or_else(|| anyhow::anyhow!("File not found at version {}", commit_id))?;
@@ -924,7 +902,7 @@ pub fn migrate_root_repo_untrack_content(project_dir: &Path) -> Result<()> {
 // Coalescing commit queue — batches rapid commits into one
 // ---------------------------------------------------------------------------
 
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 
 /// Where a commit should be directed.
 #[derive(Debug, Clone)]
@@ -999,7 +977,10 @@ impl CommitQueue {
         let notified = self.flushed.notified();
         let _ = self.tx.send(CommitRequest {
             message,
-            target: CommitTarget::Codename { codename, mirror_files },
+            target: CommitTarget::Codename {
+                codename,
+                mirror_files,
+            },
             squash: None,
         });
         notified.await;
@@ -1023,7 +1004,10 @@ impl CommitQueue {
     ) {
         let _ = self.tx.send(CommitRequest {
             message,
-            target: CommitTarget::Codename { codename, mirror_files },
+            target: CommitTarget::Codename {
+                codename,
+                mirror_files,
+            },
             squash: None,
         });
     }
@@ -1061,7 +1045,10 @@ impl CommitQueue {
                             root_regular.push(req.message);
                         }
                     }
-                    CommitTarget::Codename { codename, mirror_files } => {
+                    CommitTarget::Codename {
+                        codename,
+                        mirror_files,
+                    } => {
                         let entry = codename_batches.entry(codename).or_default();
                         entry.0.extend(mirror_files);
                         entry.1.push(req.message);
@@ -1111,29 +1098,31 @@ impl CommitQueue {
 
 /// Get the blob OID for a file at a given path in a tree, or None.
 fn tree_entry_blob(repo: &Repository, tree: &git2::Tree<'_>, rel_path: &str) -> Option<Oid> {
-    tree.get_path(Path::new(rel_path))
-        .ok()
-        .and_then(|entry| {
-            let obj = entry.to_object(repo).ok()?;
-            if obj.as_blob().is_some() {
-                Some(entry.id())
-            } else {
-                None
-            }
-        })
+    tree.get_path(Path::new(rel_path)).ok().and_then(|entry| {
+        let obj = entry.to_object(repo).ok()?;
+        if obj.as_blob().is_some() {
+            Some(entry.id())
+        } else {
+            None
+        }
+    })
 }
 
 fn count_commits(repo: &Repository) -> u32 {
     let Ok(head) = repo.head() else { return 0 };
     let Some(oid) = head.target() else { return 0 };
-    let Ok(mut revwalk) = repo.revwalk() else { return 0 };
+    let Ok(mut revwalk) = repo.revwalk() else {
+        return 0;
+    };
     let _ = revwalk.push(oid);
     revwalk.count() as u32
 }
 
 fn count_unpushed(repo: &Repository) -> u32 {
     let Ok(head) = repo.head() else { return 0 };
-    let Some(local_oid) = head.target() else { return 0 };
+    let Some(local_oid) = head.target() else {
+        return 0;
+    };
 
     let remote_oid = repo
         .find_reference("refs/remotes/origin/main")
@@ -1146,7 +1135,9 @@ fn count_unpushed(repo: &Repository) -> u32 {
     };
 
     // Count commits reachable from local but not from remote
-    let Ok(mut revwalk) = repo.revwalk() else { return 0 };
+    let Ok(mut revwalk) = repo.revwalk() else {
+        return 0;
+    };
     let _ = revwalk.push(local_oid);
     let _ = revwalk.hide(remote_oid);
     revwalk.count() as u32
@@ -1156,9 +1147,9 @@ fn count_unpushed(repo: &Repository) -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitCommitMeta {
     /// Unix timestamp (seconds) of the commit.
-    pub timestamp:   i64,
+    pub timestamp: i64,
     /// Author email (e.g. `alice@example.com`).
-    pub email:       String,
+    pub email: String,
     /// Author display name (e.g. "Alice Smith").
     pub author_name: String,
 }
@@ -1208,8 +1199,8 @@ pub fn log_for_path(repo_dir: &Path, rel_path: &str) -> Result<Vec<GitCommitMeta
         if cur_entry != parent_entry {
             let author = commit.author();
             out.push(GitCommitMeta {
-                timestamp:   author.when().seconds(),
-                email:       author.email().unwrap_or("").to_string(),
+                timestamp: author.when().seconds(),
+                email: author.email().unwrap_or("").to_string(),
                 author_name: author.name().unwrap_or("").to_string(),
             });
         }
@@ -1232,13 +1223,15 @@ mod tests {
         std::fs::write(
             theme_dir.join("layout.html"),
             "<html><body>{{ content }}</body></html>\n",
-        ).unwrap();
+        )
+        .unwrap();
 
         // sakka.toml so git is enabled
         std::fs::write(
             tmp.join("sakka.toml"),
             "title = \"Test\"\nbase_url = \"\"\n\n[git]\nenabled = true\n",
-        ).unwrap();
+        )
+        .unwrap();
 
         // Initialize repo with initial commit
         commit_content(tmp, "Initial content").unwrap();
@@ -1255,7 +1248,8 @@ mod tests {
             std::fs::write(
                 &file_path,
                 format!("<html><body>Version {}</body></html>\n", i),
-            ).unwrap();
+            )
+            .unwrap();
             let result = commit_content(tmp.path(), &format!("Update #{}", i));
             assert!(result.is_ok(), "Commit #{} failed: {:?}", i, result.err());
             assert!(result.unwrap().is_some(), "Commit #{} had no changes", i);
@@ -1266,7 +1260,12 @@ mod tests {
         assert!(count >= 11, "Expected at least 11 commits, got {}", count);
 
         let history = file_history(tmp.path(), "themes/default/layout.html", 100).unwrap();
-        assert_eq!(history.len(), 11, "Expected 11 file-level changes (1 create + 10 updates), got {}", history.len());
+        assert_eq!(
+            history.len(),
+            11,
+            "Expected 11 file-level changes (1 create + 10 updates), got {}",
+            history.len()
+        );
     }
 
     #[test]
@@ -1287,10 +1286,8 @@ mod tests {
                     let file_path = dir
                         .join("themes/default")
                         .join(format!("partial-{}.html", i));
-                    std::fs::write(
-                        &file_path,
-                        format!("<div>Thread {} content</div>\n", i),
-                    ).unwrap();
+                    std::fs::write(&file_path, format!("<div>Thread {} content</div>\n", i))
+                        .unwrap();
 
                     // Synchronize all threads to commit at the same time
                     barrier.wait();
@@ -1325,7 +1322,11 @@ mod tests {
             let path = project_dir
                 .join("themes/default")
                 .join(format!("partial-{}.html", i));
-            assert!(path.exists(), "partial-{}.html missing after concurrent commits", i);
+            assert!(
+                path.exists(),
+                "partial-{}.html missing after concurrent commits",
+                i
+            );
         }
 
         // The repo should be in a valid state — history should be walkable
@@ -1357,7 +1358,8 @@ mod tests {
                     std::fs::write(
                         &file_path,
                         format!("<html><body>Version from thread {}</body></html>\n", i),
-                    ).unwrap();
+                    )
+                    .unwrap();
 
                     barrier.wait();
 
@@ -1385,14 +1387,14 @@ mod tests {
 
         // Tree must be valid and contain the file
         assert!(
-            tree.get_path(Path::new("themes/default/layout.html")).is_ok(),
+            tree.get_path(Path::new("themes/default/layout.html"))
+                .is_ok(),
             "layout.html missing from HEAD tree after concurrent updates"
         );
 
         // The file on disk should have content from one of the threads
-        let content = std::fs::read_to_string(
-            project_dir.join("themes/default/layout.html")
-        ).unwrap();
+        let content =
+            std::fs::read_to_string(project_dir.join("themes/default/layout.html")).unwrap();
         assert!(
             content.contains("Version from thread"),
             "File content corrupted: {}",
@@ -1442,7 +1444,8 @@ mod tests {
         assert!(
             after_count < before_count,
             "Squash should reduce commit count: before={}, after={}",
-            before_count, after_count
+            before_count,
+            after_count
         );
     }
 
@@ -1460,12 +1463,29 @@ mod tests {
 
         let history = file_history(tmp.path(), "themes/default/layout.html", 100).unwrap();
 
-        assert_eq!(history.len(), 4, "Expected 4 history entries, got {}", history.len());
+        assert_eq!(
+            history.len(),
+            4,
+            "Expected 4 history entries, got {}",
+            history.len()
+        );
 
         let messages: Vec<&str> = history.iter().map(|e| e.message.as_str()).collect();
-        assert!(messages.iter().any(|m| m.contains("rev0")), "rev0 missing from {:?}", messages);
-        assert!(messages.iter().any(|m| m.contains("rev1")), "rev1 missing from {:?}", messages);
-        assert!(messages.iter().any(|m| m.contains("rev2")), "rev2 missing from {:?}", messages);
+        assert!(
+            messages.iter().any(|m| m.contains("rev0")),
+            "rev0 missing from {:?}",
+            messages
+        );
+        assert!(
+            messages.iter().any(|m| m.contains("rev1")),
+            "rev1 missing from {:?}",
+            messages
+        );
+        assert!(
+            messages.iter().any(|m| m.contains("rev2")),
+            "rev2 missing from {:?}",
+            messages
+        );
     }
 
     #[test]
@@ -1482,12 +1502,12 @@ mod tests {
         let history = file_history(tmp.path(), "themes/default/layout.html", 100).unwrap();
         assert!(history.len() >= 2);
 
-        let initial = history.iter().find(|e| e.message.contains("Initial")).unwrap();
-        let old_version = file_at_version(
-            tmp.path(),
-            &initial.full_id,
-            "themes/default/layout.html",
-        ).unwrap();
+        let initial = history
+            .iter()
+            .find(|e| e.message.contains("Initial"))
+            .unwrap();
+        let old_version =
+            file_at_version(tmp.path(), &initial.full_id, "themes/default/layout.html").unwrap();
 
         assert_eq!(old_version.unwrap(), original);
     }
@@ -1501,14 +1521,19 @@ mod tests {
 
         let content_dir = root.join("content/blog/general");
         std::fs::create_dir_all(&content_dir).unwrap();
-        std::fs::write(content_dir.join("hello.typ"), "#set page(paper: \"a4\")\nHello").unwrap();
+        std::fs::write(
+            content_dir.join("hello.typ"),
+            "#set page(paper: \"a4\")\nHello",
+        )
+        .unwrap();
 
         let result = commit_to_codename(
             root,
             "public",
             &["content/blog/general/hello.typ"],
             "Create hello post",
-        ).unwrap();
+        )
+        .unwrap();
 
         assert!(result.is_some());
         assert!(root.join(".repos/public/blog/general/hello.typ").exists());
@@ -1530,8 +1555,12 @@ mod tests {
         commit_to_codename(root, "public", &["content/blog/general/hello.typ"], "First").unwrap();
 
         let result = commit_to_codename(
-            root, "public", &["content/blog/general/hello.typ"], "No change",
-        ).unwrap();
+            root,
+            "public",
+            &["content/blog/general/hello.typ"],
+            "No change",
+        )
+        .unwrap();
 
         assert!(result.is_none());
     }
@@ -1566,11 +1595,23 @@ mod tests {
         std::fs::create_dir_all(&content_dir).unwrap();
         std::fs::write(content_dir.join("hello.typ"), "Hello").unwrap();
 
-        commit_to_codename(root, "public", &["content/blog/general/hello.typ"], "Create").unwrap();
+        commit_to_codename(
+            root,
+            "public",
+            &["content/blog/general/hello.typ"],
+            "Create",
+        )
+        .unwrap();
         assert!(root.join(".repos/public/blog/general/hello.typ").exists());
 
         std::fs::remove_file(content_dir.join("hello.typ")).unwrap();
-        commit_to_codename(root, "public", &["content/blog/general/hello.typ"], "Delete").unwrap();
+        commit_to_codename(
+            root,
+            "public",
+            &["content/blog/general/hello.typ"],
+            "Delete",
+        )
+        .unwrap();
         assert!(!root.join(".repos/public/blog/general/hello.typ").exists());
     }
 
@@ -1584,7 +1625,8 @@ mod tests {
         std::fs::write(content_dir.join("hello.typ"), "Version 1").unwrap();
 
         let oid = commit_to_codename(root, "pub", &["content/blog/general/hello.typ"], "V1")
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
 
         std::fs::write(content_dir.join("hello.typ"), "Version 2").unwrap();
         commit_to_codename(root, "pub", &["content/blog/general/hello.typ"], "V2").unwrap();
@@ -1616,7 +1658,12 @@ mod tests {
         std::fs::write(c2.join("b.typ"), "B").unwrap();
 
         let r1 = commit_to_codename(root, "public", &["content/blog/general/a.typ"], "Blog post");
-        let r2 = commit_to_codename(root, "private", &["content/wiki/general/b.typ"], "Wiki page");
+        let r2 = commit_to_codename(
+            root,
+            "private",
+            &["content/wiki/general/b.typ"],
+            "Wiki page",
+        );
 
         assert!(r1.unwrap().is_some());
         assert!(r2.unwrap().is_some());
@@ -1683,18 +1730,22 @@ mod tests {
 
         full_mirror_space(root, "public", "blog").unwrap();
         let oid1 = commit_to_codename(
-            root, "public",
+            root,
+            "public",
             &["content/blog/general/hello.typ"],
             "Create hello",
-        ).unwrap();
+        )
+        .unwrap();
         assert!(oid1.is_some());
 
         std::fs::write(blog_dir.join("hello.typ"), "Version 2").unwrap();
         let oid2 = commit_to_codename(
-            root, "public",
+            root,
+            "public",
             &["content/blog/general/hello.typ"],
             "Update hello",
-        ).unwrap();
+        )
+        .unwrap();
         assert!(oid2.is_some());
 
         let history = codename_file_history(root, "public", "blog/general/hello.typ", 10).unwrap();
@@ -1737,29 +1788,39 @@ mod tests {
         for i in 0..5 {
             std::fs::write(content_dir.join("hello.typ"), format!("Draft edit {}", i)).unwrap();
             commit_to_codename(
-                root, "public",
+                root,
+                "public",
                 &["content/blog/general/hello.typ"],
                 &format!("Save draft {}", i),
-            ).unwrap();
+            )
+            .unwrap();
         }
 
         let history = codename_file_history(root, "public", "blog/general/hello.typ", 10).unwrap();
-        assert_eq!(history.len(), 5, "pre-squash: should have 5 individual commits");
+        assert_eq!(
+            history.len(),
+            5,
+            "pre-squash: should have 5 individual commits"
+        );
 
         // Publish: squash consecutive single-file edits into one commit
         std::fs::write(content_dir.join("hello.typ"), "Published version").unwrap();
         squash_in_codename(
-            root, "public",
+            root,
+            "public",
             &["content/blog/general/hello.typ"],
             "blog/general/hello.typ",
             "Publish hello",
-        ).unwrap();
+        )
+        .unwrap();
 
-        let final_history = codename_file_history(root, "public", "blog/general/hello.typ", 10).unwrap();
+        let final_history =
+            codename_file_history(root, "public", "blog/general/hello.typ", 10).unwrap();
         // The 5 draft edits collapse into 1 squashed "Publish" commit,
         // plus the initial commit (which can't be squashed into) = 2 total
         assert_eq!(
-            final_history.len(), 2,
+            final_history.len(),
+            2,
             "codename repo squash should collapse drafts: initial + squashed publish = 2"
         );
         assert_eq!(final_history[0].message, "Publish hello");
@@ -1779,8 +1840,10 @@ mod tests {
             idx.write().unwrap();
             let tree_oid = idx.write_tree().unwrap();
             let tree = repo.find_tree(tree_oid).unwrap();
-            let sig = git2::Signature::new("Alice", "alice@example.com", &git2::Time::new(1000, 0)).unwrap();
-            repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+            let sig = git2::Signature::new("Alice", "alice@example.com", &git2::Time::new(1000, 0))
+                .unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
+                .unwrap();
         }
 
         // Second commit modifying A.
@@ -1793,8 +1856,10 @@ mod tests {
             let tree = repo.find_tree(tree_oid).unwrap();
             let parent_oid = repo.head().unwrap().target().unwrap();
             let parent = repo.find_commit(parent_oid).unwrap();
-            let sig = git2::Signature::new("Bob", "bob@example.com", &git2::Time::new(2000, 0)).unwrap();
-            repo.commit(Some("HEAD"), &sig, &sig, "update", &tree, &[&parent]).unwrap();
+            let sig =
+                git2::Signature::new("Bob", "bob@example.com", &git2::Time::new(2000, 0)).unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "update", &tree, &[&parent])
+                .unwrap();
         }
 
         let commits = log_for_path(td.path(), "a.txt").unwrap();
@@ -1821,7 +1886,8 @@ mod tests {
         let tree_oid = idx.write_tree().unwrap();
         let tree = repo.find_tree(tree_oid).unwrap();
         let sig = git2::Signature::new("X", "x@x", &git2::Time::new(1, 0)).unwrap();
-        repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
+            .unwrap();
 
         let commits = log_for_path(td.path(), "never-existed.txt").unwrap();
         assert_eq!(commits.len(), 0);
@@ -1855,12 +1921,17 @@ mod tests {
         // Check what was committed — content should NOT appear in root repo
         let history = file_history(root, "content/blog/general/post.typ", 10).unwrap();
         assert_eq!(
-            history.len(), 0,
+            history.len(),
+            0,
             "BUG: root repo should NOT track content/ — content belongs in codename repos"
         );
 
         // But themes should still be tracked
         let theme_history = file_history(root, "themes/default/layout.html", 10).unwrap();
-        assert_eq!(theme_history.len(), 1, "root repo should still track themes/");
+        assert_eq!(
+            theme_history.len(),
+            1,
+            "root repo should still track themes/"
+        );
     }
 }

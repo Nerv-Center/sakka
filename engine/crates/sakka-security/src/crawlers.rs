@@ -18,15 +18,23 @@ type HmacSha256 = Hmac<Sha256>;
 pub const HONEYPOT_PATH: &str = "/_sakka/crawler-trap";
 
 mod clearance;
-pub use clearance::{JS_CHALLENGE_COOKIE, clearance_token, valid_clearance_cookie, js_challenge_page};
+pub use clearance::{
+    JS_CHALLENGE_COOKIE, clearance_token, js_challenge_page, valid_clearance_cookie,
+};
 pub mod identity;
 
 /// Inject independently of the selected theme so existing/custom themes also
 /// gain the dedicated trap when rebuilt. Never claim a well-known protocol URL.
 pub fn inject_honeypot(html: &str) -> String {
-    if html.contains("id=\"sakka-crawler-trap\"") { return html.to_string(); }
-    let Some(pos) = html.rfind("</body>") else { return html.to_string(); };
-    let tag = format!(r#"<a id="sakka-crawler-trap" href="{HONEYPOT_PATH}" aria-hidden="true" tabindex="-1" style="display:none">traffic policy</a>"#);
+    if html.contains("id=\"sakka-crawler-trap\"") {
+        return html.to_string();
+    }
+    let Some(pos) = html.rfind("</body>") else {
+        return html.to_string();
+    };
+    let tag = format!(
+        r#"<a id="sakka-crawler-trap" href="{HONEYPOT_PATH}" aria-hidden="true" tabindex="-1" style="display:none">traffic policy</a>"#
+    );
     let mut output = String::with_capacity(html.len() + tag.len());
     output.push_str(&html[..pos]);
     output.push_str(&tag);
@@ -62,8 +70,8 @@ const CANARY_MARKER: char = '\u{2060}';
 ///
 /// The `secret` should be a site-specific key stored in the DB settings.
 pub fn canary_token(secret: &str, page_path: &str) -> String {
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-        .expect("HMAC accepts any key length");
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key length");
     mac.update(page_path.as_bytes());
     let hash = mac.finalize().into_bytes();
 
@@ -86,7 +94,10 @@ pub fn canary_token(secret: &str, page_path: &str) -> String {
 pub fn inject_canary(html: &str, secret: &str, page_path: &str) -> String {
     let token = canary_token(secret, page_path);
     // Wrap in a zero-size span for extra safety (some HTML processors strip bare text nodes)
-    let tag = format!(r#"<span aria-hidden="true" style="font-size:0">{}</span>"#, token);
+    let tag = format!(
+        r#"<span aria-hidden="true" style="font-size:0">{}</span>"#,
+        token
+    );
 
     if let Some(pos) = html.rfind("</body>") {
         let mut out = String::with_capacity(html.len() + tag.len());
@@ -131,8 +142,8 @@ pub fn extract_canary(text: &str) -> Option<[u8; 8]> {
 /// Returns true if the extracted canary matches what we'd generate for this path.
 pub fn verify_canary(text: &str, secret: &str, page_path: &str) -> bool {
     let expected = {
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-            .expect("HMAC accepts any key length");
+        let mut mac =
+            HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key length");
         mac.update(page_path.as_bytes());
         let hash = mac.finalize().into_bytes();
         let mut bytes = [0u8; 8];
@@ -224,20 +235,36 @@ impl CrawlerFlags {
     pub fn from_policy(policy: CrawlerPolicy) -> Self {
         match policy {
             CrawlerPolicy::Open => Self {
-                seo_index: true, ai_robots: false, ai_403: false,
-                ai_x_robots: false, honeypot: false, tarpit: false,
+                seo_index: true,
+                ai_robots: false,
+                ai_403: false,
+                ai_x_robots: false,
+                honeypot: false,
+                tarpit: false,
             },
             CrawlerPolicy::Standard => Self {
-                seo_index: true, ai_robots: true, ai_403: false,
-                ai_x_robots: true, honeypot: false, tarpit: false,
+                seo_index: true,
+                ai_robots: true,
+                ai_403: false,
+                ai_x_robots: true,
+                honeypot: false,
+                tarpit: false,
             },
             CrawlerPolicy::Restrictive => Self {
-                seo_index: true, ai_robots: true, ai_403: true,
-                ai_x_robots: true, honeypot: true, tarpit: false,
+                seo_index: true,
+                ai_robots: true,
+                ai_403: true,
+                ai_x_robots: true,
+                honeypot: true,
+                tarpit: false,
             },
             CrawlerPolicy::Lockdown => Self {
-                seo_index: false, ai_robots: true, ai_403: true,
-                ai_x_robots: true, honeypot: true, tarpit: true,
+                seo_index: false,
+                ai_robots: true,
+                ai_403: true,
+                ai_x_robots: true,
+                honeypot: true,
+                tarpit: true,
             },
             CrawlerPolicy::Custom => {
                 // Fallback — caller should use from_db_settings() for Custom.
@@ -252,12 +279,12 @@ impl CrawlerFlags {
             settings.get(key).map_or(default, |v| v == "true")
         };
         Self {
-            seo_index:  b("crawler.seo_index", true),
-            ai_robots:  b("crawler.ai_robots", true),
-            ai_403:     b("crawler.ai_403", false),
+            seo_index: b("crawler.seo_index", true),
+            ai_robots: b("crawler.ai_robots", true),
+            ai_403: b("crawler.ai_403", false),
             ai_x_robots: b("crawler.ai_xrobots", true),
-            honeypot:   b("crawler.honeypot", false),
-            tarpit:     b("crawler.tarpit", false),
+            honeypot: b("crawler.honeypot", false),
+            tarpit: b("crawler.tarpit", false),
         }
     }
 }
@@ -302,51 +329,217 @@ pub struct BotPattern {
 /// - Individual bot documentation pages
 pub static KNOWN_BOTS: &[BotPattern] = &[
     // ── AI / LLM scrapers ──────────────────────────────────────────────
-    BotPattern { pattern: Some("gptbot"),              robots_name: "GPTBot",              category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("chatgpt-user"),        robots_name: "ChatGPT-User",        category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("oai-searchbot"),       robots_name: "OAI-SearchBot",       category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("ccbot"),               robots_name: "CCBot",               category: BotCategory::AiScraper },
-    BotPattern { pattern: None,     robots_name: "Google-Extended",     category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("anthropic-ai"),        robots_name: "anthropic-ai",        category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("claudebot"),           robots_name: "ClaudeBot",           category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("claude-web"),          robots_name: "Claude-Web",          category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("cohere-ai"),           robots_name: "cohere-ai",           category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("bytespider"),          robots_name: "Bytespider",          category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("petalbot"),            robots_name: "PetalBot",            category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("perplexitybot"),       robots_name: "PerplexityBot",       category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("amazonbot"),           robots_name: "Amazonbot",           category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("meta-externalagent"),  robots_name: "Meta-ExternalAgent",  category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("meta-externalfetcher"),robots_name: "Meta-ExternalFetcher", category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("facebookbot"),         robots_name: "FacebookBot",         category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("diffbot"),             robots_name: "Diffbot",             category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("omgili"),              robots_name: "Omgili",              category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("friendlycrawler"),     robots_name: "Friendlycrawler",     category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("youbot"),              robots_name: "YouBot",              category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("img2dataset"),         robots_name: "img2dataset",         category: BotCategory::AiScraper },
-    BotPattern { pattern: None,   robots_name: "Applebot-Extended",   category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("iaskspider"),          robots_name: "IASKSpider",          category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("webzio-extended"),     robots_name: "Webzio-Extended",     category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("isscyberriskcrawler"), robots_name: "ISSCyberRiskCrawler", category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("scrapy"),              robots_name: "Scrapy",              category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("timpibot"),            robots_name: "Timpibot",            category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("velenpublicwebcrawler"), robots_name: "VelenPublicWebCrawler", category: BotCategory::AiScraper },
-
-    BotPattern { pattern: Some("claude-searchbot"), robots_name: "Claude-SearchBot", category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("claude-user"), robots_name: "Claude-User", category: BotCategory::AiScraper },
-    BotPattern { pattern: Some("perplexity-user"), robots_name: "Perplexity-User", category: BotCategory::AiScraper },
-
+    BotPattern {
+        pattern: Some("gptbot"),
+        robots_name: "GPTBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("chatgpt-user"),
+        robots_name: "ChatGPT-User",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("oai-searchbot"),
+        robots_name: "OAI-SearchBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("ccbot"),
+        robots_name: "CCBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: None,
+        robots_name: "Google-Extended",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("anthropic-ai"),
+        robots_name: "anthropic-ai",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("claudebot"),
+        robots_name: "ClaudeBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("claude-web"),
+        robots_name: "Claude-Web",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("cohere-ai"),
+        robots_name: "cohere-ai",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("bytespider"),
+        robots_name: "Bytespider",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("petalbot"),
+        robots_name: "PetalBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("perplexitybot"),
+        robots_name: "PerplexityBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("amazonbot"),
+        robots_name: "Amazonbot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("meta-externalagent"),
+        robots_name: "Meta-ExternalAgent",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("meta-externalfetcher"),
+        robots_name: "Meta-ExternalFetcher",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("facebookbot"),
+        robots_name: "FacebookBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("diffbot"),
+        robots_name: "Diffbot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("omgili"),
+        robots_name: "Omgili",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("friendlycrawler"),
+        robots_name: "Friendlycrawler",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("youbot"),
+        robots_name: "YouBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("img2dataset"),
+        robots_name: "img2dataset",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: None,
+        robots_name: "Applebot-Extended",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("iaskspider"),
+        robots_name: "IASKSpider",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("webzio-extended"),
+        robots_name: "Webzio-Extended",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("isscyberriskcrawler"),
+        robots_name: "ISSCyberRiskCrawler",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("scrapy"),
+        robots_name: "Scrapy",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("timpibot"),
+        robots_name: "Timpibot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("velenpublicwebcrawler"),
+        robots_name: "VelenPublicWebCrawler",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("claude-searchbot"),
+        robots_name: "Claude-SearchBot",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("claude-user"),
+        robots_name: "Claude-User",
+        category: BotCategory::AiScraper,
+    },
+    BotPattern {
+        pattern: Some("perplexity-user"),
+        robots_name: "Perplexity-User",
+        category: BotCategory::AiScraper,
+    },
     // ── Search engine crawlers ─────────────────────────────────────────
-    BotPattern { pattern: Some("googlebot"),           robots_name: "Googlebot",           category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("bingbot"),             robots_name: "Bingbot",             category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("yandexbot"),           robots_name: "YandexBot",           category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("baiduspider"),         robots_name: "Baiduspider",         category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("duckduckbot"),         robots_name: "DuckDuckBot",         category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("slurp"),               robots_name: "Slurp",               category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("sogou"),               robots_name: "Sogou",               category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("applebot"),            robots_name: "Applebot",            category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("kagibot"),             robots_name: "Kagibot",             category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("mojeekbot"),           robots_name: "MojeekBot",           category: BotCategory::SearchEngine },
-    BotPattern { pattern: Some("qwantify"),            robots_name: "Qwantify",            category: BotCategory::SearchEngine },
+    BotPattern {
+        pattern: Some("googlebot"),
+        robots_name: "Googlebot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("bingbot"),
+        robots_name: "Bingbot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("yandexbot"),
+        robots_name: "YandexBot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("baiduspider"),
+        robots_name: "Baiduspider",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("duckduckbot"),
+        robots_name: "DuckDuckBot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("slurp"),
+        robots_name: "Slurp",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("sogou"),
+        robots_name: "Sogou",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("applebot"),
+        robots_name: "Applebot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("kagibot"),
+        robots_name: "Kagibot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("mojeekbot"),
+        robots_name: "MojeekBot",
+        category: BotCategory::SearchEngine,
+    },
+    BotPattern {
+        pattern: Some("qwantify"),
+        robots_name: "Qwantify",
+        category: BotCategory::SearchEngine,
+    },
 ];
 
 // ---------------------------------------------------------------------------
@@ -362,11 +555,23 @@ pub fn classify_ua(ua: &str) -> Option<&'static BotPattern> {
     // Give explicit AI identifiers priority over search identifiers.
     // Robots-only product tokens never identify a network client.
     for bot in KNOWN_BOTS {
-        if bot.category == BotCategory::AiScraper && bot.pattern.is_some_and(|pattern| ua_lower.contains(pattern)) {
+        if bot.category == BotCategory::AiScraper
+            && bot
+                .pattern
+                .is_some_and(|pattern| ua_lower.contains(pattern))
+        {
             return Some(bot);
         }
     }
-    KNOWN_BOTS.iter().find(|&bot| bot.category == BotCategory::SearchEngine && bot.pattern.is_some_and(|pattern| ua_lower.contains(pattern))).map(|v| v as _)
+    KNOWN_BOTS
+        .iter()
+        .find(|&bot| {
+            bot.category == BotCategory::SearchEngine
+                && bot
+                    .pattern
+                    .is_some_and(|pattern| ua_lower.contains(pattern))
+        })
+        .map(|v| v as _)
 }
 
 /// Should this request be blocked (403) based on crawler flags and UA?
@@ -499,14 +704,16 @@ pub fn js_challenge_exempt(path: &str) -> bool {
 /// Each call produces a different page (seeded by the request path).
 pub fn tarpit_chunk(path: &str) -> String {
     // Simple deterministic "hash" to vary content per path
-    let seed: u32 = path.bytes().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
+    let seed: u32 = path
+        .bytes()
+        .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
 
     let words = [
-        "the", "of", "and", "to", "in", "a", "is", "that", "for", "it",
-        "with", "was", "on", "are", "be", "this", "have", "from", "or", "had",
-        "by", "not", "but", "what", "all", "were", "when", "we", "there", "can",
-        "an", "your", "which", "their", "if", "has", "will", "each", "about", "up",
-        "out", "them", "then", "she", "many", "some", "so", "these", "would", "other",
+        "the", "of", "and", "to", "in", "a", "is", "that", "for", "it", "with", "was", "on", "are",
+        "be", "this", "have", "from", "or", "had", "by", "not", "but", "what", "all", "were",
+        "when", "we", "there", "can", "an", "your", "which", "their", "if", "has", "will", "each",
+        "about", "up", "out", "them", "then", "she", "many", "some", "so", "these", "would",
+        "other",
     ];
 
     let mut out = String::with_capacity(4096);
@@ -550,14 +757,17 @@ mod tests {
 
     #[test]
     fn classify_gptbot() {
-        let bot = classify_ua("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) GPTBot/1.0").unwrap();
+        let bot =
+            classify_ua("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) GPTBot/1.0").unwrap();
         assert_eq!(bot.category, BotCategory::AiScraper);
         assert_eq!(bot.robots_name, "GPTBot");
     }
 
     #[test]
     fn classify_googlebot() {
-        let bot = classify_ua("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)").unwrap();
+        let bot =
+            classify_ua("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")
+                .unwrap();
         assert_eq!(bot.category, BotCategory::SearchEngine);
         assert_eq!(bot.robots_name, "Googlebot");
     }
@@ -565,17 +775,31 @@ mod tests {
     #[test]
     fn usage_control_tokens_are_robots_only() {
         for name in ["Google-Extended", "Applebot-Extended"] {
-            assert!(KNOWN_BOTS.iter().find(|bot| bot.robots_name == name).unwrap().pattern.is_none());
-            assert!(generate_robots_txt(&flags(CrawlerPolicy::Restrictive), "https://example.com")
-                .contains(&format!("User-agent: {name}\nDisallow: /")));
+            assert!(
+                KNOWN_BOTS
+                    .iter()
+                    .find(|bot| bot.robots_name == name)
+                    .unwrap()
+                    .pattern
+                    .is_none()
+            );
+            assert!(
+                generate_robots_txt(&flags(CrawlerPolicy::Restrictive), "https://example.com")
+                    .contains(&format!("User-agent: {name}\nDisallow: /"))
+            );
         }
         assert!(classify_ua("Google-Extended/1.0").is_none());
-        assert_eq!(classify_ua("Applebot/0.1").unwrap().category, BotCategory::SearchEngine);
+        assert_eq!(
+            classify_ua("Applebot/0.1").unwrap().category,
+            BotCategory::SearchEngine
+        );
     }
 
     #[test]
     fn classify_unknown_ua_returns_none() {
-        assert!(classify_ua("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36").is_none());
+        assert!(
+            classify_ua("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36").is_none()
+        );
     }
 
     #[test]
@@ -654,13 +878,26 @@ mod tests {
     #[test]
     fn x_robots_tag_values() {
         assert!(x_robots_tag(&flags(CrawlerPolicy::Open)).is_none());
-        assert_eq!(x_robots_tag(&flags(CrawlerPolicy::Standard)).unwrap(), "noai, noimageai");
-        assert!(x_robots_tag(&flags(CrawlerPolicy::Lockdown)).unwrap().contains("noindex"));
+        assert_eq!(
+            x_robots_tag(&flags(CrawlerPolicy::Standard)).unwrap(),
+            "noai, noimageai"
+        );
+        assert!(
+            x_robots_tag(&flags(CrawlerPolicy::Lockdown))
+                .unwrap()
+                .contains("noindex")
+        );
     }
 
     #[test]
     fn policy_round_trip() {
-        for p in [CrawlerPolicy::Open, CrawlerPolicy::Standard, CrawlerPolicy::Restrictive, CrawlerPolicy::Lockdown, CrawlerPolicy::Custom] {
+        for p in [
+            CrawlerPolicy::Open,
+            CrawlerPolicy::Standard,
+            CrawlerPolicy::Restrictive,
+            CrawlerPolicy::Lockdown,
+            CrawlerPolicy::Custom,
+        ] {
             assert_eq!(CrawlerPolicy::from_str_lossy(p.as_str()), p);
         }
     }
@@ -672,7 +909,10 @@ mod tests {
 
     #[test]
     fn unknown_policy_string_defaults_to_standard() {
-        assert_eq!(CrawlerPolicy::from_str_lossy("garbage"), CrawlerPolicy::Standard);
+        assert_eq!(
+            CrawlerPolicy::from_str_lossy("garbage"),
+            CrawlerPolicy::Standard
+        );
     }
 
     // ── Honeypot ──
@@ -871,9 +1111,7 @@ mod tests {
     fn canary_invisible_in_display() {
         let token = canary_token("key", "/page");
         // All chars between markers should be zero-width (invisible)
-        let inner: String = token.chars()
-            .filter(|&c| c != CANARY_MARKER)
-            .collect();
+        let inner: String = token.chars().filter(|&c| c != CANARY_MARKER).collect();
         for c in inner.chars() {
             assert!(ZW.contains(&c), "non-ZW char found: U+{:04X}", c as u32);
         }
@@ -970,8 +1208,14 @@ mod hardening_tests {
         let flags = CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
         let robots = generate_robots_txt(&flags, "https://example.com");
         for agent in ["Claude-SearchBot", "Claude-User", "Perplexity-User"] {
-            assert!(should_block(&flags, &format!("Mozilla/5.0 {agent}/1.0")), "{agent}");
-            assert!(robots.contains(&format!("User-agent: {agent}\nDisallow: /")), "{agent}");
+            assert!(
+                should_block(&flags, &format!("Mozilla/5.0 {agent}/1.0")),
+                "{agent}"
+            );
+            assert!(
+                robots.contains(&format!("User-agent: {agent}\nDisallow: /")),
+                "{agent}"
+            );
         }
     }
 

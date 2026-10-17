@@ -61,8 +61,14 @@ pub fn sanitize_html(html: &str) -> String {
     let a_attrs = set(&["href"]);
     let img_attrs = set(&["src", "alt", "loading", "width", "height"]);
     let video_attrs = set(&[
-        "src", "controls", "preload", "muted", "playsinline", "loop",
-        "width", "height",
+        "src",
+        "controls",
+        "preload",
+        "muted",
+        "playsinline",
+        "loop",
+        "width",
+        "height",
     ]);
     let iframe_attrs = set(&["src", "width", "height", "allowfullscreen", "loading"]);
     let input_attrs = set(&["type"]);
@@ -72,8 +78,13 @@ pub fn sanitize_html(html: &str) -> String {
     let td_attrs = set(&["colspan", "rowspan"]);
     let th_attrs = set(&["colspan", "rowspan", "scope"]);
     let svg_attrs = set(&[
-        "viewBox", "fill", "stroke", "stroke-width", "stroke-linecap",
-        "width", "height",
+        "viewBox",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "width",
+        "height",
     ]);
     let points_attrs = set(&["points"]);
 
@@ -171,7 +182,10 @@ mod tests {
         let html = r#"<p>Hello</p><script>alert('xss')</script><p>World</p>"#;
         let clean = sanitize_html(html);
         assert!(!clean.contains("<script"), "script tag should be stripped");
-        assert!(!clean.contains("alert"), "script content should be stripped");
+        assert!(
+            !clean.contains("alert"),
+            "script content should be stripped"
+        );
         assert!(clean.contains("Hello"));
         assert!(clean.contains("World"));
     }
@@ -180,15 +194,24 @@ mod tests {
     fn strips_event_handlers() {
         let html = r#"<img src="https://example.com/photo.jpg" onerror="alert('xss')">"#;
         let clean = sanitize_html(html);
-        assert!(!clean.contains("onerror"), "event handler should be stripped");
-        assert!(clean.contains("example.com/photo.jpg"), "src should survive");
+        assert!(
+            !clean.contains("onerror"),
+            "event handler should be stripped"
+        );
+        assert!(
+            clean.contains("example.com/photo.jpg"),
+            "src should survive"
+        );
     }
 
     #[test]
     fn strips_javascript_urls() {
         let html = r#"<a href="javascript:alert('xss')">click</a>"#;
         let clean = sanitize_html(html);
-        assert!(!clean.contains("javascript:"), "javascript: URL should be stripped");
+        assert!(
+            !clean.contains("javascript:"),
+            "javascript: URL should be stripped"
+        );
         assert!(clean.contains("click"), "link text should survive");
     }
 
@@ -196,7 +219,10 @@ mod tests {
     fn strips_style_element() {
         let html = r#"<p>Text</p><style>body{display:none}</style>"#;
         let clean = sanitize_html(html);
-        assert!(!clean.contains("<style"), "style element should be stripped");
+        assert!(
+            !clean.contains("<style"),
+            "style element should be stripped"
+        );
         assert!(clean.contains("Text"));
     }
 
@@ -218,7 +244,8 @@ mod tests {
 
     #[test]
     fn strips_meta_and_base() {
-        let html = r#"<meta http-equiv="refresh" content="0;url=evil"><base href="https://evil.com">"#;
+        let html =
+            r#"<meta http-equiv="refresh" content="0;url=evil"><base href="https://evil.com">"#;
         let clean = sanitize_html(html);
         assert!(!clean.contains("<meta"), "meta should be stripped");
         assert!(!clean.contains("<base"), "base should be stripped");
@@ -244,9 +271,15 @@ mod tests {
             r#"</iframe></div>"#,
         );
         let clean = sanitize_html(html);
-        assert!(clean.contains("youtube.com/embed/abc123"), "YouTube src preserved");
+        assert!(
+            clean.contains("youtube.com/embed/abc123"),
+            "YouTube src preserved"
+        );
         assert!(clean.contains("<iframe"), "iframe preserved");
-        assert!(clean.contains("allowfullscreen"), "allowfullscreen preserved");
+        assert!(
+            clean.contains("allowfullscreen"),
+            "allowfullscreen preserved"
+        );
     }
 
     #[test]
@@ -270,7 +303,10 @@ mod tests {
         );
         let clean = sanitize_html(html);
         assert!(clean.contains("<video"), "video tag preserved");
-        assert!(clean.contains("example.com/clip.mp4"), "video src preserved");
+        assert!(
+            clean.contains("example.com/clip.mp4"),
+            "video src preserved"
+        );
         assert!(clean.contains("controls"), "controls preserved");
     }
 
@@ -292,7 +328,10 @@ mod tests {
     fn preserves_wikilink_placeholder() {
         let html = r#"<a href="__wikilink:goku" class="wikilink">Goku</a>"#;
         let clean = sanitize_html(html);
-        assert!(clean.contains("__wikilink:goku"), "wikilink placeholder preserved");
+        assert!(
+            clean.contains("__wikilink:goku"),
+            "wikilink placeholder preserved"
+        );
         assert!(clean.contains("Goku"), "link text preserved");
     }
 

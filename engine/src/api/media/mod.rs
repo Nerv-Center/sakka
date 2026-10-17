@@ -4,9 +4,9 @@ pub mod validation;
 use std::io::{Cursor, Write};
 use std::sync::Arc;
 
-use axum::extract::{Multipart, Path, Query, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Multipart, Path, Query, State};
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,12 +14,12 @@ use sha2::{Digest, Sha256};
 use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_page;
 use crate::api::responses::DeletedName;
+use crate::serve::AppState;
 use sakka_content::config::SiteConfig;
 use sakka_media as media;
 use sakka_media::MediaEntry;
-use crate::serve::AppState;
 
-use super::{require_content_creator, require_owner_or_admin, require_space_write, ApiError};
+use super::{ApiError, require_content_creator, require_owner_or_admin, require_space_write};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///
@@ -38,27 +38,46 @@ pub async fn list_backends(
 async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertConfig {
     use sakka_db::settings as s;
 
-    let bool_setting = |v: Option<String>, default: bool| -> bool {
-        v.map(|s| s == "true").unwrap_or(default)
-    };
+    let bool_setting =
+        |v: Option<String>, default: bool| -> bool { v.map(|s| s == "true").unwrap_or(default) };
 
-    let quality = s::get(pool, s::MEDIA_CONVERT_QUALITY).await.ok().flatten()
+    let quality = s::get(pool, s::MEDIA_CONVERT_QUALITY)
+        .await
+        .ok()
+        .flatten()
         .and_then(|v| v.parse::<f32>().ok())
         .unwrap_or(80.0);
 
-    let avif_quality = match super::encoding_handler::default_recipe(pool, baitai_types::JobKind::Avif).await {
-        Ok(Some(recipe)) => recipe.quality,
-        Ok(None) => quality as u8,
-        Err(e) => { tracing::error!("cannot resolve automatic AVIF preset: {e:#}"); quality as u8 },
-    };
+    let avif_quality =
+        match super::encoding_handler::default_recipe(pool, baitai_types::JobKind::Avif).await {
+            Ok(Some(recipe)) => recipe.quality,
+            Ok(None) => quality as u8,
+            Err(e) => {
+                tracing::error!("cannot resolve automatic AVIF preset: {e:#}");
+                quality as u8
+            }
+        };
     media::convert::ConvertConfig {
-        webp_enabled: bool_setting(s::get(pool, s::MEDIA_CONVERT_WEBP).await.ok().flatten(), true),
+        webp_enabled: bool_setting(
+            s::get(pool, s::MEDIA_CONVERT_WEBP).await.ok().flatten(),
+            true,
+        ),
         webp_quality: quality,
-        avif_enabled: bool_setting(s::get(pool, s::MEDIA_CONVERT_AVIF).await.ok().flatten(), false),
+        avif_enabled: bool_setting(
+            s::get(pool, s::MEDIA_CONVERT_AVIF).await.ok().flatten(),
+            false,
+        ),
         avif_quality,
-        jxl_enabled:  bool_setting(s::get(pool, s::MEDIA_CONVERT_JXL).await.ok().flatten(), false),
+        jxl_enabled: bool_setting(
+            s::get(pool, s::MEDIA_CONVERT_JXL).await.ok().flatten(),
+            false,
+        ),
         generate_video_thumbnails: bool_setting(
-            s::get(pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS).await.ok().flatten(), true,
+            s::get(pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS)
+                .await
+                .ok()
+                .flatten(),
+            true,
         ),
     }
 }
@@ -68,32 +87,58 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
 async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
     use sakka_db::settings as s;
     match super::encoding_handler::default_recipe(pool, baitai_types::JobKind::Video).await {
-        Ok(Some(recipe)) => if let Some(video) = recipe.video { return video },
-        Ok(None) => {},
+        Ok(Some(recipe)) => {
+            if let Some(video) = recipe.video {
+                return video;
+            }
+        }
+        Ok(None) => {}
         Err(e) => tracing::error!("cannot resolve automatic video preset: {e:#}"),
     }
 
+    let bool_setting =
+        |v: Option<String>, default: bool| -> bool { v.map(|s| s == "true").unwrap_or(default) };
 
-    let bool_setting = |v: Option<String>, default: bool| -> bool {
-        v.map(|s| s == "true").unwrap_or(default)
-    };
-
-    let crf_raw = s::get(pool, s::MEDIA_CONVERT_VIDEO_CRF).await.ok().flatten()
+    let crf_raw = s::get(pool, s::MEDIA_CONVERT_VIDEO_CRF)
+        .await
+        .ok()
+        .flatten()
         .and_then(|v| v.parse::<u8>().ok())
         .unwrap_or(23);
 
-    let max_height = s::get(pool, s::MEDIA_CONVERT_VIDEO_MAX_HEIGHT).await.ok().flatten()
+    let max_height = s::get(pool, s::MEDIA_CONVERT_VIDEO_MAX_HEIGHT)
+        .await
+        .ok()
+        .flatten()
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
 
-    let av1 = bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_AV1).await.ok().flatten(), false);
+    let av1 = bool_setting(
+        s::get(pool, s::MEDIA_CONVERT_VIDEO_AV1)
+            .await
+            .ok()
+            .flatten(),
+        false,
+    );
     // Codec-aware CRF clamp: libx264 max = 51, SVT-AV1 max = 63.
     // An out-of-range stored value is silently clamped here so encoding never fails.
     let crf = crf_raw.min(if av1 { 63 } else { 51 });
 
     baitai_types::VideoParams {
-        normalize:  bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE).await.ok().flatten(), true),
-        optimize:   bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE).await.ok().flatten(), true),
+        normalize: bool_setting(
+            s::get(pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE)
+                .await
+                .ok()
+                .flatten(),
+            true,
+        ),
+        optimize: bool_setting(
+            s::get(pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE)
+                .await
+                .ok()
+                .flatten(),
+            true,
+        ),
         crf,
         av1,
         max_height,
@@ -131,30 +176,59 @@ mod enqueue_policy_tests {
         use sakka_db::encoding_presets as presets;
         let pool = sakka_db::test_support::pool().await;
         let recipes = baitai_types::encoding::EncodingRecipe::builtin_templates();
-        let mut video = recipes.iter().find(|t| t.id == "video-mobile").unwrap().recipe.clone();
-        let row = presets::create(&pool, "Mobile", &serde_json::to_string(&video).unwrap()).await.unwrap();
-        presets::set_default(&pool, "video", Some(row.id)).await.unwrap();
+        let mut video = recipes
+            .iter()
+            .find(|t| t.id == "video-mobile")
+            .unwrap()
+            .recipe
+            .clone();
+        let row = presets::create(&pool, "Mobile", &serde_json::to_string(&video).unwrap())
+            .await
+            .unwrap();
+        presets::set_default(&pool, "video", Some(row.id))
+            .await
+            .unwrap();
         let snapshot = load_video_params(&pool).await;
         assert_eq!(snapshot.crf, 28);
         assert_eq!(snapshot.max_height, 720);
         video.video.as_mut().unwrap().crf = 31;
-        presets::update(&pool, row.id, 1, "Mobile", &serde_json::to_string(&video).unwrap()).await.unwrap().unwrap();
+        presets::update(
+            &pool,
+            row.id,
+            1,
+            "Mobile",
+            &serde_json::to_string(&video).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(load_video_params(&pool).await.crf, 31);
         assert_eq!(snapshot.crf, 28, "previous snapshot stays unchanged");
         presets::set_default(&pool, "video", None).await.unwrap();
         assert_eq!(load_video_params(&pool).await.crf, 23);
 
-        let mut avif = recipes.iter().find(|t| t.id == "avif").unwrap().recipe.clone();
+        let mut avif = recipes
+            .iter()
+            .find(|t| t.id == "avif")
+            .unwrap()
+            .recipe
+            .clone();
         avif.quality = 63;
-        let row = presets::create(&pool, "Small AVIF", &serde_json::to_string(&avif).unwrap()).await.unwrap();
-        presets::set_default(&pool, "avif", Some(row.id)).await.unwrap();
+        let row = presets::create(&pool, "Small AVIF", &serde_json::to_string(&avif).unwrap())
+            .await
+            .unwrap();
+        presets::set_default(&pool, "avif", Some(row.id))
+            .await
+            .unwrap();
         let config = load_convert_config(&pool).await;
         assert_eq!(config.avif_quality, 63);
-        assert_eq!(config.webp_quality, 80.0, "AVIF preset does not change WebP");
+        assert_eq!(
+            config.webp_quality, 80.0,
+            "AVIF preset does not change WebP"
+        );
         presets::set_default(&pool, "avif", None).await.unwrap();
         assert_eq!(load_convert_config(&pool).await.avif_quality, 80);
     }
-
 
     #[test]
     fn video_params_snapshot_serializes() {
@@ -166,8 +240,14 @@ mod enqueue_policy_tests {
             max_height: 1080,
         };
         let s = serde_json::to_string(&p).unwrap();
-        assert!(s.contains("\"crf\":23"), "snapshot must contain crf: got {s}");
-        assert!(s.contains("\"max_height\":1080"), "snapshot must contain max_height: got {s}");
+        assert!(
+            s.contains("\"crf\":23"),
+            "snapshot must contain crf: got {s}"
+        );
+        assert!(
+            s.contains("\"max_height\":1080"),
+            "snapshot must contain max_height: got {s}"
+        );
     }
 
     fn cfg(avif: bool, jxl: bool) -> media::convert::ConvertConfig {
@@ -206,8 +286,12 @@ mod enqueue_policy_tests {
     #[tokio::test]
     async fn crf_clamp_h264_out_of_range() {
         let pool = sakka_db::test_support::pool().await;
-        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
-        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200")
+            .await
+            .unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false")
+            .await
+            .unwrap();
         let p = load_video_params(&pool).await;
         assert_eq!(p.crf, 51, "H.264 CRF must clamp to 51 max; got {}", p.crf);
     }
@@ -216,8 +300,12 @@ mod enqueue_policy_tests {
     #[tokio::test]
     async fn crf_clamp_av1_out_of_range() {
         let pool = sakka_db::test_support::pool().await;
-        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
-        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "true").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200")
+            .await
+            .unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "true")
+            .await
+            .unwrap();
         let p = load_video_params(&pool).await;
         assert_eq!(p.crf, 63, "AV1 CRF must clamp to 63 max; got {}", p.crf);
     }
@@ -226,10 +314,18 @@ mod enqueue_policy_tests {
     #[tokio::test]
     async fn crf_in_range_passes_through() {
         let pool = sakka_db::test_support::pool().await;
-        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "28").await.unwrap();
-        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "28")
+            .await
+            .unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false")
+            .await
+            .unwrap();
         let p = load_video_params(&pool).await;
-        assert_eq!(p.crf, 28, "In-range CRF must not be modified; got {}", p.crf);
+        assert_eq!(
+            p.crf, 28,
+            "In-range CRF must not be modified; got {}",
+            p.crf
+        );
     }
 }
 
@@ -263,15 +359,15 @@ async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> 
 /// same after sanitization + backend upload.
 async fn insert_uploaded_media_row(
     pool: &sakka_db::Pool,
-    row:  &sakka_db::media::MediaRow,
+    row: &sakka_db::media::MediaRow,
 ) -> anyhow::Result<()> {
     sakka_db::media::upsert(pool, row).await
 }
 
-pub use move_ops::{move_file, bulk_move, migrate};
+pub use move_ops::{bulk_move, migrate, move_file};
 use validation::{
-    has_allowed_extension, validate_magic_bytes, validate_svg_safe, sanitize_filename,
-    MAX_FILE_SIZE,
+    MAX_FILE_SIZE, has_allowed_extension, sanitize_filename, validate_magic_bytes,
+    validate_svg_safe,
 };
 
 /// `GET /api/media` — list media visible to the caller.
@@ -296,7 +392,10 @@ pub async fn list(
     // Bulk-load every private row so the filter is one DB query, not N.
     let private_rows = sakka_db::media::list_private(&state.pool).await?;
     let private_by_name: std::collections::HashMap<String, sakka_db::media::MediaRow> =
-        private_rows.into_iter().map(|r| (r.filename.clone(), r)).collect();
+        private_rows
+            .into_iter()
+            .map(|r| (r.filename.clone(), r))
+            .collect();
 
     // Pre-resolve the visibility decision for each distinct space referenced
     // by a private entry. The serving endpoint's `can_view_private_media`
@@ -305,17 +404,29 @@ pub async fn list(
     let mut space_visible: std::collections::HashMap<String, bool> =
         std::collections::HashMap::new();
     for entry in &entries {
-        if !private_by_name.contains_key(&entry.name) { continue }
-        let Some(slug) = media::scoped_prefix(&entry.name) else { continue };
-        if space_visible.contains_key(slug) { continue }
-        let allowed = match sakka_db::spaces::get(&state.pool, slug).await.ok().flatten() {
+        if !private_by_name.contains_key(&entry.name) {
+            continue;
+        }
+        let Some(slug) = media::scoped_prefix(&entry.name) else {
+            continue;
+        };
+        if space_visible.contains_key(slug) {
+            continue;
+        }
+        let allowed = match sakka_db::spaces::get(&state.pool, slug)
+            .await
+            .ok()
+            .flatten()
+        {
             Some(s) if s.visibility == "private" => {
                 sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, slug)
-                    .await.unwrap_or(false)
+                    .await
+                    .unwrap_or(false)
             }
             Some(_) => {
                 sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, slug)
-                    .await.unwrap_or(false)
+                    .await
+                    .unwrap_or(false)
             }
             None => false,
         };
@@ -343,17 +454,17 @@ pub async fn list(
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct AdminMediaEntry {
-    pub filename:         String,
-    pub content_type:     String,
-    pub size:             i64,
-    pub sha256:           String,
-    pub uploaded_at:      i64,
-    pub uploaded_by:      Option<i64>,
+    pub filename: String,
+    pub content_type: String,
+    pub size: i64,
+    pub sha256: String,
+    pub uploaded_at: i64,
+    pub uploaded_by: Option<i64>,
     pub uploaded_by_name: Option<String>,
-    pub url:              String,
-    pub backend:          String,
-    pub backend_kind:     sakka_media::BackendKind,
-    pub is_private:       bool,
+    pub url: String,
+    pub backend: String,
+    pub backend_kind: sakka_media::BackendKind,
+    pub is_private: bool,
 }
 
 /// Default page size for paginated list endpoints.
@@ -405,15 +516,17 @@ async fn apply_presigned_url(entry: &mut MediaEntry, backend: &Arc<dyn sakka_med
 /// non-local object and re-checks visibility) rather than degrading to the raw
 /// public bucket URL, which would expose the private object.
 async fn resolve_media_url(
-    state:        &AppState,
+    state: &AppState,
     media_config: &sakka_content::config::MediaConfig,
-    backend:      &str,
-    filename:     &str,
-    is_private:   bool,
+    backend: &str,
+    filename: &str,
+    is_private: bool,
 ) -> String {
     let plain_url = format!("{}/{}", media_config.backend_base_url(backend), filename);
 
-    if !is_private || media::backend_kind_for_name(media_config, backend) == media::BackendKind::Local {
+    if !is_private
+        || media::backend_kind_for_name(media_config, backend) == media::BackendKind::Local
+    {
         return plain_url;
     }
 
@@ -426,7 +539,10 @@ async fn resolve_media_url(
     // change such as a configurable expiry.)
     let gated = || format!("/media/{}", filename);
     match state.backend(backend) {
-        Some(b) => b.presigned_url(filename, PRESIGNED_URL_EXPIRY_SECS).await.unwrap_or_else(gated),
+        Some(b) => b
+            .presigned_url(filename, PRESIGNED_URL_EXPIRY_SECS)
+            .await
+            .unwrap_or_else(gated),
         None => gated(),
     }
 }
@@ -434,10 +550,10 @@ async fn resolve_media_url(
 #[derive(Deserialize)]
 pub struct AdminMediaQuery {
     pub uploader: Option<i64>,
-    pub space:    Option<String>,
-    pub backend:  Option<String>,
-    pub limit:    Option<i64>,
-    pub offset:   Option<i64>,
+    pub space: Option<String>,
+    pub backend: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
 }
 
 /// `GET /api/admin/media[?uploader=<user_id>&limit=100&offset=0]`
@@ -459,19 +575,21 @@ pub async fn list_admin(
             let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
-                let url = resolve_media_url(&state, &config.media, &r.backend, &r.filename, r.is_private).await;
+                let url =
+                    resolve_media_url(&state, &config.media, &r.backend, &r.filename, r.is_private)
+                        .await;
                 out.push(AdminMediaEntry {
                     url,
-                    backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.backend),
-                    backend:          r.backend,
-                    filename:         r.filename,
-                    content_type:     r.content_type,
-                    size:             r.size,
-                    sha256:           r.sha256,
-                    uploaded_at:      r.uploaded_at,
-                    uploaded_by:      r.uploaded_by,
+                    backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.backend),
+                    backend: r.backend,
+                    filename: r.filename,
+                    content_type: r.content_type,
+                    size: r.size,
+                    sha256: r.sha256,
+                    uploaded_at: r.uploaded_at,
+                    uploaded_by: r.uploaded_by,
                     uploaded_by_name: None,
-                    is_private:       r.is_private,
+                    is_private: r.is_private,
                 });
             }
             out
@@ -480,19 +598,26 @@ pub async fn list_admin(
             let rows = sakka_db::media::list_with_usernames(&state.pool, limit, offset).await?;
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
-                let url = resolve_media_url(&state, &config.media, &r.row.backend, &r.row.filename, r.row.is_private).await;
+                let url = resolve_media_url(
+                    &state,
+                    &config.media,
+                    &r.row.backend,
+                    &r.row.filename,
+                    r.row.is_private,
+                )
+                .await;
                 out.push(AdminMediaEntry {
                     url,
-                    backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
-                    backend:          r.row.backend,
-                    filename:         r.row.filename,
-                    content_type:     r.row.content_type,
-                    size:             r.row.size,
-                    sha256:           r.row.sha256,
-                    uploaded_at:      r.row.uploaded_at,
-                    uploaded_by:      r.row.uploaded_by,
+                    backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
+                    backend: r.row.backend,
+                    filename: r.row.filename,
+                    content_type: r.row.content_type,
+                    size: r.row.size,
+                    sha256: r.row.sha256,
+                    uploaded_at: r.row.uploaded_at,
+                    uploaded_by: r.row.uploaded_by,
                     uploaded_by_name: r.uploaded_by_name,
-                    is_private:       r.row.is_private,
+                    is_private: r.row.is_private,
                 });
             }
             out
@@ -503,11 +628,13 @@ pub async fn list_admin(
     let entries = if let Some(ref space) = query.space {
         let prefix = format!("{}/", space);
         if space == "shared" {
-            entries.into_iter()
+            entries
+                .into_iter()
                 .filter(|e| !e.filename.contains('/'))
                 .collect()
         } else {
-            entries.into_iter()
+            entries
+                .into_iter()
                 .filter(|e| e.filename.starts_with(&prefix))
                 .collect()
         }
@@ -517,7 +644,8 @@ pub async fn list_admin(
 
     // Apply backend filter if requested
     let entries = if let Some(ref backend) = query.backend {
-        entries.into_iter()
+        entries
+            .into_iter()
             .filter(|e| e.backend == *backend)
             .collect()
     } else {
@@ -535,11 +663,11 @@ pub async fn list_admin(
 /// see its size, type, and privacy flag.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SpaceMediaEntry {
-    pub filename:     String,
-    pub url:          String,
-    pub size:         i64,
+    pub filename: String,
+    pub url: String,
+    pub size: i64,
     pub content_type: String,
-    pub is_private:   bool,
+    pub is_private: bool,
 }
 
 /// `GET /api/spaces/{space}/media` — per-space media, readable-scoped.
@@ -565,19 +693,24 @@ pub async fn list_for_space(
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
-
     let config = SiteConfig::load(&state.project_dir)?;
     let prefix = format!("{}/", space);
 
     // One decision covers every row: all listed rows share this space.
-    let can_see_private = match sakka_db::spaces::get(&state.pool, &space).await.ok().flatten() {
+    let can_see_private = match sakka_db::spaces::get(&state.pool, &space)
+        .await
+        .ok()
+        .flatten()
+    {
         Some(s) if s.visibility == "private" => {
             sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, &space)
-                .await.unwrap_or(false)
+                .await
+                .unwrap_or(false)
         }
         Some(_) => {
             sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &space)
-                .await.unwrap_or(false)
+                .await
+                .unwrap_or(false)
         }
         None => false,
     };
@@ -591,13 +724,20 @@ pub async fn list_for_space(
 
     let mut entries = Vec::with_capacity(filtered.len());
     for r in filtered {
-        let url = resolve_media_url(&state, &config.media, &r.row.backend, &r.row.filename, r.row.is_private).await;
+        let url = resolve_media_url(
+            &state,
+            &config.media,
+            &r.row.backend,
+            &r.row.filename,
+            r.row.is_private,
+        )
+        .await;
         entries.push(SpaceMediaEntry {
             url,
-            filename:     r.row.filename,
-            size:         r.row.size,
+            filename: r.row.filename,
+            size: r.row.size,
             content_type: r.row.content_type,
-            is_private:   r.row.is_private,
+            is_private: r.row.is_private,
         });
     }
 
@@ -620,11 +760,16 @@ pub async fn upload(
             let value = field.text().await.unwrap_or_default();
             if !value.is_empty() {
                 // Validate the space slug
-                if !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                if !value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                     || value.starts_with('_')
                     || value.contains("..")
                 {
-                    return Err(ApiError::bad_request(format!("Invalid space slug: '{}'", value)));
+                    return Err(ApiError::bad_request(format!(
+                        "Invalid space slug: '{}'",
+                        value
+                    )));
                 }
                 space_prefix = Some(value);
             }
@@ -704,13 +849,19 @@ pub async fn upload(
         // non-pixel data) then re-encodes in the original format.
         let data = match media::convert::sanitize_image(&data, &file_name) {
             Ok(Some(clean)) => {
-                tracing::debug!("sanitized image: {} ({} → {} bytes)", file_name, data.len(), clean.len());
+                tracing::debug!(
+                    "sanitized image: {} ({} → {} bytes)",
+                    file_name,
+                    data.len(),
+                    clean.len()
+                );
                 clean.into()
             }
             Ok(None) => data, // not an image format we sanitize (GIF, SVG, video)
             Err(e) => {
                 return Err(ApiError::bad_request(format!(
-                    "image sanitization failed for '{}': {e}", file_name
+                    "image sanitization failed for '{}': {e}",
+                    file_name
                 )));
             }
         };
@@ -728,7 +879,8 @@ pub async fn upload(
         let size = data.len() as i64;
 
         let target_backend = backend_name.as_deref().unwrap_or(&state.default_backend);
-        let media_backend = state.backend(target_backend)
+        let media_backend = state
+            .backend(target_backend)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
 
         let entry = media_backend
@@ -743,13 +895,17 @@ pub async fn upload(
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
         let media_row = sakka_db::media::MediaRow {
-            filename:     scoped_name.clone(),
+            filename: scoped_name.clone(),
             content_type: content_type.clone(),
             size,
             sha256,
-            uploaded_at:  now,
-            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
-            backend:      target_backend.to_string(),
+            uploaded_at: now,
+            uploaded_by: if auth_user.id != 0 {
+                Some(auth_user.id)
+            } else {
+                None
+            },
+            backend: target_backend.to_string(),
             is_private,
             probe_json: None,
         };
@@ -759,7 +915,9 @@ pub async fn upload(
             // row-insert failure on a private-space upload would leave a private
             // file served to anyone. Fail closed: roll back the orphaned bytes and
             // reject the upload rather than continue as success.
-            eprintln!("DB media upsert failed for {scoped_name}: {e} — rolling back uploaded bytes");
+            eprintln!(
+                "DB media upsert failed for {scoped_name}: {e} — rolling back uploaded bytes"
+            );
             let _ = media_backend.delete(&scoped_name).await;
             return Err(ApiError::internal(
                 "Failed to record uploaded media; the upload was rolled back",
@@ -767,10 +925,15 @@ pub async fn upload(
         }
 
         let _ = sakka_db::audit::log(
-            &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+            &state.pool,
+            Some(auth_user.id).filter(|&id| id != 0),
             sakka_db::audit::actions::MEDIA_UPLOAD,
-            Some("media"), Some(&scoped_name), None, None,
-        ).await;
+            Some("media"),
+            Some(&scoped_name),
+            None,
+            None,
+        )
+        .await;
 
         // Attribute enqueued jobs to the uploader (id 0 = no real user → NULL,
         // never quota-limited) and check the per-user in-flight cap once for this
@@ -803,19 +966,22 @@ pub async fn upload(
                 };
                 let sem = state.conversion_semaphore.clone();
                 tokio::spawn(async move {
-                    let Ok(_permit) = sem.acquire().await else { return };
+                    let Ok(_permit) = sem.acquire().await else {
+                        return;
+                    };
                     let name2 = name.clone();
                     let result = tokio::task::spawn_blocking(move || {
                         media::convert::generate_image_variants(&source, &webp_only)
                     })
                     .await;
                     if let Ok(variants) = result
-                        && let Some(webp) = variants.webp {
-                            let path = media::convert::image_variant_paths(&name2).webp;
-                            if let Err(e) = backend.upload(&path, &webp, "image/webp").await {
-                                eprintln!("webp variant for '{name2}' failed: {e}");
-                            }
+                        && let Some(webp) = variants.webp
+                    {
+                        let path = media::convert::image_variant_paths(&name2).webp;
+                        if let Err(e) = backend.upload(&path, &webp, "image/webp").await {
+                            eprintln!("webp variant for '{name2}' failed: {e}");
                         }
+                    }
                 });
             }
 
@@ -832,7 +998,9 @@ pub async fn upload(
                 }
             } else {
                 for (kind, quality) in image_jobs {
-                    let Some(jk) = baitai_types::JobKind::parse(kind) else { continue };
+                    let Some(jk) = baitai_types::JobKind::parse(kind) else {
+                        continue;
+                    };
                     match crate::api::baitai_submit::submit(
                         &state,
                         &media_row,
@@ -845,7 +1013,9 @@ pub async fn upload(
                     )
                     .await
                     {
-                        Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
+                        Ok(job_id) => {
+                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0)
+                        }
                         Err(e) => eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}"),
                     }
                 }
@@ -861,11 +1031,14 @@ pub async fn upload(
                 let source = data.to_vec();
                 let sem = state.conversion_semaphore.clone();
                 tokio::spawn(async move {
-                    let Ok(_permit) = sem.acquire().await else { return };
+                    let Ok(_permit) = sem.acquire().await else {
+                        return;
+                    };
                     let name2 = name.clone();
                     let result = tokio::task::spawn_blocking(move || {
                         media::convert::video::extract_thumbnail(&source, 1.0)
-                    }).await;
+                    })
+                    .await;
                     if let Ok(Ok(Some(thumb))) = result {
                         let thumb_path = media::convert::video::thumbnail_path(&name2);
                         if let Err(e) = backend.upload(&thumb_path, &thumb, "image/jpeg").await {
@@ -899,8 +1072,12 @@ pub async fn upload(
                         params.as_deref(),
                         creator,
                         None, // created_by_key: uploads are user-attributed, not key-attributed
-                    ).await {
-                        Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
+                    )
+                    .await
+                    {
+                        Ok(job_id) => {
+                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0)
+                        }
                         Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
                     }
                 }
@@ -913,14 +1090,19 @@ pub async fn upload(
                 let source2 = data.to_vec();
                 let sem = state.conversion_semaphore.clone();
                 tokio::spawn(async move {
-                    let Ok(_permit) = sem.acquire().await else { return };
+                    let Ok(_permit) = sem.acquire().await else {
+                        return;
+                    };
                     let name3 = name2.clone();
                     let result = tokio::task::spawn_blocking(move || {
                         sakka_media::convert::video::probe(&source2, &name3)
-                    }).await;
+                    })
+                    .await;
                     if let Ok(Some(p)) = result {
                         if let Ok(json) = serde_json::to_string(&p) {
-                            if let Err(e) = sakka_db::media::set_probe_json(&pool2, &name2, &json).await {
+                            if let Err(e) =
+                                sakka_db::media::set_probe_json(&pool2, &name2, &json).await
+                            {
                                 eprintln!("probe_json set for '{name2}' failed: {e}");
                             }
                         }
@@ -948,8 +1130,12 @@ pub async fn delete(
     require_owner_or_admin(&auth_user, uploaded_by)?;
 
     // Determine which backend holds this file
-    let backend_name = db_row.as_ref().map(|r| r.backend.as_str()).unwrap_or(&state.default_backend);
-    let media_backend = state.backend(backend_name)
+    let backend_name = db_row
+        .as_ref()
+        .map(|r| r.backend.as_str())
+        .unwrap_or(&state.default_backend);
+    let media_backend = state
+        .backend(backend_name)
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     media_backend.delete(&filename).await?;
@@ -959,17 +1145,24 @@ pub async fn delete(
         let _ = media_backend.delete(path).await;
     }
     // Clean up video thumbnail if it exists
-    let _ = media_backend.delete(&media::convert::video::thumbnail_path(&filename)).await;
+    let _ = media_backend
+        .delete(&media::convert::video::thumbnail_path(&filename))
+        .await;
 
     if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
         eprintln!("DB media delete failed: {}", e);
     }
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::MEDIA_DELETE,
-        Some("media"), Some(&filename), None, None,
-    ).await;
+        Some("media"),
+        Some(&filename),
+        None,
+        None,
+    )
+    .await;
 
     Ok(Json(DeletedName { deleted: filename }))
 }
@@ -983,12 +1176,13 @@ pub async fn bulk_delete(
     Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkDeleteRequest>,
 ) -> Result<Json<BulkDeleteResponse>, ApiError> {
-
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
     if body.filenames.len() > 100 {
-        return Err(ApiError::bad_request("Cannot delete more than 100 files at once".to_string()));
+        return Err(ApiError::bad_request(
+            "Cannot delete more than 100 files at once".to_string(),
+        ));
     }
 
     let mut deleted = Vec::new();
@@ -1024,10 +1218,15 @@ pub async fn bulk_delete(
                     eprintln!("DB media delete failed for {}: {}", filename, e);
                 }
                 let _ = sakka_db::audit::log(
-                    &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+                    &state.pool,
+                    Some(auth_user.id).filter(|&id| id != 0),
                     sakka_db::audit::actions::MEDIA_DELETE,
-                    Some("media"), Some(filename), None, None,
-                ).await;
+                    Some("media"),
+                    Some(filename),
+                    None,
+                    None,
+                )
+                .await;
                 deleted.push(filename.clone());
             }
             Err(e) => {
@@ -1050,12 +1249,13 @@ pub async fn download_zip(
     State(state): State<Arc<AppState>>,
     Json(body): Json<BulkDownloadRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
     if body.filenames.len() > 100 {
-        return Err(ApiError::bad_request("Cannot download more than 100 files at once".to_string()));
+        return Err(ApiError::bad_request(
+            "Cannot download more than 100 files at once".to_string(),
+        ));
     }
 
     let buf = Cursor::new(Vec::new());
@@ -1074,31 +1274,34 @@ pub async fn download_zip(
             .get(filename)
             .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
-        let media_backend = state.backend(&backend_name)
+        let media_backend = state
+            .backend(&backend_name)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
-        let data = media_backend.get(filename).await.map_err(|e| {
-            ApiError::bad_request(format!("Failed to read '{}': {}", filename, e))
-        })?;
+        let data = media_backend
+            .get(filename)
+            .await
+            .map_err(|e| ApiError::bad_request(format!("Failed to read '{}': {}", filename, e)))?;
 
         // Use just the filename (strip _meta/ path for cleaner archive)
         let archive_name = filename.rsplit('/').next().unwrap_or(filename);
-        zip.start_file(archive_name, options).map_err(|e| {
-            ApiError::internal(format!("ZIP error: {}", e))
-        })?;
-        zip.write_all(&data).map_err(|e| {
-            ApiError::internal(format!("ZIP write error: {}", e))
-        })?;
+        zip.start_file(archive_name, options)
+            .map_err(|e| ApiError::internal(format!("ZIP error: {}", e)))?;
+        zip.write_all(&data)
+            .map_err(|e| ApiError::internal(format!("ZIP write error: {}", e)))?;
     }
 
-    let cursor = zip.finish().map_err(|e| {
-        ApiError::internal(format!("ZIP finalize error: {}", e))
-    })?;
+    let cursor = zip
+        .finish()
+        .map_err(|e| ApiError::internal(format!("ZIP finalize error: {}", e)))?;
     let bytes = cursor.into_inner();
 
     Ok((
         [
             (axum::http::header::CONTENT_TYPE, "application/zip"),
-            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"media.zip\""),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"media.zip\"",
+            ),
         ],
         bytes,
     ))
@@ -1128,10 +1331,10 @@ pub struct BulkDeleteFailure {
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct MediaUsage {
-    pub space:    String,
+    pub space: String,
     pub category: String,
-    pub slug:     String,
-    pub title:    String,
+    pub slug: String,
+    pub title: String,
 }
 
 /// `GET /api/media/{filename}/usage`
@@ -1143,7 +1346,6 @@ pub async fn usage(
     State(state): State<Arc<AppState>>,
     Path(filename): Path<String>,
 ) -> Result<Json<Vec<MediaUsage>>, ApiError> {
-
     let content_dir = state.project_dir.join("content");
     if !content_dir.exists() {
         return Ok(Json(vec![]));
@@ -1193,7 +1395,12 @@ pub async fn usage(
                 .map(|l| l.trim_start_matches("// title:").trim().to_string())
                 .unwrap_or_else(|| slug.clone());
 
-            results.push(MediaUsage { space, category, slug, title });
+            results.push(MediaUsage {
+                space,
+                category,
+                slug,
+                title,
+            });
         }
         results
     })
@@ -1241,21 +1448,25 @@ pub async fn set_visibility(
 
     let authorized = match media::scoped_prefix(&path) {
         Some(space_slug) => {
-            sakka_db::permissions::has_write_role_in_space(
-                &state.pool, auth_user.id, space_slug,
-            ).await.unwrap_or(false)
+            sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, space_slug)
+                .await
+                .unwrap_or(false)
         }
         None => row.uploaded_by == Some(auth_user.id),
     };
     if !authorized {
-        return Err(ApiError::forbidden("insufficient permission to change visibility of this file"));
+        return Err(ApiError::forbidden(
+            "insufficient permission to change visibility of this file",
+        ));
     }
 
     sakka_db::media::set_visibility(&state.pool, &path, payload.is_private)
         .await
         .map_err(|e| ApiError::internal(format!("DB error: {e}")))?;
 
-    Ok(Json(SetVisibilityResponse { is_private: payload.is_private }))
+    Ok(Json(SetVisibilityResponse {
+        is_private: payload.is_private,
+    }))
 }
 
 #[cfg(test)]
@@ -1272,10 +1483,19 @@ mod tests {
         assert!(validate_slug(".").is_err(), ". should be rejected");
         assert!(validate_slug("../etc/passwd").is_err());
         assert!(validate_slug("..\\windows\\system32").is_err());
-        assert!(validate_slug("foo/bar").is_err(), "slash should be rejected");
-        assert!(validate_slug("foo\\bar").is_err(), "backslash should be rejected");
+        assert!(
+            validate_slug("foo/bar").is_err(),
+            "slash should be rejected"
+        );
+        assert!(
+            validate_slug("foo\\bar").is_err(),
+            "backslash should be rejected"
+        );
         assert!(validate_slug("").is_err(), "empty slug should be rejected");
-        assert!(validate_slug("foo\0bar").is_err(), "null byte should be rejected");
+        assert!(
+            validate_slug("foo\0bar").is_err(),
+            "null byte should be rejected"
+        );
     }
 
     #[test]
@@ -1311,22 +1531,32 @@ mod tests {
                 continue;
             }
             let content = std::fs::read_to_string(path).unwrap();
-            if !content.contains(&needle) { continue; }
+            if !content.contains(&needle) {
+                continue;
+            }
 
             let rel = path.strip_prefix(content_dir).unwrap();
             let components: Vec<_> = rel.components().collect();
-            if components.len() != 3 { continue; }
+            if components.len() != 3 {
+                continue;
+            }
 
             let space = components[0].as_os_str().to_string_lossy().to_string();
             let category = components[1].as_os_str().to_string_lossy().to_string();
             let slug = path.file_stem().unwrap().to_string_lossy().to_string();
 
-            let title = content.lines()
+            let title = content
+                .lines()
                 .find(|l| l.starts_with("// title:"))
                 .map(|l| l.trim_start_matches("// title:").trim().to_string())
                 .unwrap_or_else(|| slug.clone());
 
-            results.push(MediaUsage { space, category, slug, title });
+            results.push(MediaUsage {
+                space,
+                category,
+                slug,
+                title,
+            });
         }
         results
     }
@@ -1336,17 +1566,40 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let content = tmp.path();
 
-        write_typ(content, "blog", "tutorials", "getting-started",
-            "// title: Getting Started Guide\n#media(\"photo.jpg\")");
-        write_typ(content, "blog", "general", "about",
-            "// title: About Us\nSome text with #web-img(\"photo.jpg\") embedded.");
-        write_typ(content, "wiki", "guides", "overview",
-            "// title: Overview\nNo reference to the file here.");
+        write_typ(
+            content,
+            "blog",
+            "tutorials",
+            "getting-started",
+            "// title: Getting Started Guide\n#media(\"photo.jpg\")",
+        );
+        write_typ(
+            content,
+            "blog",
+            "general",
+            "about",
+            "// title: About Us\nSome text with #web-img(\"photo.jpg\") embedded.",
+        );
+        write_typ(
+            content,
+            "wiki",
+            "guides",
+            "overview",
+            "// title: Overview\nNo reference to the file here.",
+        );
 
         let results = scan_usage(content, "photo.jpg");
         assert_eq!(results.len(), 2);
-        assert!(results.iter().any(|r| r.slug == "getting-started" && r.title == "Getting Started Guide"));
-        assert!(results.iter().any(|r| r.slug == "about" && r.title == "About Us"));
+        assert!(
+            results
+                .iter()
+                .any(|r| r.slug == "getting-started" && r.title == "Getting Started Guide")
+        );
+        assert!(
+            results
+                .iter()
+                .any(|r| r.slug == "about" && r.title == "About Us")
+        );
     }
 
     #[test]
@@ -1354,8 +1607,13 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let content = tmp.path();
 
-        write_typ(content, "blog", "posts", "hello",
-            "// title: Hello World\nNo media here.");
+        write_typ(
+            content,
+            "blog",
+            "posts",
+            "hello",
+            "// title: Hello World\nNo media here.",
+        );
 
         let results = scan_usage(content, "nonexistent.png");
         assert!(results.is_empty());
@@ -1366,8 +1624,13 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let content = tmp.path();
 
-        write_typ(content, "blog", "posts", "untitled",
-            "No title frontmatter.\n#carousel(\"banner.png\")");
+        write_typ(
+            content,
+            "blog",
+            "posts",
+            "untitled",
+            "No title frontmatter.\n#carousel(\"banner.png\")",
+        );
 
         let results = scan_usage(content, "banner.png");
         assert_eq!(results.len(), 1);
@@ -1397,8 +1660,8 @@ mod tests {
             cover_video: None,
             card_label: None,
             accent_color: None,
-            card_source:      None,
-            card_animation:   None,
+            card_source: None,
+            card_animation: None,
         }
     }
 
@@ -1407,25 +1670,36 @@ mod tests {
     /// Bypasses multipart parsing and backend upload so the test can focus
     /// on the visibility-derivation contract.
     async fn upload_for_test(
-        pool:      &sakka_db::Pool,
+        pool: &sakka_db::Pool,
         auth_user: &AuthUser,
-        filename:  &str,
-        bytes:     &[u8],
+        filename: &str,
+        bytes: &[u8],
     ) -> anyhow::Result<()> {
         use sha2::{Digest, Sha256};
-        let sha = Sha256::digest(bytes).iter().map(|b| format!("{:02x}", b)).collect::<String>();
+        let sha = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<String>();
         let is_private = derive_is_private_from_space(pool, filename).await;
-        insert_uploaded_media_row(pool, &sakka_db::media::MediaRow {
-            filename:     filename.to_string(),
-            content_type: "image/png".into(),
-            size:         bytes.len() as i64,
-            sha256:       sha,
-            uploaded_at:  chrono::Utc::now().timestamp(),
-            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
-            backend:      "local".into(),
-            is_private,
-            probe_json:   None,
-        }).await
+        insert_uploaded_media_row(
+            pool,
+            &sakka_db::media::MediaRow {
+                filename: filename.to_string(),
+                content_type: "image/png".into(),
+                size: bytes.len() as i64,
+                sha256: sha,
+                uploaded_at: chrono::Utc::now().timestamp(),
+                uploaded_by: if auth_user.id != 0 {
+                    Some(auth_user.id)
+                } else {
+                    None
+                },
+                backend: "local".into(),
+                is_private,
+                probe_json: None,
+            },
+        )
+        .await
     }
 
     #[tokio::test]
@@ -1435,23 +1709,45 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private")).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private"))
+            .await
+            .unwrap();
 
         let user_id = sakka_db::users::create(
-            &state.pool, "alice_priv",
+            &state.pool,
+            "alice_priv",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, user_id, "private-notes", "author").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "private-notes", "author")
+            .await
+            .unwrap();
 
         let auth_user = AuthUser {
-            id: user_id, username: "alice_priv".into(), role: "admin".into(),
+            id: user_id,
+            username: "alice_priv".into(),
+            role: "admin".into(),
         };
 
-        upload_for_test(&state.pool, &auth_user, "private-notes/cover.png", b"png-bytes").await.unwrap();
+        upload_for_test(
+            &state.pool,
+            &auth_user,
+            "private-notes/cover.png",
+            b"png-bytes",
+        )
+        .await
+        .unwrap();
 
-        let row = sakka_db::media::find(&state.pool, "private-notes/cover.png").await.unwrap().unwrap();
-        assert!(row.is_private, "file uploaded to private space should default to is_private=true");
+        let row = sakka_db::media::find(&state.pool, "private-notes/cover.png")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            row.is_private,
+            "file uploaded to private space should default to is_private=true"
+        );
     }
 
     #[tokio::test]
@@ -1461,23 +1757,45 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        sakka_db::spaces::insert(&state.pool, &space_row("public-blog", "public")).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row("public-blog", "public"))
+            .await
+            .unwrap();
 
         let user_id = sakka_db::users::create(
-            &state.pool, "alice_pub",
+            &state.pool,
+            "alice_pub",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, user_id, "public-blog", "author").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "public-blog", "author")
+            .await
+            .unwrap();
 
         let auth_user = AuthUser {
-            id: user_id, username: "alice_pub".into(), role: "admin".into(),
+            id: user_id,
+            username: "alice_pub".into(),
+            role: "admin".into(),
         };
 
-        upload_for_test(&state.pool, &auth_user, "public-blog/cover.png", b"png-bytes").await.unwrap();
+        upload_for_test(
+            &state.pool,
+            &auth_user,
+            "public-blog/cover.png",
+            b"png-bytes",
+        )
+        .await
+        .unwrap();
 
-        let row = sakka_db::media::find(&state.pool, "public-blog/cover.png").await.unwrap().unwrap();
-        assert!(!row.is_private, "file uploaded to public space should default to is_private=false");
+        let row = sakka_db::media::find(&state.pool, "public-blog/cover.png")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            !row.is_private,
+            "file uploaded to public space should default to is_private=false"
+        );
     }
 
     #[tokio::test]
@@ -1488,18 +1806,31 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let user_id = sakka_db::users::create(
-            &state.pool, "carol_un",
+            &state.pool,
+            "carol_un",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let auth_user = AuthUser {
-            id: user_id, username: "carol_un".into(), role: "admin".into(),
+            id: user_id,
+            username: "carol_un".into(),
+            role: "admin".into(),
         };
 
-        upload_for_test(&state.pool, &auth_user, "global-logo.png", b"png-bytes").await.unwrap();
+        upload_for_test(&state.pool, &auth_user, "global-logo.png", b"png-bytes")
+            .await
+            .unwrap();
 
-        let row = sakka_db::media::find(&state.pool, "global-logo.png").await.unwrap().unwrap();
-        assert!(!row.is_private, "unscoped file should default to is_private=false (public)");
+        let row = sakka_db::media::find(&state.pool, "global-logo.png")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            !row.is_private,
+            "unscoped file should default to is_private=false (public)"
+        );
     }
 
     // ── set_visibility endpoint ────────────────────────────────────────
@@ -1509,44 +1840,78 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
         let space_row = sakka_db::spaces::SpaceRow {
-            slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
-            space_type: "blog".into(), layout: None, cover: None,
-            cover_remix_id: None, visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            slug: "blog".into(),
+            name: "Blog".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
             sections_json: None,
             cover_video: None,
             card_label: None,
             accent_color: None,
-            card_source:      None,
-            card_animation:   None,
+            card_source: None,
+            card_animation: None,
         };
-        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row)
+            .await
+            .unwrap();
         let user_id = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, user_id, "blog", "author").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "blog", "author")
+            .await
+            .unwrap();
 
-        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename: "blog/photo.png".into(), content_type: "image/png".into(),
-            size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
-            uploaded_by: Some(user_id), backend: "local".into(), is_private: false,
-            probe_json:   None,
-        }).await.unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: "blog/photo.png".into(),
+                content_type: "image/png".into(),
+                size: 100,
+                sha256: "deadbeef".into(),
+                uploaded_at: 1000,
+                uploaded_by: Some(user_id),
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let auth = crate::api::auth::AuthUser {
-            id: user_id, username: "alice".into(), role: "admin".into(),
+            id: user_id,
+            username: "alice".into(),
+            role: "admin".into(),
         };
         let res = set_visibility(
             axum::extract::State(state.clone()),
             axum::Extension(auth),
             axum::extract::Path("blog/photo.png".into()),
             axum::Json(SetVisibilityRequest { is_private: true }),
-        ).await.expect("set_visibility should succeed");
+        )
+        .await
+        .expect("set_visibility should succeed");
         assert!(res.0.is_private);
 
-        let row = sakka_db::media::find(&state.pool, "blog/photo.png").await.unwrap().unwrap();
+        let row = sakka_db::media::find(&state.pool, "blog/photo.png")
+            .await
+            .unwrap()
+            .unwrap();
         assert!(row.is_private);
     }
 
@@ -1554,22 +1919,36 @@ mod tests {
     async fn set_visibility_endpoint_rejects_unauthenticated() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
-        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename: "test.png".into(), content_type: "image/png".into(),
-            size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
-            uploaded_by: None, backend: "local".into(), is_private: false,
-            probe_json:   None,
-        }).await.unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: "test.png".into(),
+                content_type: "image/png".into(),
+                size: 100,
+                sha256: "deadbeef".into(),
+                uploaded_at: 1000,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let anon = crate::api::auth::AuthUser {
-            id: 0, username: "".into(), role: "".into(),
+            id: 0,
+            username: "".into(),
+            role: "".into(),
         };
         let err = set_visibility(
             axum::extract::State(state.clone()),
             axum::Extension(anon),
             axum::extract::Path("test.png".into()),
             axum::Json(SetVisibilityRequest { is_private: true }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::UNAUTHORIZED);
     }
 
@@ -1578,48 +1957,82 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
         let space_row = sakka_db::spaces::SpaceRow {
-            slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
-            space_type: "blog".into(), layout: None, cover: None,
-            cover_remix_id: None, visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            slug: "blog".into(),
+            name: "Blog".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
             sections_json: None,
             cover_video: None,
             card_label: None,
             accent_color: None,
-            card_source:      None,
-            card_animation:   None,
+            card_source: None,
+            card_animation: None,
         };
-        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row)
+            .await
+            .unwrap();
         let alice_id = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
-        sakka_db::permissions::set(&state.pool, alice_id, "blog", "author").await.unwrap();
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, alice_id, "blog", "author")
+            .await
+            .unwrap();
 
         let bob_id = sakka_db::users::create(
-            &state.pool, "bob",
+            &state.pool,
+            "bob",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         // Bob has NO role in "blog".
 
-        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename: "blog/photo.png".into(), content_type: "image/png".into(),
-            size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
-            uploaded_by: Some(alice_id), backend: "local".into(), is_private: false,
-            probe_json:   None,
-        }).await.unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: "blog/photo.png".into(),
+                content_type: "image/png".into(),
+                size: 100,
+                sha256: "deadbeef".into(),
+                uploaded_at: 1000,
+                uploaded_by: Some(alice_id),
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let bob_auth = crate::api::auth::AuthUser {
-            id: bob_id, username: "bob".into(), role: "admin".into(),
+            id: bob_id,
+            username: "bob".into(),
+            role: "admin".into(),
         };
         let err = set_visibility(
             axum::extract::State(state.clone()),
             axum::Extension(bob_auth),
             axum::extract::Path("blog/photo.png".into()),
             axum::Json(SetVisibilityRequest { is_private: true }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
     }
 
@@ -1628,12 +2041,17 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
         let user_id = sakka_db::users::create(
-            &state.pool, "alice",
+            &state.pool,
+            "alice",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let auth = crate::api::auth::AuthUser {
-            id: user_id, username: "alice".into(), role: "admin".into(),
+            id: user_id,
+            username: "alice".into(),
+            role: "admin".into(),
         };
 
         let err = set_visibility(
@@ -1641,7 +2059,9 @@ mod tests {
             axum::Extension(auth),
             axum::extract::Path("nonexistent.png".into()),
             axum::Json(SetVisibilityRequest { is_private: true }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -1680,21 +2100,30 @@ mod tests {
         std::fs::write(media_dir.join(filename), bytes).unwrap();
 
         let sha = Sha256::digest(bytes)
-            .iter().map(|b| format!("{:02x}", b)).collect::<String>();
-        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename:     filename.to_string(),
-            content_type: "image/png".into(),
-            size:         bytes.len() as i64,
-            sha256:       sha,
-            uploaded_at:  chrono::Utc::now().timestamp(),
-            uploaded_by,
-            backend:      "local".into(),
-            is_private,
-            probe_json:   None,
-        }).await.unwrap();
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<String>();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: filename.to_string(),
+                content_type: "image/png".into(),
+                size: bytes.len() as i64,
+                sha256: sha,
+                uploaded_at: chrono::Utc::now().timestamp(),
+                uploaded_by,
+                backend: "local".into(),
+                is_private,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
         // Persist the visibility flag — upsert preserves it on conflict,
         // but on the first insert this is the source of truth.
-        sakka_db::media::set_visibility(&state.pool, filename, is_private).await.unwrap();
+        sakka_db::media::set_visibility(&state.pool, filename, is_private)
+            .await
+            .unwrap();
     }
 
     /// Create a user and (optionally) grant them a role in a space.
@@ -1704,58 +2133,102 @@ mod tests {
         space: Option<(&str, &str)>, // (space_slug, role)
     ) -> AuthUser {
         let uid = sakka_db::users::create(
-            &state.pool, username,
+            &state.pool,
+            username,
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::User,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         if let Some((slug, role)) = space {
-            sakka_db::permissions::set(&state.pool, uid, slug, role).await.unwrap();
+            sakka_db::permissions::set(&state.pool, uid, slug, role)
+                .await
+                .unwrap();
         }
-        AuthUser { id: uid, username: username.into(), role: "user".into() }
+        AuthUser {
+            id: uid,
+            username: username.into(),
+            role: "user".into(),
+        }
     }
 
     #[tokio::test]
     async fn list_filters_private_space_files_for_non_member() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
-        sakka_db::spaces::insert(&state.pool, &space_row("public-blog",    "public")).await.unwrap();
-        sakka_db::spaces::insert(&state.pool, &space_row("private-notes",  "private")).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row("public-blog", "public"))
+            .await
+            .unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private"))
+            .await
+            .unwrap();
 
         // Uploader of the private file is some other user.
         let owner = make_user(&state, "owner", Some(("private-notes", "author"))).await;
-        place_media_file(&state, "public-blog/cover.png",      b"public-bytes",  false, Some(owner.id)).await;
-        place_media_file(&state, "private-notes/secret.pdf",   b"secret-bytes",  true,  Some(owner.id)).await;
+        place_media_file(
+            &state,
+            "public-blog/cover.png",
+            b"public-bytes",
+            false,
+            Some(owner.id),
+        )
+        .await;
+        place_media_file(
+            &state,
+            "private-notes/secret.pdf",
+            b"secret-bytes",
+            true,
+            Some(owner.id),
+        )
+        .await;
 
         // A logged-in viewer with no membership in private-notes.
         let viewer = make_user(&state, "viewer", None).await;
 
         let resp = list(axum::extract::State(state), axum::Extension(viewer))
-            .await.unwrap();
+            .await
+            .unwrap();
         let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
-        assert!(names.contains(&"public-blog/cover.png".to_string()),
-            "public file must be listed");
-        assert!(!names.contains(&"private-notes/secret.pdf".to_string()),
-            "private filename must NOT leak to a non-member: got {names:?}");
+        assert!(
+            names.contains(&"public-blog/cover.png".to_string()),
+            "public file must be listed"
+        );
+        assert!(
+            !names.contains(&"private-notes/secret.pdf".to_string()),
+            "private filename must NOT leak to a non-member: got {names:?}"
+        );
     }
 
     #[tokio::test]
     async fn list_includes_private_space_files_for_member() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
-        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private")).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private"))
+            .await
+            .unwrap();
 
         let owner = make_user(&state, "owner", Some(("private-notes", "author"))).await;
-        place_media_file(&state, "private-notes/secret.pdf", b"x", true, Some(owner.id)).await;
+        place_media_file(
+            &state,
+            "private-notes/secret.pdf",
+            b"x",
+            true,
+            Some(owner.id),
+        )
+        .await;
 
         // A second member of the space — `reader` role is enough for a private
         // space (matches the serving endpoint's policy).
         let reader = make_user(&state, "reader", Some(("private-notes", "reader"))).await;
 
         let resp = list(axum::extract::State(state), axum::Extension(reader))
-            .await.unwrap();
+            .await
+            .unwrap();
         let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
-        assert!(names.contains(&"private-notes/secret.pdf".to_string()),
-            "space members must still see private files in their spaces: got {names:?}");
+        assert!(
+            names.contains(&"private-notes/secret.pdf".to_string()),
+            "space members must still see private files in their spaces: got {names:?}"
+        );
     }
 
     #[tokio::test]
@@ -1771,10 +2244,13 @@ mod tests {
 
         let user = make_user(&state, "viewer", None).await;
         let resp = list(axum::extract::State(state), axum::Extension(user))
-            .await.unwrap();
+            .await
+            .unwrap();
         let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
-        assert!(names.contains(&"legacy.png".to_string()),
-            "filesystem entries without DB rows must be returned (treated as public)");
+        assert!(
+            names.contains(&"legacy.png".to_string()),
+            "filesystem entries without DB rows must be returned (treated as public)"
+        );
     }
 
     // ── apply_presigned_url: the GET /api/media (`list`) URL rewrite ─────
@@ -1792,14 +2268,16 @@ mod tests {
         let mut entry = MediaEntry {
             name: "secret.png".into(),
             size: 4,
-            url:  "/media/secret.png".into(),
+            url: "/media/secret.png".into(),
         };
 
         apply_presigned_url(&mut entry, &backend).await;
 
-        assert_eq!(entry.url, "/media/secret.png",
+        assert_eq!(
+            entry.url, "/media/secret.png",
             "local backend keeps the app-gated /media path — its fail-closed fallback \
-             equals the URL list() produced, so a value-preserving no-op");
+             equals the URL list() produced, so a value-preserving no-op"
+        );
     }
 
     #[cfg(feature = "s3")]
@@ -1807,13 +2285,13 @@ mod tests {
     async fn apply_presigned_url_signs_for_s3_backend() {
         let config = sakka_content::config::BackendConfig {
             backend_type: "s3".into(),
-            endpoint:     Some("https://s3.example.com".into()),
-            bucket:       Some("test-bucket".into()),
-            region:       Some("us-west-2".into()),
-            access_key:   Some("AKIATEST".into()),
-            secret_key:   Some("secrettest".into()),
-            public_url:   Some("https://cdn.example.com".into()),
-            path_style:   false,
+            endpoint: Some("https://s3.example.com".into()),
+            bucket: Some("test-bucket".into()),
+            region: Some("us-west-2".into()),
+            access_key: Some("AKIATEST".into()),
+            secret_key: Some("secrettest".into()),
+            public_url: Some("https://cdn.example.com".into()),
+            path_style: false,
         };
         let backend: Arc<dyn sakka_media::MediaBackend> = Arc::new(
             sakka_media::s3::S3Backend::from_backend_config(&config, "remote")
@@ -1822,13 +2300,16 @@ mod tests {
         let mut entry = MediaEntry {
             name: "space/secret.png".into(),
             size: 4,
-            url:  "https://cdn.example.com/space/secret.png".into(),
+            url: "https://cdn.example.com/space/secret.png".into(),
         };
 
         apply_presigned_url(&mut entry, &backend).await;
 
-        assert!(entry.url.contains("X-Amz-Signature="),
-            "S3 backend must rewrite the URL to a signed one, got: {}", entry.url);
+        assert!(
+            entry.url.contains("X-Amz-Signature="),
+            "S3 backend must rewrite the URL to a signed one, got: {}",
+            entry.url
+        );
     }
 
     // ── list_admin pagination clamp ───────────────────────────────────────
@@ -1845,26 +2326,46 @@ mod tests {
         std::fs::write(
             tmp.path().join("sakka.toml"),
             "title = \"Test Site\"\nbase_url = \"http://localhost\"\n",
-        ).unwrap();
+        )
+        .unwrap();
 
         for i in 0..5u8 {
-            sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-                filename: format!("photo-{i}.png"), content_type: "image/png".into(),
-                size: 100, sha256: format!("sha{i}"), uploaded_at: 1000 + i as i64,
-                uploaded_by: None, backend: "local".into(), is_private: false,
-                probe_json: None,
-            }).await.unwrap();
+            sakka_db::media::upsert(
+                &state.pool,
+                &sakka_db::media::MediaRow {
+                    filename: format!("photo-{i}.png"),
+                    content_type: "image/png".into(),
+                    size: 100,
+                    sha256: format!("sha{i}"),
+                    uploaded_at: 1000 + i as i64,
+                    uploaded_by: None,
+                    backend: "local".into(),
+                    is_private: false,
+                    probe_json: None,
+                },
+            )
+            .await
+            .unwrap();
         }
 
         let Json(entries) = list_admin(
             State(state),
             Query(AdminMediaQuery {
-                uploader: None, space: None, backend: None,
-                limit: Some(-1), offset: Some(-1),
+                uploader: None,
+                space: None,
+                backend: None,
+                limit: Some(-1),
+                offset: Some(-1),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
-        assert_eq!(entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(
+            entries.len(),
+            1,
+            "negative limit must clamp to the floor (1), not disable the cap"
+        );
     }
 
     // ── resolve_media_url: is_private × backend-kind routing ─────────────
@@ -1883,21 +2384,25 @@ mod tests {
         fn s3_backend_config() -> BackendConfig {
             BackendConfig {
                 backend_type: "s3".into(),
-                endpoint:     Some("https://s3.example.com".into()),
-                bucket:       Some("test-bucket".into()),
-                region:       Some("us-west-2".into()),
-                access_key:   Some("AKIATEST".into()),
-                secret_key:   Some("secrettest".into()),
-                public_url:   Some("https://cdn.example.com".into()),
-                path_style:   false,
+                endpoint: Some("https://s3.example.com".into()),
+                bucket: Some("test-bucket".into()),
+                region: Some("us-west-2".into()),
+                access_key: Some("AKIATEST".into()),
+                secret_key: Some("secrettest".into()),
+                public_url: Some("https://cdn.example.com".into()),
+                path_style: false,
             }
         }
 
         fn local_backend_config() -> BackendConfig {
             BackendConfig {
                 backend_type: "local".into(),
-                endpoint: None, bucket: None, region: None,
-                access_key: None, secret_key: None, public_url: None,
+                endpoint: None,
+                bucket: None,
+                region: None,
+                access_key: None,
+                secret_key: None,
+                public_url: None,
                 path_style: false,
             }
         }
@@ -1914,16 +2419,21 @@ mod tests {
             let pool = sakka_db::test_support::pool().await;
             let mut state = crate::serve::test_app_state(tmp, pool).await;
 
-            let s3_backend = sakka_media::s3::S3Backend::from_backend_config(&s3_backend_config(), "remote")
-                .expect("valid s3 backend config");
+            let s3_backend =
+                sakka_media::s3::S3Backend::from_backend_config(&s3_backend_config(), "remote")
+                    .expect("valid s3 backend config");
             state.media_backends.insert(
                 "remote".to_string(),
                 Arc::new(s3_backend) as Arc<dyn sakka_media::MediaBackend>,
             );
 
             let mut media_config = sakka_content::config::MediaConfig::default();
-            media_config.backends.insert("local".to_string(), local_backend_config());
-            media_config.backends.insert("remote".to_string(), s3_backend_config());
+            media_config
+                .backends
+                .insert("local".to_string(), local_backend_config());
+            media_config
+                .backends
+                .insert("remote".to_string(), s3_backend_config());
 
             (Arc::new(state), media_config)
         }
@@ -1933,7 +2443,8 @@ mod tests {
             let tmp = tempfile::TempDir::new().unwrap();
             let (state, media_config) = state_with_s3_backend(tmp.path()).await;
 
-            let url = resolve_media_url(&state, &media_config, "remote", "space/secret.png", true).await;
+            let url =
+                resolve_media_url(&state, &media_config, "remote", "space/secret.png", true).await;
 
             assert!(
                 url.contains("X-Amz-Signature="),
@@ -1946,7 +2457,8 @@ mod tests {
             let tmp = tempfile::TempDir::new().unwrap();
             let (state, media_config) = state_with_s3_backend(tmp.path()).await;
 
-            let url = resolve_media_url(&state, &media_config, "remote", "space/public.png", false).await;
+            let url =
+                resolve_media_url(&state, &media_config, "remote", "space/public.png", false).await;
 
             assert_eq!(
                 url, "https://cdn.example.com/space/public.png",
@@ -1959,7 +2471,8 @@ mod tests {
             let tmp = tempfile::TempDir::new().unwrap();
             let (state, media_config) = state_with_s3_backend(tmp.path()).await;
 
-            let url = resolve_media_url(&state, &media_config, "local", "space/secret.png", true).await;
+            let url =
+                resolve_media_url(&state, &media_config, "local", "space/secret.png", true).await;
 
             assert_eq!(
                 url, "/media/space/secret.png",
@@ -1972,7 +2485,8 @@ mod tests {
             let tmp = tempfile::TempDir::new().unwrap();
             let (state, media_config) = state_with_s3_backend(tmp.path()).await;
 
-            let url = resolve_media_url(&state, &media_config, "local", "space/public.png", false).await;
+            let url =
+                resolve_media_url(&state, &media_config, "local", "space/public.png", false).await;
 
             assert_eq!(url, "/media/space/public.png");
         }
@@ -1987,12 +2501,17 @@ mod tests {
             // resolve_media_url must fail CLOSED — route through the gated /media
             // path, NOT the raw public bucket URL, which would expose the private
             // object — instead of panicking or breaking the whole list response.
-            media_config.backends.insert("ghost-s3".to_string(), BackendConfig {
-                public_url: Some("https://ghost-cdn.example.com".into()),
-                ..s3_backend_config()
-            });
+            media_config.backends.insert(
+                "ghost-s3".to_string(),
+                BackendConfig {
+                    public_url: Some("https://ghost-cdn.example.com".into()),
+                    ..s3_backend_config()
+                },
+            );
 
-            let url = resolve_media_url(&state, &media_config, "ghost-s3", "space/secret.png", true).await;
+            let url =
+                resolve_media_url(&state, &media_config, "ghost-s3", "space/secret.png", true)
+                    .await;
 
             assert_eq!(
                 url, "/media/space/secret.png",

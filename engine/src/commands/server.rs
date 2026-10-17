@@ -19,8 +19,7 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
         return Err(anyhow!("Password must be at most 256 characters"));
     }
 
-    let new_hash = crate::api::auth_core::hash_password(&password)
-        .map_err(|e| anyhow!("{e}"))?;
+    let new_hash = crate::api::auth_core::hash_password(&password).map_err(|e| anyhow!("{e}"))?;
 
     let rt = tokio::runtime::Runtime::new()?;
     let found = rt.block_on(async {
@@ -149,7 +148,10 @@ pub fn password_audit(project_dir: &Path) -> Result<()> {
         }
 
         let total = users.len();
-        println!("Password hash audit ({total} account{}):", if total == 1 { "" } else { "s" });
+        println!(
+            "Password hash audit ({total} account{}):",
+            if total == 1 { "" } else { "s" }
+        );
         println!("  argon2id          {argon2}");
         println!("  bcrypt (legacy)   {}", bcrypt.len());
         println!("  other / no login  {other}");
@@ -175,26 +177,21 @@ pub fn password_audit(project_dir: &Path) -> Result<()> {
 ///
 /// Separated from `setup()` for testability (no stdin dependency).
 #[cfg(feature = "serve")]
-async fn create_admin(
-    pool: &sakka_db::Pool,
-    username: &str,
-    password: &str,
-) -> Result<i64> {
-    sakka_auth::validate_username(username)
-        .map_err(|e| anyhow!("{e}"))?;
-    sakka_auth::validate_password(password)
-        .map_err(|e| anyhow!("{e}"))?;
+async fn create_admin(pool: &sakka_db::Pool, username: &str, password: &str) -> Result<i64> {
+    sakka_auth::validate_username(username).map_err(|e| anyhow!("{e}"))?;
+    sakka_auth::validate_password(password).map_err(|e| anyhow!("{e}"))?;
 
-    if sakka_db::users::find_by_username(pool, username).await?.is_some() {
+    if sakka_db::users::find_by_username(pool, username)
+        .await?
+        .is_some()
+    {
         return Err(anyhow!("Username '{}' is already taken", username));
     }
 
-    let hash = sakka_auth::hash_password(password)
-        .map_err(|e| anyhow!("{e}"))?;
+    let hash = sakka_auth::hash_password(password).map_err(|e| anyhow!("{e}"))?;
 
-    let user_id = sakka_db::users::create(
-        pool, username, &hash, sakka_db::users::Role::Admin,
-    ).await?;
+    let user_id =
+        sakka_db::users::create(pool, username, &hash, sakka_db::users::Role::Admin).await?;
 
     Ok(user_id)
 }
@@ -334,11 +331,15 @@ async fn enroll_totp_interactive(
         .unwrap_or_else(|_| "Sakka".to_string());
 
     let totp = TOTP::new(
-        Algorithm::SHA1, 6, 1, 30,
+        Algorithm::SHA1,
+        6,
+        1,
+        30,
         secret_bytes.to_vec(),
         Some(issuer),
         username.to_string(),
-    ).map_err(|e| anyhow!("TOTP setup error: {e}"))?;
+    )
+    .map_err(|e| anyhow!("TOTP setup error: {e}"))?;
 
     let otpauth_uri = totp.get_url();
 
@@ -346,7 +347,8 @@ async fn enroll_totp_interactive(
     println!("\nScan this QR code with your authenticator app:\n");
     match qrcode::QrCode::new(otpauth_uri.as_bytes()) {
         Ok(qr) => {
-            let rendered = qr.render::<char>()
+            let rendered = qr
+                .render::<char>()
                 .quiet_zone(true)
                 .module_dimensions(2, 1)
                 .build();
@@ -384,15 +386,24 @@ mod setup_tests {
         assert_eq!(hash_scheme("$2b$12$abcdefghijklmnopqrstuv"), "bcrypt");
         assert_eq!(hash_scheme("$2a$10$abcdefghijklmnopqrstuv"), "bcrypt");
         assert_eq!(hash_scheme("$2y$10$abcdefghijklmnopqrstuv"), "bcrypt");
-        assert_eq!(hash_scheme("*"), "other", "OIDC-only dummy has no usable password");
+        assert_eq!(
+            hash_scheme("*"),
+            "other",
+            "OIDC-only dummy has no usable password"
+        );
         assert_eq!(hash_scheme(""), "other");
     }
 
     #[tokio::test]
     async fn test_setup_creates_admin() {
         let pool = sakka_db::test_support::pool().await;
-        let uid = create_admin(&pool, "myadmin", "securepass123").await.unwrap();
-        let user = sakka_db::users::find_by_id(&pool, uid).await.unwrap().unwrap();
+        let uid = create_admin(&pool, "myadmin", "securepass123")
+            .await
+            .unwrap();
+        let user = sakka_db::users::find_by_id(&pool, uid)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(user.username, "myadmin");
         assert_eq!(user.role, "admin");
         // Password must be argon2id, not plaintext
@@ -402,11 +413,16 @@ mod setup_tests {
     #[tokio::test]
     async fn test_setup_rejects_duplicate_username() {
         let pool = sakka_db::test_support::pool().await;
-        create_admin(&pool, "myadmin", "securepass123").await.unwrap();
+        create_admin(&pool, "myadmin", "securepass123")
+            .await
+            .unwrap();
         let err = create_admin(&pool, "myadmin", "otherpass456").await;
         assert!(err.is_err());
         let msg = err.unwrap_err().to_string();
-        assert!(msg.contains("already taken"), "expected 'already taken', got: {msg}");
+        assert!(
+            msg.contains("already taken"),
+            "expected 'already taken', got: {msg}"
+        );
     }
 
     #[tokio::test]
@@ -428,7 +444,9 @@ mod setup_tests {
         use totp_rs::{Algorithm, Secret, TOTP};
 
         let pool = sakka_db::test_support::pool().await;
-        let uid = create_admin(&pool, "totpadmin", "securepass123").await.unwrap();
+        let uid = create_admin(&pool, "totpadmin", "securepass123")
+            .await
+            .unwrap();
 
         // Generate a known secret
         let secret_bytes = b"12345678901234567890"; // 20 bytes
@@ -439,9 +457,15 @@ mod setup_tests {
 
         // Generate a valid code from the same secret
         let totp = TOTP::new(
-            Algorithm::SHA1, 6, 1, 30,
-            secret_bytes.to_vec(), None, String::new(),
-        ).unwrap();
+            Algorithm::SHA1,
+            6,
+            1,
+            30,
+            secret_bytes.to_vec(),
+            None,
+            String::new(),
+        )
+        .unwrap();
         let valid_code = totp.generate_current().unwrap();
 
         // verify_and_persist_totp should succeed and persist
@@ -453,7 +477,9 @@ mod setup_tests {
     #[tokio::test]
     async fn test_totp_enrollment_rejects_invalid_code() {
         let pool = sakka_db::test_support::pool().await;
-        let uid = create_admin(&pool, "totpadmin2", "securepass123").await.unwrap();
+        let uid = create_admin(&pool, "totpadmin2", "securepass123")
+            .await
+            .unwrap();
 
         let base32 = "JBSWY3DPEHPK3PXP"; // well-known test secret
         let result = verify_and_persist_totp(&pool, uid, base32, "000000").await;
@@ -473,7 +499,10 @@ mod setup_tests {
         let secret = b"12345678901234567890".to_vec();
         let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
         let code = totp.generate_current().unwrap();
-        assert!(ct_check_totp_cli(&totp, &code).unwrap(), "current code must be valid");
+        assert!(
+            ct_check_totp_cli(&totp, &code).unwrap(),
+            "current code must be valid"
+        );
     }
 
     #[test]
@@ -483,7 +512,10 @@ mod setup_tests {
         let secret = b"12345678901234567890".to_vec();
         let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
         // "123456" may randomly be valid, but "AAAAAA" is never a valid 6-digit TOTP
-        assert!(!ct_check_totp_cli(&totp, "AAAAAA").unwrap(), "non-digit code must be rejected");
+        assert!(
+            !ct_check_totp_cli(&totp, "AAAAAA").unwrap(),
+            "non-digit code must be rejected"
+        );
     }
 
     #[test]
@@ -493,9 +525,18 @@ mod setup_tests {
         let secret = b"12345678901234567890".to_vec();
         let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
         // Wrong length codes should always fail (the length guard skips comparison)
-        assert!(!ct_check_totp_cli(&totp, "12345").unwrap(), "5-digit code must be rejected");
-        assert!(!ct_check_totp_cli(&totp, "1234567").unwrap(), "7-digit code must be rejected");
-        assert!(!ct_check_totp_cli(&totp, "").unwrap(), "empty code must be rejected");
+        assert!(
+            !ct_check_totp_cli(&totp, "12345").unwrap(),
+            "5-digit code must be rejected"
+        );
+        assert!(
+            !ct_check_totp_cli(&totp, "1234567").unwrap(),
+            "7-digit code must be rejected"
+        );
+        assert!(
+            !ct_check_totp_cli(&totp, "").unwrap(),
+            "empty code must be rejected"
+        );
     }
 
     #[test]
@@ -512,7 +553,10 @@ mod setup_tests {
             .as_secs();
         let prev_period = (now / 30).saturating_sub(1);
         let prev_code = totp.generate(prev_period * 30);
-        assert!(ct_check_totp_cli(&totp, &prev_code).unwrap(), "previous period code must be accepted (skew tolerance)");
+        assert!(
+            ct_check_totp_cli(&totp, &prev_code).unwrap(),
+            "previous period code must be accepted (skew tolerance)"
+        );
     }
 
     // ── Validation boundary tests ──────────────────────────────────────
@@ -534,7 +578,9 @@ mod setup_tests {
 
         // Exactly 256 chars (maximum) should succeed
         let max_password = "b".repeat(256);
-        let uid2 = create_admin(&pool, "maxadmin", &max_password).await.unwrap();
+        let uid2 = create_admin(&pool, "maxadmin", &max_password)
+            .await
+            .unwrap();
         assert!(uid2 > 0);
     }
 
@@ -551,7 +597,10 @@ mod setup_tests {
         let pool = sakka_db::test_support::pool().await;
         for name in ["has space", "has@at", "has/slash", "has.dot", "café"] {
             let err = create_admin(&pool, name, "securepass123").await;
-            assert!(err.is_err(), "username '{name}' with special chars must be rejected");
+            assert!(
+                err.is_err(),
+                "username '{name}' with special chars must be rejected"
+            );
         }
     }
 
@@ -559,8 +608,14 @@ mod setup_tests {
     async fn test_setup_accepts_valid_username_chars() {
         let pool = sakka_db::test_support::pool().await;
         // Underscore and hyphen are allowed alongside alphanumeric
-        create_admin(&pool, "my_admin", "securepass123").await.unwrap();
-        create_admin(&pool, "my-admin", "securepass123").await.unwrap();
-        create_admin(&pool, "Admin123", "securepass123").await.unwrap();
+        create_admin(&pool, "my_admin", "securepass123")
+            .await
+            .unwrap();
+        create_admin(&pool, "my-admin", "securepass123")
+            .await
+            .unwrap();
+        create_admin(&pool, "Admin123", "securepass123")
+            .await
+            .unwrap();
     }
 }

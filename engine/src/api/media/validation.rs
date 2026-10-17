@@ -8,20 +8,18 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
     // Images
     "jpg", "jpeg", "png", "gif", "webp", "svg", "ico", "avif", "bmp", "tiff", "tif",
     // Documents
-    "pdf",
-    // Audio
-    "mp3", "ogg", "wav", "flac", "aac", "m4a",
-    // Video
-    "mp4", "webm", "ogv", "mov",
-    // Fonts
-    "woff", "woff2", "ttf", "otf", "eot",
-    // Archives (for downloads)
+    "pdf", // Audio
+    "mp3", "ogg", "wav", "flac", "aac", "m4a", // Video
+    "mp4", "webm", "ogv", "mov", // Fonts
+    "woff", "woff2", "ttf", "otf", "eot", // Archives (for downloads)
     "zip", "tar", "gz",
 ];
 
 pub fn has_allowed_extension(filename: &str) -> bool {
     let lower = filename.to_lowercase();
-    ALLOWED_EXTENSIONS.iter().any(|ext| lower.ends_with(&format!(".{}", ext)))
+    ALLOWED_EXTENSIONS
+        .iter()
+        .any(|ext| lower.ends_with(&format!(".{}", ext)))
 }
 
 /// Validates that file content matches expected magic bytes for its extension.
@@ -30,7 +28,10 @@ pub fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError>
     let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
 
     if data.is_empty() {
-        return Err(ApiError::bad_request(format!("File '{}' is empty", filename)));
+        return Err(ApiError::bad_request(format!(
+            "File '{}' is empty",
+            filename
+        )));
     }
 
     let valid = match ext.as_str() {
@@ -94,15 +95,31 @@ pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
 
     // Reject event handler attributes (on*)
     for attr in &[
-        "onload", "onerror", "onclick", "onmouseover", "onmouseout",
-        "onmouseenter", "onmouseleave", "onmousedown", "onmouseup",
-        "onfocus", "onblur", "onresize", "onscroll", "onsubmit",
-        "onkeydown", "onkeyup", "onkeypress", "onchange", "oninput",
-        "onanimationend", "onanimationstart", "ontouchstart", "ontouchend",
+        "onload",
+        "onerror",
+        "onclick",
+        "onmouseover",
+        "onmouseout",
+        "onmouseenter",
+        "onmouseleave",
+        "onmousedown",
+        "onmouseup",
+        "onfocus",
+        "onblur",
+        "onresize",
+        "onscroll",
+        "onsubmit",
+        "onkeydown",
+        "onkeyup",
+        "onkeypress",
+        "onchange",
+        "oninput",
+        "onanimationend",
+        "onanimationstart",
+        "ontouchstart",
+        "ontouchend",
     ] {
-        if lower.contains(&format!("{}=", attr))
-            || lower.contains(&format!("{} =", attr))
-        {
+        if lower.contains(&format!("{}=", attr)) || lower.contains(&format!("{} =", attr)) {
             return Err(ApiError::bad_request(format!(
                 "SVG file '{}' contains '{}' event handler which is not allowed",
                 filename, attr
@@ -149,7 +166,8 @@ pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
         if lower.contains(tag) {
             return Err(ApiError::bad_request(format!(
                 "SVG file '{}' contains '{}' element which is not allowed",
-                filename, tag.trim()
+                filename,
+                tag.trim()
             )));
         }
     }
@@ -158,7 +176,10 @@ pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
     // data:image/svg+xml is NOT safe (recursive SVG can carry scripts).
     if lower.contains("data:") {
         let safe_data = [
-            "data:image/png", "data:image/jpeg", "data:image/gif", "data:image/webp",
+            "data:image/png",
+            "data:image/jpeg",
+            "data:image/gif",
+            "data:image/webp",
         ];
         if !safe_data.iter().any(|s| lower.contains(s)) {
             return Err(ApiError::bad_request(format!(
@@ -184,10 +205,7 @@ pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
 /// enforce length limit.
 pub fn sanitize_filename(filename: &str) -> Result<String, ApiError> {
     // Take only the basename (strip any directory components)
-    let name = filename
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(filename);
+    let name = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
 
     if name.is_empty() {
         return Err(ApiError::bad_request("Filename must not be empty"));
@@ -236,11 +254,25 @@ mod tests {
     #[test]
     fn allowed_extensions_accepted() {
         let allowed = &[
-            "photo.jpg", "photo.jpeg", "photo.png", "photo.gif",
-            "photo.webp", "icon.svg", "icon.ico", "photo.avif",
-            "doc.pdf", "song.mp3", "song.ogg", "song.wav",
-            "video.mp4", "video.webm", "font.woff2", "font.ttf",
-            "archive.zip", "archive.tar", "archive.gz",
+            "photo.jpg",
+            "photo.jpeg",
+            "photo.png",
+            "photo.gif",
+            "photo.webp",
+            "icon.svg",
+            "icon.ico",
+            "photo.avif",
+            "doc.pdf",
+            "song.mp3",
+            "song.ogg",
+            "song.wav",
+            "video.mp4",
+            "video.webm",
+            "font.woff2",
+            "font.ttf",
+            "archive.zip",
+            "archive.tar",
+            "archive.gz",
         ];
         for name in allowed {
             assert!(has_allowed_extension(name), "'{}' should be allowed", name);
@@ -250,13 +282,28 @@ mod tests {
     #[test]
     fn disallowed_extensions_rejected() {
         let disallowed = &[
-            "script.exe", "script.sh", "script.bat", "script.cmd",
-            "script.js", "script.py", "page.html", "style.css",
-            "config.toml", "data.json", "readme.md", "file.dll",
-            "program.msi", "script.ps1", "binary.so",
+            "script.exe",
+            "script.sh",
+            "script.bat",
+            "script.cmd",
+            "script.js",
+            "script.py",
+            "page.html",
+            "style.css",
+            "config.toml",
+            "data.json",
+            "readme.md",
+            "file.dll",
+            "program.msi",
+            "script.ps1",
+            "binary.so",
         ];
         for name in disallowed {
-            assert!(!has_allowed_extension(name), "'{}' should be rejected", name);
+            assert!(
+                !has_allowed_extension(name),
+                "'{}' should be rejected",
+                name
+            );
         }
     }
 
@@ -484,8 +531,14 @@ mod tests {
 
     #[test]
     fn sanitize_strips_directory_prefix() {
-        assert_eq!(sanitize_filename("C:\\Users\\admin\\photo.jpg").unwrap(), "photo.jpg");
-        assert_eq!(sanitize_filename("/tmp/uploads/photo.jpg").unwrap(), "photo.jpg");
+        assert_eq!(
+            sanitize_filename("C:\\Users\\admin\\photo.jpg").unwrap(),
+            "photo.jpg"
+        );
+        assert_eq!(
+            sanitize_filename("/tmp/uploads/photo.jpg").unwrap(),
+            "photo.jpg"
+        );
     }
 
     #[test]
@@ -517,7 +570,10 @@ mod tests {
 
     #[test]
     fn sanitize_accepts_normal_names() {
-        assert_eq!(sanitize_filename("my-photo_2024.jpg").unwrap(), "my-photo_2024.jpg");
+        assert_eq!(
+            sanitize_filename("my-photo_2024.jpg").unwrap(),
+            "my-photo_2024.jpg"
+        );
         assert_eq!(sanitize_filename("日本語.png").unwrap(), "日本語.png");
     }
 

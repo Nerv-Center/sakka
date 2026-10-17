@@ -79,7 +79,10 @@ mod tests {
 
         assert!(limiter.check(ip_a));
         assert!(!limiter.check(ip_a));
-        assert!(limiter.check(ip_b), "different IP should have its own window");
+        assert!(
+            limiter.check(ip_b),
+            "different IP should have its own window"
+        );
     }
 
     /// After a thread panics while holding the Mutex, the lock is poisoned.
@@ -101,9 +104,7 @@ mod tests {
 
         // After the fix: check() recovers from the poisoned lock and
         // continues to function normally.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            limiter.check(ip)
-        }));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| limiter.check(ip)));
         assert!(
             result.is_ok(),
             "check() must recover from a poisoned Mutex, not panic"
@@ -131,8 +132,8 @@ mod tests {
     /// promptly at ~0ms.
     #[tokio::test(flavor = "current_thread")]
     async fn scalability_std_mutex_starves_independent_async_tasks() {
-        use std::sync::atomic::{AtomicU64, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
 
         let mutex = Arc::new(Mutex::new(()));
         let observer_ran_at_ms = Arc::new(AtomicU64::new(0));
@@ -174,8 +175,8 @@ mod tests {
     /// `.await` point, allowing Task B to run promptly.
     #[tokio::test(flavor = "current_thread")]
     async fn scalability_tokio_mutex_does_not_starve_tasks() {
-        use std::sync::atomic::{AtomicU64, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
 
         let mutex = Arc::new(tokio::sync::Mutex::new(()));
         let observer_ran_at_ms = Arc::new(AtomicU64::new(0));
@@ -223,8 +224,8 @@ mod tests {
     /// are occupied at any time.
     #[tokio::test]
     async fn scalability_spawn_blocking_has_no_concurrency_limit() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         let peak_concurrency = Arc::new(AtomicUsize::new(0));
         let active = Arc::new(AtomicUsize::new(0));

@@ -8,7 +8,10 @@ fn sharing_urls_encode_query_values_without_changing_the_destination() {
     std::fs::create_dir(&theme).unwrap();
     std::fs::write(theme.join("post.html"), "<a href=\"https://example.org/share?text={{ title|urlencode }}&amp;url={{ url|urlencode }}\">Share</a>").unwrap();
     let engine = TemplateEngine::load(tmp.path(), &["test"]).unwrap();
-    let ctx = Context::from_serialize(&serde_json::json!({"title":"東方 & #story", "url":"https://site.test/post/?a=1&b=2"})).unwrap();
+    let ctx = Context::from_serialize(
+        &serde_json::json!({"title":"東方 & #story", "url":"https://site.test/post/?a=1&b=2"}),
+    )
+    .unwrap();
     let html = engine.render("test", "post.html", &ctx).unwrap();
     assert!(html.contains("%E6%9D%B1%E6%96%B9%20%26%20%23story"));
     assert!(html.contains("https%3A%2F%2Fsite.test%2Fpost%2F%3Fa%3D1%26b%3D2"));
@@ -26,7 +29,10 @@ fn scaffold_card_specs(
         let m = ThemeManifest::load(&themes_dir.join(theme))
             .unwrap()
             .unwrap();
-        specs.insert(theme.to_string(), m.card.expect("identity theme ships a [card]"));
+        specs.insert(
+            theme.to_string(),
+            m.card.expect("identity theme ships a [card]"),
+        );
     }
     specs
 }
@@ -40,8 +46,7 @@ fn scaffold_card_specs(
 #[test]
 fn home_spaces_dispatches_theme_cards() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let themes_dir = std::path::Path::new(manifest_dir)
-        .join("../../scaffold/themes");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
         .expect("failed to load vanilla-base theme");
 
@@ -103,8 +108,7 @@ fn home_spaces_dispatches_theme_cards() {
             }
         ]}
     });
-    let ctx = Context::from_serialize(&ctx_value)
-        .expect("failed to build tera context");
+    let ctx = Context::from_serialize(&ctx_value).expect("failed to build tera context");
 
     let out = engine
         .render("vanilla-base", "partials/home_spaces.html", &ctx)
@@ -158,11 +162,31 @@ fn home_spaces_dispatches_theme_cards() {
 
     // None of the retired bespoke-partial markup survives anywhere.
     for stale in [
-        "term-chrome", "term-dot", "term-path", "term-body", "term-cmd",
-        "term-title", "term-hash", "term-desc", "term-gt", "term-footer", "term-count",
-        "ed-kicker", "ed-rule", "ed-title", "ed-desc", "ed-footer", "ed-count", "ed-latest",
-        "codex-crest", "codex-inner", "codex-title", "codex-desc",
-        "codex-divider", "codex-orn", "codex-meta",
+        "term-chrome",
+        "term-dot",
+        "term-path",
+        "term-body",
+        "term-cmd",
+        "term-title",
+        "term-hash",
+        "term-desc",
+        "term-gt",
+        "term-footer",
+        "term-count",
+        "ed-kicker",
+        "ed-rule",
+        "ed-title",
+        "ed-desc",
+        "ed-footer",
+        "ed-count",
+        "ed-latest",
+        "codex-crest",
+        "codex-inner",
+        "codex-title",
+        "codex-desc",
+        "codex-divider",
+        "codex-orn",
+        "codex-meta",
     ] {
         assert!(
             !out.contains(stale),
@@ -194,8 +218,7 @@ fn home_spaces_dispatches_theme_cards() {
 #[test]
 fn home_spaces_uniform_card_style() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let themes_dir = std::path::Path::new(manifest_dir)
-        .join("../../scaffold/themes");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
         .expect("failed to load vanilla-base theme");
 
@@ -232,8 +255,7 @@ fn home_spaces_uniform_card_style() {
             ]
         }
     });
-    let ctx = Context::from_serialize(&ctx_value)
-        .expect("failed to build tera context");
+    let ctx = Context::from_serialize(&ctx_value).expect("failed to build tera context");
     let out = engine
         .render("vanilla-base", "partials/home_spaces.html", &ctx)
         .expect("render failed");
@@ -249,7 +271,11 @@ fn home_spaces_uniform_card_style() {
         3,
         "all three un-themed tiles should render the uniform gallery style:\n{out}"
     );
-    for other in ["space-card--dominant", "space-card--chapter", "space-card--minimal"] {
+    for other in [
+        "space-card--dominant",
+        "space-card--chapter",
+        "space-card--minimal",
+    ] {
         assert!(
             !out.contains(other),
             "no other card_style should leak ({other}):\n{out}"
@@ -260,18 +286,30 @@ fn home_spaces_uniform_card_style() {
     // muted video with poster, and (cover-less) the og accent-fill fallback.
     // (card_visual.src is a whole-path variable; Tera leaves `/` unescaped
     // — only `< > & " '` are escaped — so assert the raw-slash form.)
-    assert!(out.contains(r#"src="/media/p.jpg""#), "cover face missing:\n{out}");
+    assert!(
+        out.contains(r#"src="/media/p.jpg""#),
+        "cover face missing:\n{out}"
+    );
     assert!(
         out.contains(r#"src="/media/m.webm""#) && out.contains("loop muted playsinline"),
         "video face missing:\n{out}"
     );
-    assert!(out.contains(r#"poster="/media/m.jpg""#), "video poster missing:\n{out}");
+    assert!(
+        out.contains(r#"poster="/media/m.jpg""#),
+        "video poster missing:\n{out}"
+    );
 
     // The og tile (cover-less) carries the og face — CSS swaps the cropped
     // image for an accent fill + a corner monogram (data-mono). Every tile
     // renders the name as a .card-title panel row.
-    assert!(out.contains(r#"data-face="og""#), "og tile should carry the og face:\n{out}");
-    assert!(out.contains(r#"data-mono="T""#), "og tile should expose its monogram (Text Blog -> T):\n{out}");
+    assert!(
+        out.contains(r#"data-face="og""#),
+        "og tile should carry the og face:\n{out}"
+    );
+    assert!(
+        out.contains(r#"data-mono="T""#),
+        "og tile should expose its monogram (Text Blog -> T):\n{out}"
+    );
     assert_eq!(
         out.matches(r#"class="card-title""#).count(),
         3,
@@ -318,7 +356,9 @@ fn home_spaces_coverless_nameplate_and_og_optin() {
             }]}
         });
         let ctx = Context::from_serialize(&ctx_value).unwrap();
-        engine.render("vanilla-base", "partials/home_spaces.html", &ctx).expect("render failed")
+        engine
+            .render("vanilla-base", "partials/home_spaces.html", &ctx)
+            .expect("render failed")
     };
     let none = || serde_json::json!({ "kind": "none" });
 
@@ -329,11 +369,16 @@ fn home_spaces_coverless_nameplate_and_og_optin() {
         "cover-less standard is the dominant none face:\n{s}"
     );
     assert!(
-        s.contains("card-nameplate-text") && s.contains("Aria Notes")
-            && s.contains("card-nameplate-tagline") && s.contains("field notes"),
+        s.contains("card-nameplate-text")
+            && s.contains("Aria Notes")
+            && s.contains("card-nameplate-tagline")
+            && s.contains("field notes"),
         "the dominant nameplate carries the name + tagline:\n{s}"
     );
-    assert!(!s.contains("og-image.png"), "cover-less standard is the nameplate, not the og PNG:\n{s}");
+    assert!(
+        !s.contains("og-image.png"),
+        "cover-less standard is the nameplate, not the og PNG:\n{s}"
+    );
 
     // chapter: the centred nameplate.
     let c = render("chapter", none());
@@ -341,7 +386,10 @@ fn home_spaces_coverless_nameplate_and_og_optin() {
         c.contains(r#"data-archetype="chapter""#) && c.contains(r#"data-face="none""#),
         "cover-less chapter is the chapter none face:\n{c}"
     );
-    assert!(c.contains("card-nameplate") && c.contains("Aria Notes"), "chapter cover-less shows the name nameplate:\n{c}");
+    assert!(
+        c.contains("card-nameplate") && c.contains("Aria Notes"),
+        "chapter cover-less shows the name nameplate:\n{c}"
+    );
 
     // gallery: the accent fill + corner monogram.
     let g = render("gallery", none());
@@ -349,10 +397,16 @@ fn home_spaces_coverless_nameplate_and_og_optin() {
         g.contains("space-card--glass") && g.contains(r#"data-face="none""#),
         "cover-less gallery is the glass none face:\n{g}"
     );
-    assert!(g.contains(r#"data-mono="A""#), "gallery cover-less exposes its monogram (Aria -> A):\n{g}");
+    assert!(
+        g.contains(r#"data-mono="A""#),
+        "gallery cover-less exposes its monogram (Aria -> A):\n{g}"
+    );
 
     // Explicit og opt-in: the dominant card shows the og:card image whole.
-    let o = render("standard", serde_json::json!({ "kind": "og", "src": "/n/aria/og-image.png" }));
+    let o = render(
+        "standard",
+        serde_json::json!({ "kind": "og", "src": "/n/aria/og-image.png" }),
+    );
     assert!(
         o.contains(r#"data-face="og""#) && o.contains("og-image.png"),
         "an explicit og opt-in shows the og:card image whole:\n{o}"
@@ -366,8 +420,7 @@ fn home_spaces_coverless_nameplate_and_og_optin() {
 #[test]
 fn generic_card_resolves_sources_and_suppresses_empties() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let themes_dir = std::path::Path::new(manifest_dir)
-        .join("../../scaffold/themes");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
         .expect("failed to load vanilla-base theme");
 
@@ -396,7 +449,10 @@ fn generic_card_resolves_sources_and_suppresses_empties() {
         .expect("render failed");
 
     // The card root + the name slot render.
-    assert!(out.contains("space-card--editorial"), "editorial card missing:\n{out}");
+    assert!(
+        out.contains("space-card--editorial"),
+        "editorial card missing:\n{out}"
+    );
     assert!(out.contains("Bare Essay"), "name slot missing:\n{out}");
     // href is composed from site.base_url + base_path (map indexing worked).
     // Tera leaves `/` unescaped inside the .html attribute (only `< > & " '`
@@ -419,7 +475,10 @@ fn generic_card_resolves_sources_and_suppresses_empties() {
         out.contains(r#"data-source="post_count""#),
         "post_count slot (even 0) must render:\n{out}"
     );
-    assert!(out.contains(">0<"), "the zero count value must render:\n{out}");
+    assert!(
+        out.contains(">0<"),
+        "the zero count value must render:\n{out}"
+    );
 }
 
 /// The extended contract: a `body` slot with `source: visual` renders the
@@ -442,13 +501,27 @@ fn card_html_body_slot_renders_the_face_visual() {
         }
     });
     let ctx = Context::from_serialize(&ctx_value).unwrap();
-    let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
+    let out = engine
+        .render("vanilla-base", "partials/cards/card.html", &ctx)
+        .expect("render");
     // data-face carries the resolved kind so CSS owns the style × face matrix.
-    assert!(out.contains(r#"class="card-body" data-face="og""#), "body slot should emit a card-body wrapper tagged with the face kind:\n{out}");
-    assert!(out.contains("og-image.png"), "body slot should render the face visual:\n{out}");
+    assert!(
+        out.contains(r#"class="card-body" data-face="og""#),
+        "body slot should emit a card-body wrapper tagged with the face kind:\n{out}"
+    );
+    assert!(
+        out.contains("og-image.png"),
+        "body slot should render the face visual:\n{out}"
+    );
     // The nameplate is always present (CSS reveals it for the cover-less face).
-    assert!(out.contains(r#"class="card-nameplate""#), "body slot should emit the always-present nameplate:\n{out}");
-    assert!(out.contains("Body Probe"), "the title slot still renders text:\n{out}");
+    assert!(
+        out.contains(r#"class="card-nameplate""#),
+        "body slot should emit the always-present nameplate:\n{out}"
+    );
+    assert!(
+        out.contains("Body Probe"),
+        "the title slot still renders text:\n{out}"
+    );
 }
 
 /// A slot `effect` adds its hook class (`card-fx-<effect>`) to the rendered
@@ -466,7 +539,12 @@ fn card_html_applies_slot_effect() {
         "sb": { "name": "Goo Probe", "base_path": "/b/goo", "space_type": "blog" }
     });
     let ctx = Context::from_serialize(&ctx_value).unwrap();
-    let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
-    assert!(out.contains("card-fx-goo"), "the goo effect should add its hook class:\n{out}");
+    let out = engine
+        .render("vanilla-base", "partials/cards/card.html", &ctx)
+        .expect("render");
+    assert!(
+        out.contains("card-fx-goo"),
+        "the goo effect should add its hook class:\n{out}"
+    );
     assert!(out.contains("Goo Probe"), "the value still renders:\n{out}");
 }

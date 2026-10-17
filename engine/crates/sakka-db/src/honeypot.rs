@@ -4,14 +4,14 @@ use super::Pool;
 /// subsequent hits increment the counter and update last_seen.
 pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(
-        crate::sq("INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
+    sqlx::query(crate::sq(
+        "INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
          VALUES ($1, $2, 1, $3, $4)
          ON CONFLICT(ip) DO UPDATE SET
             hits = honeypot_hits.hits + 1,
             user_agent = excluded.user_agent,
-            last_seen = excluded.last_seen"),
-    )
+            last_seen = excluded.last_seen",
+    ))
     .bind(ip)
     .bind(ua)
     .bind(now)
@@ -41,11 +41,15 @@ pub async fn blocked_ip_set(pool: &Pool) -> Result<std::collections::HashSet<Str
 }
 
 /// Paginated blocked IPs list.
-pub async fn list_blocked_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<HoneypotEntry>, sqlx::Error> {
-    sqlx::query_as::<_, HoneypotEntry>(
-        crate::sq("SELECT ip, user_agent, hits, first_seen, last_seen
-         FROM honeypot_hits ORDER BY last_seen DESC LIMIT $1 OFFSET $2"),
-    )
+pub async fn list_blocked_paginated(
+    pool: &Pool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<HoneypotEntry>, sqlx::Error> {
+    sqlx::query_as::<_, HoneypotEntry>(crate::sq(
+        "SELECT ip, user_agent, hits, first_seen, last_seen
+         FROM honeypot_hits ORDER BY last_seen DESC LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -115,8 +119,14 @@ mod tests {
         let set = blocked_ip_set(&pool).await.unwrap();
 
         // In-memory set should agree with DB lookup
-        assert_eq!(set.contains("10.0.0.1"), is_blocked(&pool, "10.0.0.1").await);
-        assert_eq!(set.contains("10.0.0.2"), is_blocked(&pool, "10.0.0.2").await);
+        assert_eq!(
+            set.contains("10.0.0.1"),
+            is_blocked(&pool, "10.0.0.1").await
+        );
+        assert_eq!(
+            set.contains("10.0.0.2"),
+            is_blocked(&pool, "10.0.0.2").await
+        );
     }
 
     // ── Admin-list cap regression ───────────────────────────────────────
@@ -159,12 +169,14 @@ mod tests {
 
         // Backdate the first entry to 60 days ago
         let old_ts = chrono::Utc::now().timestamp() - 60 * 86_400;
-        sqlx::query(crate::sq("UPDATE honeypot_hits SET last_seen = $1 WHERE ip = $2"))
-            .bind(old_ts)
-            .bind("1.1.1.1")
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE honeypot_hits SET last_seen = $1 WHERE ip = $2",
+        ))
+        .bind(old_ts)
+        .bind("1.1.1.1")
+        .execute(&pool)
+        .await
+        .unwrap();
 
         // Delete entries older than 30 days
         let deleted = delete_older_than(&pool, 30).await.unwrap();

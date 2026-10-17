@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
 use axum::Json;
+use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::pagination::clamp_page;
@@ -11,36 +11,36 @@ use super::ApiError;
 
 #[derive(Deserialize)]
 pub struct AuditQuery {
-    pub limit:  Option<i64>,
+    pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct AuditEntry {
-    pub id:            i64,
-    pub user_id:       Option<i64>,
+    pub id: i64,
+    pub user_id: Option<i64>,
     /// Current username, when the account still exists.
-    pub username:      Option<String>,
-    pub action:        String,
+    pub username: Option<String>,
+    pub action: String,
     pub resource_type: Option<String>,
-    pub resource_id:   Option<String>,
-    pub detail:        Option<String>,
-    pub ip_addr:       Option<String>,
-    pub created_at:    i64,
+    pub resource_id: Option<String>,
+    pub detail: Option<String>,
+    pub ip_addr: Option<String>,
+    pub created_at: i64,
 }
 
 impl From<sakka_db::audit::AuditRow> for AuditEntry {
     fn from(r: sakka_db::audit::AuditRow) -> Self {
         AuditEntry {
-            id:            r.id,
-            user_id:       r.user_id,
-            username:      r.username,
-            action:        r.action,
+            id: r.id,
+            user_id: r.user_id,
+            username: r.username,
+            action: r.action,
             resource_type: r.resource_type,
-            resource_id:   r.resource_id,
-            detail:        r.detail,
-            ip_addr:       r.ip_addr,
-            created_at:    r.created_at,
+            resource_id: r.resource_id,
+            detail: r.detail,
+            ip_addr: r.ip_addr,
+            created_at: r.created_at,
         }
     }
 }
@@ -73,8 +73,8 @@ pub async fn list_for_user(
 
 #[derive(Deserialize)]
 pub struct AuditResourceQuery {
-    pub r#type:  String,
-    pub id:      String,
+    pub r#type: String,
+    pub id: String,
 }
 
 /// `GET /api/admin/audit/resource?type=post&id=space/category/slug`

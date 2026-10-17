@@ -11,20 +11,20 @@ pub struct Remix {
 }
 
 pub async fn list_for_file(pool: &Pool, filename: &str) -> Result<Vec<Remix>, sqlx::Error> {
-    sqlx::query_as::<_, Remix>(
-        crate::sq("SELECT id, filename, label, transforms, created_at, updated_at
-            FROM media_remixes WHERE filename = $1 ORDER BY label ASC, id ASC"),
-    )
+    sqlx::query_as::<_, Remix>(crate::sq(
+        "SELECT id, filename, label, transforms, created_at, updated_at
+            FROM media_remixes WHERE filename = $1 ORDER BY label ASC, id ASC",
+    ))
     .bind(filename)
     .fetch_all(pool)
     .await
 }
 
 pub async fn get(pool: &Pool, id: i64) -> Result<Option<Remix>, sqlx::Error> {
-    sqlx::query_as::<_, Remix>(
-        crate::sq("SELECT id, filename, label, transforms, created_at, updated_at
-            FROM media_remixes WHERE id = $1"),
-    )
+    sqlx::query_as::<_, Remix>(crate::sq(
+        "SELECT id, filename, label, transforms, created_at, updated_at
+            FROM media_remixes WHERE id = $1",
+    ))
     .bind(id)
     .fetch_one(pool)
     .await
@@ -42,11 +42,11 @@ pub async fn create(
     transforms: &str,
 ) -> Result<i64, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query_scalar::<_, i64>(
-        crate::sq("INSERT INTO media_remixes (filename, label, transforms, created_at, updated_at)
+    sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO media_remixes (filename, label, transforms, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5)
-            RETURNING id"),
-    )
+            RETURNING id",
+    ))
     .bind(filename)
     .bind(label)
     .bind(transforms)
@@ -63,10 +63,10 @@ pub async fn update(
     transforms: &str,
 ) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let result = sqlx::query(
-        crate::sq("UPDATE media_remixes SET label = $1, transforms = $2, updated_at = $3
-            WHERE id = $4"),
-    )
+    let result = sqlx::query(crate::sq(
+        "UPDATE media_remixes SET label = $1, transforms = $2, updated_at = $3
+            WHERE id = $4",
+    ))
     .bind(label)
     .bind(transforms)
     .bind(now)
@@ -86,9 +86,9 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<bool, sqlx::Error> {
 
 /// Find spaces that reference a given remix ID (for usage tracking).
 pub async fn spaces_using_remix(pool: &Pool, remix_id: i64) -> Result<Vec<String>, sqlx::Error> {
-    let rows = sqlx::query_scalar::<_, String>(
-        crate::sq("SELECT slug FROM spaces WHERE cover_remix_id = $1 ORDER BY name"),
-    )
+    let rows = sqlx::query_scalar::<_, String>(crate::sq(
+        "SELECT slug FROM spaces WHERE cover_remix_id = $1 ORDER BY name",
+    ))
     .bind(remix_id)
     .fetch_all(pool)
     .await?;
@@ -102,7 +102,9 @@ mod tests {
     #[tokio::test]
     async fn create_and_get() {
         let pool = crate::test_support::pool().await;
-        let id = create(&pool, "photo.jpg", "face crop", r#"{"focal":"30% 20%"}"#).await.unwrap();
+        let id = create(&pool, "photo.jpg", "face crop", r#"{"focal":"30% 20%"}"#)
+            .await
+            .unwrap();
         assert!(id > 0);
 
         let remix = get(&pool, id).await.unwrap().unwrap();
@@ -131,8 +133,12 @@ mod tests {
     #[tokio::test]
     async fn update_remix() {
         let pool = crate::test_support::pool().await;
-        let id = create(&pool, "photo.jpg", "old", r#"{"focal":"50% 50%"}"#).await.unwrap();
-        let updated = update(&pool, id, "new label", r#"{"focal":"30% 20%"}"#).await.unwrap();
+        let id = create(&pool, "photo.jpg", "old", r#"{"focal":"50% 50%"}"#)
+            .await
+            .unwrap();
+        let updated = update(&pool, id, "new label", r#"{"focal":"30% 20%"}"#)
+            .await
+            .unwrap();
         assert!(updated);
 
         let remix = get(&pool, id).await.unwrap().unwrap();
@@ -171,7 +177,9 @@ mod tests {
     #[tokio::test]
     async fn regression_focal_point_resolvable_from_remix() {
         let pool = crate::test_support::pool().await;
-        let id = create(&pool, "cover.jpg", "face", r#"{"focal":"30% 20%"}"#).await.unwrap();
+        let id = create(&pool, "cover.jpg", "face", r#"{"focal":"30% 20%"}"#)
+            .await
+            .unwrap();
 
         // Simulate the resolution logic used by builder/watcher.
         let remix = get(&pool, id).await.unwrap().unwrap();
@@ -184,7 +192,9 @@ mod tests {
     #[tokio::test]
     async fn regression_deleted_remix_returns_none() {
         let pool = crate::test_support::pool().await;
-        let id = create(&pool, "cover.jpg", "temp", r#"{"focal":"50% 50%"}"#).await.unwrap();
+        let id = create(&pool, "cover.jpg", "temp", r#"{"focal":"50% 50%"}"#)
+            .await
+            .unwrap();
         delete(&pool, id).await.unwrap();
 
         // Builder/watcher should handle this gracefully.

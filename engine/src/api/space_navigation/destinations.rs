@@ -161,8 +161,13 @@ pub(super) async fn sections(
         return Err(ApiError::bad_request("This destination has no sections"));
     }
     let Some(document) = sakka_db::destinations::published_document(
-        &state.pool, &owner_row.slug, &reference.kind, &key,
-    ).await? else {
+        &state.pool,
+        &owner_row.slug,
+        &reference.kind,
+        &key,
+    )
+    .await?
+    else {
         return Ok(Json(vec![]));
     };
     let prefix = if reference.kind == "space" {

@@ -24,11 +24,11 @@ use serde::Serialize;
 
 use crate::api::auth::AuthUser;
 use crate::api::themes::SavedCountScope;
-use crate::api::{validate_slug, ApiError};
+use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 use sakka_content::render::manifest::{ControlKind, ThemeManifest};
 
-use super::tokens::{validate_scope, ScopeQuery};
+use super::tokens::{ScopeQuery, validate_scope};
 
 /// `theme_configs` key under which a scope's structure-override map is stored.
 const STRUCTURE_KEY: &str = "structure";
@@ -84,7 +84,10 @@ pub async fn get_structure(
         }
     }
 
-    Ok(Json(ThemeStructure { values, overrides: scope_delta }))
+    Ok(Json(ThemeStructure {
+        values,
+        overrides: scope_delta,
+    }))
 }
 
 /// `PUT /api/themes/{name}/structure?scope=…` — replace this scope's structural
@@ -138,7 +141,10 @@ pub async fn put_structure(
     // overrides, which apply live via the dynamic stylesheet.
     state.build_queue.build_background();
 
-    Ok(Json(SavedCountScope { saved: overrides.len() as i64, scope: q.scope }))
+    Ok(Json(SavedCountScope {
+        saved: overrides.len() as i64,
+        scope: q.scope,
+    }))
 }
 
 // ── Testable cores ──────────────────────────────────────────────────────────
@@ -273,12 +279,20 @@ mod tests {
         // A site-wide (default) override is inherited by a space scope.
         set_delta(&pool, "terminal", "default", &[("chrome", "off")]).await;
         let values = resolve_values(&pool, &manifest, "terminal", "space.kernel").await;
-        assert_eq!(values.get("chrome").map(String::as_str), Some("off"), "default inherited");
+        assert_eq!(
+            values.get("chrome").map(String::as_str),
+            Some("off"),
+            "default inherited"
+        );
 
         // The space's own override wins over the default for the same variant.
         set_delta(&pool, "terminal", "space.kernel", &[("chrome", "on")]).await;
         let values = resolve_values(&pool, &manifest, "terminal", "space.kernel").await;
-        assert_eq!(values.get("chrome").map(String::as_str), Some("on"), "space overrides default");
+        assert_eq!(
+            values.get("chrome").map(String::as_str),
+            Some("on"),
+            "space overrides default"
+        );
     }
 
     #[test]
@@ -297,8 +311,7 @@ mod tests {
         assert!(validate_structure_overrides(&manifest, &ok).is_ok());
 
         // Unknown variant key is rejected.
-        let unknown: BTreeMap<String, String> =
-            [("ghost".to_string(), "on".to_string())].into();
+        let unknown: BTreeMap<String, String> = [("ghost".to_string(), "on".to_string())].into();
         assert!(
             validate_structure_overrides(&manifest, &unknown).is_err(),
             "unknown variant rejected"

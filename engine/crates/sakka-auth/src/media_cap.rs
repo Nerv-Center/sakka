@@ -127,7 +127,9 @@ pub fn validate_media_cap(
     token: &str,
     now: u64,
 ) -> Result<MediaCapPayload, MediaCapError> {
-    let wire = bs58::decode(token).into_vec().map_err(|_| MediaCapError::Decode)?;
+    let wire = bs58::decode(token)
+        .into_vec()
+        .map_err(|_| MediaCapError::Decode)?;
     if wire.len() < 34 {
         return Err(MediaCapError::TooShort);
     }
@@ -186,7 +188,13 @@ mod tests {
         assert_eq!(p.op, CapOp::Read);
         assert_eq!(p.expires_at, 9999);
 
-        let w = create_media_cap(SECRET, "s3", "blog/.variants/cat.png.avif", CapOp::Write, 9999);
+        let w = create_media_cap(
+            SECRET,
+            "s3",
+            "blog/.variants/cat.png.avif",
+            CapOp::Write,
+            9999,
+        );
         let p = validate_media_cap(SECRET, &w, 1000).unwrap();
         assert_eq!(p.op, CapOp::Write);
         assert_eq!(p.media_path, "blog/.variants/cat.png.avif");
@@ -195,7 +203,10 @@ mod tests {
     #[test]
     fn expired_is_rejected() {
         let t = create_media_cap(SECRET, "local", "a.png", CapOp::Read, 1000);
-        assert_eq!(validate_media_cap(SECRET, &t, 2000).unwrap_err(), MediaCapError::Expired);
+        assert_eq!(
+            validate_media_cap(SECRET, &t, 2000).unwrap_err(),
+            MediaCapError::Expired
+        );
         // Exact boundary is still valid.
         assert!(validate_media_cap(SECRET, &t, 1000).is_ok());
     }
@@ -204,7 +215,10 @@ mod tests {
     fn wrong_secret_is_rejected() {
         let t = create_media_cap(SECRET, "local", "a.png", CapOp::Read, 9999);
         let other = b"different-secret-32bytes!!!!!!!!";
-        assert_eq!(validate_media_cap(other, &t, 1000).unwrap_err(), MediaCapError::BadSignature);
+        assert_eq!(
+            validate_media_cap(other, &t, 1000).unwrap_err(),
+            MediaCapError::BadSignature
+        );
     }
 
     #[test]

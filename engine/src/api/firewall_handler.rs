@@ -2,17 +2,17 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
+use crate::api::ApiError;
 use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
-use crate::api::ApiError;
 use crate::serve::AppState;
+use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct FirewallStatus {
@@ -116,8 +116,12 @@ pub struct LogQuery {
     pub limit: i64,
 }
 
-fn default_page() -> i64 { 1 }
-fn default_limit() -> i64 { 50 }
+fn default_page() -> i64 {
+    1
+}
+fn default_limit() -> i64 {
+    50
+}
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ConnectionLogResponse {
@@ -159,8 +163,7 @@ pub async fn move_to_allow(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip)
-        .await?;
+    let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip).await?;
     Ok((StatusCode::OK, Json(entry)))
 }
 
@@ -212,8 +215,8 @@ pub async fn add_allowlist(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let entry = sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note)
-        .await?;
+    let entry =
+        sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -247,8 +250,8 @@ pub async fn add_blocklist(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let entry = sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note)
-        .await?;
+    let entry =
+        sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -274,7 +277,10 @@ mod tests {
     /// Default `limit`/`offset` (100, 0) — every existing allow/blocklist
     /// test exercises the un-paginated common case.
     fn no_pagination() -> Query<PaginationQuery> {
-        Query(PaginationQuery { limit: None, offset: None })
+        Query(PaginationQuery {
+            limit: None,
+            offset: None,
+        })
     }
 
     // ── get_status ─────────────────────────────────────────────────────
@@ -289,9 +295,15 @@ mod tests {
         assert!(!status.enabled);
         assert!(!status.reputation_enabled);
         assert!(!status.tor_enabled);
-        assert_eq!(status.tor_list_len, None, "layer off must read None, not Some(0)");
+        assert_eq!(
+            status.tor_list_len, None,
+            "layer off must read None, not Some(0)"
+        );
         assert!(!status.vpn_enabled);
-        assert_eq!(status.vpn_list_len, None, "layer off must read None, not Some(0)");
+        assert_eq!(
+            status.vpn_list_len, None,
+            "layer off must read None, not Some(0)"
+        );
         assert!(!status.geoip_enabled);
         assert_eq!(status.threshold, 80);
         assert_eq!(status.counters.reputation, 0);
@@ -359,16 +371,25 @@ mod tests {
         let ip: std::net::IpAddr = "203.0.113.9".parse().unwrap();
         checker.block_log.record_block(
             ip,
-            sakka_security::ip_reputation::BlockReason::Reputation { score: 90, provider: "abuseipdb" },
+            sakka_security::ip_reputation::BlockReason::Reputation {
+                score: 90,
+                provider: "abuseipdb",
+            },
         );
         *state.ip_reputation.write().await = Some(Arc::new(checker));
 
         let Json(status) = get_status(State(state)).await.unwrap();
 
-        assert_eq!(status.hourly_blocks.len(), 1, "one block must open one hourly bucket");
+        assert_eq!(
+            status.hourly_blocks.len(),
+            1,
+            "one block must open one hourly bucket"
+        );
         assert_eq!(status.hourly_blocks[0].reputation, 1);
 
-        let last = status.last_block.expect("last_block must be populated after a block");
+        let last = status
+            .last_block
+            .expect("last_block must be populated after a block");
         assert_eq!(last.ip, "203.0.113.9");
         assert_eq!(last.score, Some(90));
     }
@@ -395,15 +416,26 @@ mod tests {
             vpn_list: Some(Arc::new(sakka_security::ip_reputation::VpnList::new())),
             ..Default::default()
         };
-        let checker = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
-            .expect("vpn blocking alone activates the checker");
+        let checker =
+            sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+                .expect("vpn blocking alone activates the checker");
         *state.ip_reputation.write().await = Some(Arc::new(checker));
 
         let Json(status) = get_status(State(state)).await.unwrap();
 
-        assert!(status.vpn_enabled, "the toggle itself must still read enabled");
-        assert_eq!(status.vpn_list_len, Some(0), "on but empty must be Some(0), not None");
-        assert_eq!(status.tor_list_len, None, "tor was never enabled on this checker");
+        assert!(
+            status.vpn_enabled,
+            "the toggle itself must still read enabled"
+        );
+        assert_eq!(
+            status.vpn_list_len,
+            Some(0),
+            "on but empty must be Some(0), not None"
+        );
+        assert_eq!(
+            status.tor_list_len, None,
+            "tor was never enabled on this checker"
+        );
     }
 
     // ── get_connection_log ─────────────────────────────────────────────
@@ -431,17 +463,27 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         // Limit above 200 should be clamped
-        let query = axum::extract::Query(LogQuery { page: 1, limit: 999 });
-        let Json(resp) = get_connection_log(State(state.clone()), query).await.unwrap();
+        let query = axum::extract::Query(LogQuery {
+            page: 1,
+            limit: 999,
+        });
+        let Json(resp) = get_connection_log(State(state.clone()), query)
+            .await
+            .unwrap();
         assert_eq!(resp.limit, 200);
 
         // Limit below 1 should be clamped
         let query = axum::extract::Query(LogQuery { page: 1, limit: 0 });
-        let Json(resp) = get_connection_log(State(state.clone()), query).await.unwrap();
+        let Json(resp) = get_connection_log(State(state.clone()), query)
+            .await
+            .unwrap();
         assert_eq!(resp.limit, 1);
 
         // Page below 1 should be clamped
-        let query = axum::extract::Query(LogQuery { page: -5, limit: 50 });
+        let query = axum::extract::Query(LogQuery {
+            page: -5,
+            limit: 50,
+        });
         let Json(resp) = get_connection_log(State(state), query).await.unwrap();
         assert_eq!(resp.page, 1);
     }
@@ -463,8 +505,13 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let payload = AddIpPayload { ip: "10.0.0.1".to_string(), note: String::new() };
-        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+        let payload = AddIpPayload {
+            ip: "10.0.0.1".to_string(),
+            note: String::new(),
+        };
+        add_allowlist(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
         assert_eq!(list.entries.len(), 1);
@@ -477,8 +524,13 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let payload = AddIpPayload { ip: "10.0.0.2".to_string(), note: String::new() };
-        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+        let payload = AddIpPayload {
+            ip: "10.0.0.2".to_string(),
+            note: String::new(),
+        };
+        add_allowlist(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         let Json(result) = remove_allowlist(State(state.clone()), Path("10.0.0.2".to_string()))
             .await
@@ -498,7 +550,9 @@ mod tests {
             ip: "192.168.1.100".to_string(),
             note: "Office gateway".to_string(),
         };
-        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+        add_allowlist(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
         assert_eq!(list.entries.len(), 1);
@@ -516,18 +570,36 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         for i in 0..5u8 {
-            let payload = AddIpPayload { ip: format!("10.0.0.{i}"), note: String::new() };
-            add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+            let payload = AddIpPayload {
+                ip: format!("10.0.0.{i}"),
+                note: String::new(),
+            };
+            add_allowlist(State(state.clone()), Json(payload))
+                .await
+                .unwrap();
         }
 
-        let query = Query(PaginationQuery { limit: Some(2), offset: Some(0) });
+        let query = Query(PaginationQuery {
+            limit: Some(2),
+            offset: Some(0),
+        });
         let Json(page1) = list_allowlist(State(state.clone()), query).await.unwrap();
         assert_eq!(page1.entries.len(), 2);
-        assert_eq!(page1.total, 5, "total must reflect the whole table, not the page");
+        assert_eq!(
+            page1.total, 5,
+            "total must reflect the whole table, not the page"
+        );
 
-        let query = Query(PaginationQuery { limit: Some(2), offset: Some(4) });
+        let query = Query(PaginationQuery {
+            limit: Some(2),
+            offset: Some(4),
+        });
         let Json(page3) = list_allowlist(State(state), query).await.unwrap();
-        assert_eq!(page3.entries.len(), 1, "offset 4 with 5 rows leaves exactly one");
+        assert_eq!(
+            page3.entries.len(),
+            1,
+            "offset 4 with 5 rows leaves exactly one"
+        );
     }
 
     /// Regression: a negative `limit` must not disable the cap. SQLite
@@ -540,13 +612,25 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         for i in 0..5u8 {
-            let payload = AddIpPayload { ip: format!("10.0.0.{i}"), note: String::new() };
-            add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+            let payload = AddIpPayload {
+                ip: format!("10.0.0.{i}"),
+                note: String::new(),
+            };
+            add_allowlist(State(state.clone()), Json(payload))
+                .await
+                .unwrap();
         }
 
-        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let query = Query(PaginationQuery {
+            limit: Some(-1),
+            offset: Some(-1),
+        });
         let Json(page) = list_allowlist(State(state), query).await.unwrap();
-        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(
+            page.entries.len(),
+            1,
+            "negative limit must clamp to the floor (1), not disable the cap"
+        );
         assert_eq!(page.total, 5, "total must still report the true count");
     }
 
@@ -567,8 +651,13 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let payload = AddIpPayload { ip: "203.0.113.50".to_string(), note: "Spam source".to_string() };
-        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+        let payload = AddIpPayload {
+            ip: "203.0.113.50".to_string(),
+            note: "Spam source".to_string(),
+        };
+        add_blocklist(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         let Json(list) = list_blocklist(State(state), no_pagination()).await.unwrap();
         assert_eq!(list.entries.len(), 1);
@@ -582,8 +671,13 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let payload = AddIpPayload { ip: "203.0.113.51".to_string(), note: String::new() };
-        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+        let payload = AddIpPayload {
+            ip: "203.0.113.51".to_string(),
+            note: String::new(),
+        };
+        add_blocklist(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         let Json(result) = remove_blocklist(State(state.clone()), Path("203.0.113.51".to_string()))
             .await
@@ -602,18 +696,36 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         for i in 0..5u8 {
-            let payload = AddIpPayload { ip: format!("203.0.113.{i}"), note: String::new() };
-            add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+            let payload = AddIpPayload {
+                ip: format!("203.0.113.{i}"),
+                note: String::new(),
+            };
+            add_blocklist(State(state.clone()), Json(payload))
+                .await
+                .unwrap();
         }
 
-        let query = Query(PaginationQuery { limit: Some(2), offset: Some(0) });
+        let query = Query(PaginationQuery {
+            limit: Some(2),
+            offset: Some(0),
+        });
         let Json(page1) = list_blocklist(State(state.clone()), query).await.unwrap();
         assert_eq!(page1.entries.len(), 2);
-        assert_eq!(page1.total, 5, "total must reflect the whole table, not the page");
+        assert_eq!(
+            page1.total, 5,
+            "total must reflect the whole table, not the page"
+        );
 
-        let query = Query(PaginationQuery { limit: Some(2), offset: Some(4) });
+        let query = Query(PaginationQuery {
+            limit: Some(2),
+            offset: Some(4),
+        });
         let Json(page3) = list_blocklist(State(state), query).await.unwrap();
-        assert_eq!(page3.entries.len(), 1, "offset 4 with 5 rows leaves exactly one");
+        assert_eq!(
+            page3.entries.len(),
+            1,
+            "offset 4 with 5 rows leaves exactly one"
+        );
     }
 
     /// Blocklist counterpart of `test_list_allowlist_clamps_negative_limit`.
@@ -623,13 +735,25 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         for i in 0..5u8 {
-            let payload = AddIpPayload { ip: format!("203.0.113.{i}"), note: String::new() };
-            add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+            let payload = AddIpPayload {
+                ip: format!("203.0.113.{i}"),
+                note: String::new(),
+            };
+            add_blocklist(State(state.clone()), Json(payload))
+                .await
+                .unwrap();
         }
 
-        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let query = Query(PaginationQuery {
+            limit: Some(-1),
+            offset: Some(-1),
+        });
         let Json(page) = list_blocklist(State(state), query).await.unwrap();
-        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(
+            page.entries.len(),
+            1,
+            "negative limit must clamp to the floor (1), not disable the cap"
+        );
         assert_eq!(page.total, 5, "total must still report the true count");
     }
 
@@ -641,15 +765,27 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         // First add to blocklist
-        let payload = AddIpPayload { ip: "198.51.100.1".to_string(), note: "False positive".to_string() };
-        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+        let payload = AddIpPayload {
+            ip: "198.51.100.1".to_string(),
+            note: "False positive".to_string(),
+        };
+        add_blocklist(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         // Move to allowlist
-        let payload = AddIpPayload { ip: "198.51.100.1".to_string(), note: String::new() };
-        move_to_allow(State(state.clone()), Json(payload)).await.unwrap();
+        let payload = AddIpPayload {
+            ip: "198.51.100.1".to_string(),
+            note: String::new(),
+        };
+        move_to_allow(State(state.clone()), Json(payload))
+            .await
+            .unwrap();
 
         // Blocklist should be empty
-        let Json(blocks) = list_blocklist(State(state.clone()), no_pagination()).await.unwrap();
+        let Json(blocks) = list_blocklist(State(state.clone()), no_pagination())
+            .await
+            .unwrap();
         assert!(blocks.entries.is_empty());
 
         // Allowlist should contain the moved IP

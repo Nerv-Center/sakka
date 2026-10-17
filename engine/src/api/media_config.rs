@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use axum::extract::State;
 use axum::Json;
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
-use sakka_content::config::{BackendConfig, SiteConfig};
 use crate::serve::AppState;
+use sakka_content::config::{BackendConfig, SiteConfig};
 
 use super::ApiError;
 
@@ -103,7 +103,10 @@ pub async fn update_config(
 
     // Validate the name — alphanumeric + hyphens + underscores
     if payload.name.is_empty()
-        || !payload.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || !payload
+            .name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         return Err(ApiError::bad_request(format!(
             "Invalid backend name: '{}'. Use alphanumeric, hyphens, and underscores.",
@@ -115,16 +118,20 @@ pub async fn update_config(
     ensure_backends_map(&mut config);
 
     // Merge into existing backend or create new one
-    let bc = config.media.backends.entry(payload.name).or_insert_with(|| BackendConfig {
-        backend_type: payload.backend_type.clone(),
-        endpoint: None,
-        bucket: None,
-        region: None,
-        access_key: None,
-        secret_key: None,
-        public_url: None,
-        path_style: false,
-    });
+    let bc = config
+        .media
+        .backends
+        .entry(payload.name)
+        .or_insert_with(|| BackendConfig {
+            backend_type: payload.backend_type.clone(),
+            endpoint: None,
+            bucket: None,
+            region: None,
+            access_key: None,
+            secret_key: None,
+            public_url: None,
+            path_style: false,
+        });
 
     bc.backend_type = payload.backend_type;
     if let Some(v) = payload.endpoint {
@@ -164,7 +171,7 @@ pub async fn delete_backend(
 
     if config.media.backends.len() <= 1 {
         return Err(ApiError::bad_request(
-            "Cannot delete the last backend. At least one backend must remain.".to_string()
+            "Cannot delete the last backend. At least one backend must remain.".to_string(),
         ));
     }
 
@@ -211,7 +218,13 @@ mod tests {
         let json = serde_json::to_value(&resp).unwrap();
         assert!(json.get("has_access_key").is_some());
         assert!(json.get("has_secret_key").is_some());
-        assert!(json.get("access_key").is_none(), "must NOT expose raw access_key");
-        assert!(json.get("secret_key").is_none(), "must NOT expose raw secret_key");
+        assert!(
+            json.get("access_key").is_none(),
+            "must NOT expose raw access_key"
+        );
+        assert!(
+            json.get("secret_key").is_none(),
+            "must NOT expose raw secret_key"
+        );
     }
 }

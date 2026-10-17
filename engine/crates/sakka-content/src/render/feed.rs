@@ -1,4 +1,4 @@
-use crate::content::graph::{type_prefix, ContentGraph, ContentId, SpaceId};
+use crate::content::graph::{ContentGraph, ContentId, SpaceId, type_prefix};
 
 fn rss_date(iso_date: &str) -> String {
     crate::publication_date::parse(iso_date)
@@ -64,7 +64,8 @@ fn collect_feed_items<'a>(
             }
         })
         .collect();
-    items.sort_by_cached_key(|item| std::cmp::Reverse(crate::publication_date::sort_key(item.date)));
+    items
+        .sort_by_cached_key(|item| std::cmp::Reverse(crate::publication_date::sort_key(item.date)));
     items.truncate(50);
     items
 }
@@ -142,8 +143,16 @@ mod tests {
 
     #[test]
     fn publication_time_rss_preserves_seconds_and_converts_timezone() {
-        assert_eq!(rss_date("2026-10-09T07:00:53+09:00"), "Thu, 08 Oct 2026 22:00:53 GMT");
-        let rendered = render_items(&[FeedItem { title: "Title", date: "</pubDate><injected>", summary: "", url: "/".into() }]);
+        assert_eq!(
+            rss_date("2026-10-09T07:00:53+09:00"),
+            "Thu, 08 Oct 2026 22:00:53 GMT"
+        );
+        let rendered = render_items(&[FeedItem {
+            title: "Title",
+            date: "</pubDate><injected>",
+            summary: "",
+            url: "/".into(),
+        }]);
         assert!(rendered.contains("&lt;/pubDate&gt;&lt;injected&gt;"));
         assert!(!rendered.contains("<injected>"));
     }

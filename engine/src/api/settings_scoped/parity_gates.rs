@@ -8,19 +8,58 @@ use crate::api::settings::tests_support::admin_state;
 /// legacy struct, the manifest must carry it forever — dropping one
 /// here would silently un-migrate a setting no admin could then change.
 const LEGACY_UPDATE_SETTINGS_FIELDS: &[&str] = &[
-    "title","description","default_theme","posts_per_page","locale","date_format",
-    "default_license","default_visibility","base_url","editor_tinymist_lsp",
-    "registration_open","default_role","invite_ttl_hours","admin_bar_style",
-    "show_license_footer","show_license_badge","homepage_theme","custom_snippets",
-    "nav_links","footer_text","logo_url","logo_position","logo_size","show_title",
-    "crawler_policy","crawler_seo_index","crawler_ai_robots","crawler_ai_403",
-    "crawler_ai_xrobots","crawler_honeypot","crawler_tarpit",
-    "ip_reputation_enabled","ip_reputation_threshold","abuseipdb_key","crowdsec_url",
-    "crowdsec_key","block_tor","block_vpn","getipintel_email","geoip_path",
-    "geoip_blocked_countries","geoip_allowed_countries","mac_config",
-    "media_convert_webp","media_convert_avif","media_convert_jxl","media_convert_quality",
-    "media_convert_video_thumbnails","media_convert_video_normalize",
-    "media_convert_video_optimize","media_convert_video_crf","media_convert_video_av1",
+    "title",
+    "description",
+    "default_theme",
+    "posts_per_page",
+    "locale",
+    "date_format",
+    "default_license",
+    "default_visibility",
+    "base_url",
+    "editor_tinymist_lsp",
+    "registration_open",
+    "default_role",
+    "invite_ttl_hours",
+    "admin_bar_style",
+    "show_license_footer",
+    "show_license_badge",
+    "homepage_theme",
+    "custom_snippets",
+    "nav_links",
+    "footer_text",
+    "logo_url",
+    "logo_position",
+    "logo_size",
+    "show_title",
+    "crawler_policy",
+    "crawler_seo_index",
+    "crawler_ai_robots",
+    "crawler_ai_403",
+    "crawler_ai_xrobots",
+    "crawler_honeypot",
+    "crawler_tarpit",
+    "ip_reputation_enabled",
+    "ip_reputation_threshold",
+    "abuseipdb_key",
+    "crowdsec_url",
+    "crowdsec_key",
+    "block_tor",
+    "block_vpn",
+    "getipintel_email",
+    "geoip_path",
+    "geoip_blocked_countries",
+    "geoip_allowed_countries",
+    "mac_config",
+    "media_convert_webp",
+    "media_convert_avif",
+    "media_convert_jxl",
+    "media_convert_quality",
+    "media_convert_video_thumbnails",
+    "media_convert_video_normalize",
+    "media_convert_video_optimize",
+    "media_convert_video_crf",
+    "media_convert_video_av1",
     "media_convert_video_max_height",
 ];
 
@@ -28,7 +67,9 @@ const LEGACY_UPDATE_SETTINGS_FIELDS: &[&str] = &[
 fn every_legacy_field_has_a_manifest_entry() {
     for legacy in LEGACY_UPDATE_SETTINGS_FIELDS {
         assert!(
-            MANIFEST.iter().any(|d| d.scope == SettingScope::Instance && d.legacy_field == Some(*legacy)),
+            MANIFEST
+                .iter()
+                .any(|d| d.scope == SettingScope::Instance && d.legacy_field == Some(*legacy)),
             "legacy UpdateSettings field '{legacy}' has no Instance-scope manifest entry",
         );
     }
@@ -40,16 +81,30 @@ fn every_legacy_field_has_a_manifest_entry() {
 /// names, at the moment they moved into the settings manifest under
 /// `SettingScope::Space`.
 const LEGACY_SPACE_UPDATE_FIELDS: &[&str] = &[
-    "name","description","visibility","theme","default_visibility","default_license",
-    "layout","sections","cover","cover_remix_id","cover_video","card_label",
-    "accent_color","card_source","card_animation",
+    "name",
+    "description",
+    "visibility",
+    "theme",
+    "default_visibility",
+    "default_license",
+    "layout",
+    "sections",
+    "cover",
+    "cover_remix_id",
+    "cover_video",
+    "card_label",
+    "accent_color",
+    "card_source",
+    "card_animation",
 ];
 
 #[test]
 fn every_legacy_space_field_has_a_manifest_entry() {
     for legacy in LEGACY_SPACE_UPDATE_FIELDS {
         assert!(
-            MANIFEST.iter().any(|d| d.scope == SettingScope::Space && d.legacy_field == Some(*legacy)),
+            MANIFEST
+                .iter()
+                .any(|d| d.scope == SettingScope::Space && d.legacy_field == Some(*legacy)),
             "legacy space settings field '{legacy}' has no Space-scope manifest entry",
         );
     }
@@ -78,16 +133,33 @@ async fn every_writable_key_round_trips_through_its_scope() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
-    sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-        slug: "parity-space".into(), name: "Parity Space".into(), description: None,
-        theme: None, space_type: "blog".into(),
-        layout: None, sections_json: None, cover: None,
-        cover_remix_id: None,
-        visibility: "public".into(), default_visibility: None,
-        default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-        cover_video: None, card_label: None, accent_color: None,
-        card_source: None, card_animation: None,
-    }).await.unwrap();
+    sakka_db::spaces::insert(
+        &state.pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: "parity-space".into(),
+            name: "Parity Space".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
     // Real, persisted users row — not the fabricated id-1
     // `tests_support::admin_auth()` fixture — because the instance and
     // space handlers below both write an `audit_log` row keyed to the
@@ -135,15 +207,25 @@ async fn every_writable_key_round_trips_through_its_scope() {
                 SettingType::Float { .. } => serde_json::json!(0.5),
                 SettingType::Str => serde_json::json!("x"),
                 SettingType::Enum { allowed } => serde_json::json!(
-                    allowed.iter().find(|s| !s.is_empty()).copied().unwrap_or("")
+                    allowed
+                        .iter()
+                        .find(|s| !s.is_empty())
+                        .copied()
+                        .unwrap_or("")
                 ),
                 SettingType::Json => serde_json::json!("[]"),
             },
         };
         match def.scope {
-            SettingScope::Instance => { instance_patch.insert(def.key.to_string(), sample); }
-            SettingScope::Space => { space_patch.insert(def.key.to_string(), sample); }
-            SettingScope::User => { user_patch.insert(def.key.to_string(), sample); }
+            SettingScope::Instance => {
+                instance_patch.insert(def.key.to_string(), sample);
+            }
+            SettingScope::Space => {
+                space_patch.insert(def.key.to_string(), sample);
+            }
+            SettingScope::User => {
+                user_patch.insert(def.key.to_string(), sample);
+            }
         }
     }
 
@@ -156,38 +238,76 @@ async fn every_writable_key_round_trips_through_its_scope() {
 
     // --- instance ---
     let _ = patch_instance_settings(
-        State(state.clone()), Extension(auth_user.clone()), Json(instance_patch.clone()),
-    ).await.unwrap();
-    let read = get_instance_settings(State(state.clone()), Extension(auth_user.clone())).await.unwrap();
+        State(state.clone()),
+        Extension(auth_user.clone()),
+        Json(instance_patch.clone()),
+    )
+    .await
+    .unwrap();
+    let read = get_instance_settings(State(state.clone()), Extension(auth_user.clone()))
+        .await
+        .unwrap();
     for (key, expected) in &instance_patch {
-        assert_eq!(read.0.values.get(key), Some(expected), "instance key '{key}' did not round-trip");
+        assert_eq!(
+            read.0.values.get(key),
+            Some(expected),
+            "instance key '{key}' did not round-trip"
+        );
     }
     // `base_url`/`editor.tinymist_lsp` are `Store::Toml` — confirm the
     // write landed on `sakka.toml` itself, not just that `read_scope`'s
     // own TOML reader agrees with itself.
     let config = SiteConfig::load(&state.project_dir).unwrap();
-    assert_eq!(config.base_url, "x", "base_url must round-trip through sakka.toml directly");
-    assert!(config.editor.tinymist_lsp, "editor.tinymist_lsp must round-trip through sakka.toml directly");
+    assert_eq!(
+        config.base_url, "x",
+        "base_url must round-trip through sakka.toml directly"
+    );
+    assert!(
+        config.editor.tinymist_lsp,
+        "editor.tinymist_lsp must round-trip through sakka.toml directly"
+    );
 
     // --- space ---
     let _ = patch_space_settings(
-        State(state.clone()), Extension(auth_user.clone()),
-        Path("parity-space".to_string()), Json(space_patch.clone()),
-    ).await.unwrap();
+        State(state.clone()),
+        Extension(auth_user.clone()),
+        Path("parity-space".to_string()),
+        Json(space_patch.clone()),
+    )
+    .await
+    .unwrap();
     let read = get_space_settings(
-        State(state.clone()), Extension(auth_user.clone()), Path("parity-space".to_string()),
-    ).await.unwrap();
+        State(state.clone()),
+        Extension(auth_user.clone()),
+        Path("parity-space".to_string()),
+    )
+    .await
+    .unwrap();
     for (key, expected) in &space_patch {
-        assert_eq!(read.0.values.get(key), Some(expected), "space key '{key}' did not round-trip");
+        assert_eq!(
+            read.0.values.get(key),
+            Some(expected),
+            "space key '{key}' did not round-trip"
+        );
     }
 
     // --- user ---
     let _ = patch_user_settings(
-        State(state.clone()), Extension(auth_user.clone()), Json(user_patch.clone()),
-    ).await.unwrap();
-    let read = get_user_settings(State(state), Extension(auth_user)).await.unwrap();
+        State(state.clone()),
+        Extension(auth_user.clone()),
+        Json(user_patch.clone()),
+    )
+    .await
+    .unwrap();
+    let read = get_user_settings(State(state), Extension(auth_user))
+        .await
+        .unwrap();
     for (key, expected) in &user_patch {
-        assert_eq!(read.0.values.get(key), Some(expected), "user key '{key}' did not round-trip");
+        assert_eq!(
+            read.0.values.get(key),
+            Some(expected),
+            "user key '{key}' did not round-trip"
+        );
     }
 }
 
@@ -203,10 +323,19 @@ async fn secrets_never_appear_in_any_read_surface() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
-    let secret_defs: Vec<_> = MANIFEST.iter().filter(|d| d.has(SettingFlag::Secret)).collect();
-    assert_eq!(secret_defs.len(), 4, "secret-flagged manifest key count drifted — update this pin if intentional");
+    let secret_defs: Vec<_> = MANIFEST
+        .iter()
+        .filter(|d| d.has(SettingFlag::Secret))
+        .collect();
+    assert_eq!(
+        secret_defs.len(),
+        4,
+        "secret-flagged manifest key count drifted — update this pin if intentional"
+    );
     for def in &secret_defs {
-        sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
+        sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key))
+            .await
+            .unwrap();
     }
 
     // Surface 1: the scoped settings API's own instance read, at its
@@ -215,22 +344,36 @@ async fn secrets_never_appear_in_any_read_surface() {
     let scope = read_scope(&state, ScopeRef::Instance, true).await.unwrap();
     let scope_dump = serde_json::to_string(&scope.values).unwrap();
     for def in &secret_defs {
-        assert!(scope.values.get(def.key).is_none(), "'{}' leaked into read_scope(Instance).values", def.key);
+        assert!(
+            scope.values.get(def.key).is_none(),
+            "'{}' leaked into read_scope(Instance).values",
+            def.key
+        );
     }
-    assert!(!scope_dump.contains("sekrit-"), "a secret value leaked into read_scope values: {scope_dump}");
+    assert!(
+        !scope_dump.contains("sekrit-"),
+        "a secret value leaked into read_scope values: {scope_dump}"
+    );
 
     // Surface 2: the legacy public `GET /settings` handler's
     // runtime_settings — still live, still the SPA's login-page data
     // source, and reachable by anonymous callers.
-    let resp = crate::api::settings::get_settings(State(state.clone()), axum::http::HeaderMap::new())
-        .await.unwrap();
+    let resp =
+        crate::api::settings::get_settings(State(state.clone()), axum::http::HeaderMap::new())
+            .await
+            .unwrap();
     let runtime_dump = serde_json::to_string(&resp.0.runtime_settings).unwrap();
     for def in &secret_defs {
-        assert!(resp.0.runtime_settings.get(def.key).is_none(),
-            "'{}' leaked into get_settings' runtime_settings", def.key);
+        assert!(
+            resp.0.runtime_settings.get(def.key).is_none(),
+            "'{}' leaked into get_settings' runtime_settings",
+            def.key
+        );
     }
-    assert!(!runtime_dump.contains("sekrit-"),
-        "a secret value leaked into get_settings runtime_settings: {runtime_dump}");
+    assert!(
+        !runtime_dump.contains("sekrit-"),
+        "a secret value leaked into get_settings runtime_settings: {runtime_dump}"
+    );
 }
 
 /// Regression test for a settings-export disclosure bug: `export_settings`
@@ -249,36 +392,62 @@ async fn secrets_never_appear_in_export() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
-    let secret_defs: Vec<_> = MANIFEST.iter().filter(|d| d.has(SettingFlag::Secret)).collect();
+    let secret_defs: Vec<_> = MANIFEST
+        .iter()
+        .filter(|d| d.has(SettingFlag::Secret))
+        .collect();
     for def in &secret_defs {
-        sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
+        sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key))
+            .await
+            .unwrap();
     }
 
-    let export = crate::api::settings::export_settings(State(state.clone())).await.unwrap();
+    let export = crate::api::settings::export_settings(State(state.clone()))
+        .await
+        .unwrap();
     for def in &secret_defs {
-        assert!(export.0.settings.get(def.key).is_none(), "'{}' leaked into export_settings.settings", def.key);
-        assert!(export.0.infra.get(def.key).is_none(), "'{}' leaked into export_settings.infra", def.key);
-        assert!(export.0.extra.get(def.key).is_none(), "'{}' leaked into export_settings.extra", def.key);
+        assert!(
+            export.0.settings.get(def.key).is_none(),
+            "'{}' leaked into export_settings.settings",
+            def.key
+        );
+        assert!(
+            export.0.infra.get(def.key).is_none(),
+            "'{}' leaked into export_settings.infra",
+            def.key
+        );
+        assert!(
+            export.0.extra.get(def.key).is_none(),
+            "'{}' leaked into export_settings.extra",
+            def.key
+        );
     }
     // Whole-document check: serializes the full `SettingsExport`, not
     // just `.settings`, so a leak into `.infra`/`.extra` (or a field
     // added later this test doesn't yet know to check by name) still
     // fails it.
     let dump = serde_json::to_string(&export.0).unwrap();
-    assert!(!dump.contains("sekrit-"), "a secret value leaked into the export: {dump}");
+    assert!(
+        !dump.contains("sekrit-"),
+        "a secret value leaked into the export: {dump}"
+    );
 }
 
 // ── restart-flagged keys are exactly the TOML keys ──────────────────
 
 #[test]
 fn restart_flagged_keys_are_exactly_the_toml_keys() {
-    let restart_keys: std::collections::BTreeSet<&str> = MANIFEST.iter()
+    let restart_keys: std::collections::BTreeSet<&str> = MANIFEST
+        .iter()
         .filter(|d| d.has(SettingFlag::RestartRequired))
         .map(|d| d.key)
         .collect();
     let expected: std::collections::BTreeSet<&str> =
         ["base_url", "editor.tinymist_lsp"].into_iter().collect();
-    assert_eq!(restart_keys, expected, "RestartRequired must apply to exactly the two Store::Toml keys");
+    assert_eq!(
+        restart_keys, expected,
+        "RestartRequired must apply to exactly the two Store::Toml keys"
+    );
 }
 
 // ── AdminPrivate is Instance-only ────────────────────────────────────
@@ -312,16 +481,25 @@ async fn user_scope_read_falls_back_to_string_on_undecodable_values() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
     let user_id = sakka_db::users::create(
-        &state.pool, "garbage-prefs-user",
+        &state.pool,
+        "garbage-prefs-user",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::User,
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     // font-size is UInt, split-ratio is Float — "not-a-number" parses as neither.
-    sakka_db::user_preferences::set(&state.pool, user_id, "font-size", "not-a-number").await.unwrap();
-    sakka_db::user_preferences::set(&state.pool, user_id, "split-ratio", "not-a-number").await.unwrap();
+    sakka_db::user_preferences::set(&state.pool, user_id, "font-size", "not-a-number")
+        .await
+        .unwrap();
+    sakka_db::user_preferences::set(&state.pool, user_id, "split-ratio", "not-a-number")
+        .await
+        .unwrap();
 
-    let s = read_scope(&state, ScopeRef::User(user_id), false).await.unwrap();
+    let s = read_scope(&state, ScopeRef::User(user_id), false)
+        .await
+        .unwrap();
     assert_eq!(s.values["font-size"], serde_json::json!("not-a-number"));
     assert_eq!(s.values["split-ratio"], serde_json::json!("not-a-number"));
 }
@@ -340,13 +518,22 @@ async fn user_scope_wire_shape_omits_secrets_set_key_entirely() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
     let user_id = sakka_db::users::create(
-        &state.pool, "wire-shape-user",
+        &state.pool,
+        "wire-shape-user",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::User,
-    ).await.unwrap();
-    let auth_user = AuthUser { id: user_id, username: "wire-shape-user".to_string(), role: "author".to_string() };
+    )
+    .await
+    .unwrap();
+    let auth_user = AuthUser {
+        id: user_id,
+        username: "wire-shape-user".to_string(),
+        role: "author".to_string(),
+    };
 
-    let get_resp = get_user_settings(State(state.clone()), Extension(auth_user.clone())).await.unwrap();
+    let get_resp = get_user_settings(State(state.clone()), Extension(auth_user.clone()))
+        .await
+        .unwrap();
     let get_json = serde_json::to_value(&get_resp.0).unwrap();
     assert!(
         get_json.as_object().unwrap().get("secrets_set").is_none(),
@@ -355,7 +542,9 @@ async fn user_scope_wire_shape_omits_secrets_set_key_entirely() {
 
     let mut patch = serde_json::Map::new();
     patch.insert("vim-mode".to_string(), serde_json::json!(true));
-    let patch_resp = patch_user_settings(State(state), Extension(auth_user), Json(patch)).await.unwrap();
+    let patch_resp = patch_user_settings(State(state), Extension(auth_user), Json(patch))
+        .await
+        .unwrap();
     let patch_json = serde_json::to_value(&patch_resp.0).unwrap();
     assert!(
         patch_json.as_object().unwrap().get("secrets_set").is_none(),

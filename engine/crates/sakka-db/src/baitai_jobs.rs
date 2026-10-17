@@ -60,11 +60,19 @@ pub async fn video_variant_manifest(
 
     let mut map = std::collections::HashMap::new();
     for (filename, params_json) in rows {
-        let params = params_json.as_deref().and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok());
+        let params = params_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok());
         // One-off encodes have distinct output identities and are never an
         // implicit change to the public site's automatic variant selection.
-        if params.as_ref().is_some_and(|p| p.get(baitai_types::encoding::ENCODING_METADATA_KEY).is_some()) { continue; }
-        let av1 = params.as_ref()
+        if params.as_ref().is_some_and(|p| {
+            p.get(baitai_types::encoding::ENCODING_METADATA_KEY)
+                .is_some()
+        }) {
+            continue;
+        }
+        let av1 = params
+            .as_ref()
             .and_then(|v| v.get("av1").and_then(|b| b.as_bool()))
             .unwrap_or(false);
         map.insert(filename, av1); // newer rows overwrite older
@@ -82,7 +90,17 @@ pub async fn enqueue(
     quality: i64,
     params_json: Option<&str>,
 ) -> Result<i64> {
-    enqueue_attributed(pool, media_filename, space, backend, kind, quality, params_json, None).await
+    enqueue_attributed(
+        pool,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+        None,
+    )
+    .await
 }
 
 /// Enqueue a pending job attributed to `created_by` (the requesting user), so
@@ -99,7 +117,17 @@ pub async fn enqueue_attributed(
     created_by: Option<i64>,
 ) -> Result<i64> {
     enqueue_with_refs(
-        pool, media_filename, space, backend, kind, quality, params_json, created_by, None, None, None,
+        pool,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+        created_by,
+        None,
+        None,
+        None,
     )
     .await
 }
@@ -430,10 +458,24 @@ mod tests {
 
     /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
     /// `mark_done` only transitions a `processing` job, so the claim is required.
-    async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {
-        let id = enqueue(pool, filename, None, "local", kind, 0, params).await.unwrap();
-        let claimed = claim_next(pool, token, LEASE, &[kind.to_string()]).await.unwrap();
-        assert_eq!(claimed.as_ref().map(|j| j.id), Some(id), "claim should grab the new {kind} job");
+    async fn enqueue_done(
+        pool: &Pool,
+        token: i64,
+        filename: &str,
+        kind: &str,
+        params: Option<&str>,
+    ) {
+        let id = enqueue(pool, filename, None, "local", kind, 0, params)
+            .await
+            .unwrap();
+        let claimed = claim_next(pool, token, LEASE, &[kind.to_string()])
+            .await
+            .unwrap();
+        assert_eq!(
+            claimed.as_ref().map(|j| j.id),
+            Some(id),
+            "claim should grab the new {kind} job"
+        );
         mark_done(pool, id).await.unwrap();
     }
 
@@ -441,11 +483,28 @@ mod tests {
     async fn video_variant_manifest_reflects_done_video_jobs() {
         let pool = test_database().await;
         let token = make_token(&pool, "vvm").await;
-        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"crf":23}"#)).await;
+        enqueue_done(
+            &pool,
+            token,
+            "a.mp4",
+            "video",
+            Some(r#"{"av1":true,"crf":23}"#),
+        )
+        .await;
         enqueue_done(&pool, token, "b.mp4", "video", Some(r#"{"av1":false}"#)).await;
         enqueue_done(&pool, token, "d.png", "avif", None).await;
         // c.mp4 stays pending (never claimed) → must be excluded.
-        enqueue(&pool, "c.mp4", None, "local", "video", 0, Some(r#"{"av1":true}"#)).await.unwrap();
+        enqueue(
+            &pool,
+            "c.mp4",
+            None,
+            "local",
+            "video",
+            0,
+            Some(r#"{"av1":true}"#),
+        )
+        .await
+        .unwrap();
 
         let m = video_variant_manifest(&pool).await.unwrap();
         assert_eq!(m.get("a.mp4"), Some(&true), "av1 video → true: {m:?}");
@@ -460,8 +519,22 @@ mod tests {
         let pool = test_database().await;
         let token = make_token(&pool, "manual-manifest").await;
         enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
-        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"_encoding":{"version":1}}"#)).await;
-        enqueue_done(&pool, token, "b.mp4", "video", Some(r#"{"av1":true,"_encoding":{"version":1}}"#)).await;
+        enqueue_done(
+            &pool,
+            token,
+            "a.mp4",
+            "video",
+            Some(r#"{"av1":true,"_encoding":{"version":1}}"#),
+        )
+        .await;
+        enqueue_done(
+            &pool,
+            token,
+            "b.mp4",
+            "video",
+            Some(r#"{"av1":true,"_encoding":{"version":1}}"#),
+        )
+        .await;
         let manifest = video_variant_manifest(&pool).await.unwrap();
         assert_eq!(manifest.get("a.mp4"), Some(&false));
         assert!(!manifest.contains_key("b.mp4"));
@@ -484,13 +557,35 @@ mod tests {
         let pool = test_database().await;
         let token = make_token(&pool, "retry-caps").await;
         let params = r#"{"crf":23,"_encoding":{"variant_id":"stable"}}"#;
-        let id = enqueue_with_refs(&pool, "a.mp4", None, "local", "video", 80, Some(params), None, None, Some("expired-source-cap"), Some("expired-output-caps")).await.unwrap();
+        let id = enqueue_with_refs(
+            &pool,
+            "a.mp4",
+            None,
+            "local",
+            "video",
+            80,
+            Some(params),
+            None,
+            None,
+            Some("expired-source-cap"),
+            Some("expired-output-caps"),
+        )
+        .await
+        .unwrap();
         claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
-        mark_failed(&pool, id, "expired capability", 0).await.unwrap();
+        mark_failed(&pool, id, "expired capability", 0)
+            .await
+            .unwrap();
         assert!(retry(&pool, id).await.unwrap());
         let row = get(&pool, id).await.unwrap().unwrap();
-        assert!(row.download_url.is_none(), "claim must mint fresh source capability");
-        assert!(row.outputs_json.is_none(), "claim must mint fresh output capabilities");
+        assert!(
+            row.download_url.is_none(),
+            "claim must mint fresh source capability"
+        );
+        assert!(
+            row.outputs_json.is_none(),
+            "claim must mint fresh output capabilities"
+        );
         assert_eq!(row.params_json.as_deref(), Some(params));
     }
 
@@ -519,9 +614,17 @@ mod tests {
     }
 
     async fn enqueue_one(pool: &Pool) -> i64 {
-        enqueue(pool, "blog/photo.png", Some("blog"), "local", "avif", 80, None)
-            .await
-            .unwrap()
+        enqueue(
+            pool,
+            "blog/photo.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+        )
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -530,7 +633,10 @@ mod tests {
         let tid = make_token(&pool, "a").await;
         let id = enqueue_one(&pool).await;
 
-        let claimed = claim_next(&pool, tid, LEASE, &[]).await.unwrap().expect("a job");
+        let claimed = claim_next(&pool, tid, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("a job");
         assert_eq!(claimed.id, id);
         assert_eq!(claimed.status, "processing");
         assert_eq!(claimed.claimed_by, Some(tid));
@@ -559,12 +665,30 @@ mod tests {
         const BOB: i64 = 200;
 
         // Alice: two jobs; Bob: one; plus one unattributed (system) job.
-        enqueue_attributed(&pool, "a1.png", None, "local", "avif", 80, None, Some(ALICE))
-            .await
-            .unwrap();
-        enqueue_attributed(&pool, "a2.png", None, "local", "avif", 80, None, Some(ALICE))
-            .await
-            .unwrap();
+        enqueue_attributed(
+            &pool,
+            "a1.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            Some(ALICE),
+        )
+        .await
+        .unwrap();
+        enqueue_attributed(
+            &pool,
+            "a2.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            Some(ALICE),
+        )
+        .await
+        .unwrap();
         enqueue_attributed(&pool, "b1.png", None, "local", "avif", 80, None, Some(BOB))
             .await
             .unwrap();
@@ -583,7 +707,10 @@ mod tests {
             .await
             .unwrap()
             .expect("a claimable job");
-        assert_eq!(claimed.media_filename, "a1.png", "oldest job (Alice's a1) is claimed first");
+        assert_eq!(
+            claimed.media_filename, "a1.png",
+            "oldest job (Alice's a1) is claimed first"
+        );
         assert_eq!(
             count_pending_for_user(&pool, ALICE).await.unwrap(),
             2,
@@ -597,7 +724,11 @@ mod tests {
             1,
             "done jobs no longer count"
         );
-        assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1, "Bob unaffected");
+        assert_eq!(
+            count_pending_for_user(&pool, BOB).await.unwrap(),
+            1,
+            "Bob unaffected"
+        );
     }
 
     #[tokio::test]
@@ -614,23 +745,64 @@ mod tests {
 
         // Two jobs attributed to submit KEY 7 (created_by_key), and one to USER 7
         // (created_by) — the user job must be invisible to the per-key count.
-        enqueue_with_refs(&pool, "k1.png", None, "local", "avif", 80, None, None, Some(KEY), None, None)
-            .await
-            .unwrap();
-        enqueue_with_refs(&pool, "k2.png", None, "local", "avif", 80, None, None, Some(KEY), None, None)
-            .await
-            .unwrap();
-        enqueue_attributed(&pool, "u1.png", None, "local", "avif", 80, None, Some(USER_SAME_NUMERIC_ID))
-            .await
-            .unwrap();
+        enqueue_with_refs(
+            &pool,
+            "k1.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            Some(KEY),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        enqueue_with_refs(
+            &pool,
+            "k2.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            Some(KEY),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        enqueue_attributed(
+            &pool,
+            "u1.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            Some(USER_SAME_NUMERIC_ID),
+        )
+        .await
+        .unwrap();
 
         // Key 7 sees only its own two jobs; the user-7 job is invisible to it, and
         // the per-user count sees only the user job, not the key jobs.
         assert_eq!(count_pending_for_creator_key(&pool, KEY).await.unwrap(), 2);
-        assert_eq!(count_pending_for_user(&pool, USER_SAME_NUMERIC_ID).await.unwrap(), 1);
+        assert_eq!(
+            count_pending_for_user(&pool, USER_SAME_NUMERIC_ID)
+                .await
+                .unwrap(),
+            1
+        );
 
         // Claim the oldest key job → processing still counts (it ties up a worker).
-        let claimed = claim_next(&pool, token, LEASE, &[]).await.unwrap().expect("a job");
+        let claimed = claim_next(&pool, token, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("a job");
         assert_eq!(claimed.media_filename, "k1.png");
         assert_eq!(
             count_pending_for_creator_key(&pool, KEY).await.unwrap(),
@@ -651,7 +823,15 @@ mod tests {
     async fn enqueue_with_refs_persists_and_legacy_is_null() {
         let pool = test_database().await;
         let id = enqueue_with_refs(
-            &pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(7), None,
+            &pool,
+            "blog/cat.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+            Some(7),
+            None,
             Some("/media-cap/readcap"),
             Some(r#"[{"format":"avif","url":"/media-cap/writecap"}]"#),
         )
@@ -665,7 +845,9 @@ mod tests {
         );
 
         // The legacy enqueue path leaves the refs NULL (claim-time minting).
-        let id2 = enqueue(&pool, "b.png", None, "local", "avif", 80, None).await.unwrap();
+        let id2 = enqueue(&pool, "b.png", None, "local", "avif", 80, None)
+            .await
+            .unwrap();
         let row2 = get(&pool, id2).await.unwrap().unwrap();
         assert!(row2.download_url.is_none());
         assert!(row2.outputs_json.is_none());
@@ -681,7 +863,10 @@ mod tests {
         assert!(first.is_some());
         // Second claim finds nothing — the only job is processing with a fresh lease.
         let second = claim_next(&pool, tid2, LEASE, &[]).await.unwrap();
-        assert!(second.is_none(), "fresh-lease processing job must not be reclaimed");
+        assert!(
+            second.is_none(),
+            "fresh-lease processing job must not be reclaimed"
+        );
     }
 
     #[tokio::test]
@@ -694,14 +879,19 @@ mod tests {
 
         // Backdate claimed_at well past the lease window to simulate a dead worker.
         let stale = chrono::Utc::now().timestamp() - LEASE - 100;
-        sqlx::query(crate::sq("UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2"))
-            .bind(stale)
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2",
+        ))
+        .bind(stale)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
 
-        let reclaimed = claim_next(&pool, tid2, LEASE, &[]).await.unwrap().expect("reclaim");
+        let reclaimed = claim_next(&pool, tid2, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("reclaim");
         assert_eq!(reclaimed.id, id);
         assert_eq!(reclaimed.claimed_by, Some(tid2));
     }
@@ -762,9 +952,17 @@ mod tests {
     #[tokio::test]
     async fn enqueue_persists_params_json() {
         let pool = test_database().await;
-        let id = enqueue(&pool, "clip.mp4", Some("blog"), "local", "video", 0, Some("{\"crf\":23}"))
-            .await
-            .unwrap();
+        let id = enqueue(
+            &pool,
+            "clip.mp4",
+            Some("blog"),
+            "local",
+            "video",
+            0,
+            Some("{\"crf\":23}"),
+        )
+        .await
+        .unwrap();
         let row = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(row.params_json.as_deref(), Some("{\"crf\":23}"));
         assert_eq!(row.kind, "video");
@@ -780,7 +978,10 @@ mod tests {
         claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed(&pool, id, "boom", 1).await.unwrap();
         let j = get(&pool, id).await.unwrap().unwrap();
-        assert_eq!(j.status, "failed", "precondition: job must be terminal failed");
+        assert_eq!(
+            j.status, "failed",
+            "precondition: job must be terminal failed"
+        );
 
         // retry must return true and reset all fields.
         let reset = retry(&pool, id).await.unwrap();
@@ -954,17 +1155,9 @@ mod tests {
         let big_log = "x".repeat(ERROR_LOG_MAX_LOG_BYTES + 1000);
         for i in 1u64..=6 {
             claim_next(&pool, tid, LEASE, &[]).await.unwrap();
-            mark_failed_detailed(
-                &pool,
-                id,
-                &format!("err {i}"),
-                "encode",
-                None,
-                &big_log,
-                10,
-            )
-            .await
-            .unwrap();
+            mark_failed_detailed(&pool, id, &format!("err {i}"), "encode", None, &big_log, 10)
+                .await
+                .unwrap();
         }
 
         let j = get(&pool, id).await.unwrap().unwrap();
@@ -973,7 +1166,10 @@ mod tests {
 
         // Should have kept only the last 5 (attempts 2–6).
         assert_eq!(entries.len(), ERROR_LOG_MAX_ENTRIES);
-        assert_eq!(entries[0].attempt, 2, "oldest retained entry should be attempt 2");
+        assert_eq!(
+            entries[0].attempt, 2,
+            "oldest retained entry should be attempt 2"
+        );
         assert_eq!(
             entries[ERROR_LOG_MAX_ENTRIES - 1].attempt,
             6,
@@ -1003,9 +1199,17 @@ mod tests {
         // Drive to terminal (MAX_ATTEMPTS = 3).
         for _ in 0..MAX_ATTEMPTS {
             claim_next(&pool, tid, LEASE, &[]).await.unwrap();
-            mark_failed_detailed(&pool, id, "crash", "probe", Some(127), "stderr", MAX_ATTEMPTS)
-                .await
-                .unwrap();
+            mark_failed_detailed(
+                &pool,
+                id,
+                "crash",
+                "probe",
+                Some(127),
+                "stderr",
+                MAX_ATTEMPTS,
+            )
+            .await
+            .unwrap();
         }
 
         let j = get(&pool, id).await.unwrap().unwrap();
@@ -1032,7 +1236,10 @@ mod tests {
 
         let j = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(j.status, "failed");
-        assert!(j.error_log.is_some(), "error_log should be Some before retry");
+        assert!(
+            j.error_log.is_some(),
+            "error_log should be Some before retry"
+        );
 
         // retry clears the log.
         let reset = retry(&pool, id).await.unwrap();
@@ -1040,7 +1247,10 @@ mod tests {
 
         let j = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(j.status, "pending");
-        assert!(j.error_log.is_none(), "error_log should be None after retry");
+        assert!(
+            j.error_log.is_none(),
+            "error_log should be None after retry"
+        );
     }
 
     // --- Kind-filter tests ---
@@ -1049,10 +1259,17 @@ mod tests {
     async fn claim_filters_by_kind() {
         let pool = test_database().await;
         let tid = make_token(&pool, "kf").await;
-        let _vid = enqueue(&pool, "a.mp4", None, "local", "video", 0, None).await.unwrap();
-        let bid = enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
+        let _vid = enqueue(&pool, "a.mp4", None, "local", "video", 0, None)
+            .await
+            .unwrap();
+        let bid = enqueue(&pool, "b.blend", None, "local", "blender", 0, None)
+            .await
+            .unwrap();
         // a blender-only worker skips the (older) video job and claims the blender one
-        let j = claim_next(&pool, tid, LEASE, &["blender".to_string()]).await.unwrap().expect("a job");
+        let j = claim_next(&pool, tid, LEASE, &["blender".to_string()])
+            .await
+            .unwrap()
+            .expect("a job");
         assert_eq!(j.id, bid);
         assert_eq!(j.kind, "blender");
     }
@@ -1061,16 +1278,32 @@ mod tests {
     async fn claim_video_only_worker_skips_blender() {
         let pool = test_database().await;
         let tid = make_token(&pool, "vo").await;
-        enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
+        enqueue(&pool, "b.blend", None, "local", "blender", 0, None)
+            .await
+            .unwrap();
         // only a blender job exists; a video-only worker claims nothing
-        assert!(claim_next(&pool, tid, LEASE, &["video".to_string()]).await.unwrap().is_none());
+        assert!(
+            claim_next(&pool, tid, LEASE, &["video".to_string()])
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn claim_empty_kinds_claims_anything() {
         let pool = test_database().await;
         let tid = make_token(&pool, "any").await;
-        let id = enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
-        assert_eq!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().unwrap().id, id);
+        let id = enqueue(&pool, "b.blend", None, "local", "blender", 0, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            claim_next(&pool, tid, LEASE, &[])
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            id
+        );
     }
 }

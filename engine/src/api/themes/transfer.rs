@@ -40,7 +40,7 @@ use axum::{Extension, Json};
 use sakka_content::render::manifest::ThemeManifest;
 
 use crate::api::auth::AuthUser;
-use crate::api::{validate_slug, ApiError};
+use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 
 use super::ThemeInfo;
@@ -232,7 +232,8 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         let mut entry = archive
             .by_index(i)
             .map_err(|e| ImportError::BadArchive(format!("Corrupt entry {i}: {e}")))?;
-        let raw_name = entry.name()
+        let raw_name = entry
+            .name()
             .map_err(|e| ImportError::BadArchive(format!("Invalid entry name {i}: {e}")))?;
 
         // Reject symlinks before touching the filesystem — a symlink entry is
@@ -263,7 +264,9 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
             || raw_name.starts_with('\\')
             || raw_name.as_bytes().get(1) == Some(&b':'); // drive prefix, e.g. C:\
         if is_absolute
-            || raw_name.split(|c| c == '/' || c == '\\').any(|seg| seg == "..")
+            || raw_name
+                .split(|c| c == '/' || c == '\\')
+                .any(|seg| seg == "..")
         {
             return Err(ImportError::BadArchive(format!(
                 "Archive entry has an absolute or traversal path: '{raw_name}'"
@@ -302,12 +305,16 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
 
         // Stream the entry with a hard byte ceiling so a member whose *declared*
         // size lied still cannot blow past the budget while inflating.
-        let remaining = MAX_UNCOMPRESSED_BYTES.saturating_sub(total_uncompressed.saturating_sub(entry.size()));
+        let remaining =
+            MAX_UNCOMPRESSED_BYTES.saturating_sub(total_uncompressed.saturating_sub(entry.size()));
         let mut limited = (&mut entry).take(remaining + 1);
         let mut out = std::fs::File::create(&out_path)
             .map_err(|e| ImportError::Io(format!("create file: {e}")))?;
         let written = std::io::copy(&mut limited, &mut out).map_err(|e| {
-            if matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof) {
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof
+            ) {
                 ImportError::BadArchive("Archive contains corrupt or truncated file data".into())
             } else {
                 ImportError::Io(format!("write file: {e}"))
@@ -329,12 +336,12 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         Ok(None) => {
             return Err(ImportError::BadArchive(
                 "Archive is missing theme.toml at its root".to_string(),
-            ))
+            ));
         }
         Err(e) => {
             return Err(ImportError::BadArchive(format!(
                 "Invalid theme.toml: {e:#}"
-            )))
+            )));
         }
     }
 
@@ -500,8 +507,7 @@ pub async fn import(
         break;
     }
 
-    let zip_bytes = zip_bytes
-        .ok_or_else(|| ApiError::bad_request("No file in upload"))?;
+    let zip_bytes = zip_bytes.ok_or_else(|| ApiError::bad_request("No file in upload"))?;
     let upload_name = upload_name.unwrap_or_default();
 
     let slug = slug_from_filename(&upload_name);
@@ -533,8 +539,14 @@ pub async fn import(
         .await;
     });
 
-    let palette = crate::api::themes::palette::load_one(state.project_dir.join("themes"), &slug, &state.pool).await;
-    Ok(Json(ThemeInfo { slug, templates, palette }))
+    let palette =
+        crate::api::themes::palette::load_one(state.project_dir.join("themes"), &slug, &state.pool)
+            .await;
+    Ok(Json(ThemeInfo {
+        slug,
+        templates,
+        palette,
+    }))
 }
 
 /// Derive a theme slug from an uploaded filename: drop a trailing `.zip`
@@ -543,10 +555,7 @@ pub async fn import(
 /// site; this only normalizes.
 fn slug_from_filename(filename: &str) -> String {
     // Defensive: some clients send a full path as the filename.
-    let base = filename
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(filename);
+    let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
     let stem = base
         .strip_suffix(".zip")
         .or_else(|| base.strip_suffix(".ZIP"))
@@ -569,8 +578,8 @@ mod tests {
     fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
         let buf = Cursor::new(Vec::new());
         let mut zip = zip::ZipWriter::new(buf);
-        let opts = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let opts =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (name, data) in files {
             zip.start_file(*name, opts).unwrap();
             zip.write_all(data).unwrap();
@@ -620,8 +629,9 @@ mod tests {
         let bytes = export_theme_to_zip_bytes(&theme).unwrap();
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
 
-        let mut names: Vec<String> =
-            (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned()).collect();
+        let mut names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned())
+            .collect();
         names.sort();
 
         assert!(names.contains(&"theme.toml".to_string()));
@@ -656,7 +666,10 @@ mod tests {
         );
         assert!(dir.join("partials/header.html").is_file());
 
-        assert_eq!(templates, vec!["base.html".to_string(), "home.html".to_string()]);
+        assert_eq!(
+            templates,
+            vec!["base.html".to_string(), "home.html".to_string()]
+        );
 
         // Staging dir cleaned up — no leftover .theme-import-tmp children.
         let tmp_base = tmp.path().join(".theme-import-tmp");
@@ -736,8 +749,8 @@ mod tests {
         // cannot produce a symlink, hence the dedicated API here.
         let buf = Cursor::new(Vec::new());
         let mut zip = zip::ZipWriter::new(buf);
-        let plain = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let plain =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("theme.toml", plain).unwrap();
         zip.write_all(VALID_MANIFEST.as_bytes()).unwrap();
         zip.add_symlink("link", "/etc/passwd", SimpleFileOptions::default())
@@ -886,8 +899,7 @@ mod tests {
         // Export → import under a fresh slug.
         let zip = export_theme_to_zip_bytes(&src).unwrap();
         let themes = tmp.path().join("themes");
-        let templates =
-            install_theme_from_zip_bytes(&zip, &themes, "copy").unwrap();
+        let templates = install_theme_from_zip_bytes(&zip, &themes, "copy").unwrap();
         assert_eq!(templates, vec!["base.html".to_string()]);
 
         // Every source file is present byte-for-byte in the imported copy.

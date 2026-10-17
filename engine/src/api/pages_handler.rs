@@ -3,13 +3,13 @@ pub use routes::routes;
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
-use crate::serve::AppState;
-use super::responses::DeletedName;
 use super::ApiError;
+use super::responses::DeletedName;
+use crate::serve::AppState;
 pub mod editor;
 pub mod sidebars;
 
@@ -24,11 +24,36 @@ pub struct PageTemplate {
 }
 
 pub(crate) const TEMPLATES: &[PageTemplate] = &[
-    PageTemplate { id: "blank-sections", name: "Blank sections", mode: "sections", layout: "default" },
-    PageTemplate { id: "game-release", name: "Game release", mode: "sections", layout: "default" },
-    PageTemplate { id: "blank-block", name: "Blank (block mode)", mode: "block", layout: "default" },
-    PageTemplate { id: "blank-code",  name: "Blank (code mode)",  mode: "code",  layout: "blank" },
-    PageTemplate { id: "contacts",    name: "Contacts",           mode: "block", layout: "default" },
+    PageTemplate {
+        id: "blank-sections",
+        name: "Blank sections",
+        mode: "sections",
+        layout: "default",
+    },
+    PageTemplate {
+        id: "game-release",
+        name: "Game release",
+        mode: "sections",
+        layout: "default",
+    },
+    PageTemplate {
+        id: "blank-block",
+        name: "Blank (block mode)",
+        mode: "block",
+        layout: "default",
+    },
+    PageTemplate {
+        id: "blank-code",
+        name: "Blank (code mode)",
+        mode: "code",
+        layout: "blank",
+    },
+    PageTemplate {
+        id: "contacts",
+        name: "Contacts",
+        mode: "block",
+        layout: "default",
+    },
 ];
 
 fn template_by_id(id: &str) -> Option<&'static PageTemplate> {
@@ -46,27 +71,60 @@ fn template_body(id: &str) -> &'static str {
 // ── Reserved slugs ───────────────────────────────────────────────────
 
 const RESERVED_SLUGS: &[&str] = &[
-    "api", "media", "_kanri", "invite", "auth", "health",
-    "robots.txt", "sitemap.xml", "feed.xml", "404",
-    "blogs", "wikis", "notes", "static",
+    "api",
+    "media",
+    "_kanri",
+    "invite",
+    "auth",
+    "health",
+    "robots.txt",
+    "sitemap.xml",
+    "feed.xml",
+    "404",
+    "blogs",
+    "wikis",
+    "notes",
+    "static",
 ];
 
-async fn validate_slug(pool: &sakka_db::Pool, slug: &str, existing_slug: Option<&str>) -> Result<(), ApiError> {
-    if slug.is_empty() || slug.contains('/') || slug.contains('\\') || slug.contains('\0') || slug == "." || slug == ".." {
+async fn validate_slug(
+    pool: &sakka_db::Pool,
+    slug: &str,
+    existing_slug: Option<&str>,
+) -> Result<(), ApiError> {
+    if slug.is_empty()
+        || slug.contains('/')
+        || slug.contains('\\')
+        || slug.contains('\0')
+        || slug == "."
+        || slug == ".."
+    {
         return Err(ApiError::bad_request("Invalid page slug"));
     }
     if RESERVED_SLUGS.contains(&slug) {
-        return Err(ApiError::bad_request(format!("The path '/{slug}' is reserved by the system")));
+        return Err(ApiError::bad_request(format!(
+            "The path '/{slug}' is reserved by the system"
+        )));
     }
     // Check against existing space slugs.
-    let spaces = sakka_db::spaces::list(pool).await.map_err(|e| anyhow::anyhow!(e))?;
+    let spaces = sakka_db::spaces::list(pool)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
     if spaces.iter().any(|s| s.slug == slug) {
-        return Err(ApiError::bad_request(format!("The path '/{slug}' conflicts with the space '{slug}'")));
+        return Err(ApiError::bad_request(format!(
+            "The path '/{slug}' conflicts with the space '{slug}'"
+        )));
     }
     // Check for duplicate page slug (skip self on update).
     if existing_slug != Some(slug) {
-        if sakka_db::pages::get_by_slug(pool, slug).await.map_err(|e| anyhow::anyhow!(e))?.is_some() {
-            return Err(ApiError::conflict(format!("A page with slug '{slug}' already exists")));
+        if sakka_db::pages::get_by_slug(pool, slug)
+            .await
+            .map_err(|e| anyhow::anyhow!(e))?
+            .is_some()
+        {
+            return Err(ApiError::conflict(format!(
+                "A page with slug '{slug}' already exists"
+            )));
         }
     }
     Ok(())
@@ -77,7 +135,9 @@ async fn validate_slug(pool: &sakka_db::Pool, slug: &str, existing_slug: Option<
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<sakka_db::pages::PageSummary>>, ApiError> {
-    let pages = sakka_db::pages::list(&state.pool).await.map_err(|e| anyhow::anyhow!(e))?;
+    let pages = sakka_db::pages::list(&state.pool)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
     Ok(Json(pages))
 }
 
@@ -92,8 +152,7 @@ pub async fn get_one(
     Ok(Json(page))
 }
 
-pub async fn list_templates(
-) -> Result<Json<&'static [PageTemplate]>, ApiError> {
+pub async fn list_templates() -> Result<Json<&'static [PageTemplate]>, ApiError> {
     Ok(Json(TEMPLATES))
 }
 
@@ -136,10 +195,15 @@ pub async fn create(
     if tmpl.mode == "sections" {
         let draft = editor::initial_draft(&body.title, &body.template);
         draft.validate(&slug).map_err(ApiError::bad_request)?;
-        let id = sakka_db::page_drafts::create(&state.pool, &slug, &draft, &body.template).await
-            .map_err(|e| if sakka_db::is_unique_violation(&e) {
-                ApiError::conflict(format!("A page with slug '{slug}' already exists"))
-            } else { e.into() })?;
+        let id = sakka_db::page_drafts::create(&state.pool, &slug, &draft, &body.template)
+            .await
+            .map_err(|e| {
+                if sakka_db::is_unique_violation(&e) {
+                    ApiError::conflict(format!("A page with slug '{slug}' already exists"))
+                } else {
+                    e.into()
+                }
+            })?;
         return Ok(Json(CreatePageResponse { id, slug }));
     }
 
@@ -171,9 +235,13 @@ pub async fn update(
     Path(slug): Path<String>,
     Json(body): Json<UpdatePageRequest>,
 ) -> Result<Json<sakka_db::pages::Page>, ApiError> {
-    if sakka_db::pages::get_by_slug(&state.pool,&slug).await?
-        .is_some_and(|page| page.mode == "sections") {
-        return Err(ApiError::bad_request("Use the sections editor to update this page"));
+    if sakka_db::pages::get_by_slug(&state.pool, &slug)
+        .await?
+        .is_some_and(|page| page.mode == "sections")
+    {
+        return Err(ApiError::bad_request(
+            "Use the sections editor to update this page",
+        ));
     }
     if body.mode != "block" && body.mode != "code" {
         return Err(ApiError::bad_request("mode must be 'block' or 'code'"));
@@ -184,11 +252,14 @@ pub async fn update(
 
     let body_str = if body.mode == "block" {
         if !body.body.is_array() {
-            return Err(ApiError::bad_request("body must be a JSON array in block mode"));
+            return Err(ApiError::bad_request(
+                "body must be a JSON array in block mode",
+            ));
         }
         serde_json::to_string(&body.body).unwrap()
     } else {
-        body.body.as_str()
+        body.body
+            .as_str()
             .ok_or_else(|| ApiError::bad_request("body must be a string in code mode"))?
             .to_string()
     };
@@ -223,9 +294,13 @@ pub async fn delete(
     Path(slug): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
     let _guard = editor::publication_guard().await;
-    if sakka_db::publications::latest_page(&state.pool, &slug).await?
-        .is_some_and(|op| matches!(op.status.as_str(), "queued" | "building")) {
-        return Err(ApiError::conflict("Wait for publication to finish before deleting this page"));
+    if sakka_db::publications::latest_page(&state.pool, &slug)
+        .await?
+        .is_some_and(|op| matches!(op.status.as_str(), "queued" | "building"))
+    {
+        return Err(ApiError::conflict(
+            "Wait for publication to finish before deleting this page",
+        ));
     }
     let deleted = sakka_db::pages::delete(&state.pool, &slug)
         .await
@@ -255,19 +330,29 @@ mod tests {
     async fn admin_session(pool: &sakka_db::Pool) -> String {
         let hash = crate::api::auth::hash_password("password123").expect("hash");
         let id = sakka_db::users::create(pool, "admin1", &hash, sakka_db::users::Role::Admin)
-            .await.expect("create user");
+            .await
+            .expect("create user");
         let token = sakka_auth::generate_token();
-        sakka_db::sessions::create(pool, &token, id, 604800).await.expect("create session");
+        sakka_db::sessions::create(pool, &token, id, 604800)
+            .await
+            .expect("create session");
         token
     }
 
-    fn json_request(method: &str, uri: &str, token: &str, body: serde_json::Value) -> axum::http::Request<axum::body::Body> {
+    fn json_request(
+        method: &str,
+        uri: &str,
+        token: &str,
+        body: serde_json::Value,
+    ) -> axum::http::Request<axum::body::Body> {
         axum::http::Request::builder()
             .method(method)
             .uri(uri)
             .header("cookie", format!("sakka_session={token}"))
             .header("content-type", "application/json")
-            .body(axum::body::Body::from(serde_json::to_string(&body).unwrap()))
+            .body(axum::body::Body::from(
+                serde_json::to_string(&body).unwrap(),
+            ))
             .unwrap()
     }
 
@@ -280,7 +365,9 @@ mod tests {
     }
 
     async fn response_json(resp: axum::response::Response) -> serde_json::Value {
-        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
         serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null)
     }
 
@@ -301,44 +388,68 @@ mod tests {
         assert_eq!(body["slug"], "about");
 
         // List
-        let resp = app.clone().oneshot(get_request("/admin/pages", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/pages", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
         let body = response_json(resp).await;
         assert_eq!(body.as_array().unwrap().len(), 1);
 
         // Get
-        let resp = app.clone().oneshot(get_request("/admin/pages/about", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/pages/about", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
         let body = response_json(resp).await;
         assert_eq!(body["title"], "About Us");
         assert_eq!(body["mode"], "block");
 
         // Update
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/pages/about", &token,
-            serde_json::json!({
-                "title": "About Our Bakery",
-                "mode": "block",
-                "body": [{ "type": "text", "heading": "Welcome", "body": "<p>Hi</p>" }],
-                "layout": "default",
-                "in_nav": true,
-                "nav_order": 1
-            }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/pages/about",
+                &token,
+                serde_json::json!({
+                    "title": "About Our Bakery",
+                    "mode": "block",
+                    "body": [{ "type": "text", "heading": "Welcome", "body": "<p>Hi</p>" }],
+                    "layout": "default",
+                    "in_nav": true,
+                    "nav_order": 1
+                }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
         let body = response_json(resp).await;
         assert_eq!(body["title"], "About Our Bakery");
         assert!(body["in_nav"].as_bool().unwrap());
 
         // Delete
-        let resp = app.clone().oneshot(json_request(
-            "DELETE", "/admin/pages/about", &token,
-            serde_json::json!({}),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "DELETE",
+                "/admin/pages/about",
+                &token,
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
 
         // Verify deleted
-        let resp = app.clone().oneshot(get_request("/admin/pages/about", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/pages/about", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -349,10 +460,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "api", "title": "API", "template": "blank-block" }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "api", "title": "API", "template": "blank-block" }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -363,10 +480,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "about", "title": "About", "template": "blank-block" }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "about", "title": "About", "template": "blank-block" }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
 
         let resp = app.clone().oneshot(json_request(
@@ -383,7 +506,11 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(get_request("/admin/pages/templates", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/pages/templates", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
         let body = response_json(resp).await;
         let arr = body.as_array().unwrap();
@@ -398,10 +525,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "test", "title": "Test", "template": "nonexistent" }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "test", "title": "Test", "template": "nonexistent" }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -413,18 +546,29 @@ mod tests {
         let app = crate::api::router(state);
 
         // Create a page first
-        app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
-        )).await.unwrap();
+        app.clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
+            ))
+            .await
+            .unwrap();
 
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/pages/test", &token,
-            serde_json::json!({
-                "title": "Test", "mode": "invalid", "body": [],
-                "layout": "default", "in_nav": false, "nav_order": 0,
-            }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/pages/test",
+                &token,
+                serde_json::json!({
+                    "title": "Test", "mode": "invalid", "body": [],
+                    "layout": "default", "in_nav": false, "nav_order": 0,
+                }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -435,18 +579,29 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
-        )).await.unwrap();
+        app.clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
+            ))
+            .await
+            .unwrap();
 
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/pages/test", &token,
-            serde_json::json!({
-                "title": "Test", "mode": "block", "body": [],
-                "layout": "fullscreen", "in_nav": false, "nav_order": 0,
-            }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/pages/test",
+                &token,
+                serde_json::json!({
+                    "title": "Test", "mode": "block", "body": [],
+                    "layout": "fullscreen", "in_nav": false, "nav_order": 0,
+                }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -457,18 +612,29 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
-        )).await.unwrap();
+        app.clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
+            ))
+            .await
+            .unwrap();
 
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/pages/test", &token,
-            serde_json::json!({
-                "title": "Test", "mode": "block", "body": "not an array",
-                "layout": "default", "in_nav": false, "nav_order": 0,
-            }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/pages/test",
+                &token,
+                serde_json::json!({
+                    "title": "Test", "mode": "block", "body": "not an array",
+                    "layout": "default", "in_nav": false, "nav_order": 0,
+                }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -479,13 +645,19 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/pages/ghost", &token,
-            serde_json::json!({
-                "title": "Ghost", "mode": "block", "body": [],
-                "layout": "default", "in_nav": false, "nav_order": 0,
-            }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/pages/ghost",
+                &token,
+                serde_json::json!({
+                    "title": "Ghost", "mode": "block", "body": [],
+                    "layout": "default", "in_nav": false, "nav_order": 0,
+                }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -496,10 +668,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "DELETE", "/admin/pages/ghost", &token,
-            serde_json::json!({}),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "DELETE",
+                "/admin/pages/ghost",
+                &token,
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -510,7 +688,11 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(get_request("/admin/pages/ghost", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/pages/ghost", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
     }
 
@@ -528,12 +710,17 @@ mod tests {
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
 
         // Verify the page has block content from the contacts template
-        let resp = app.clone().oneshot(get_request("/admin/pages/contact", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/pages/contact", &token))
+            .await
+            .unwrap();
         let body = response_json(resp).await;
         assert_eq!(body["mode"], "block");
         assert_eq!(body["template"], "contacts");
         // Body should contain text and links blocks
-        let blocks: Vec<serde_json::Value> = serde_json::from_str(body["body"].as_str().unwrap()).unwrap();
+        let blocks: Vec<serde_json::Value> =
+            serde_json::from_str(body["body"].as_str().unwrap()).unwrap();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0]["type"], "text");
         assert_eq!(blocks[1]["type"], "links");
@@ -551,17 +738,23 @@ mod tests {
             serde_json::json!({ "slug": "custom", "title": "Custom", "template": "blank-code" }),
         )).await.unwrap();
 
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/pages/custom", &token,
-            serde_json::json!({
-                "title": "Custom App",
-                "mode": "code",
-                "body": "<!DOCTYPE html><html><body>Hello</body></html>",
-                "layout": "blank",
-                "in_nav": false,
-                "nav_order": 0,
-            }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/pages/custom",
+                &token,
+                serde_json::json!({
+                    "title": "Custom App",
+                    "mode": "code",
+                    "body": "<!DOCTYPE html><html><body>Hello</body></html>",
+                    "layout": "blank",
+                    "in_nav": false,
+                    "nav_order": 0,
+                }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
         let body = response_json(resp).await;
         assert_eq!(body["mode"], "code");
@@ -578,12 +771,21 @@ mod tests {
         let app = crate::api::router(state);
 
         for slug in ["blogs", "wikis", "notes", "static", "feed.xml"] {
-            let resp = app.clone().oneshot(json_request(
-                "POST", "/admin/pages", &token,
-                serde_json::json!({ "slug": slug, "title": "Bad", "template": "blank-block" }),
-            )).await.unwrap();
-            assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST,
-                "slug '{slug}' should be reserved");
+            let resp = app
+                .clone()
+                .oneshot(json_request(
+                    "POST",
+                    "/admin/pages",
+                    &token,
+                    serde_json::json!({ "slug": slug, "title": "Bad", "template": "blank-block" }),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                axum::http::StatusCode::BAD_REQUEST,
+                "slug '{slug}' should be reserved"
+            );
         }
     }
 
@@ -596,18 +798,35 @@ mod tests {
         let token = admin_session(&state.pool).await;
 
         // Bypass the validate_slug check by creating directly in DB first.
-        sakka_db::pages::create(&state.pool, "race", "First", "block", "[]", "default", false, 0, None)
-            .await.unwrap();
+        sakka_db::pages::create(
+            &state.pool,
+            "race",
+            "First",
+            "block",
+            "[]",
+            "default",
+            false,
+            0,
+            None,
+        )
+        .await
+        .unwrap();
 
         // Now try to create via API — should get 409, not 500.
         let app = crate::api::router(state);
-        let resp = app.clone().oneshot(json_request(
-            "POST", "/admin/pages", &token,
-            serde_json::json!({ "slug": "race", "title": "Second", "template": "blank-block" }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({ "slug": "race", "title": "Second", "template": "blank-block" }),
+            ))
+            .await
+            .unwrap();
         assert!(
             resp.status() == axum::http::StatusCode::CONFLICT
-            || resp.status() == axum::http::StatusCode::BAD_REQUEST,
+                || resp.status() == axum::http::StatusCode::BAD_REQUEST,
             "duplicate slug must return 409 or 400, got {}",
             resp.status()
         );

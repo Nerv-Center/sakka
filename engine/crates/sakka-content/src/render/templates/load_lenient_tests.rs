@@ -1,8 +1,10 @@
 use super::*;
 
 fn tmp_dir(suffix: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir()
-        .join(format!("sakka_load_lenient_test_{suffix}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "sakka_load_lenient_test_{suffix}_{}",
+        std::process::id()
+    ));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -20,7 +22,11 @@ fn excludes_broken_non_default_theme() {
     std::fs::create_dir_all(root.join("vanilla-base")).unwrap();
     std::fs::write(root.join("vanilla-base").join("page.html"), "<p>ok</p>").unwrap();
     std::fs::create_dir_all(root.join("broken")).unwrap();
-    std::fs::write(root.join("broken").join("page.html"), "<p>{{ 1 | no_such_filter }}</p>").unwrap();
+    std::fs::write(
+        root.join("broken").join("page.html"),
+        "<p>{{ 1 | no_such_filter }}</p>",
+    )
+    .unwrap();
 
     let (engine, excluded) =
         TemplateEngine::load_lenient(&root, &["vanilla-base", "broken"], "vanilla-base")
@@ -77,10 +83,17 @@ fn excludes_missing_non_default_theme_directory() {
 fn default_theme_failure_is_fatal() {
     let root = tmp_dir("default_broken");
     std::fs::create_dir_all(root.join("vanilla-base")).unwrap();
-    std::fs::write(root.join("vanilla-base").join("page.html"), "<p>{{ 1 | no_such_filter }}</p>").unwrap();
+    std::fs::write(
+        root.join("vanilla-base").join("page.html"),
+        "<p>{{ 1 | no_such_filter }}</p>",
+    )
+    .unwrap();
 
     let result = TemplateEngine::load_lenient(&root, &["vanilla-base"], "vanilla-base");
-    assert!(result.is_err(), "the default theme's own failure must propagate");
+    assert!(
+        result.is_err(),
+        "the default theme's own failure must propagate"
+    );
 
     std::fs::remove_dir_all(&root).ok();
 }

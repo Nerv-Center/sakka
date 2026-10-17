@@ -22,7 +22,7 @@ use baitai_types::{JobKind, JobStatusView, JobSubmit, SubmitResponse};
 
 use crate::serve::AppState;
 
-use super::{bearer_token, ApiError};
+use super::{ApiError, bearer_token};
 
 /// Default image-encode quality when the submitter doesn't specify one. Image
 /// jobs read `quality` from the job column (avif/jxl); a sane default keeps the
@@ -82,7 +82,10 @@ async fn submit(
     Json(req): Json<JobSubmit>,
 ) -> Result<Json<SubmitResponse>, ApiError> {
     // Only Sakka's authenticated media workflow may allocate manual variants.
-    if req.params.as_ref().is_some_and(|p| p.get(baitai_types::encoding::ENCODING_METADATA_KEY).is_some()) {
+    if req.params.as_ref().is_some_and(|p| {
+        p.get(baitai_types::encoding::ENCODING_METADATA_KEY)
+            .is_some()
+    }) {
         return Err(ApiError::bad_request("encoding metadata is server-managed"));
     }
     // Phase 1 handles image/video; blender stays on the admin-render endpoint.
@@ -163,7 +166,10 @@ pub fn baitai_control_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .route("/v1/baitai/submit", post(submit))
         .route("/v1/baitai/status/{id}", get(status))
-        .layer(middleware::from_fn_with_state(state, submit_auth_middleware))
+        .layer(middleware::from_fn_with_state(
+            state,
+            submit_auth_middleware,
+        ))
 }
 
 #[cfg(test)]
@@ -206,17 +212,20 @@ mod tests {
 
     /// Seed a media DB row so submit's existence check passes.
     async fn seed_media(pool: &sakka_db::Pool, filename: &str) {
-        sakka_db::media::upsert(pool, &sakka_db::media::MediaRow {
-            filename: filename.to_string(),
-            content_type: "image/png".into(),
-            size: 10,
-            sha256: "abc123".into(),
-            uploaded_at: 1_000_000,
-            uploaded_by: None,
-            backend: "local".into(),
-            is_private: false,
-            probe_json: None,
-        })
+        sakka_db::media::upsert(
+            pool,
+            &sakka_db::media::MediaRow {
+                filename: filename.to_string(),
+                content_type: "image/png".into(),
+                size: 10,
+                sha256: "abc123".into(),
+                uploaded_at: 1_000_000,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
         .await
         .unwrap();
     }
@@ -289,7 +298,11 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::NOT_FOUND, "submit for absent media must be 404");
+        assert_eq!(
+            res.status(),
+            StatusCode::NOT_FOUND,
+            "submit for absent media must be 404"
+        );
     }
 
     #[tokio::test]
@@ -310,7 +323,11 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "a traversal filename must be 400");
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "a traversal filename must be 400"
+        );
     }
 
     #[tokio::test]
@@ -333,7 +350,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let parsed: baitai_types::SubmitResponse = serde_json::from_slice(&bytes).unwrap();
         let row = sakka_db::baitai_jobs::get(&state.pool, parsed.job_id)
             .await
@@ -391,7 +410,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let view: baitai_types::JobStatusView = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(view.id, id);
         assert_eq!(view.status, "pending");
@@ -434,7 +455,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let parsed: baitai_types::SubmitResponse = serde_json::from_slice(&bytes).unwrap();
 
         // The minted read cap must bind the ROW's backend ("local"), not "other".
@@ -443,7 +466,9 @@ mod tests {
             .unwrap()
             .unwrap();
         let dl = row.download_url.expect("submit stores a download_url");
-        let cap = dl.strip_prefix("/media-cap/").expect("relative media-cap ref");
+        let cap = dl
+            .strip_prefix("/media-cap/")
+            .expect("relative media-cap ref");
         let now = chrono::Utc::now().timestamp() as u64;
         let payload =
             sakka_auth::media_cap::validate_media_cap(state.share_secret.as_bytes(), cap, now)

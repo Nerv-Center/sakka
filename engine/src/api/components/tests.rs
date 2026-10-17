@@ -6,7 +6,12 @@ use crate::api::components::fixtures::spoiler_fixture;
 // ── resolve_key: the chrome cascade ─────────────────────────────────────
 
 fn cards_depth_kd() -> &'static KeyDef {
-    find_component("cards").unwrap().keys.iter().find(|k| k.key == "depth").unwrap()
+    find_component("cards")
+        .unwrap()
+        .keys
+        .iter()
+        .find(|k| k.key == "depth")
+        .unwrap()
 }
 
 #[test]
@@ -35,7 +40,10 @@ fn resolve_key_invalid_manifest_value_falls_to_builtin() {
 
 #[test]
 fn resolve_key_builtin_when_nothing_set() {
-    assert_eq!(resolve_key(cards_depth_kd(), &serde_json::json!({}), None), "subtle");
+    assert_eq!(
+        resolve_key(cards_depth_kd(), &serde_json::json!({}), None),
+        "subtle"
+    );
 }
 
 // ── handler-level: sources + partial writes + reset ─────────────────────
@@ -43,7 +51,9 @@ fn resolve_key_builtin_when_nothing_set() {
 // the original round-trip tests.)
 
 fn theme_q(theme: &str) -> axum::extract::Query<ThemeQuery> {
-    axum::extract::Query(ThemeQuery { theme: Some(theme.to_string()) })
+    axum::extract::Query(ThemeQuery {
+        theme: Some(theme.to_string()),
+    })
 }
 
 #[tokio::test]
@@ -53,11 +63,16 @@ async fn config_state_layers_and_resets() {
     // The theme ships cards depth=flat in its manifest.
     let dir = state.project_dir.join("themes").join("zine");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("theme.toml"), "[components.cards]\ndepth = \"flat\"\n").unwrap();
+    std::fs::write(
+        dir.join("theme.toml"),
+        "[components.cards]\ndepth = \"flat\"\n",
+    )
+    .unwrap();
 
     // Theme + builtin legs visible.
     let Json(st) = get_config(State(state.clone()), Path("cards".into()), theme_q("zine"))
-        .await.unwrap();
+        .await
+        .unwrap();
     assert_eq!(st.values["depth"], "flat");
     assert_eq!(st.sources["depth"], ComponentSource::Theme);
     assert_eq!(st.sources["borders"], ComponentSource::Builtin);
@@ -65,26 +80,41 @@ async fn config_state_layers_and_resets() {
 
     // Instance override wins; inherited still shows the reset target.
     let Json(st) = update_config(
-        State(state.clone()), Path("cards".into()), theme_q("zine"),
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("zine"),
         Json(ComponentConfigPatch {
             set: HashMap::from([("depth".to_string(), "elevated".to_string())]),
             reset: vec![],
         }),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     assert_eq!(st.values["depth"], "elevated");
     assert_eq!(st.sources["depth"], ComponentSource::Instance);
     assert_eq!(st.inherited["depth"], "flat");
 
     // Reset returns the key to the theme leg and deletes the empty row.
     let Json(st) = update_config(
-        State(state.clone()), Path("cards".into()), theme_q("zine"),
-        Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["depth".into()] }),
-    ).await.unwrap();
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("zine"),
+        Json(ComponentConfigPatch {
+            set: HashMap::new(),
+            reset: vec!["depth".into()],
+        }),
+    )
+    .await
+    .unwrap();
     assert_eq!(st.values["depth"], "flat");
     assert_eq!(st.sources["depth"], ComponentSource::Theme);
     let row = sakka_db::theme_configs::get(&state.pool, "zine", "component", "cards")
-        .await.unwrap();
-    assert!(row.is_none(), "an override row with no keys left is deleted");
+        .await
+        .unwrap();
+    assert!(
+        row.is_none(),
+        "an override row with no keys left is deleted"
+    );
 }
 
 #[tokio::test]
@@ -93,27 +123,42 @@ async fn update_config_rejects_unknown_and_invalid() {
     let state = make_state(tmp.path()).await;
 
     let err = update_config(
-        State(state.clone()), Path("cards".into()), theme_q("vanilla-base"),
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
         Json(ComponentConfigPatch {
             set: HashMap::from([("bogus".to_string(), "x".to_string())]),
             reset: vec![],
         }),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
     let err = update_config(
-        State(state.clone()), Path("cards".into()), theme_q("vanilla-base"),
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
         Json(ComponentConfigPatch {
             set: HashMap::from([("depth".to_string(), "nonsense".to_string())]),
             reset: vec![],
         }),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
     let err = update_config(
-        State(state), Path("cards".into()), theme_q("vanilla-base"),
-        Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["bogus".into()] }),
-    ).await.unwrap_err();
+        State(state),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: HashMap::new(),
+            reset: vec!["bogus".into()],
+        }),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -171,7 +216,9 @@ fn test_text_validation() {
 
 #[test]
 fn test_enum_validation() {
-    let kind = ValueKind::Enum { variants: &["none", "stripes", "crosshatch", "dots", "image"] };
+    let kind = ValueKind::Enum {
+        variants: &["none", "stripes", "crosshatch", "dots", "image"],
+    };
     assert!(kind.validate("none"));
     assert!(kind.validate("stripes"));
     assert!(kind.validate("image"));
@@ -185,7 +232,7 @@ fn test_data_url_or_empty_validation() {
     let kind = ValueKind::DataUrlOrEmpty;
     assert!(kind.validate(""));
     assert!(kind.validate("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
-    assert!(!kind.validate("data:text/plain;base64,aGVsbG8="));  // not image
+    assert!(!kind.validate("data:text/plain;base64,aGVsbG8=")); // not image
     assert!(!kind.validate("javascript:alert(1)"));
     assert!(!kind.validate("url(evil)"));
 }
@@ -228,8 +275,8 @@ fn test_hex_color_validation() {
     assert!(kind.validate("#FFFFFF"));
     assert!(!kind.validate("red"));
     assert!(!kind.validate("#gg0000"));
-    assert!(!kind.validate("#11111"));   // 5 hex digits — invalid
-    assert!(!kind.validate("111111"));   // missing #
+    assert!(!kind.validate("#11111")); // 5 hex digits — invalid
+    assert!(!kind.validate("111111")); // missing #
     assert!(!kind.validate("#111111; background: url(evil)"));
 }
 
@@ -242,7 +289,9 @@ fn test_every_registry_key_has_a_valid_default() {
             assert!(
                 kd.kind.validate(kd.default),
                 "component '{}' key '{}' has invalid default '{}'",
-                comp.name, kd.key, kd.default
+                comp.name,
+                kd.key,
+                kd.default
             );
         }
     }
@@ -255,7 +304,7 @@ fn test_json_string_map_validation() {
     assert!(kind.validate("{}"));
     assert!(!kind.validate("not-json"));
     assert!(!kind.validate(r#"{"en": 42}"#)); // value not a string
-    assert!(!kind.validate(r#"["array"]"#));   // not an object
+    assert!(!kind.validate(r#"["array"]"#)); // not an object
 }
 
 #[test]
@@ -271,7 +320,9 @@ fn test_float_validation() {
 
 #[test]
 fn test_list_components_includes_all() {
-    let Json(list) = tokio::runtime::Runtime::new().unwrap().block_on(list_components());
+    let Json(list) = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(list_components());
     let names: Vec<_> = list.iter().map(|c| c.name.as_str()).collect();
     assert!(names.contains(&"spoiler"), "must list spoiler");
     assert!(names.contains(&"compare"), "must list compare");
@@ -290,7 +341,10 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
 
 /// Wrap an old-style flat body as a set-only patch.
 fn set_patch(body: HashMap<String, String>) -> Json<ComponentConfigPatch> {
-    Json(ComponentConfigPatch { set: body, reset: vec![] })
+    Json(ComponentConfigPatch {
+        set: body,
+        reset: vec![],
+    })
 }
 
 fn no_theme() -> axum::extract::Query<ThemeQuery> {
@@ -350,7 +404,9 @@ async fn update_config_persists_and_returns_new_values() {
         Path("compare".into()),
         no_theme(),
         set_patch(body),
-    ).await.expect("update compare config");
+    )
+    .await
+    .expect("update compare config");
 
     assert_eq!(result.values.get("handle_width").unwrap(), "5");
 
@@ -371,8 +427,12 @@ async fn update_config_rejects_invalid_hex_color() {
 
     let err = update_config(
         State(state),
-        Path("compare".into()), no_theme(), set_patch(body),
-    ).await.unwrap_err();
+        Path("compare".into()),
+        no_theme(),
+        set_patch(body),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -386,8 +446,12 @@ async fn update_config_rejects_out_of_range_integer() {
 
     let err = update_config(
         State(state),
-        Path("compare".into()), no_theme(), set_patch(body),
-    ).await.unwrap_err();
+        Path("compare".into()),
+        no_theme(),
+        set_patch(body),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -401,8 +465,12 @@ async fn update_config_rejects_unknown_key() {
 
     let err = update_config(
         State(state),
-        Path("compare".into()), no_theme(), set_patch(body),
-    ).await.unwrap_err();
+        Path("compare".into()),
+        no_theme(),
+        set_patch(body),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -421,17 +489,25 @@ async fn update_spoiler_preset_and_translations_persist() {
         Path("spoiler".into()),
         no_theme(),
         set_patch(body),
-    ).await.expect("update spoiler config");
+    )
+    .await
+    .expect("update spoiler config");
 
     assert_eq!(result.values.get("reveal_preset").unwrap(), "custom");
-    assert_eq!(result.values.get("reveal_translations").unwrap(), translations);
+    assert_eq!(
+        result.values.get("reveal_translations").unwrap(),
+        translations
+    );
 
     // Re-read
     let Json(config) = get_config(State(state), Path("spoiler".into()), no_theme())
         .await
         .expect("re-read spoiler config");
     assert_eq!(config.values.get("reveal_preset").unwrap(), "custom");
-    assert_eq!(config.values.get("reveal_translations").unwrap(), translations);
+    assert_eq!(
+        config.values.get("reveal_translations").unwrap(),
+        translations
+    );
 }
 
 #[tokio::test]
@@ -444,8 +520,12 @@ async fn update_spoiler_rejects_invalid_preset() {
 
     let err = update_config(
         State(state),
-        Path("spoiler".into()), no_theme(), set_patch(body),
-    ).await.unwrap_err();
+        Path("spoiler".into()),
+        no_theme(),
+        set_patch(body),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -464,10 +544,14 @@ async fn regression_spoiler_fixture_escapes_reveal_label() {
         "component",
         "spoiler",
         &serde_json::json!({"reveal_label": r#"<img src=x onerror=alert(1)>"#}),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     let resp = spoiler_fixture(&state, None).await.unwrap();
-    let body_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000).await.unwrap();
+    let body_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000)
+        .await
+        .unwrap();
     let html = String::from_utf8_lossy(&body_bytes);
 
     // The raw <img> tag must NOT appear unescaped
@@ -492,8 +576,12 @@ async fn update_spoiler_rejects_invalid_translations_json() {
 
     let err = update_config(
         State(state),
-        Path("spoiler".into()), no_theme(), set_patch(body),
-    ).await.unwrap_err();
+        Path("spoiler".into()),
+        no_theme(),
+        set_patch(body),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -540,7 +628,10 @@ fn test_buttons_depth_validates() {
 fn test_cards_no_longer_has_shape() {
     let def = find_component("cards").unwrap();
     let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
-    assert!(!keys.contains(&"shape"), "cards.shape should be removed — use global shape component");
+    assert!(
+        !keys.contains(&"shape"),
+        "cards.shape should be removed — use global shape component"
+    );
     assert!(keys.contains(&"depth"));
     assert!(keys.contains(&"borders"));
     assert!(keys.contains(&"image_style"));
@@ -560,7 +651,9 @@ fn publish_preview_assets(output: &std::path::Path, files: &[&str]) {
 async fn fixture_html(state: Arc<AppState>, name: &str) -> String {
     let response = fixture(State(state), Path(name.to_string())).await.unwrap();
     assert_eq!(response.status(), axum::http::StatusCode::OK);
-    let bytes = axum::body::to_bytes(response.into_body(), 1_000_000).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 1_000_000)
+        .await
+        .unwrap();
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
@@ -574,16 +667,22 @@ async fn fixture_images_follow_active_generation_and_ignore_legacy_output() {
     std::fs::write(legacy.join("goyo.jpg"), b"legacy only").unwrap();
 
     let html = fixture_html(state.clone(), "carousel").await;
-    assert!(html.contains(r#"<img src="/static/preview/venus.jpg""#),
-        "fixture must recognize an image existing only in the active generation");
-    assert!(!html.contains(r#"<img src="/static/preview/goyo.jpg""#),
-        "fixture must not recognize a legacy-only image");
+    assert!(
+        html.contains(r#"<img src="/static/preview/venus.jpg""#),
+        "fixture must recognize an image existing only in the active generation"
+    );
+    assert!(
+        !html.contains(r#"<img src="/static/preview/goyo.jpg""#),
+        "fixture must not recognize a legacy-only image"
+    );
 
     publish_preview_assets(&state.output_dir, &[]);
     std::fs::write(legacy.join("venus.jpg"), b"legacy only").unwrap();
     let html = fixture_html(state, "carousel").await;
-    assert!(!html.contains(r#"<img src="/static/preview/venus.jpg""#),
-        "fixture must not use a previous generation or legacy output image");
+    assert!(
+        !html.contains(r#"<img src="/static/preview/venus.jpg""#),
+        "fixture must not use a previous generation or legacy output image"
+    );
 }
 
 #[tokio::test]
@@ -592,17 +691,24 @@ async fn fixture_videos_follow_active_generation_and_ignore_legacy_output() {
     let state = make_state(tmp.path()).await;
     publish_preview_assets(&state.output_dir, &["bbb.mp4"]);
     let html = fixture_html(state.clone(), "spoiler").await;
-    assert!(html.contains(r#"<video src="/static/preview/bbb.mp4""#),
-        "fixture must recognize a video existing only in the active generation");
+    assert!(
+        html.contains(r#"<video src="/static/preview/bbb.mp4""#),
+        "fixture must recognize a video existing only in the active generation"
+    );
 
     publish_preview_assets(&state.output_dir, &[]);
     let legacy = state.output_dir.join("static/preview");
     std::fs::create_dir_all(&legacy).unwrap();
     std::fs::write(legacy.join("bbb.mp4"), b"legacy only").unwrap();
     let html = fixture_html(state, "spoiler").await;
-    assert!(!html.contains(r#"<video src="/static/preview/bbb.mp4""#),
-        "fixture must not use a previous generation or legacy output video");
-    assert!(html.contains("bbb.mp4 not found"), "missing video retains its placeholder");
+    assert!(
+        !html.contains(r#"<video src="/static/preview/bbb.mp4""#),
+        "fixture must not use a previous generation or legacy output video"
+    );
+    assert!(
+        html.contains("bbb.mp4 not found"),
+        "missing video retains its placeholder"
+    );
 }
 
 #[tokio::test]
@@ -615,7 +721,12 @@ async fn fixture_spoiler_uses_placeholder_for_legacy_only_image_in_every_mode() 
     std::fs::write(legacy.join("venus.jpg"), b"legacy only").unwrap();
 
     let html = fixture_html(state, "spoiler").await;
-    assert!(!html.contains(r#"<img src="/static/preview/venus.jpg""#),
-        "all spoiler modes must use the existing placeholder for a legacy-only image");
-    assert!(html.contains("Image preview"), "missing image retains its placeholder");
+    assert!(
+        !html.contains(r#"<img src="/static/preview/venus.jpg""#),
+        "all spoiler modes must use the existing placeholder for a legacy-only image"
+    );
+    assert!(
+        html.contains("Image preview"),
+        "missing image retains its placeholder"
+    );
 }

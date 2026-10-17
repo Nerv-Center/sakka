@@ -150,7 +150,7 @@ pub(crate) async fn capture_for_owner(
                 .transpose()?
             }
             "post" => {
-            let row:Option<(bool,String,Option<String>)>=sqlx::query_as(sq("SELECT draft,visibility,publish_at FROM posts WHERE space=$1 AND category=$2 AND slug=$3"))
+                let row:Option<(bool,String,Option<String>)>=sqlx::query_as(sq("SELECT draft,visibility,publish_at FROM posts WHERE space=$1 AND category=$2 AND slug=$3"))
                     .bind(&owner.slug).bind(&target.category).bind(&target.slug).fetch_optional(&mut *conn).await?;
                 let (draft, visibility, publish_at) =
                     row.ok_or_else(|| anyhow::anyhow!("Destination article is unavailable"))?;

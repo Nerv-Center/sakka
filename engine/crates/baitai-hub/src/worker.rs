@@ -15,10 +15,11 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use baitai_types::{
-    BlenderParams, FailRequest, Job, JobKind, JobOutput, NextJobResponse, ProgressRequest, VideoParams,
+    BlenderParams, FailRequest, Job, JobKind, JobOutput, NextJobResponse, ProgressRequest,
+    VideoParams,
 };
 
-use crate::auth::{worker_auth, KeyId};
+use crate::auth::{KeyId, worker_auth};
 use crate::{HubError, HubState};
 
 /// Lease window: a claimed job whose progress isn't renewed within this many
@@ -231,7 +232,9 @@ mod tests {
     }
 
     async fn body_json<T: serde::de::DeserializeOwned>(res: axum::response::Response) -> T {
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
         serde_json::from_slice(&bytes).unwrap()
     }
 
@@ -240,7 +243,12 @@ mod tests {
         let (st, _) = state_with_key("submit", "skey").await; // only a submit key exists
         // No auth → 401.
         let res = crate::router(st.clone())
-            .oneshot(Request::builder().uri("/v1/baitai/jobs/next").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/baitai/jobs/next")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
@@ -297,10 +305,16 @@ mod tests {
         assert_eq!(job.id, id);
         assert_eq!(job.kind, JobKind::Avif);
         // The refs come from the stored row, NOT freshly minted.
-        assert_eq!(job.download_url, "/media-cap/READ", "download_url must be the stored cap");
+        assert_eq!(
+            job.download_url, "/media-cap/READ",
+            "download_url must be the stored cap"
+        );
         assert_eq!(job.outputs.len(), 1);
         assert_eq!(job.outputs[0].format, "avif");
-        assert_eq!(job.outputs[0].url, "/media-cap/WRITE", "output url must be the stored cap");
+        assert_eq!(
+            job.outputs[0].url, "/media-cap/WRITE",
+            "output url must be the stored cap"
+        );
 
         // The row is now processing.
         let row = crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap();
@@ -345,7 +359,10 @@ mod tests {
             )
             .await
             .unwrap();
-        let job = body_json::<NextJobResponse>(res).await.job.expect("a video job");
+        let job = body_json::<NextJobResponse>(res)
+            .await
+            .job
+            .expect("a video job");
         assert_eq!(job.id, id);
         assert_eq!(job.kind, JobKind::Video);
         let vp = job.video.expect("video params populated");
@@ -361,7 +378,16 @@ mod tests {
     async fn claim_fails_unrecognised_kind() {
         let (st, kid) = state_with_key("worker", "wkey").await;
         let bogus = crate::db::jobs::enqueue(
-            &st.pool, "x.png", None, "local", "bogus", 0, None, Some(kid), None, None,
+            &st.pool,
+            "x.png",
+            None,
+            "local",
+            "bogus",
+            0,
+            None,
+            Some(kid),
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -377,8 +403,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(body_json::<NextJobResponse>(res).await.job.is_none(), "bogus job must not dispatch");
-        let row = crate::db::jobs::get(&st.pool, bogus).await.unwrap().unwrap();
+        assert!(
+            body_json::<NextJobResponse>(res).await.job.is_none(),
+            "bogus job must not dispatch"
+        );
+        let row = crate::db::jobs::get(&st.pool, bogus)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.status, "failed");
         assert_eq!(row.last_error.as_deref(), Some("unrecognised job kind"));
     }
@@ -393,7 +425,11 @@ mod tests {
         // Claim.
         let _ = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/v1/baitai/jobs/next").header("authorization", auth).body(Body::empty()).unwrap(),
+                Request::builder()
+                    .uri("/v1/baitai/jobs/next")
+                    .header("authorization", auth)
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -412,7 +448,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::NO_CONTENT);
-        assert_eq!(crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap().progress, 50);
+        assert_eq!(
+            crate::db::jobs::get(&st.pool, id)
+                .await
+                .unwrap()
+                .unwrap()
+                .progress,
+            50
+        );
 
         // Complete.
         let res = crate::router(st.clone())
@@ -441,7 +484,11 @@ mod tests {
 
         let _ = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/v1/baitai/jobs/next").header("authorization", auth).body(Body::empty()).unwrap(),
+                Request::builder()
+                    .uri("/v1/baitai/jobs/next")
+                    .header("authorization", auth)
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -486,7 +533,11 @@ mod tests {
         // Worker A claims it.
         let _ = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/v1/baitai/jobs/next").header("authorization", "Bearer wA").body(Body::empty()).unwrap(),
+                Request::builder()
+                    .uri("/v1/baitai/jobs/next")
+                    .header("authorization", "Bearer wA")
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -503,9 +554,20 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::FORBIDDEN, "another key must not complete the job");
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "another key must not complete the job"
+        );
         // The job is untouched (still processing).
-        assert_eq!(crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap().status, "processing");
+        assert_eq!(
+            crate::db::jobs::get(&st.pool, id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "processing"
+        );
     }
 
     /// The worker plane is rate-limited per key: within burst → pass, over → 429
@@ -516,19 +578,35 @@ mod tests {
         // always throttled regardless of wall-clock timing.
         let pool = crate::db::init_in_memory().await.unwrap();
         let st = HubState::new_with_limiter(pool, crate::ratelimit::TokenBucket::new(3, 0.0));
-        crate::db::keys::create(&st.pool, &crate::auth::sha256_hex("key-one"), "worker", "k1")
-            .await
-            .unwrap();
-        crate::db::keys::create(&st.pool, &crate::auth::sha256_hex("key-two"), "worker", "k2")
-            .await
-            .unwrap();
+        crate::db::keys::create(
+            &st.pool,
+            &crate::auth::sha256_hex("key-one"),
+            "worker",
+            "k1",
+        )
+        .await
+        .unwrap();
+        crate::db::keys::create(
+            &st.pool,
+            &crate::auth::sha256_hex("key-two"),
+            "worker",
+            "k2",
+        )
+        .await
+        .unwrap();
 
         let poll = |bearer: &str| {
             let st = st.clone();
             let auth = format!("Bearer {bearer}");
             async move {
                 crate::router(st)
-                    .oneshot(Request::builder().uri("/v1/baitai/jobs/next").header("authorization", auth).body(Body::empty()).unwrap())
+                    .oneshot(
+                        Request::builder()
+                            .uri("/v1/baitai/jobs/next")
+                            .header("authorization", auth)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
                     .await
                     .unwrap()
             }
@@ -536,16 +614,28 @@ mod tests {
 
         // key-one: 3 polls within the burst succeed (empty queue → 200).
         for i in 0..3 {
-            assert_eq!(poll("key-one").await.status(), StatusCode::OK, "poll {i} within burst");
+            assert_eq!(
+                poll("key-one").await.status(),
+                StatusCode::OK,
+                "poll {i} within burst"
+            );
         }
         // 4th poll on the same key is throttled with a Retry-After header.
         let res = poll("key-one").await;
-        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS, "over-budget key is throttled");
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "over-budget key is throttled"
+        );
         assert!(
             res.headers().get(axum::http::header::RETRY_AFTER).is_some(),
             "429 must advertise Retry-After"
         );
         // key-two has its own bucket.
-        assert_eq!(poll("key-two").await.status(), StatusCode::OK, "a different key has an independent budget");
+        assert_eq!(
+            poll("key-two").await.status(),
+            StatusCode::OK,
+            "a different key has an independent budget"
+        );
     }
 }

@@ -1,16 +1,21 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::extract::{Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::IntoResponse;
-use axum::Extension;
-use axum::Json;
-use serde::{Deserialize, Serialize};
-use crate::api::auth::{AuthUser, build_auth_response, session_cookie, LoginResult, MfaRequiredResponse};
+use crate::api::auth::{
+    AuthUser, LoginResult, MfaRequiredResponse, build_auth_response, session_cookie,
+};
 use crate::api::responses::DeletedId;
 use crate::serve::AppState;
-use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
+use axum::Extension;
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::IntoResponse;
+use sakka_auth::{
+    classify_ip,
+    mac::{MacDecision, MfaRequirement},
+};
+use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ClientIp};
 
@@ -21,17 +26,17 @@ use super::{ApiError, ClientIp};
 /// Passkey metadata returned to the client (no credential bytes).
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PasskeyInfo {
-    pub id:           i64,
-    pub user_id:      i64,
-    pub name:         String,
-    pub created_at:   i64,
+    pub id: i64,
+    pub user_id: i64,
+    pub name: String,
+    pub created_at: i64,
     pub last_used_at: Option<i64>,
 }
 
 #[derive(Serialize)]
 pub struct RegisterStartResponse {
     pub state_id: String,
-    pub options:  webauthn_rs::prelude::CreationChallengeResponse,
+    pub options: webauthn_rs::prelude::CreationChallengeResponse,
 }
 
 /// Schema witness for the wire shape both WebAuthn "start" endpoints share:
@@ -42,29 +47,32 @@ pub struct RegisterStartResponse {
 /// so `schemars::schema_for!` has a shape to reflect over, letting the
 /// client validate `options` as opaque JSON per the free-form rule, without
 /// schemars needing a `JsonSchema` impl for `webauthn_rs`'s types.
-#[allow(dead_code, reason = "schema-generation witness — reflected by schemars::schema_for!, never constructed")]
+#[allow(
+    dead_code,
+    reason = "schema-generation witness — reflected by schemars::schema_for!, never constructed"
+)]
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct StateOptions {
     pub state_id: String,
-    pub options:  serde_json::Value,
+    pub options: serde_json::Value,
 }
 
 #[derive(Deserialize)]
 pub struct RegisterFinishPayload {
-    pub state_id:   String,
-    pub name:       String,
+    pub state_id: String,
+    pub name: String,
     pub credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
 }
 
 #[derive(Serialize)]
 pub struct AuthenticateStartResponse {
     pub state_id: String,
-    pub options:  webauthn_rs::prelude::RequestChallengeResponse,
+    pub options: webauthn_rs::prelude::RequestChallengeResponse,
 }
 
 #[derive(Deserialize)]
 pub struct AuthenticateFinishPayload {
-    pub state_id:   String,
+    pub state_id: String,
     pub credential: webauthn_rs::prelude::PublicKeyCredential,
 }
 
@@ -112,19 +120,18 @@ pub async fn register_start(
     let existing = sakka_db::passkeys::load_passkeys(&state.pool, auth_user.id).await?;
     let exclude: Vec<webauthn_rs::prelude::CredentialID> =
         existing.iter().map(|pk| pk.cred_id().clone()).collect();
-    let exclude = if exclude.is_empty() { None } else { Some(exclude) };
+    let exclude = if exclude.is_empty() {
+        None
+    } else {
+        Some(exclude)
+    };
 
-    let user_uuid     = user_handle(auth_user.id);
-    let display_name  = auth_user.username.clone();
+    let user_uuid = user_handle(auth_user.id);
+    let display_name = auth_user.username.clone();
 
     let (options, reg_state) = state
         .webauthn
-        .start_passkey_registration(
-            user_uuid,
-            &auth_user.username,
-            &display_name,
-            exclude,
-        )
+        .start_passkey_registration(user_uuid, &auth_user.username, &display_name, exclude)
         .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn registration start failed: {e}")))?;
 
     let state_id = new_state_id();
@@ -132,7 +139,9 @@ pub async fn register_start(
         let mut map = state.webauthn_reg_states.lock().await;
         let now = Instant::now();
         map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-        if map.len() >= 100 { return Err(ApiError::too_many_requests()); }
+        if map.len() >= 100 {
+            return Err(ApiError::too_many_requests());
+        }
         map.insert(state_id.clone(), (reg_state, now));
     }
 
@@ -153,7 +162,9 @@ pub async fn register_finish(
         return Err(ApiError::bad_request("passkey name must not be empty"));
     }
     if name.len() > 64 {
-        return Err(ApiError::bad_request("passkey name must be at most 64 characters"));
+        return Err(ApiError::bad_request(
+            "passkey name must be at most 64 characters",
+        ));
     }
 
     let (reg_state, created) = state
@@ -164,41 +175,51 @@ pub async fn register_finish(
         .ok_or_else(|| ApiError::bad_request("registration state not found or already used"))?;
 
     if is_expired(created) {
-        return Err(ApiError::bad_request("registration challenge expired (5-minute limit)"));
+        return Err(ApiError::bad_request(
+            "registration challenge expired (5-minute limit)",
+        ));
     }
 
     let passkey = state
         .webauthn
         .finish_passkey_registration(&body.credential, &reg_state)
-        .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn registration verification failed: {e}")))?;
+        .map_err(|e| {
+            ApiError::from(anyhow::anyhow!(
+                "WebAuthn registration verification failed: {e}"
+            ))
+        })?;
 
     let json = serde_json::to_string(&passkey)
         .map_err(|e| anyhow::anyhow!("failed to serialize passkey: {e}"))?;
 
     let cred_id_hex = sakka_db::passkeys::cred_id_to_hex(passkey.cred_id().as_ref());
 
-    let now    = chrono::Utc::now().timestamp();
-    let row_id = sakka_db::passkeys::insert(
-        &state.pool, auth_user.id, &json, &name, &cred_id_hex,
-    ).await?;
+    let now = chrono::Utc::now().timestamp();
+    let row_id =
+        sakka_db::passkeys::insert(&state.pool, auth_user.id, &json, &name, &cred_id_hex).await?;
 
     // Fire-and-forget audit event
-    let pool       = state.pool.clone();
-    let uid        = auth_user.id;
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
     let name_audit = name.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             sakka_db::audit::actions::PASSKEY_ADD,
-            Some("passkey"), Some(&name_audit), None, None,
-        ).await;
+            Some("passkey"),
+            Some(&name_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(PasskeyInfo {
-        id:           row_id,
-        user_id:      auth_user.id,
+        id: row_id,
+        user_id: auth_user.id,
         name,
-        created_at:   now,
+        created_at: now,
         last_used_at: None,
     }))
 }
@@ -214,17 +235,22 @@ pub async fn register_finish(
 pub async fn authenticate_start(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<AuthenticateStartResponse>, ApiError> {
-    let (options, auth_state) = state
-        .webauthn
-        .start_discoverable_authentication()
-        .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn authentication start failed: {e}")))?;
+    let (options, auth_state) =
+        state
+            .webauthn
+            .start_discoverable_authentication()
+            .map_err(|e| {
+                ApiError::from(anyhow::anyhow!("WebAuthn authentication start failed: {e}"))
+            })?;
 
     let state_id = new_state_id();
     {
         let mut map = state.webauthn_auth_states.lock().await;
         let now = Instant::now();
         map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-        if map.len() >= 100 { return Err(ApiError::too_many_requests()); }
+        if map.len() >= 100 {
+            return Err(ApiError::too_many_requests());
+        }
         map.insert(state_id.clone(), (auth_state, now));
     }
 
@@ -249,7 +275,9 @@ pub async fn authenticate_finish(
         .ok_or_else(|| ApiError::bad_request("authentication state not found or already used"))?;
 
     if is_expired(created) {
-        return Err(ApiError::bad_request("authentication challenge expired (5-minute limit)"));
+        return Err(ApiError::bad_request(
+            "authentication challenge expired (5-minute limit)",
+        ));
     }
 
     // Discover which user this credential belongs to via the user handle
@@ -263,7 +291,12 @@ pub async fn authenticate_finish(
 
     let user = sakka_db::users::find_by_id(&state.pool, user_id)
         .await?
-        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "passkey user not found".to_string()))?;
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::UNAUTHORIZED,
+                "passkey user not found".to_string(),
+            )
+        })?;
 
     // Load the user's passkeys and verify the assertion.
     let discoverable = sakka_db::passkeys::load_discoverable(&state.pool, user.id).await?;
@@ -271,7 +304,12 @@ pub async fn authenticate_finish(
     let auth_result = state
         .webauthn
         .finish_discoverable_authentication(&body.credential, auth_state, &discoverable)
-        .map_err(|_| ApiError(StatusCode::UNAUTHORIZED, "passkey authentication failed".to_string()))?;
+        .map_err(|_| {
+            ApiError(
+                StatusCode::UNAUTHORIZED,
+                "passkey authentication failed".to_string(),
+            )
+        })?;
 
     // Record last_used_at for the credential that was used.
     let cred_id_bytes = auth_result.cred_id().as_ref();
@@ -293,7 +331,9 @@ async fn finish_verified_passkey_login(
     ip: Option<&str>,
 ) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
-    let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
+    let mac_config = sakka_db::mac::load_config(&state.pool)
+        .await
+        .unwrap_or_default();
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
     // Passkeys share the same non-local admin MFA floor as password and OIDC.
     // In particular, a per-user Exempt override cannot bypass the floor.
@@ -320,7 +360,9 @@ async fn finish_verified_passkey_login(
                 {
                     let mut map = state.mfa_pending.lock().await;
                     let now = Instant::now();
-                    map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
+                    map.retain(|_, (_, ts)| {
+                        now.duration_since(*ts) < std::time::Duration::from_secs(300)
+                    });
                     if map.len() >= 200 {
                         return Err(ApiError::too_many_requests());
                     }
@@ -329,7 +371,8 @@ async fn finish_verified_passkey_login(
                 return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {
                     needs_totp: true,
                     mfa_token,
-                })).into_response());
+                }))
+                .into_response());
             }
             // No TOTP enrolled but MFA required — block login.
             return Err(ApiError(
@@ -354,7 +397,8 @@ async fn finish_verified_passkey_login(
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
         Json(LoginResult::Success(build_auth_response(token, user))),
-    ).into_response())
+    )
+        .into_response())
 }
 
 // ---------------------------------------------------------------------------
@@ -372,10 +416,10 @@ pub async fn list_passkeys(
     Ok(Json(
         rows.into_iter()
             .map(|r| PasskeyInfo {
-                id:           r.id,
-                user_id:      r.user_id,
-                name:         r.name,
-                created_at:   r.created_at,
+                id: r.id,
+                user_id: r.user_id,
+                name: r.name,
+                created_at: r.created_at,
                 last_used_at: r.last_used_at,
             })
             .collect(),
@@ -397,15 +441,20 @@ pub async fn delete_passkey(
     }
 
     // Fire-and-forget audit event
-    let pool   = state.pool.clone();
-    let uid    = auth_user.id;
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
     let id_str = id.to_string();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             sakka_db::audit::actions::PASSKEY_DELETE,
-            Some("passkey"), Some(&id_str), None, None,
-        ).await;
+            Some("passkey"),
+            Some(&id_str),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(DeletedId { deleted: id }))
@@ -426,13 +475,18 @@ mod tests {
     }
 
     fn make_auth_user(id: i64, username: &str) -> AuthUser {
-        AuthUser { id, username: username.to_string(), role: "admin".to_string() }
+        AuthUser {
+            id,
+            username: username.to_string(),
+            role: "admin".to_string(),
+        }
     }
 
     /// Minimal base64url-decodable dummy bytes. These satisfy the
     /// `Base64UrlSafeData` deserializer without being a real credential.
     fn dummy_register_cred() -> webauthn_rs::prelude::RegisterPublicKeyCredential {
-        serde_json::from_str(r#"{
+        serde_json::from_str(
+            r#"{
             "id": "AAAA",
             "rawId": "AAAA",
             "type": "public-key",
@@ -440,12 +494,14 @@ mod tests {
                 "attestationObject": "AAAA",
                 "clientDataJSON": "AAAA"
             }
-        }"#)
+        }"#,
+        )
         .expect("dummy RegisterPublicKeyCredential should parse")
     }
 
     fn dummy_auth_cred() -> webauthn_rs::prelude::PublicKeyCredential {
-        serde_json::from_str(r#"{
+        serde_json::from_str(
+            r#"{
             "id": "AAAA",
             "rawId": "AAAA",
             "type": "public-key",
@@ -454,15 +510,24 @@ mod tests {
                 "clientDataJSON": "AAAA",
                 "signature": "AAAA"
             }
-        }"#)
+        }"#,
+        )
         .expect("dummy PublicKeyCredential should parse")
     }
 
     // The credential has already been verified at this boundary. These tests
     // exercise the real policy lookup and session issuance, not WebAuthn crypto.
-    async fn policy_user(state: &AppState, role: sakka_db::users::Role) -> sakka_db::users::UserRow {
-        let id = sakka_db::users::create(&state.pool, "policy-user", "unused-test-hash", role).await.unwrap();
-        sakka_db::users::find_by_id(&state.pool, id).await.unwrap().unwrap()
+    async fn policy_user(
+        state: &AppState,
+        role: sakka_db::users::Role,
+    ) -> sakka_db::users::UserRow {
+        let id = sakka_db::users::create(&state.pool, "policy-user", "unused-test-hash", role)
+            .await
+            .unwrap();
+        sakka_db::users::find_by_id(&state.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -476,11 +541,15 @@ mod tests {
             zones.lan.mfa = mfa;
             zones.wan.mfa = mfa;
             config.users.insert(user.id, zones);
-            sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+            sakka_db::mac::save_config(&state.pool, &config)
+                .await
+                .unwrap();
             for ip in ["10.0.0.20", "203.0.113.20"] {
                 let result = finish_verified_passkey_login(&state, &user, Some(ip)).await;
-                assert!(matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))),
-                    "admin with {mfa:?} at {ip} must not receive a session without MFA enrollment");
+                assert!(
+                    matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))),
+                    "admin with {mfa:?} at {ip} must not receive a session without MFA enrollment"
+                );
             }
         }
     }
@@ -490,10 +559,16 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let user = policy_user(&state, sakka_db::users::Role::Admin).await;
-        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP").await.unwrap();
-        let response = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await.unwrap();
+        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP")
+            .await
+            .unwrap();
+        let response = finish_verified_passkey_login(&state, &user, Some("203.0.113.20"))
+            .await
+            .unwrap();
         assert!(response.headers().get(header::SET_COOKIE).is_none());
-        let body = axum::body::to_bytes(response.into_body(), 8192).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap();
         let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(payload["needs_totp"], true);
         assert!(payload["mfa_token"].as_str().is_some());
@@ -502,11 +577,16 @@ mod tests {
 
     #[tokio::test]
     async fn passkey_local_admin_and_regular_user_keep_configured_access() {
-        for (role, ip) in [(sakka_db::users::Role::Admin, "127.0.0.1"), (sakka_db::users::Role::User, "203.0.113.20")] {
+        for (role, ip) in [
+            (sakka_db::users::Role::Admin, "127.0.0.1"),
+            (sakka_db::users::Role::User, "203.0.113.20"),
+        ] {
             let tmp = TempDir::new().unwrap();
             let state = make_state(tmp.path()).await;
             let user = policy_user(&state, role).await;
-            let response = finish_verified_passkey_login(&state, &user, Some(ip)).await.unwrap();
+            let response = finish_verified_passkey_login(&state, &user, Some(ip))
+                .await
+                .unwrap();
             assert!(response.headers().get(header::SET_COOKIE).is_some());
         }
     }
@@ -516,14 +596,21 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let user = policy_user(&state, sakka_db::users::Role::Admin).await;
-        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP").await.unwrap();
+        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP")
+            .await
+            .unwrap();
         let mut config = sakka_auth::mac::MacConfig::default();
         let mut zones = sakka_auth::mac::ZonePolicies::default();
         zones.wan.allowed = false;
         config.users.insert(user.id, zones);
-        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+        sakka_db::mac::save_config(&state.pool, &config)
+            .await
+            .unwrap();
         let result = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await;
-        assert!(matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))));
+        assert!(matches!(
+            result,
+            Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))
+        ));
         assert!(state.mfa_pending.lock().await.is_empty());
     }
 
@@ -559,11 +646,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let result = register_start(
-            State(state),
-            Extension(make_auth_user(1, "alice")),
-        )
-        .await;
+        let result = register_start(State(state), Extension(make_auth_user(1, "alice"))).await;
         assert!(result.is_ok());
         assert!(!result.unwrap().0.state_id.is_empty());
     }
@@ -573,12 +656,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let result = register_start(
-            State(state.clone()),
-            Extension(make_auth_user(1, "alice")),
-        )
-        .await
-        .unwrap();
+        let result = register_start(State(state.clone()), Extension(make_auth_user(1, "alice")))
+            .await
+            .unwrap();
         let state_id = result.0.state_id.clone();
 
         let map = state.webauthn_reg_states.lock().await;
@@ -596,8 +676,8 @@ mod tests {
             State(state),
             Extension(make_auth_user(1, "alice")),
             Json(RegisterFinishPayload {
-                state_id:   "irrelevant".to_string(),
-                name:       "   ".to_string(),
+                state_id: "irrelevant".to_string(),
+                name: "   ".to_string(),
                 credential: dummy_register_cred(),
             }),
         )
@@ -615,8 +695,8 @@ mod tests {
             State(state),
             Extension(make_auth_user(1, "alice")),
             Json(RegisterFinishPayload {
-                state_id:   "irrelevant".to_string(),
-                name:       "x".repeat(65),
+                state_id: "irrelevant".to_string(),
+                name: "x".repeat(65),
                 credential: dummy_register_cred(),
             }),
         )
@@ -634,8 +714,8 @@ mod tests {
             State(state),
             Extension(make_auth_user(1, "alice")),
             Json(RegisterFinishPayload {
-                state_id:   "no-such-state".to_string(),
-                name:       "My Key".to_string(),
+                state_id: "no-such-state".to_string(),
+                name: "My Key".to_string(),
                 credential: dummy_register_cred(),
             }),
         )
@@ -655,7 +735,7 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(None)),
             Json(AuthenticateFinishPayload {
-                state_id:   "no-such-state".to_string(),
+                state_id: "no-such-state".to_string(),
                 credential: dummy_auth_cred(),
             }),
         )
@@ -671,11 +751,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let result = list_passkeys(
-            State(state),
-            Extension(make_auth_user(99, "bob")),
-        )
-        .await;
+        let result = list_passkeys(State(state), Extension(make_auth_user(99, "bob"))).await;
         assert!(result.is_ok());
         assert!(result.unwrap().0.is_empty());
     }

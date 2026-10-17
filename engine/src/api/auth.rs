@@ -1,25 +1,26 @@
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::IntoResponse;
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::IntoResponse;
 use serde::Deserialize;
 
 use crate::serve::AppState;
+use sakka_auth::{
+    classify_ip,
+    mac::{MacDecision, MfaRequirement},
+};
 use sakka_content::config::SiteConfig;
-use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
 use super::{ApiError, ClientIp};
 
 // Re-export portable auth types from auth_core so existing `use
 // crate::api::auth::AuthUser` etc. continue to work unchanged.
 pub use super::auth_core::{
-    AuthResponse, AuthUser, UserInfo, LoginResult, MfaRequiredResponse,
-    DUMMY_HASH, SESSION_TTL_SECS,
-    generate_token, sha256_hex, build_auth_response,
-    hash_password, verify_password,
+    AuthResponse, AuthUser, DUMMY_HASH, LoginResult, MfaRequiredResponse, SESSION_TTL_SECS,
+    UserInfo, build_auth_response, generate_token, hash_password, sha256_hex, verify_password,
 };
 
 // ---------------------------------------------------------------------------
@@ -72,14 +73,14 @@ pub struct LoginRequest {
 
 #[derive(Deserialize)]
 pub struct RegisterRequest {
-    pub username:         String,
-    pub password:         String,
+    pub username: String,
+    pub password: String,
     pub invitation_token: Option<String>,
     /// One-time server-generated token required for first-admin setup.
-    pub setup_token:      Option<String>,
+    pub setup_token: Option<String>,
     /// Email for identity-based invitations. Required when the invitation
     /// has `identity_type = "email"`.
-    pub email:            Option<String>,
+    pub email: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -111,7 +112,9 @@ fn is_loopback_ip(ip: Option<&str>) -> bool {
 }
 
 async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool {
-    let Some(hash) = hash else { return false; };
+    let Some(hash) = hash else {
+        return false;
+    };
     let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) else {
         return false;
     };
@@ -120,7 +123,6 @@ async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool 
         .await
         .unwrap_or(false)
 }
-
 
 // ---------------------------------------------------------------------------
 // MAC enforcement
@@ -226,10 +228,15 @@ pub async fn login(
             let username = body.username.clone();
             tokio::spawn(async move {
                 let _ = sakka_db::audit::log(
-                    &pool, None,
+                    &pool,
+                    None,
                     sakka_db::audit::actions::USER_LOGIN_FAIL,
-                    Some("auth"), Some(&username), None, ip_clone.as_deref(),
-                ).await;
+                    Some("auth"),
+                    Some(&username),
+                    None,
+                    ip_clone.as_deref(),
+                )
+                .await;
             });
 
             return Err(ApiError(
@@ -297,42 +304,56 @@ pub async fn login(
     let uid = user.id;
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid),
+            &pool,
+            Some(uid),
             sakka_db::audit::actions::USER_LOGIN,
-            None, None, None, ip.as_deref(),
-        ).await;
+            None,
+            None,
+            None,
+            ip.as_deref(),
+        )
+        .await;
     });
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
         Json(LoginResult::Success(build_auth_response(token, &user))),
-    ).into_response())
+    )
+        .into_response())
 }
 
 /// `POST /auth/logout`
 ///
 /// Invalidates the current session token. Accepts token from cookie
 /// or Bearer header (dual-path for backward compat).
-pub async fn logout(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> impl IntoResponse {
     // Try cookie first, then Bearer header
-    let token = extract_cookie_token(&headers)
-        .or_else(|| headers.get("authorization")
+    let token = extract_cookie_token(&headers).or_else(|| {
+        headers
+            .get("authorization")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .map(|s| s.to_string()));
+            .map(|s| s.to_string())
+    });
 
     if let Some(token) = &token {
-        let user_id = sakka_db::sessions::find_for_user(&state.pool, token).await.ok().flatten();
+        let user_id = sakka_db::sessions::find_for_user(&state.pool, token)
+            .await
+            .ok()
+            .flatten();
         let _ = sakka_db::sessions::delete(&state.pool, token).await;
         state.session_cache.invalidate(&sha256_hex(token)).await;
         let _ = sakka_db::audit::log(
-            &state.pool, user_id, sakka_db::audit::actions::USER_LOGOUT,
-            None, None, None, None,
-        ).await;
+            &state.pool,
+            user_id,
+            sakka_db::audit::actions::USER_LOGOUT,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await;
     }
 
     let cookie = clear_session_cookie(state.is_https);
@@ -371,10 +392,8 @@ pub async fn register(
     if is_bootstrap {
         let config = SiteConfig::load(&state.project_dir)?;
         let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
-        let token_ok = setup_token_matches(
-            config.setup_token_hash.clone(),
-            body.setup_token.as_deref(),
-        ).await;
+        let token_ok =
+            setup_token_matches(config.setup_token_hash.clone(), body.setup_token.as_deref()).await;
 
         if !dev_local && !token_ok {
             return Err(ApiError(
@@ -411,26 +430,29 @@ pub async fn register(
     // --- Identity validation for identity-based invitations ---
     if let Some(ref inv) = invitation
         && let Some(ref id_type) = inv.identity_type
-        && id_type == "email" {
-                    let expected = inv.identity_value.as_deref().unwrap_or("");
-                    let provided = body.email.as_deref().unwrap_or("");
-                    if provided.is_empty() {
-                        return Err(ApiError(
-                            StatusCode::BAD_REQUEST,
-                            "this invitation requires an email address".to_string(),
-                        ));
-                    }
-                    if !provided.eq_ignore_ascii_case(expected) {
-                        return Err(ApiError(
-                            StatusCode::FORBIDDEN,
-                            "email does not match invitation".to_string(),
-                        ));
-                    }
+        && id_type == "email"
+    {
+        let expected = inv.identity_value.as_deref().unwrap_or("");
+        let provided = body.email.as_deref().unwrap_or("");
+        if provided.is_empty() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "this invitation requires an email address".to_string(),
+            ));
         }
+        if !provided.eq_ignore_ascii_case(expected) {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "email does not match invitation".to_string(),
+            ));
+        }
+    }
 
     // --- Registration gate ---
     if !is_bootstrap && invitation.is_none() {
-        let open = sakka_db::settings::registration_open(pool).await.unwrap_or(false);
+        let open = sakka_db::settings::registration_open(pool)
+            .await
+            .unwrap_or(false);
         if !open {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -440,7 +462,10 @@ pub async fn register(
     }
 
     // --- Uniqueness check ---
-    if sakka_db::users::find_by_username(pool, username).await?.is_some() {
+    if sakka_db::users::find_by_username(pool, username)
+        .await?
+        .is_some()
+    {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "username already taken".to_string(),
@@ -454,32 +479,37 @@ pub async fn register(
     } else if let Some(ref inv) = invitation {
         inv.role.clone()
     } else {
-        sakka_db::settings::default_role(pool).await.unwrap_or_else(|_| "author".to_string())
+        sakka_db::settings::default_role(pool)
+            .await
+            .unwrap_or_else(|_| "author".to_string())
     };
 
     // --- Create user ---
     let password_for_hash = zeroize::Zeroizing::new(body.password.clone());
-    let password_hash = tokio::task::spawn_blocking(move || {
-        hash_password(&password_for_hash)
-    })
-    .await
-    .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
-    .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
+    let password_hash = tokio::task::spawn_blocking(move || hash_password(&password_for_hash))
+        .await
+        .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
+        .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
 
     let role_enum = match role.as_str() {
         "admin" => sakka_db::users::Role::Admin,
-        _       => sakka_db::users::Role::User,
+        _ => sakka_db::users::Role::User,
     };
 
     let (user_id, role) = if is_bootstrap {
         match sakka_db::users::create_first_admin(pool, username, &password_hash).await {
             Ok(Some(id)) => (id, "admin".to_string()),
-            Ok(None) => return Err(ApiError(
-                StatusCode::CONFLICT,
-                "initial setup has already been completed".to_string(),
-            )),
+            Ok(None) => {
+                return Err(ApiError(
+                    StatusCode::CONFLICT,
+                    "initial setup has already been completed".to_string(),
+                ));
+            }
             Err(e) if sakka_db::is_unique_violation(&e) => {
-                return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+                return Err(ApiError(
+                    StatusCode::CONFLICT,
+                    "username already taken".to_string(),
+                ));
             }
             Err(e) => return Err(e.into()),
         }
@@ -492,28 +522,40 @@ pub async fn register(
                 &password_hash,
                 is_bootstrap,
                 ip.as_deref(),
-            ).await {
+            )
+            .await
+            {
                 Ok(Some((id, claimed))) => (id, claimed.role),
-                Ok(None) => return Err(ApiError(
-                    StatusCode::FORBIDDEN,
-                    "invitation token is invalid or expired".to_string(),
-                )),
+                Ok(None) => {
+                    return Err(ApiError(
+                        StatusCode::FORBIDDEN,
+                        "invitation token is invalid or expired".to_string(),
+                    ));
+                }
                 Err(e) if sakka_db::is_unique_violation(&e) => {
-                    return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+                    return Err(ApiError(
+                        StatusCode::CONFLICT,
+                        "username already taken".to_string(),
+                    ));
                 }
                 Err(e) => return Err(e.into()),
             },
-            None => match sakka_db::users::create(pool, username, &password_hash, role_enum).await {
-                Ok(id) => (id, role),
-                // A concurrent registration can insert the same username between the
-                // uniqueness check above and this INSERT (TOCTOU). The DB unique
-                // constraint is the source of truth — surface the race as the same clean
-                // 409, never a 500.
-                Err(e) if sakka_db::is_unique_violation(&e) => {
-                    return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+            None => {
+                match sakka_db::users::create(pool, username, &password_hash, role_enum).await {
+                    Ok(id) => (id, role),
+                    // A concurrent registration can insert the same username between the
+                    // uniqueness check above and this INSERT (TOCTOU). The DB unique
+                    // constraint is the source of truth — surface the race as the same clean
+                    // 409, never a 500.
+                    Err(e) if sakka_db::is_unique_violation(&e) => {
+                        return Err(ApiError(
+                            StatusCode::CONFLICT,
+                            "username already taken".to_string(),
+                        ));
+                    }
+                    Err(e) => return Err(e.into()),
                 }
-                Err(e) => return Err(e.into()),
-            },
+            }
         }
     };
 
@@ -540,10 +582,15 @@ pub async fn register(
     let username_owned = username.to_string();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool_clone, Some(user_id),
+            &pool_clone,
+            Some(user_id),
             sakka_db::audit::actions::USER_CREATE,
-            Some("user"), Some(&username_owned), None, ip.as_deref(),
-        ).await;
+            Some("user"),
+            Some(&username_owned),
+            None,
+            ip.as_deref(),
+        )
+        .await;
     });
 
     let cookie = session_cookie(&token, state.is_https);
@@ -552,16 +599,17 @@ pub async fn register(
         Json(AuthResponse {
             token,
             user: UserInfo {
-                id:                   user_id,
-                username:             username.to_string(),
-                role:                 role.clone(),
-                display_name:         None,
-                default_bundle:       sakka_auth::default_bundle_for_role(&role),
+                id: user_id,
+                username: username.to_string(),
+                role: role.clone(),
+                display_name: None,
+                default_bundle: sakka_auth::default_bundle_for_role(&role),
                 // Newly-registered users start opted out per privacy default.
                 public_contributions: false,
             },
         }),
-    ).into_response())
+    )
+        .into_response())
 }
 
 /// `GET /auth/bootstrap`
@@ -590,12 +638,11 @@ pub async fn bootstrap_status(
         .get(SETUP_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());
     let presented_token = header_token.or(query.setup_token.as_deref());
-    let token_ok = setup_token_matches(
-        config.setup_token_hash.clone(),
-        presented_token,
-    ).await;
+    let token_ok = setup_token_matches(config.setup_token_hash.clone(), presented_token).await;
 
-    Json(BootstrapStatus { needs_setup: dev_local || token_ok })
+    Json(BootstrapStatus {
+        needs_setup: dev_local || token_ok,
+    })
 }
 
 /// The themed-card payload for an auth page (login / register / invitation):
@@ -616,9 +663,7 @@ pub struct AuthTheme {
 ///
 /// Public endpoint — returns the themed-card payload (background effect, auth
 /// card style, and design tokens) for the login / register pages.
-pub async fn login_theme(
-    State(state): State<Arc<AppState>>,
-) -> Json<AuthTheme> {
+pub async fn login_theme(State(state): State<Arc<AppState>>) -> Json<AuthTheme> {
     let themes_dir = state.project_dir.join("themes");
     Json(auth_theme(&state.pool, &themes_dir, "login").await)
 }
@@ -628,9 +673,7 @@ pub async fn login_theme(
 /// Public endpoint — returns the themed-card payload for invitation landing
 /// pages. Falls back to the site-wide theme when no invitation-specific
 /// assignment is set.
-pub async fn invite_theme(
-    State(state): State<Arc<AppState>>,
-) -> Json<AuthTheme> {
+pub async fn invite_theme(State(state): State<Arc<AppState>>) -> Json<AuthTheme> {
     let themes_dir = state.project_dir.join("themes");
     Json(auth_theme(&state.pool, &themes_dir, "invitation").await)
 }
@@ -642,11 +685,7 @@ pub async fn invite_theme(
 /// the animated background `effect`, the card surface `cardStyle`, and the CSS
 /// design `tokens` the card colours resolve against. The frontend `AuthShell`
 /// injects `tokens`, applies `cardStyle`, and starts `effect`.
-async fn auth_theme(
-    pool: &sakka_db::Pool,
-    themes_dir: &std::path::Path,
-    scope: &str,
-) -> AuthTheme {
+async fn auth_theme(pool: &sakka_db::Pool, themes_dir: &std::path::Path, scope: &str) -> AuthTheme {
     let theme = sakka_db::theme_assignments::resolve(pool, scope)
         .await
         .unwrap_or_else(|_| "vanilla-base".to_string());
@@ -692,7 +731,11 @@ async fn auth_card_style(pool: &sakka_db::Pool, theme: &str) -> String {
         .await
         .ok()
         .flatten()
-        .and_then(|v| v.get("_cardStyle").and_then(|s| s.as_str()).map(str::to_string))
+        .and_then(|v| {
+            v.get("_cardStyle")
+                .and_then(|s| s.as_str())
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| "glass-default".to_string())
 }
 
@@ -714,7 +757,10 @@ fn theme_token_css(themes_dir: &std::path::Path, theme: &str) -> String {
     };
     // A theme that inherits another resolves base + delta; a standalone theme
     // resolves its own tokens directly.
-    let inherits = ThemeManifest::load(&theme_dir).ok().flatten().and_then(|m| m.inherits);
+    let inherits = ThemeManifest::load(&theme_dir)
+        .ok()
+        .flatten()
+        .and_then(|m| m.inherits);
     let base_json = inherits
         .as_deref()
         .and_then(|base| std::fs::read_to_string(themes_dir.join(base).join("tokens.json")).ok());
@@ -753,11 +799,22 @@ pub async fn lsp_ticket(
         let mut tickets = state.lsp_tickets.lock().await;
         let now = std::time::Instant::now();
         tickets.retain(|_, t| t.expiry > now);
-        if tickets.len() >= 100 { return Err(ApiError::too_many_requests()); }
-        tickets.insert(hash, crate::api::lsp::LspTicket { expiry, space: body.space.clone() });
+        if tickets.len() >= 100 {
+            return Err(ApiError::too_many_requests());
+        }
+        tickets.insert(
+            hash,
+            crate::api::lsp::LspTicket {
+                expiry,
+                space: body.space.clone(),
+            },
+        );
     }
     Ok((
-        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store, no-cache, must-revalidate"))],
+        [(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+        )],
         Json(serde_json::json!({ "ticket": raw })),
     ))
 }
@@ -772,14 +829,19 @@ pub async fn me(
 ) -> Result<Json<UserInfo>, ApiError> {
     let user = sakka_db::users::find_by_id(&state.pool, auth_user.id)
         .await?
-        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "session user not found".to_string()))?;
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::UNAUTHORIZED,
+                "session user not found".to_string(),
+            )
+        })?;
 
     Ok(Json(UserInfo {
-        id:                   user.id,
-        username:             user.username,
-        role:                 user.role.clone(),
-        display_name:         user.display_name,
-        default_bundle:       sakka_auth::default_bundle_for_role(&user.role),
+        id: user.id,
+        username: user.username,
+        role: user.role.clone(),
+        display_name: user.display_name,
+        default_bundle: sakka_auth::default_bundle_for_role(&user.role),
         public_contributions: user.public_contributions,
     }))
 }
@@ -795,31 +857,60 @@ mod tests {
 
     #[test]
     fn admin_wan_mfa_floor_upgrades_only_admin_optional_nonlocal() {
-        use sakka_auth::NetworkZone::{Lan, Local, Wan};
         use MacDecision::{Allow, Deny};
         use MfaRequirement::{Exempt, Optional, Required};
+        use sakka_auth::NetworkZone::{Lan, Local, Wan};
 
         // The floor: an admin on a non-local zone is forced to Required from
         // BOTH the default Optional AND an explicit Exempt — on Wan AND Lan — so
         // an admin can't reach a non-local surface single-factor.
-        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Wan), Allow(Required));
-        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Lan), Allow(Required));
-        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Wan), Allow(Required));
-        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Lan), Allow(Required));
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Optional), "admin", Wan),
+            Allow(Required)
+        );
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Optional), "admin", Lan),
+            Allow(Required)
+        );
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Exempt), "admin", Wan),
+            Allow(Required)
+        );
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Exempt), "admin", Lan),
+            Allow(Required)
+        );
         // Local admin keeps the policy's requirement (the localhost setup path).
-        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Local), Allow(Optional));
-        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Local), Allow(Exempt));
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Optional), "admin", Local),
+            Allow(Optional)
+        );
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Exempt), "admin", Local),
+            Allow(Exempt)
+        );
         // Non-admin roles are untouched on any zone — the floor is admin-only.
-        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "user", Wan), Allow(Optional));
-        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "user", Wan), Allow(Exempt));
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Optional), "user", Wan),
+            Allow(Optional)
+        );
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Exempt), "user", Wan),
+            Allow(Exempt)
+        );
         // Already-Required and Deny pass through unchanged.
-        assert_eq!(enforce_admin_wan_mfa(Allow(Required), "admin", Wan), Allow(Required));
+        assert_eq!(
+            enforce_admin_wan_mfa(Allow(Required), "admin", Wan),
+            Allow(Required)
+        );
         assert_eq!(enforce_admin_wan_mfa(Deny, "admin", Wan), Deny);
     }
 
     /// Extract AuthResponse from an axum::response::Response body.
     async fn auth_response_from(resp: axum::response::Response) -> AuthResponse {
-        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
         serde_json::from_slice(&body).unwrap()
     }
 
@@ -890,7 +981,10 @@ mod tests {
     async fn auth_card_style_defaults_to_glass() {
         let pool = sakka_db::test_support::pool().await;
         // No `style/bg_effects` config row → the documented default.
-        assert_eq!(auth_card_style(&pool, "vanilla-base").await, "glass-default");
+        assert_eq!(
+            auth_card_style(&pool, "vanilla-base").await,
+            "glass-default"
+        );
     }
 
     #[tokio::test]
@@ -905,7 +999,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(auth_card_style(&pool, "vanilla-base").await, "solid-mondrian");
+        assert_eq!(
+            auth_card_style(&pool, "vanilla-base").await,
+            "solid-mondrian"
+        );
     }
 
     #[test]
@@ -913,8 +1010,14 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = write_tokens_theme(tmp.path(), "vanilla-base");
         let css = theme_token_css(&themes, "vanilla-base");
-        assert!(css.contains(":root"), "must emit a :root token block; got:\n{css}");
-        assert!(css.contains("--"), "must emit at least one CSS custom property");
+        assert!(
+            css.contains(":root"),
+            "must emit a :root token block; got:\n{css}"
+        );
+        assert!(
+            css.contains("--"),
+            "must emit at least one CSS custom property"
+        );
     }
 
     #[test]
@@ -922,7 +1025,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         std::fs::create_dir_all(themes.join("ghost")).unwrap();
-        assert_eq!(theme_token_css(&themes, "ghost"), "", "missing tokens.json → empty string");
+        assert_eq!(
+            theme_token_css(&themes, "ghost"),
+            "",
+            "missing tokens.json → empty string"
+        );
     }
 
     /// The login/invite endpoints both return a four-field envelope; the
@@ -933,7 +1040,9 @@ mod tests {
         let themes = write_tokens_theme(tmp.path(), "vanilla-base");
         let pool = sakka_db::test_support::pool().await;
         // Pin the default assignment so `resolve("login")` is deterministic.
-        sakka_db::theme_assignments::set(&pool, "default", "vanilla-base").await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "default", "vanilla-base")
+            .await
+            .unwrap();
 
         let env = auth_theme(&pool, &themes, "login").await;
 
@@ -944,22 +1053,24 @@ mod tests {
             "tokens must carry the resolved :root block",
         );
         // No background config + no theme.toml → effect resolves to None.
-        assert!(env.effect.is_none(), "effect must be None when no background is configured");
+        assert!(
+            env.effect.is_none(),
+            "effect must be None when no background is configured"
+        );
 
         // Pin the wire guarantee itself, not just the Rust-side Option: a plain
         // Option<T> field (no skip_serializing_if) always serializes its key,
         // emitting `null` rather than omitting "effect" — the frontend
         // `AuthShell` relies on the key always being present.
         let wire = serde_json::to_value(&env).unwrap();
-        assert!(wire.get("effect").is_some(), "effect key must always be present on the wire");
+        assert!(
+            wire.get("effect").is_some(),
+            "effect key must always be present on the wire"
+        );
         assert!(wire["effect"].is_null());
     }
 
-    async fn register_user(
-        state: Arc<AppState>,
-        username: &str,
-        password: &str,
-    ) -> AuthResponse {
+    async fn register_user(state: Arc<AppState>, username: &str, password: &str) -> AuthResponse {
         // Enable open registration in settings
         sakka_db::settings::set(&state.pool, sakka_db::settings::REGISTRATION_OPEN, "true")
             .await
@@ -971,8 +1082,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         username.to_string(),
-                password:         password.to_string(),
+                username: username.to_string(),
+                password: password.to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1001,7 +1112,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(v["user"]["username"], "alice");
         assert!(!v["token"].as_str().unwrap_or("").is_empty());
@@ -1080,7 +1193,10 @@ mod tests {
 
         // No session must have been created yet
         assert!(
-            sakka_db::sessions::find_for_user(&state.pool, mfa_token).await.unwrap().is_none(),
+            sakka_db::sessions::find_for_user(&state.pool, mfa_token)
+                .await
+                .unwrap()
+                .is_none(),
             "session must not be created before TOTP verification"
         );
     }
@@ -1095,17 +1211,24 @@ mod tests {
         let token = auth.token.clone();
 
         // Session must be valid before logout
-        assert!(sakka_db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_some());
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &token)
+                .await
+                .unwrap()
+                .is_some()
+        );
 
         let mut headers = HeaderMap::new();
-        headers.insert(
-            "authorization",
-            format!("Bearer {token}").parse().unwrap(),
-        );
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
         logout(State(state.clone()), headers).await;
 
         // Session must be gone after logout
-        assert!(sakka_db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_none());
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &token)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     // --- register ---
@@ -1120,8 +1243,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "first_admin".to_string(),
-                password:         "password12345".to_string(),
+                username: "first_admin".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1143,8 +1266,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
             Json(RegisterRequest {
-                username:         "remote_attacker".to_string(),
-                password:         "password12345".to_string(),
+                username: "remote_attacker".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1154,7 +1277,6 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
-
 
     #[tokio::test]
     async fn test_register_bootstrap_requires_setup_token_in_production() {
@@ -1166,8 +1288,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "first_admin".to_string(),
-                password:         "password12345".to_string(),
+                username: "first_admin".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1188,8 +1310,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
             Json(RegisterRequest {
-                username:         "token_admin".to_string(),
-                password:         "password12345".to_string(),
+                username: "token_admin".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: Some("setup-secret-token".to_string()),
                 email: None,
@@ -1202,7 +1324,10 @@ mod tests {
         assert_eq!(auth.user.role, "admin");
 
         let config = SiteConfig::load(tmp.path()).unwrap();
-        assert!(config.setup_token_hash.is_none(), "setup token must be removed after use");
+        assert!(
+            config.setup_token_hash.is_none(),
+            "setup token must be removed after use"
+        );
     }
 
     #[tokio::test]
@@ -1211,17 +1336,19 @@ mod tests {
         let state = make_state(tmp.path()).await;
         write_test_config(tmp.path(), false, Some("single-use-setup-token"));
 
-        let request = |state: Arc<AppState>, username: &str| register(
-            State(state),
-            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
-            Json(RegisterRequest {
-                username: username.to_string(),
-                password: "password12345".to_string(),
-                invitation_token: None,
-                setup_token: Some("single-use-setup-token".to_string()),
-                email: None,
-            }),
-        );
+        let request = |state: Arc<AppState>, username: &str| {
+            register(
+                State(state),
+                Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+                Json(RegisterRequest {
+                    username: username.to_string(),
+                    password: "password12345".to_string(),
+                    invitation_token: None,
+                    setup_token: Some("single-use-setup-token".to_string()),
+                    email: None,
+                }),
+            )
+        };
 
         let (first, second) = tokio::join!(
             request(state.clone(), "bootstrap-race-a"),
@@ -1229,7 +1356,11 @@ mod tests {
         );
 
         assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
-        let rejected = if let Err(err) = first { err } else { second.unwrap_err() };
+        let rejected = if let Err(err) = first {
+            err
+        } else {
+            second.unwrap_err()
+        };
         assert_eq!(rejected.0, StatusCode::CONFLICT);
 
         let users = sakka_db::users::list(&state.pool).await.unwrap();
@@ -1279,7 +1410,6 @@ mod tests {
         assert!(!body.needs_setup);
     }
 
-
     #[tokio::test]
     async fn test_bootstrap_status_requires_valid_setup_token_in_production() {
         let tmp = TempDir::new().unwrap();
@@ -1295,8 +1425,10 @@ mod tests {
         .await;
         assert!(!no_token.needs_setup);
         let mut headers = HeaderMap::new();
-        headers.insert(SETUP_TOKEN_HEADER, HeaderValue::from_static("setup-secret-token"));
-
+        headers.insert(
+            SETUP_TOKEN_HEADER,
+            HeaderValue::from_static("setup-secret-token"),
+        );
 
         let Json(valid_token) = bootstrap_status(
             State(state),
@@ -1320,8 +1452,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "newuser".to_string(),
-                password:         "password12345".to_string(),
+                username: "newuser".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1347,8 +1479,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "hacker".to_string(),
-                password:         "password12345".to_string(),
+                username: "hacker".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1374,27 +1506,32 @@ mod tests {
         // Create invitation
         let raw_token = "invitation-raw-token-12345";
         let hash = sha256_hex(raw_token);
-        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
-            token_hash: &hash,
-            email: None,
-            role: "editor",
-            invited_by: Some(admin_id),
-            ttl_secs: 3600,
-            identity_type: None,
-            identity_value: None,
-            scope_type: "site",
-            scope_value: None,
-            max_uses: 1,
-            theme: None,
-            message: None,
-        }).await.unwrap();
+        sakka_db::invitations::create(
+            &pool,
+            &sakka_db::invitations::CreateParams {
+                token_hash: &hash,
+                email: None,
+                role: "editor",
+                invited_by: Some(admin_id),
+                ttl_secs: 3600,
+                identity_type: None,
+                identity_value: None,
+                scope_type: "site",
+                scope_value: None,
+                max_uses: 1,
+                theme: None,
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let resp = register(
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "invited".to_string(),
-                password:         "password12345".to_string(),
+                username: "invited".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: Some(raw_token.to_string()),
                 setup_token: None,
                 email: None,
@@ -1406,7 +1543,10 @@ mod tests {
 
         // Invitation must be consumed
         assert!(
-            sakka_db::invitations::find_valid(&pool, &hash).await.unwrap().is_none(),
+            sakka_db::invitations::find_valid(&pool, &hash)
+                .await
+                .unwrap()
+                .is_none(),
             "invitation must be marked used"
         );
     }
@@ -1421,8 +1561,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "taken".to_string(),
-                password:         "anotherpassword".to_string(),
+                username: "taken".to_string(),
+                password: "anotherpassword".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1440,12 +1580,22 @@ mod tests {
         // maps the TOCTOU race to a clean 409 instead of a 500.
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        sakka_db::users::create(&state.pool, "dupe", "$argon2id$hash", sakka_db::users::Role::User)
-            .await
-            .unwrap();
-        let err = sakka_db::users::create(&state.pool, "dupe", "$argon2id$hash2", sakka_db::users::Role::User)
-            .await
-            .expect_err("a duplicate username must error");
+        sakka_db::users::create(
+            &state.pool,
+            "dupe",
+            "$argon2id$hash",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let err = sakka_db::users::create(
+            &state.pool,
+            "dupe",
+            "$argon2id$hash2",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .expect_err("a duplicate username must error");
         assert!(
             sakka_db::is_unique_violation(&err),
             "duplicate-username error must be classified as a unique violation: {err:?}",
@@ -1461,8 +1611,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "newuser".to_string(),
-                password:         "short".to_string(),
+                username: "newuser".to_string(),
+                password: "short".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1483,8 +1633,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "ab".to_string(),
-                password:         "password12345".to_string(),
+                username: "ab".to_string(),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1503,8 +1653,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "a".repeat(65),
-                password:         "password12345".to_string(),
+                username: "a".repeat(65),
+                password: "password12345".to_string(),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1525,8 +1675,8 @@ mod tests {
                 State(state.clone()),
                 Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
                 Json(RegisterRequest {
-                    username:         bad.to_string(),
-                    password:         "password12345".to_string(),
+                    username: bad.to_string(),
+                    password: "password12345".to_string(),
                     invitation_token: None,
                     setup_token: None,
                     email: None,
@@ -1534,7 +1684,11 @@ mod tests {
             )
             .await
             .unwrap_err();
-            assert_eq!(err.0, StatusCode::BAD_REQUEST, "expected rejection of '{bad}'");
+            assert_eq!(
+                err.0,
+                StatusCode::BAD_REQUEST,
+                "expected rejection of '{bad}'"
+            );
         }
     }
 
@@ -1547,8 +1701,8 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         "newuser".to_string(),
-                password:         "p".repeat(257),
+                username: "newuser".to_string(),
+                password: "p".repeat(257),
                 invitation_token: None,
                 setup_token: None,
                 email: None,
@@ -1569,17 +1723,20 @@ mod tests {
         let auth = register_user(state.clone(), "tick-user", "password12345").await;
 
         let auth_user = AuthUser {
-            id:       auth.user.id,
+            id: auth.user.id,
             username: auth.user.username.clone(),
-            role:     auth.user.role.clone(),
+            role: auth.user.role.clone(),
         };
 
         // Issue a ticket (admin gate; space slug must be valid but need not exist in DB for admin)
         let resp = lsp_ticket(
             State(state.clone()),
             Extension(auth_user),
-            Json(LspTicketRequest { space: "alpha".into() }),
-        ).await;
+            Json(LspTicketRequest {
+                space: "alpha".into(),
+            }),
+        )
+        .await;
         let resp = resp.into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
@@ -1596,7 +1753,10 @@ mod tests {
             let mut tickets = state.lsp_tickets.lock().await;
             let now = std::time::Instant::now();
             match tickets.get(&hash).cloned() {
-                Some(t) if t.expiry > now => { tickets.remove(&hash); true }
+                Some(t) if t.expiry > now => {
+                    tickets.remove(&hash);
+                    true
+                }
                 _ => false,
             }
         };
@@ -1628,9 +1788,9 @@ mod tests {
             .await
             .expect("set space role");
         AuthUser {
-            id:       uid,
+            id: uid,
             username: username.to_string(),
-            role:     "user".to_string(),
+            role: "user".to_string(),
         }
     }
 
@@ -1643,21 +1803,34 @@ mod tests {
         let resp = lsp_ticket(
             State(state.clone()),
             Extension(reader),
-            Json(LspTicketRequest { space: "alpha".into() }),
-        ).await;
-        assert!(matches!(resp, Err(ref e) if e.status() == StatusCode::FORBIDDEN),
-            "reader must be refused a ticket for the space");
+            Json(LspTicketRequest {
+                space: "alpha".into(),
+            }),
+        )
+        .await;
+        assert!(
+            matches!(resp, Err(ref e) if e.status() == StatusCode::FORBIDDEN),
+            "reader must be refused a ticket for the space"
+        );
 
         // An author in "alpha" gets a ticket, and it records the space.
         let author = make_user_with_space_role(&state.pool, "amy", "alpha", "author").await;
         let resp = lsp_ticket(
             State(state.clone()),
             Extension(author),
-            Json(LspTicketRequest { space: "alpha".into() }),
-        ).await.expect("author gets a ticket").into_response();
+            Json(LspTicketRequest {
+                space: "alpha".into(),
+            }),
+        )
+        .await
+        .expect("author gets a ticket")
+        .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let tickets = state.lsp_tickets.lock().await;
-        assert!(tickets.values().any(|t| t.space == "alpha"), "ticket records the space");
+        assert!(
+            tickets.values().any(|t| t.space == "alpha"),
+            "ticket records the space"
+        );
     }
 
     // --- LSP auth: regression tests for the session-token bypass ───────────
@@ -1676,8 +1849,9 @@ mod tests {
         // SAFETY: we mutate the Arc'd state once during setup, before any
         // other tasks share it. Use Arc::get_mut for clarity.
         let mut state = state;
-        Arc::get_mut(&mut state).expect("unique handle during setup").api_token_hash =
-            Some("$2b$04$abcdefghijklmnopqrstuv".to_string()); // bogus token — verify_password rejects it (not argon2id)
+        Arc::get_mut(&mut state)
+            .expect("unique handle during setup")
+            .api_token_hash = Some("$2b$04$abcdefghijklmnopqrstuv".to_string()); // bogus token — verify_password rejects it (not argon2id)
         state
     }
 
@@ -1692,17 +1866,28 @@ mod tests {
         let uid = sakka_db::sessions::find_for_user(&state.pool, &session_token)
             .await
             .unwrap();
-        assert_eq!(uid, Some(auth.user.id), "session must be valid for this regression to be meaningful");
+        assert_eq!(
+            uid,
+            Some(auth.user.id),
+            "session must be valid for this regression to be meaningful"
+        );
 
         // Regression: the LSP handler must NOT accept a raw session token.
         let ok = crate::api::lsp::authenticate_lsp_token(&state, &session_token).await;
-        assert!(ok.is_none(), "LSP must reject raw session tokens — only tickets and the API token are valid");
+        assert!(
+            ok.is_none(),
+            "LSP must reject raw session tokens — only tickets and the API token are valid"
+        );
 
         // And the session must still be valid afterward (not consumed).
         let uid = sakka_db::sessions::find_for_user(&state.pool, &session_token)
             .await
             .unwrap();
-        assert_eq!(uid, Some(auth.user.id), "rejected auth must not consume the session");
+        assert_eq!(
+            uid,
+            Some(auth.user.id),
+            "rejected auth must not consume the session"
+        );
     }
 
     #[tokio::test]
@@ -1713,20 +1898,24 @@ mod tests {
         // Issue a ticket as an admin (first-registered user is bootstrap admin).
         let auth = register_user(state.clone(), "admin", "password12345").await;
         let auth_user = AuthUser {
-            id:       auth.user.id,
+            id: auth.user.id,
             username: auth.user.username.clone(),
-            role:     auth.user.role.clone(),
+            role: auth.user.role.clone(),
         };
         let resp = lsp_ticket(
             State(state.clone()),
             Extension(auth_user),
-            Json(LspTicketRequest { space: "alpha".into() }),
+            Json(LspTicketRequest {
+                space: "alpha".into(),
+            }),
         )
-            .await
-            .into_response();
+        .await
+        .into_response();
         let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
-        let ticket = serde_json::from_slice::<serde_json::Value>(&body).unwrap()
-            ["ticket"].as_str().unwrap().to_string();
+        let ticket = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["ticket"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         // First use accepts and must return the correct Space variant.
         match crate::api::lsp::authenticate_lsp_token(&state, &ticket).await {
@@ -1735,7 +1924,9 @@ mod tests {
         }
         // Second use rejects (single-use).
         assert!(
-            crate::api::lsp::authenticate_lsp_token(&state, &ticket).await.is_none(),
+            crate::api::lsp::authenticate_lsp_token(&state, &ticket)
+                .await
+                .is_none(),
             "ticket must be consumed on first use — replay must fail",
         );
     }
@@ -1744,8 +1935,16 @@ mod tests {
     async fn test_lsp_auth_rejects_garbage_token() {
         let tmp = TempDir::new().unwrap();
         let state = make_state_with_auth(tmp.path()).await;
-        assert!(crate::api::lsp::authenticate_lsp_token(&state, "not-a-real-token").await.is_none());
-        assert!(crate::api::lsp::authenticate_lsp_token(&state, "").await.is_none());
+        assert!(
+            crate::api::lsp::authenticate_lsp_token(&state, "not-a-real-token")
+                .await
+                .is_none()
+        );
+        assert!(
+            crate::api::lsp::authenticate_lsp_token(&state, "")
+                .await
+                .is_none()
+        );
     }
 
     // --- me ---
@@ -1757,9 +1956,9 @@ mod tests {
         let auth = register_user(state.clone(), "diana", "password12345").await;
 
         let auth_user = AuthUser {
-            id:       auth.user.id,
+            id: auth.user.id,
             username: auth.user.username.clone(),
-            role:     auth.user.role.clone(),
+            role: auth.user.role.clone(),
         };
 
         let resp = me(State(state), Extension(auth_user)).await.unwrap();
@@ -1789,19 +1988,30 @@ mod tests {
             for i in 0..500 {
                 map.insert(format!("token_{i}"), (i, std::time::Instant::now()));
             }
-            assert_eq!(map.len(), 500, "mfa_pending accepts unlimited entries — no cap");
+            assert_eq!(
+                map.len(),
+                500,
+                "mfa_pending accepts unlimited entries — no cap"
+            );
         }
 
         // Insert 500 entries into lsp_tickets — no rejection
         {
             let mut tickets = state.lsp_tickets.lock().await;
             for i in 0..500 {
-                tickets.insert(format!("ticket_{i}"), crate::api::lsp::LspTicket {
-                    expiry: std::time::Instant::now(),
-                    space: format!("space-{i}"),
-                });
+                tickets.insert(
+                    format!("ticket_{i}"),
+                    crate::api::lsp::LspTicket {
+                        expiry: std::time::Instant::now(),
+                        space: format!("space-{i}"),
+                    },
+                );
             }
-            assert_eq!(tickets.len(), 500, "lsp_tickets accepts unlimited entries — no cap");
+            assert_eq!(
+                tickets.len(),
+                500,
+                "lsp_tickets accepts unlimited entries — no cap"
+            );
         }
     }
 
@@ -1825,17 +2035,24 @@ mod tests {
 
         // Session works — 2 DB queries
         let uid = sakka_db::sessions::find_for_user(&state.pool, &auth.token)
-            .await.unwrap();
+            .await
+            .unwrap();
         assert_eq!(uid, Some(auth.user.id));
 
         // Delete the session from DB
-        sakka_db::sessions::delete(&state.pool, &auth.token).await.unwrap();
+        sakka_db::sessions::delete(&state.pool, &auth.token)
+            .await
+            .unwrap();
 
         // Immediately invisible — proves no cache (a cache would still
         // return the session until TTL expiry)
         let uid = sakka_db::sessions::find_for_user(&state.pool, &auth.token)
-            .await.unwrap();
-        assert_eq!(uid, None, "deleted session must be immediately invisible — no cache");
+            .await
+            .unwrap();
+        assert_eq!(
+            uid, None,
+            "deleted session must be immediately invisible — no cache"
+        );
     }
 
     // --- MAC enforcement ---
@@ -1859,7 +2076,9 @@ mod tests {
             )]),
             users: std::collections::HashMap::new(),
         };
-        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+        sakka_db::mac::save_config(&state.pool, &config)
+            .await
+            .unwrap();
 
         let err = login(
             State(state),
@@ -1868,7 +2087,9 @@ mod tests {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
@@ -1893,7 +2114,9 @@ mod tests {
             )]),
             users: std::collections::HashMap::new(),
         };
-        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+        sakka_db::mac::save_config(&state.pool, &config)
+            .await
+            .unwrap();
 
         let err = login(
             State(state),
@@ -1902,7 +2125,9 @@ mod tests {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
@@ -1920,7 +2145,8 @@ mod tests {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await;
+        )
+        .await;
         assert!(resp.is_ok(), "default MAC should allow localhost logins");
     }
 
@@ -1938,7 +2164,9 @@ mod tests {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
@@ -1951,7 +2179,9 @@ mod tests {
         register_user(state.clone(), "admin", "password12345").await;
 
         // Enroll TOTP for admin (user_id = 1)
-        sakka_db::totp::set_secret(&state.pool, 1, "JBSWY3DPEHPK3PXP").await.unwrap();
+        sakka_db::totp::set_secret(&state.pool, 1, "JBSWY3DPEHPK3PXP")
+            .await
+            .unwrap();
 
         let resp = login(
             State(state),
@@ -1960,7 +2190,9 @@ mod tests {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         // 202 = MFA challenge issued (not 200, not 403)
         assert_eq!(resp.status(), StatusCode::ACCEPTED);
     }
@@ -1988,7 +2220,9 @@ mod tests {
             )]),
             users: std::collections::HashMap::new(),
         };
-        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+        sakka_db::mac::save_config(&state.pool, &config)
+            .await
+            .unwrap();
 
         let err = login(
             State(state),
@@ -1997,7 +2231,9 @@ mod tests {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.expect_err("admin+WAN+Exempt must be floored to Required and blocked without TOTP");
+        )
+        .await
+        .expect_err("admin+WAN+Exempt must be floored to Required and blocked without TOTP");
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
@@ -2019,7 +2255,9 @@ mod tests {
                 username: "writer".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
@@ -2062,12 +2300,21 @@ mod tests {
         .await
         .unwrap();
 
-        let cookie = resp.headers().get("set-cookie")
+        let cookie = resp
+            .headers()
+            .get("set-cookie")
             .expect("login response must include Set-Cookie header")
-            .to_str().unwrap();
-        assert!(cookie.starts_with("sakka_session="), "cookie must be named sakka_session");
+            .to_str()
+            .unwrap();
+        assert!(
+            cookie.starts_with("sakka_session="),
+            "cookie must be named sakka_session"
+        );
         assert!(cookie.contains("HttpOnly"), "cookie must be HttpOnly");
-        assert!(cookie.contains("SameSite=Strict"), "cookie must be SameSite=Strict");
+        assert!(
+            cookie.contains("SameSite=Strict"),
+            "cookie must be SameSite=Strict"
+        );
         assert!(cookie.contains("Path=/"), "cookie must be scoped to /");
     }
 
@@ -2086,15 +2333,23 @@ mod tests {
         );
         let resp = logout(State(state.clone()), headers).await.into_response();
 
-        let cookie = resp.headers().get("set-cookie")
+        let cookie = resp
+            .headers()
+            .get("set-cookie")
             .expect("logout must include Set-Cookie header to clear cookie")
-            .to_str().unwrap();
-        assert!(cookie.contains("Max-Age=0"), "logout cookie must expire immediately");
+            .to_str()
+            .unwrap();
+        assert!(
+            cookie.contains("Max-Age=0"),
+            "logout cookie must expire immediately"
+        );
 
         // Session must actually be deleted from DB
         assert!(
             sakka_db::sessions::find_for_user(&state.pool, &auth.token)
-                .await.unwrap().is_none(),
+                .await
+                .unwrap()
+                .is_none(),
             "session must be deleted from DB after cookie-based logout"
         );
     }
@@ -2160,13 +2415,14 @@ mod tests {
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
-                username:         username.to_string(),
-                password:         "password12345".to_string(),
+                username: username.to_string(),
+                password: "password12345".to_string(),
                 invitation_token: invitation_token.map(str::to_string),
-                setup_token:      None,
-                email:            None,
+                setup_token: None,
+                email: None,
             }),
-        ).await
+        )
+        .await
     }
 
     #[tokio::test]
@@ -2178,42 +2434,66 @@ mod tests {
         // Create an admin so we are out of bootstrap mode.
         let ph = hash_password("adminpass12345").unwrap();
         sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
-            .await.unwrap();
+            .await
+            .unwrap();
 
         // A space-scoped invite for "tech" at role "author" (created directly).
         let raw = "redeem-raw-token-abc";
         let hash = sha256_hex(raw);
-        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
-            token_hash: &hash, email: None, role: "author", invited_by: None, ttl_secs: 3600,
-            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
-            max_uses: 1, theme: None, message: None,
-        }).await.unwrap();
+        sakka_db::invitations::create(
+            &pool,
+            &sakka_db::invitations::CreateParams {
+                token_hash: &hash,
+                email: None,
+                role: "author",
+                invited_by: None,
+                ttl_secs: 3600,
+                identity_type: None,
+                identity_value: None,
+                scope_type: "space",
+                scope_value: Some("tech"),
+                max_uses: 1,
+                theme: None,
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
 
         // Register a new user redeeming that invite.
         let resp = register_with_invite(state.clone(), "newjoiner", Some(raw))
             .await
             .expect("registration with a valid space invite succeeds");
-        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
         let auth: AuthResponse = serde_json::from_slice(&body).unwrap();
         let new_user_id = auth.user.id;
 
         // 1. Per-space role granted from the invite scope.
-        let perm = sakka_db::permissions::get(&pool, new_user_id, "tech").await.unwrap()
+        let perm = sakka_db::permissions::get(&pool, new_user_id, "tech")
+            .await
+            .unwrap()
             .expect("a per-space row must be granted");
         assert_eq!(perm.role, "author");
 
         // 2. Redemption recorded with the redeemer identity.
-        let redemptions = sakka_db::invitations::list_redemptions(&pool, &hash).await.unwrap();
+        let redemptions = sakka_db::invitations::list_redemptions(&pool, &hash)
+            .await
+            .unwrap();
         assert_eq!(redemptions.len(), 1);
         assert_eq!(redemptions[0].user_id, new_user_id);
 
         // 3. An invite.redeem audit row links creator-invite-redeemer.
         let audit = sakka_db::audit::list(&pool, 20, 0).await.unwrap();
-        assert!(audit.iter().any(|r|
-            r.action == sakka_db::audit::actions::INVITE_REDEEM
-            && r.user_id == Some(new_user_id)
-            && r.resource_id.as_deref() == Some(hash.as_str())
-        ), "an invite.redeem audit row must link the redeemer to the invite");
+        assert!(
+            audit
+                .iter()
+                .any(|r| r.action == sakka_db::audit::actions::INVITE_REDEEM
+                    && r.user_id == Some(new_user_id)
+                    && r.resource_id.as_deref() == Some(hash.as_str())),
+            "an invite.redeem audit row must link the redeemer to the invite"
+        );
     }
 
     #[tokio::test]
@@ -2226,26 +2506,48 @@ mod tests {
         // Create admin to exit bootstrap mode.
         let ph = hash_password("adminpass12345").unwrap();
         sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
-            .await.unwrap();
+            .await
+            .unwrap();
 
         let raw = "site-invite-token-xyz";
         let hash = sha256_hex(raw);
-        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
-            token_hash: &hash, email: None, role: "editor", invited_by: None, ttl_secs: 3600,
-            identity_type: None, identity_value: None, scope_type: "site", scope_value: None,
-            max_uses: 1, theme: None, message: None,
-        }).await.unwrap();
+        sakka_db::invitations::create(
+            &pool,
+            &sakka_db::invitations::CreateParams {
+                token_hash: &hash,
+                email: None,
+                role: "editor",
+                invited_by: None,
+                ttl_secs: 3600,
+                identity_type: None,
+                identity_value: None,
+                scope_type: "site",
+                scope_value: None,
+                max_uses: 1,
+                theme: None,
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let resp = register_with_invite(state.clone(), "sitejoiner", Some(raw))
             .await
             .expect("registration with a site invite succeeds");
-        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
         let auth: AuthResponse = serde_json::from_slice(&body).unwrap();
         let new_user_id = auth.user.id;
 
         // No stray space grant.
-        let perms = sakka_db::permissions::list_for_user(&pool, new_user_id).await.unwrap();
-        assert!(perms.is_empty(), "site-scoped invite must not create any space_permissions row; got: {perms:?}");
+        let perms = sakka_db::permissions::list_for_user(&pool, new_user_id)
+            .await
+            .unwrap();
+        assert!(
+            perms.is_empty(),
+            "site-scoped invite must not create any space_permissions row; got: {perms:?}"
+        );
     }
 
     #[tokio::test]
@@ -2256,15 +2558,30 @@ mod tests {
 
         let ph = hash_password("adminpass12345").unwrap();
         sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
-            .await.unwrap();
+            .await
+            .unwrap();
 
         let raw = "single-use-race-token";
         let hash = sha256_hex(raw);
-        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
-            token_hash: &hash, email: None, role: "admin", invited_by: None, ttl_secs: 3600,
-            identity_type: None, identity_value: None, scope_type: "site", scope_value: None,
-            max_uses: 1, theme: None, message: None,
-        }).await.unwrap();
+        sakka_db::invitations::create(
+            &pool,
+            &sakka_db::invitations::CreateParams {
+                token_hash: &hash,
+                email: None,
+                role: "admin",
+                invited_by: None,
+                ttl_secs: 3600,
+                identity_type: None,
+                identity_value: None,
+                scope_type: "site",
+                scope_value: None,
+                max_uses: 1,
+                theme: None,
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let (first, second) = tokio::join!(
             register_with_invite(state.clone(), "race-admin-a", Some(raw)),
@@ -2272,20 +2589,29 @@ mod tests {
         );
 
         assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
-        let rejected = if let Err(err) = first { err } else { second.unwrap_err() };
+        let rejected = if let Err(err) = first {
+            err
+        } else {
+            second.unwrap_err()
+        };
         assert_eq!(rejected.0, StatusCode::FORBIDDEN);
 
         let users = sakka_db::users::list(&pool).await.unwrap();
-        let race_admins = users.iter().filter(|user|
-            matches!(user.username.as_str(), "race-admin-a" | "race-admin-b")
-        ).collect::<Vec<_>>();
+        let race_admins = users
+            .iter()
+            .filter(|user| matches!(user.username.as_str(), "race-admin-a" | "race-admin-b"))
+            .collect::<Vec<_>>();
         assert_eq!(race_admins.len(), 1);
         assert_eq!(race_admins[0].role, "admin");
 
         let invitation = sakka_db::invitations::find_by_token_hash(&pool, &hash)
-            .await.unwrap().unwrap();
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(invitation.use_count, 1);
-        let redemptions = sakka_db::invitations::list_redemptions(&pool, &hash).await.unwrap();
+        let redemptions = sakka_db::invitations::list_redemptions(&pool, &hash)
+            .await
+            .unwrap();
         assert_eq!(redemptions.len(), 1);
         assert_eq!(redemptions[0].user_id, race_admins[0].id);
     }
@@ -2313,12 +2639,17 @@ mod tests {
         let pool = sakka_db::test_support::pool().await;
 
         // Explicitly assign the cosmos theme to the login scope.
-        sakka_db::theme_assignments::set(&pool, "login", "cosmos").await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "login", "cosmos")
+            .await
+            .unwrap();
 
         let env = auth_theme(&pool, &themes, "login").await;
         assert_eq!(env.theme, "cosmos");
         assert_eq!(
-            env.effect.as_ref().and_then(|v| v.get("effect")).and_then(|v| v.as_str()),
+            env.effect
+                .as_ref()
+                .and_then(|v| v.get("effect"))
+                .and_then(|v| v.as_str()),
             Some("starfield"),
             "cosmos ships effect = starfield",
         );
@@ -2335,12 +2666,17 @@ mod tests {
         let pool = sakka_db::test_support::pool().await;
 
         // No login-specific assignment; default points to cosmos.
-        sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "default", "cosmos")
+            .await
+            .unwrap();
 
         let env = auth_theme(&pool, &themes, "login").await;
         assert_eq!(env.theme, "cosmos");
         assert_eq!(
-            env.effect.as_ref().and_then(|v| v.get("effect")).and_then(|v| v.as_str()),
+            env.effect
+                .as_ref()
+                .and_then(|v| v.get("effect"))
+                .and_then(|v| v.as_str()),
             Some("starfield"),
         );
     }

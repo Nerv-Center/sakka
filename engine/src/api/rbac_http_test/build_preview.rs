@@ -47,7 +47,11 @@ async fn preview_anonymous_gets_401() {
     let app = router(state);
 
     let resp = app
-        .oneshot(post_request("/preview", None, serde_json::json!({ "body": "x" })))
+        .oneshot(post_request(
+            "/preview",
+            None,
+            serde_json::json!({ "body": "x" }),
+        ))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
@@ -65,7 +69,11 @@ async fn preview_no_write_role_gets_403() {
 
     let app = router(state);
     let resp = app
-        .oneshot(post_request("/preview", Some(&token), serde_json::json!({ "body": "x" })))
+        .oneshot(post_request(
+            "/preview",
+            Some(&token),
+            serde_json::json!({ "body": "x" }),
+        ))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
@@ -94,7 +102,10 @@ async fn preview_author_anywhere_gets_200() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_bytes(resp).await;
     let v: serde_json::Value = serde_json::from_slice(&body).expect("preview returns JSON");
-    assert!(v["html"].as_str().is_some(), "author preview must return html; got: {v}");
+    assert!(
+        v["html"].as_str().is_some(),
+        "author preview must return html; got: {v}"
+    );
 }
 
 /// Per-user rate limit: once an author's token bucket is drained, further
@@ -113,7 +124,11 @@ async fn preview_rate_limited_gets_429() {
 
     let app = router(state.clone());
     let resp = app
-        .oneshot(post_request("/preview", Some(&token), serde_json::json!({ "body": "x" })))
+        .oneshot(post_request(
+            "/preview",
+            Some(&token),
+            serde_json::json!({ "body": "x" }),
+        ))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);

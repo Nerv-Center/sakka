@@ -50,11 +50,13 @@ pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<BaitaiAp
 /// Bump `last_used_at` to now (called on each authenticated request).
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(crate::sq("UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2"))
-        .bind(now)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2",
+    ))
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -82,12 +84,14 @@ mod tests {
         assert!(find_by_hash(&pool, "live").await.unwrap().is_some());
         assert!(find_by_hash(&pool, "ghost").await.unwrap().is_none());
         // Revoke and confirm it disappears from lookups.
-        sqlx::query(crate::sq("UPDATE baitai_api_keys SET revoked = $1 WHERE key_hash = $2"))
-            .bind(true)
-            .bind("live")
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE baitai_api_keys SET revoked = $1 WHERE key_hash = $2",
+        ))
+        .bind(true)
+        .bind("live")
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(find_by_hash(&pool, "live").await.unwrap().is_none());
     }
 

@@ -1,25 +1,21 @@
-use anyhow::Result;
 use super::{Pool, q};
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct OidcIdentityRow {
-    pub id:         i64,
-    pub user_id:    i64,
-    pub provider:   String,
-    pub subject:    String,
+    pub id: i64,
+    pub user_id: i64,
+    pub provider: String,
+    pub subject: String,
     pub created_at: i64,
 }
 
 /// Find the local user_id for a given (provider, subject) pair.
 /// Returns `None` if no account is linked.
-pub async fn find_by_subject(
-    pool:     &Pool,
-    provider: &str,
-    subject:  &str,
-) -> Result<Option<i64>> {
-    let row: Option<(i64,)> = sqlx::query_as(
-        crate::sq("SELECT user_id FROM oidc_identities WHERE provider = $1 AND subject = $2"),
-    )
+pub async fn find_by_subject(pool: &Pool, provider: &str, subject: &str) -> Result<Option<i64>> {
+    let row: Option<(i64,)> = sqlx::query_as(crate::sq(
+        "SELECT user_id FROM oidc_identities WHERE provider = $1 AND subject = $2",
+    ))
     .bind(provider)
     .bind(subject)
     .fetch_optional(pool)
@@ -28,12 +24,7 @@ pub async fn find_by_subject(
 }
 
 /// Link an external (provider, subject) identity to an existing user.
-pub async fn link(
-    pool:     &Pool,
-    user_id:  i64,
-    provider: &str,
-    subject:  &str,
-) -> Result<()> {
+pub async fn link(pool: &Pool, user_id: i64, provider: &str, subject: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
         crate::sq("INSERT INTO oidc_identities (user_id, provider, subject, created_at) VALUES ($1, $2, $3, $4)"),
@@ -49,9 +40,9 @@ pub async fn link(
 
 /// List all OIDC identities linked to a user.
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<OidcIdentityRow>> {
-    let rows = sqlx::query_as::<_, OidcIdentityRow>(
-        crate::sq("SELECT * FROM oidc_identities WHERE user_id = $1 ORDER BY created_at ASC"),
-    )
+    let rows = sqlx::query_as::<_, OidcIdentityRow>(crate::sq(
+        "SELECT * FROM oidc_identities WHERE user_id = $1 ORDER BY created_at ASC",
+    ))
     .bind(user_id)
     .fetch_all(pool)
     .await?;
@@ -59,7 +50,10 @@ pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<OidcIdentity
 }
 
 /// Batch-load distinct provider names for a set of user IDs.
-pub async fn providers_for_users(pool: &Pool, user_ids: &[i64]) -> Result<std::collections::HashMap<i64, Vec<String>>> {
+pub async fn providers_for_users(
+    pool: &Pool,
+    user_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, Vec<String>>> {
     use std::collections::HashMap;
     if user_ids.is_empty() {
         return Ok(HashMap::new());
@@ -84,9 +78,9 @@ pub async fn providers_for_users(pool: &Pool, user_ids: &[i64]) -> Result<std::c
 
 /// Unlink a provider from a user (remove the identity row).
 pub async fn unlink(pool: &Pool, user_id: i64, provider: &str) -> Result<bool> {
-    let result = sqlx::query(
-        crate::sq("DELETE FROM oidc_identities WHERE user_id = $1 AND provider = $2"),
-    )
+    let result = sqlx::query(crate::sq(
+        "DELETE FROM oidc_identities WHERE user_id = $1 AND provider = $2",
+    ))
     .bind(user_id)
     .bind(provider)
     .execute(pool)
@@ -138,7 +132,12 @@ mod tests {
         link(&pool, uid, "github", "gh|1").await.unwrap();
         let removed = unlink(&pool, uid, "github").await.unwrap();
         assert!(removed);
-        assert!(find_by_subject(&pool, "github", "gh|1").await.unwrap().is_none());
+        assert!(
+            find_by_subject(&pool, "github", "gh|1")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -176,6 +175,9 @@ mod tests {
         let uid = make_user(&pool).await;
         link(&pool, uid, "github", "gh|1").await.unwrap();
         let dup = link(&pool, uid, "github", "gh|1").await;
-        assert!(dup.is_err(), "duplicate (provider, subject) must be rejected");
+        assert!(
+            dup.is_err(),
+            "duplicate (provider, subject) must be rejected"
+        );
     }
 }

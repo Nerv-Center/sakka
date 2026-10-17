@@ -3,7 +3,10 @@ use std::path::Path;
 use anyhow::Result;
 
 #[cfg(feature = "sqlite")]
-use {std::time::Duration, sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions}};
+use {
+    sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    std::time::Duration,
+};
 
 pub mod dialect;
 pub use dialect::{q, sq};
@@ -29,29 +32,37 @@ pub enum StorageFailure<'a> {
 }
 
 pub fn classify_storage_failure(error: &anyhow::Error) -> Option<StorageFailure<'_>> {
-    error.downcast_ref::<sqlx::Error>().map(|storage| match storage {
-        sqlx::Error::Database(detail) if detail.is_unique_violation() =>
-            StorageFailure::Conflict("This URL is already in use"),
-        sqlx::Error::Protocol(message) if matches!(message.as_str(),
-            "Published or pending links still use this destination"
-            | "Retarget published links before moving this destination to another space") =>
-            StorageFailure::Conflict(message),
-        _ => StorageFailure::Internal,
-    })
+    error
+        .downcast_ref::<sqlx::Error>()
+        .map(|storage| match storage {
+            sqlx::Error::Database(detail) if detail.is_unique_violation() => {
+                StorageFailure::Conflict("This URL is already in use")
+            }
+            sqlx::Error::Protocol(message)
+                if matches!(
+                    message.as_str(),
+                    "Published or pending links still use this destination"
+                        | "Retarget published links before moving this destination to another space"
+                ) =>
+            {
+                StorageFailure::Conflict(message)
+            }
+            _ => StorageFailure::Internal,
+        })
 }
 
+pub mod addon_placements;
 pub mod api_tokens;
 pub mod audit;
-pub mod categories;
-pub mod content_references;
-pub mod content_dependencies;
 pub mod baitai_api_keys;
 pub mod baitai_jobs;
-pub mod addon_placements;
-pub mod theme_assignments;
-pub mod theme_configs;
-pub mod git_remotes;
+pub mod build_revision;
+pub mod categories;
+pub mod content_dependencies;
+pub mod content_references;
+pub mod destinations;
 pub mod firewall;
+pub mod git_remotes;
 pub mod honeypot;
 pub mod invitations;
 pub mod mac;
@@ -59,29 +70,29 @@ pub mod media;
 pub mod media_remixes;
 pub mod notify;
 pub mod oidc;
-pub mod pages;
 pub mod page_drafts;
-pub mod publications;
-pub mod sidebars;
-pub mod space_portals;
-pub mod space_pages;
-pub mod space_exports;
-pub mod build_revision;
-pub mod destinations;
-pub mod space_navigation;
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_support;
-#[cfg(all(test, feature = "postgres"))]
-mod postgres_tests;
+pub mod pages;
 pub mod passkeys;
 pub mod permissions;
 pub mod post_access;
 pub mod post_contributors;
 pub mod post_shares;
+#[cfg(all(test, feature = "postgres"))]
+mod postgres_tests;
 pub mod posts;
+pub mod publications;
 pub mod sessions;
 pub mod settings;
+pub mod sidebars;
+pub mod space_exports;
+pub mod space_navigation;
+pub mod space_pages;
+pub mod space_portals;
 pub mod spaces;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+pub mod theme_assignments;
+pub mod theme_configs;
 pub mod totp;
 pub mod user_preferences;
 pub mod users;
@@ -170,8 +181,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
 /// Public so external test crates can use it.
 #[cfg(feature = "sqlite")]
 pub async fn init_in_memory() -> Result<Pool> {
-    let options = SqliteConnectOptions::new()
-        .pragma("foreign_keys", "ON");
+    let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
 
     let pool = SqlitePoolOptions::new()
         .max_connections(1)

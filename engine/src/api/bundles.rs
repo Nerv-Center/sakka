@@ -5,9 +5,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
-use crate::serve::AppState;
 use super::packages::compare_versions;
 use super::{ApiError, validate_slug};
+use crate::serve::AppState;
 
 /// Bundle response sent to the frontend.
 #[derive(Serialize, schemars::JsonSchema)]
@@ -163,26 +163,25 @@ pub async fn list_bundles(
     let bundles = catalog
         .iter()
         .map(|entry| {
-            let (version, description) = live
-                .get(entry.package)
-                .cloned()
-                .unwrap_or_else(|| {
-                    (entry.fallback_version.into(), entry.fallback_description.into())
-                });
+            let (version, description) = live.get(entry.package).cloned().unwrap_or_else(|| {
+                (
+                    entry.fallback_version.into(),
+                    entry.fallback_description.into(),
+                )
+            });
 
             let template = build_template(entry, &version, &description);
             let file_path = lib_dir.join(format!("{}.typ", entry.slug));
 
             // Read installed file to determine version and freeze state
-            let (installed, installed_version, frozen) = if let Ok(content) =
-                std::fs::read_to_string(&file_path)
-            {
-                let ver = parse_installed_version(&content, entry.package);
-                let frozen = is_frozen(&content);
-                (true, ver, frozen)
-            } else {
-                (false, None, false)
-            };
+            let (installed, installed_version, frozen) =
+                if let Ok(content) = std::fs::read_to_string(&file_path) {
+                    let ver = parse_installed_version(&content, entry.package);
+                    let frozen = is_frozen(&content);
+                    (true, ver, frozen)
+                } else {
+                    (false, None, false)
+                };
 
             let update_available = installed_version
                 .as_deref()
@@ -245,13 +244,17 @@ pub async fn freeze_bundle(
             + "\n"
     } else {
         // Already in the desired state
-        return Ok(Json(FrozenResponse { frozen: body.frozen }));
+        return Ok(Json(FrozenResponse {
+            frozen: body.frozen,
+        }));
     };
 
     std::fs::write(&file_path, new_content)
         .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
 
-    Ok(Json(FrozenResponse { frozen: body.frozen }))
+    Ok(Json(FrozenResponse {
+        frozen: body.frozen,
+    }))
 }
 
 #[cfg(test)]
@@ -263,8 +266,16 @@ mod tests {
         for entry in bundle_catalog() {
             assert!(!entry.slug.is_empty(), "Empty slug");
             assert!(!entry.slug.contains('/'), "Slug contains /: {}", entry.slug);
-            assert!(!entry.slug.contains('\\'), "Slug contains \\: {}", entry.slug);
-            assert!(!entry.package.is_empty(), "Empty package for {}", entry.slug);
+            assert!(
+                !entry.slug.contains('\\'),
+                "Slug contains \\: {}",
+                entry.slug
+            );
+            assert!(
+                !entry.package.is_empty(),
+                "Empty package for {}",
+                entry.slug
+            );
             assert!(
                 !entry.fallback_version.is_empty(),
                 "Empty fallback version for {}",

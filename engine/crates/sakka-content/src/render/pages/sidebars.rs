@@ -22,7 +22,10 @@ pub struct SharedSidebars {
 
 #[derive(Clone, Copy)]
 pub enum SidebarRoute<'a> {
-    Page { slug: &'a str, space: Option<&'a str> },
+    Page {
+        slug: &'a str,
+        space: Option<&'a str>,
+    },
     Archive(&'a str),
     Article(&'a str),
 }

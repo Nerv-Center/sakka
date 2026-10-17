@@ -1,4 +1,4 @@
-use crate::content::graph::{type_prefix, ContentGraph};
+use crate::content::graph::{ContentGraph, type_prefix};
 
 use super::feed::xml_escape;
 
@@ -24,7 +24,10 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
 
         // Category indexes + post pages
         for (cat_id, cat_data) in graph.categories_of(space_id) {
-            let cat_url = format!("{}/{}/{}/{}/", base_url, prefix, space_data.slug, cat_data.slug);
+            let cat_url = format!(
+                "{}/{}/{}/{}/",
+                base_url, prefix, space_data.slug, cat_data.slug
+            );
             urls.push_str(&sitemap_url(&cat_url, None, "0.6"));
 
             for (content_id, content_data) in graph.contents_of(cat_id) {
@@ -48,7 +51,10 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
         let tags = graph.tags_for_space(space_id);
         for tag in tags.keys() {
             let encoded_tag = crate::navigation::tags::url_segment(tag);
-            let tag_url = format!("{}/{}/{}/tags/{}/", base_url, prefix, space_data.slug, encoded_tag);
+            let tag_url = format!(
+                "{}/{}/{}/tags/{}/",
+                base_url, prefix, space_data.slug, encoded_tag
+            );
             urls.push_str(&sitemap_url(&tag_url, None, "0.4"));
         }
     }
@@ -85,7 +91,11 @@ mod tests {
 
     #[test]
     fn sitemap_url_with_lastmod() {
-        let xml = sitemap_url("https://example.com/blog/tech/post/", Some("2026-03-01"), "0.8");
+        let xml = sitemap_url(
+            "https://example.com/blog/tech/post/",
+            Some("2026-03-01"),
+            "0.8",
+        );
         assert!(xml.contains("<loc>https://example.com/blog/tech/post/</loc>"));
         assert!(xml.contains("<lastmod>2026-03-01</lastmod>"));
         assert!(xml.contains("<priority>0.8</priority>"));
@@ -104,5 +114,4 @@ mod tests {
         let xml = sitemap_url("https://example.com/a&b/", None, "0.5");
         assert!(xml.contains("<loc>https://example.com/a&amp;b/</loc>"));
     }
-
 }

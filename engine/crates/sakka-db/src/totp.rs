@@ -1,5 +1,5 @@
-use anyhow::Result;
 use super::Pool;
+use anyhow::Result;
 
 /// Retrieve the base32-encoded TOTP secret for a user, if enrolled.
 pub async fn get_secret(pool: &Pool, user_id: i64) -> Result<Option<String>> {
@@ -37,10 +37,12 @@ pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
 
 /// Returns `true` if the user has a TOTP secret enrolled.
 pub async fn has_totp(pool: &Pool, user_id: i64) -> Result<bool> {
-    let row: (i64,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM user_totp WHERE user_id = $1"))
-        .bind(user_id)
-        .fetch_one(pool)
-        .await?;
+    let row: (i64,) = sqlx::query_as(crate::sq(
+        "SELECT COUNT(*) FROM user_totp WHERE user_id = $1",
+    ))
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
     Ok(row.0 > 0)
 }
 
@@ -50,11 +52,12 @@ pub async fn has_totp(pool: &Pool, user_id: i64) -> Result<bool> {
 /// callers that need both should prefer this over calling `has_totp`
 /// separately to avoid a redundant query.
 pub async fn enrolled_at(pool: &Pool, user_id: i64) -> Result<Option<i64>> {
-    let row: Option<(i64,)> =
-        sqlx::query_as(crate::sq("SELECT created_at FROM user_totp WHERE user_id = $1"))
-            .bind(user_id)
-            .fetch_optional(pool)
-            .await?;
+    let row: Option<(i64,)> = sqlx::query_as(crate::sq(
+        "SELECT created_at FROM user_totp WHERE user_id = $1",
+    ))
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
     Ok(row.map(|(c,)| c))
 }
 
@@ -131,7 +134,10 @@ mod tests {
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
         let after = chrono::Utc::now().timestamp();
 
-        let ts = enrolled_at(&pool, uid).await.unwrap().expect("must be enrolled");
+        let ts = enrolled_at(&pool, uid)
+            .await
+            .unwrap()
+            .expect("must be enrolled");
         assert!(ts >= before && ts <= after);
     }
 

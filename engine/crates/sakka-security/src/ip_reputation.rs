@@ -131,7 +131,9 @@ fn parse_retry_after(headers: &http::HeaderMap) -> Option<Duration> {
 fn classify_status(status: u16, headers: &http::HeaderMap) -> Option<ProviderErrorKind> {
     match status {
         200..=299 => None,
-        429 | 503 => Some(ProviderErrorKind::RateLimited { retry_after: parse_retry_after(headers) }),
+        429 | 503 => Some(ProviderErrorKind::RateLimited {
+            retry_after: parse_retry_after(headers),
+        }),
         _ => Some(ProviderErrorKind::Unavailable),
     }
 }
@@ -174,17 +176,29 @@ impl ProviderError {
     /// produce one without a network round trip.
     #[cfg(test)]
     fn rate_limited(retry_after: Option<Duration>, detail: impl Into<String>) -> Self {
-        Self { kind: ProviderErrorKind::RateLimited { retry_after }, detail: detail.into() }
+        Self {
+            kind: ProviderErrorKind::RateLimited { retry_after },
+            detail: detail.into(),
+        }
     }
     fn unavailable(detail: impl Into<String>) -> Self {
-        Self { kind: ProviderErrorKind::Unavailable, detail: detail.into() }
+        Self {
+            kind: ProviderErrorKind::Unavailable,
+            detail: detail.into(),
+        }
     }
     fn malformed(detail: impl Into<String>) -> Self {
-        Self { kind: ProviderErrorKind::Malformed, detail: detail.into() }
+        Self {
+            kind: ProviderErrorKind::Malformed,
+            detail: detail.into(),
+        }
     }
     /// Build from a classified status, attaching the caller's context.
     fn from_kind(kind: ProviderErrorKind, detail: impl Into<String>) -> Self {
-        Self { kind, detail: detail.into() }
+        Self {
+            kind,
+            detail: detail.into(),
+        }
     }
 }
 
@@ -193,7 +207,6 @@ impl std::fmt::Display for ProviderError {
         f.write_str(&self.detail)
     }
 }
-
 
 /// Why an IP was blocked.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -272,7 +285,11 @@ impl IpReputationConfig {
 
     /// Whether any protection is active (providers, tor, vpn, or geoip).
     pub fn has_any_protection(&self) -> bool {
-        self.enabled && (self.has_any_provider() || self.block_tor || self.block_vpn || self.geoip_path.is_some())
+        self.enabled
+            && (self.has_any_provider()
+                || self.block_tor
+                || self.block_vpn
+                || self.geoip_path.is_some())
     }
 }
 
@@ -369,7 +386,10 @@ struct CircuitBreaker {
 impl CircuitBreaker {
     fn new(failure_threshold: u32, cooldown: Duration, probe_timeout: Duration) -> Self {
         Self {
-            state: Mutex::new(BreakerState { phase: BreakerPhase::Closed, consecutive_failures: 0 }),
+            state: Mutex::new(BreakerState {
+                phase: BreakerPhase::Closed,
+                consecutive_failures: 0,
+            }),
             failure_threshold,
             cooldown,
             probe_timeout,
@@ -414,7 +434,10 @@ impl CircuitBreaker {
             }
             // Someone else is already probing; skip rather than pile on.
             BreakerPhase::Probing { since }
-                if now.saturating_duration_since(since) < self.probe_timeout => false,
+                if now.saturating_duration_since(since) < self.probe_timeout =>
+            {
+                false
+            }
             // The outstanding probe aged out without reporting back — take it over.
             BreakerPhase::Probing { .. } => {
                 s.phase = BreakerPhase::Probing { since: now };
@@ -546,16 +569,24 @@ const GETIPINTEL_DEFAULT_MINUTE_QUOTA: u32 = 15;
 
 impl CallQuota {
     fn per_day(calls: u32) -> Self {
-        Self { calls, per: Duration::from_secs(24 * 3600) }
+        Self {
+            calls,
+            per: Duration::from_secs(24 * 3600),
+        }
     }
     fn per_minute(calls: u32) -> Self {
-        Self { calls, per: Duration::from_secs(60) }
+        Self {
+            calls,
+            per: Duration::from_secs(60),
+        }
     }
 
     /// Sustained refill rate, in calls per second.
     fn refill_per_sec(&self) -> f64 {
         let secs = self.per.as_secs_f64();
-        if secs <= 0.0 { return 0.0; }
+        if secs <= 0.0 {
+            return 0.0;
+        }
         f64::from(self.calls) / secs
     }
 
@@ -668,7 +699,9 @@ struct AbuseIpDb {
 
 impl AbuseIpDb {
     fn new(api_key: String) -> Self {
-        Self { api_key: zeroize::Zeroizing::new(api_key) }
+        Self {
+            api_key: zeroize::Zeroizing::new(api_key),
+        }
     }
 }
 
@@ -703,7 +736,10 @@ impl ReputationProvider for AbuseIpDb {
         // reset rather than at a guess.
         let status = resp.status().as_u16();
         if let Some(kind) = classify_status(status, resp.headers()) {
-            return Err(ProviderError::from_kind(kind, format!("abuseipdb returned HTTP {status}")));
+            return Err(ProviderError::from_kind(
+                kind,
+                format!("abuseipdb returned HTTP {status}"),
+            ));
         }
 
         let text = resp
@@ -728,7 +764,10 @@ struct CrowdSec {
 impl CrowdSec {
     fn new(base_url: String, api_key: String) -> Self {
         let base_url = base_url.trim_end_matches('/').to_string();
-        Self { base_url, api_key: zeroize::Zeroizing::new(api_key) }
+        Self {
+            base_url,
+            api_key: zeroize::Zeroizing::new(api_key),
+        }
     }
 }
 
@@ -759,7 +798,10 @@ impl ReputationProvider for CrowdSec {
         // else's reverse proxy can still be handed a 503.
         let status = resp.status().as_u16();
         if let Some(kind) = classify_status(status, resp.headers()) {
-            return Err(ProviderError::from_kind(kind, format!("crowdsec returned HTTP {status}")));
+            return Err(ProviderError::from_kind(
+                kind,
+                format!("crowdsec returned HTTP {status}"),
+            ));
         }
 
         // CrowdSec returns null/empty array if no decisions, or an array of decisions
@@ -813,9 +855,9 @@ impl ReputationProvider for GetIpIntel {
         );
         // Error messages must NOT include the full URL — it contains the
         // admin's contact email as a query parameter.
-        let resp = provider_request(&url)
-            .call()
-            .map_err(|_| ProviderError::unavailable(format!("getipintel request failed for {ip}")))?;
+        let resp = provider_request(&url).call().map_err(|_| {
+            ProviderError::unavailable(format!("getipintel request failed for {ip}"))
+        })?;
 
         // The 15 requests/minute free tier is low enough that ordinary
         // traffic reaches it — sixteen first-time visitors inside one
@@ -823,7 +865,10 @@ impl ReputationProvider for GetIpIntel {
         // that actually fires in production, not a corner case.
         let status = resp.status().as_u16();
         if let Some(kind) = classify_status(status, resp.headers()) {
-            return Err(ProviderError::from_kind(kind, format!("getipintel returned HTTP {status}")));
+            return Err(ProviderError::from_kind(
+                kind,
+                format!("getipintel returned HTTP {status}"),
+            ));
         }
 
         let text = resp
@@ -847,15 +892,22 @@ impl ReputationProvider for GetIpIntel {
         // above already covers the rate-limit path the free tier actually
         // takes.
         if body.status != "success" {
-            return Err(ProviderError::unavailable(format!("getipintel error: status={}", body.status)));
+            return Err(ProviderError::unavailable(format!(
+                "getipintel error: status={}",
+                body.status
+            )));
         }
 
         // result is a probability 0.0–1.0, convert to 0–100 score
-        let probability: f64 = body.result.parse()
+        let probability: f64 = body
+            .result
+            .parse()
             .map_err(|e| ProviderError::malformed(format!("getipintel score parse failed: {e}")))?;
 
         if probability < 0.0 {
-            return Err(ProviderError::unavailable(format!("getipintel returned negative: {probability}")));
+            return Err(ProviderError::unavailable(format!(
+                "getipintel returned negative: {probability}"
+            )));
         }
 
         Ok((probability.min(1.0) * 100.0) as u8)
@@ -910,9 +962,10 @@ impl TorExitList {
         {
             let last = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(ts) = *last
-                && ts.elapsed() < Duration::from_secs(3600) {
-                    return;
-                }
+                && ts.elapsed() < Duration::from_secs(3600)
+            {
+                return;
+            }
         }
 
         self.apply_fetch_result(Self::fetch_list());
@@ -1108,7 +1161,12 @@ impl BlockLog {
     }
 
     /// Record a block event with an optional country code, timestamped now.
-    pub fn record_block_with_country(&self, ip: IpAddr, reason: BlockReason, country: Option<String>) {
+    pub fn record_block_with_country(
+        &self,
+        ip: IpAddr,
+        reason: BlockReason,
+        country: Option<String>,
+    ) {
         let ts = chrono::Utc::now().timestamp();
         self.record_block_at(ip, reason, country, ts);
     }
@@ -1128,7 +1186,13 @@ impl BlockLog {
     /// can open a duplicate `hour_start` bucket instead of folding into the
     /// existing one, breaking the oldest-first ordering `hourly_blocks()`
     /// promises.
-    pub fn record_block_at(&self, ip: IpAddr, reason: BlockReason, country: Option<String>, ts: i64) {
+    pub fn record_block_at(
+        &self,
+        ip: IpAddr,
+        reason: BlockReason,
+        country: Option<String>,
+        ts: i64,
+    ) {
         let ip_str = ip.to_string();
 
         // Update counters
@@ -1146,10 +1210,17 @@ impl BlockLog {
         // (new IPs only), the last-block snapshot (every occurrence), and
         // the pending-flush queue below.
         let (event_reason, score, provider, block_country) = match &reason {
-            BlockReason::Reputation { score, provider } => (BlockEventReason::Reputation, Some(*score), *provider, country.clone()),
+            BlockReason::Reputation { score, provider } => (
+                BlockEventReason::Reputation,
+                Some(*score),
+                *provider,
+                country.clone(),
+            ),
             BlockReason::TorExit => (BlockEventReason::Tor, None, "tor-list", country.clone()),
             BlockReason::Vpn => (BlockEventReason::Vpn, None, "vpn-list", country.clone()),
-            BlockReason::Geo { country: c } => (BlockEventReason::Geo, None, "geoip", Some(c.clone())),
+            BlockReason::Geo { country: c } => {
+                (BlockEventReason::Geo, None, "geoip", Some(c.clone()))
+            }
         };
 
         // Queue this occurrence for the next DB flush. Keyed by (ip, reason)
@@ -1177,14 +1248,17 @@ impl BlockLog {
                 entry.provider = provider;
                 entry.country = block_country.clone();
             } else if pending.len() < Self::MAX_PENDING_PAIRS {
-                pending.insert(key, PendingBlockFlush {
-                    ip: ip_str.clone(),
-                    reason: event_reason,
-                    score,
-                    provider,
-                    country: block_country.clone(),
-                    occurrences: 1,
-                });
+                pending.insert(
+                    key,
+                    PendingBlockFlush {
+                        ip: ip_str.clone(),
+                        reason: event_reason,
+                        score,
+                        provider,
+                        country: block_country.clone(),
+                        occurrences: 1,
+                    },
+                );
             }
         }
 
@@ -1235,8 +1309,16 @@ impl BlockLog {
         let hour = ts - ts.rem_euclid(3600);
         let mut ring = self.hourly.lock().unwrap_or_else(|e| e.into_inner());
         if ring.back().map(|b| b.hour_start) != Some(hour) {
-            ring.push_back(HourlyBucket { hour_start: hour, reputation: 0, tor: 0, vpn: 0, geo: 0 });
-            if ring.len() > 24 { ring.pop_front(); }
+            ring.push_back(HourlyBucket {
+                hour_start: hour,
+                reputation: 0,
+                tor: 0,
+                vpn: 0,
+                geo: 0,
+            });
+            if ring.len() > 24 {
+                ring.pop_front();
+            }
         }
         let b = ring.back_mut().unwrap();
         match &reason {
@@ -1332,7 +1414,10 @@ impl BlockLog {
     }
 
     pub fn counters(&self) -> BlockCounters {
-        self.counters.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.counters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// The single most recently blocked occurrence. Unlike `recent_blocks()`,
@@ -1346,7 +1431,12 @@ impl BlockLog {
     /// recent 24 hours. Counts every occurrence (dedup hits included), not
     /// unique IPs — this is an activity-over-time view, not an IP census.
     pub fn hourly_blocks(&self) -> Vec<HourlyBucket> {
-        self.hourly.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+        self.hourly
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
     }
 }
 
@@ -1402,7 +1492,8 @@ impl ReputationCache {
 // ── VPN list (X4BNet) ───────────────────────────────────────────────────────
 
 /// URL for the X4BNet VPN + datacenter IP list (IPv4 CIDR ranges).
-const VPN_LIST_URL: &str = "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt";
+const VPN_LIST_URL: &str =
+    "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt";
 
 /// In-memory set of known VPN/datacenter IP ranges, refreshed periodically.
 pub struct VpnList {
@@ -1440,7 +1531,11 @@ impl VpnList {
         if prefix > 32 {
             return false;
         }
-        let mask = if prefix == 0 { 0 } else { !0u32 << (32 - prefix) };
+        let mask = if prefix == 0 {
+            0
+        } else {
+            !0u32 << (32 - prefix)
+        };
         (ip_u32 & mask) == (net & mask)
     }
 
@@ -1457,9 +1552,10 @@ impl VpnList {
         {
             let last = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(ts) = *last
-                && ts.elapsed() < Duration::from_secs(6 * 3600) {
-                    return;
-                }
+                && ts.elapsed() < Duration::from_secs(6 * 3600)
+            {
+                return;
+            }
         }
 
         self.apply_fetch_result(Self::fetch_list());
@@ -1535,7 +1631,11 @@ pub fn parse_vpn_list(text: &str) -> Vec<(u32, u32)> {
             if prefix > 32 {
                 return None;
             }
-            let mask = if prefix == 0 { 0 } else { !0u32 << (32 - prefix) };
+            let mask = if prefix == 0 {
+                0
+            } else {
+                !0u32 << (32 - prefix)
+            };
             Some((u32::from(ip) & mask, prefix)) // normalize to network address
         })
         .collect();
@@ -1571,14 +1671,20 @@ impl GeoIpDb {
 
     /// Set the country blocklist (uppercase ISO codes).
     pub fn set_blocked_countries(&self, countries: Vec<String>) {
-        let mut set = self.blocked_countries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut set = self
+            .blocked_countries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *set = countries.into_iter().map(|c| c.to_uppercase()).collect();
     }
 
     /// Set the country allowlist (uppercase ISO codes).
     /// If non-empty, only IPs from these countries are allowed.
     pub fn set_allowed_countries(&self, countries: Vec<String>) {
-        let mut set = self.allowed_countries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut set = self
+            .allowed_countries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *set = countries.into_iter().map(|c| c.to_uppercase()).collect();
     }
 
@@ -1607,13 +1713,19 @@ impl GeoIpDb {
         let country = self.lookup_country(ip)?;
 
         // Allowlist mode: if set, only listed countries are allowed
-        let allowed = self.allowed_countries.lock().unwrap_or_else(|e| e.into_inner());
+        let allowed = self
+            .allowed_countries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if !allowed.is_empty() && !allowed.contains(&country) {
             return Some(country);
         }
 
         // Blocklist mode: specific countries are blocked
-        let blocked = self.blocked_countries.lock().unwrap_or_else(|e| e.into_inner());
+        let blocked = self
+            .blocked_countries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if blocked.contains(&country) {
             return Some(country);
         }
@@ -1726,27 +1838,40 @@ impl IpReputationChecker {
         let nonzero = |v: Option<u32>| v.filter(|n| *n > 0);
 
         if let Some(ref key) = config.abuseipdb_key
-            && !key.is_empty() {
-                let quota = CallQuota::per_day(
-                    nonzero(config.abuseipdb_daily_quota).unwrap_or(ABUSEIPDB_DEFAULT_DAILY_QUOTA),
-                );
-                providers.push(ProviderSlot::new(Box::new(AbuseIpDb::new(key.clone())), Some(quota)));
-            }
+            && !key.is_empty()
+        {
+            let quota = CallQuota::per_day(
+                nonzero(config.abuseipdb_daily_quota).unwrap_or(ABUSEIPDB_DEFAULT_DAILY_QUOTA),
+            );
+            providers.push(ProviderSlot::new(
+                Box::new(AbuseIpDb::new(key.clone())),
+                Some(quota),
+            ));
+        }
 
         if let Some(ref url) = config.crowdsec_url
             && let Some(ref key) = config.crowdsec_key
-                && !url.is_empty() && !key.is_empty() {
-                    // Self-hosted: no published allowance to stay inside.
-                    providers.push(ProviderSlot::new(Box::new(CrowdSec::new(url.clone(), key.clone())), None));
-                }
+            && !url.is_empty()
+            && !key.is_empty()
+        {
+            // Self-hosted: no published allowance to stay inside.
+            providers.push(ProviderSlot::new(
+                Box::new(CrowdSec::new(url.clone(), key.clone())),
+                None,
+            ));
+        }
 
         if let Some(ref email) = config.getipintel_email
-            && !email.is_empty() {
-                let quota = CallQuota::per_minute(
-                    nonzero(config.getipintel_minute_quota).unwrap_or(GETIPINTEL_DEFAULT_MINUTE_QUOTA),
-                );
-                providers.push(ProviderSlot::new(Box::new(GetIpIntel::new(email.clone())), Some(quota)));
-            }
+            && !email.is_empty()
+        {
+            let quota = CallQuota::per_minute(
+                nonzero(config.getipintel_minute_quota).unwrap_or(GETIPINTEL_DEFAULT_MINUTE_QUOTA),
+            );
+            providers.push(ProviderSlot::new(
+                Box::new(GetIpIntel::new(email.clone())),
+                Some(quota),
+            ));
+        }
 
         let ttl = Duration::from_secs(config.cache_ttl_secs.max(60));
         let threshold = if config.block_threshold == 0 {
@@ -1892,25 +2017,35 @@ impl IpReputationChecker {
         // Tor exit node check (O(1) HashSet lookup, no API call)
         if self.block_tor
             && let Some(ref list) = self.tor_list
-                && list.contains(&ip) {
-                    self.block_log.record_block_with_country(ip, BlockReason::TorExit, country);
-                    return LocalVerdict::Decided(false);
-                }
+            && list.contains(&ip)
+        {
+            self.block_log
+                .record_block_with_country(ip, BlockReason::TorExit, country);
+            return LocalVerdict::Decided(false);
+        }
 
         // VPN/datacenter check (binary search on sorted CIDR ranges)
         if self.block_vpn
             && let Some(ref list) = self.vpn_list
-                && list.contains(&ip) {
-                    self.block_log.record_block_with_country(ip, BlockReason::Vpn, country);
-                    return LocalVerdict::Decided(false);
-                }
+            && list.contains(&ip)
+        {
+            self.block_log
+                .record_block_with_country(ip, BlockReason::Vpn, country);
+            return LocalVerdict::Decided(false);
+        }
 
         // GeoIP country check (local MMDB lookup, no API call)
         if let Some(ref db) = self.geoip
-            && let Some(blocked_country) = db.check_blocked(ip) {
-                self.block_log.record_block(ip, BlockReason::Geo { country: blocked_country });
-                return LocalVerdict::Decided(false);
-            }
+            && let Some(blocked_country) = db.check_blocked(ip)
+        {
+            self.block_log.record_block(
+                ip,
+                BlockReason::Geo {
+                    country: blocked_country,
+                },
+            );
+            return LocalVerdict::Decided(false);
+        }
 
         // With no providers configured there is no reputation layer to
         // consult at all — nothing here can ever need the network.
@@ -1923,7 +2058,11 @@ impl IpReputationChecker {
         if let Some((score, provider)) = self.cache.get(&ip) {
             self.block_log.record_cache_hit();
             if score >= self.threshold {
-                self.block_log.record_block_with_country(ip, BlockReason::Reputation { score, provider }, country);
+                self.block_log.record_block_with_country(
+                    ip,
+                    BlockReason::Reputation { score, provider },
+                    country,
+                );
                 return LocalVerdict::Decided(false);
             }
             self.block_log.record_allowed();
@@ -1955,10 +2094,14 @@ impl IpReputationChecker {
                 // path to serve the rare one. This path is about to be
                 // dominated by a network round trip either way — an
                 // in-memory MMDB lookup does not register against it.
-                self.block_log.record_block_with_country(ip, BlockReason::Reputation {
-                    score: result.score,
-                    provider: result.provider,
-                }, self.lookup_country(ip));
+                self.block_log.record_block_with_country(
+                    ip,
+                    BlockReason::Reputation {
+                        score: result.score,
+                        provider: result.provider,
+                    },
+                    self.lookup_country(ip),
+                );
                 false
             }
             // A clean score, or no provider able to answer at all.
@@ -2011,9 +2154,10 @@ impl IpReputationChecker {
             // spent by asking, so testing it first would let a provider
             // that is already skipped eat the allowance anyway.
             if let Some(ref budget) = slot.budget
-                && !budget.allow_at(name, Instant::now()) {
-                    continue;
-                }
+                && !budget.allow_at(name, Instant::now())
+            {
+                continue;
+            }
             match slot.provider.check(ip) {
                 Ok(score) => {
                     slot.breaker.record_success(name);
@@ -2085,7 +2229,10 @@ impl IpReputationChecker {
                 } else {
                     ProviderState::Active
                 };
-                ProviderStatus { name: slot.provider.name().to_string(), state }
+                ProviderStatus {
+                    name: slot.provider.name().to_string(),
+                    state,
+                }
             })
             .collect()
     }
@@ -2157,10 +2304,16 @@ mod tests {
     #[test]
     fn http_agent_has_bounded_connect_and_global_timeouts() {
         let timeouts = http_agent().config().timeouts();
-        assert_eq!(timeouts.connect, Some(Duration::from_secs(5)),
-            "connect must be bounded so an unreachable/firewalled host fails fast");
-        assert_eq!(timeouts.global, Some(Duration::from_secs(5)),
-            "global must bound the whole call end-to-end, whichever phase stalls");
+        assert_eq!(
+            timeouts.connect,
+            Some(Duration::from_secs(5)),
+            "connect must be bounded so an unreachable/firewalled host fails fast"
+        );
+        assert_eq!(
+            timeouts.global,
+            Some(Duration::from_secs(5)),
+            "global must bound the whole call end-to-end, whichever phase stalls"
+        );
     }
 
     // `RequestLevelConfig` is `pub(crate)` inside ureq, so a built request's
@@ -2173,7 +2326,10 @@ mod tests {
     // fetched, so there is nowhere else for the constant to be wired.
     #[test]
     fn blocklist_downloads_are_not_bound_by_the_provider_timeout() {
-        let provider_ceiling = http_agent().config().timeouts().global
+        let provider_ceiling = http_agent()
+            .config()
+            .timeouts()
+            .global
             .expect("the shared agent must keep a bounded global timeout");
         assert!(
             LIST_FETCH_TIMEOUT > provider_ceiling,
@@ -2189,7 +2345,10 @@ mod tests {
         // rebuilt (and not re-resolving timeouts) on every outbound request.
         let a = http_agent() as *const ureq::Agent;
         let b = http_agent() as *const ureq::Agent;
-        assert_eq!(a, b, "http_agent() must return the same static instance every call");
+        assert_eq!(
+            a, b,
+            "http_agent() must return the same static instance every call"
+        );
     }
 
     // ── Config tests ──
@@ -2325,7 +2484,12 @@ mod tests {
         cache.set(fresh_ip, 50, "test");
         // All expired entries should be cleaned up, only the fresh one remains
         let map = cache.entries.lock().unwrap();
-        assert_eq!(map.len(), 1, "only the fresh entry should remain, got {}", map.len());
+        assert_eq!(
+            map.len(),
+            1,
+            "only the fresh entry should remain, got {}",
+            map.len()
+        );
     }
 
     // ── Checker construction tests ──
@@ -2388,14 +2552,20 @@ mod tests {
     }
 
     impl ReputationProvider for MockProvider {
-        fn name(&self) -> &'static str { "mock" }
-        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> { Ok(self.score) }
+        fn name(&self) -> &'static str {
+            "mock"
+        }
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
+            Ok(self.score)
+        }
     }
 
     struct FailingProvider;
 
     impl ReputationProvider for FailingProvider {
-        fn name(&self) -> &'static str { "failing" }
+        fn name(&self) -> &'static str {
+            "failing"
+        }
         fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             Err(ProviderError::unavailable("provider down"))
         }
@@ -2411,12 +2581,20 @@ mod tests {
     impl ThrottlingProvider {
         fn new(retry_after: Option<Duration>) -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            (Self { retry_after, calls: calls.clone() }, calls)
+            (
+                Self {
+                    retry_after,
+                    calls: calls.clone(),
+                },
+                calls,
+            )
         }
     }
 
     impl ReputationProvider for ThrottlingProvider {
-        fn name(&self) -> &'static str { "throttling" }
+        fn name(&self) -> &'static str {
+            "throttling"
+        }
         fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Err(ProviderError::rate_limited(self.retry_after, "HTTP 429"))
@@ -2434,19 +2612,33 @@ mod tests {
     impl CountingProvider {
         fn failing() -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            (Self { calls: calls.clone(), result: Err(ProviderError::unavailable("provider down")) }, calls)
+            (
+                Self {
+                    calls: calls.clone(),
+                    result: Err(ProviderError::unavailable("provider down")),
+                },
+                calls,
+            )
         }
 
         /// A healthy provider, so the circuit breaker never opens and
         /// whatever the test is measuring is the only thing limiting calls.
         fn succeeding(score: u8) -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            (Self { calls: calls.clone(), result: Ok(score) }, calls)
+            (
+                Self {
+                    calls: calls.clone(),
+                    result: Ok(score),
+                },
+                calls,
+            )
         }
     }
 
     impl ReputationProvider for CountingProvider {
-        fn name(&self) -> &'static str { "counting" }
+        fn name(&self) -> &'static str {
+            "counting"
+        }
         fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.result.clone()
@@ -2456,9 +2648,15 @@ mod tests {
     /// Unbudgeted by default: these tests are about verdicts and breaker
     /// behaviour, and a budget would silently cap how many calls they get
     /// to make. `make_budgeted_checker` is the one that opts in.
-    fn make_checker(providers: Vec<Box<dyn ReputationProvider>>, threshold: u8) -> IpReputationChecker {
+    fn make_checker(
+        providers: Vec<Box<dyn ReputationProvider>>,
+        threshold: u8,
+    ) -> IpReputationChecker {
         IpReputationChecker {
-            providers: providers.into_iter().map(|p| ProviderSlot::new(p, None)).collect(),
+            providers: providers
+                .into_iter()
+                .map(|p| ProviderSlot::new(p, None))
+                .collect(),
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold,
             skip_private: true,
@@ -2559,7 +2757,10 @@ mod tests {
     #[test]
     fn checker_falls_through_to_second_provider() {
         let checker = make_checker(
-            vec![Box::new(FailingProvider), Box::new(MockProvider { score: 95 })],
+            vec![
+                Box::new(FailingProvider),
+                Box::new(MockProvider { score: 95 }),
+            ],
             80,
         );
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
@@ -2602,7 +2803,11 @@ mod tests {
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
 
         assert_eq!(checker.check_local(ip), LocalVerdict::Decided(false));
-        assert_eq!(checker.block_log.counters().tor, 1, "the block must be logged by the local half");
+        assert_eq!(
+            checker.block_log.counters().tor,
+            1,
+            "the block must be logged by the local half"
+        );
     }
 
     #[test]
@@ -2615,7 +2820,8 @@ mod tests {
         assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
         assert_eq!(checker.block_log.counters().allowed, 1);
         assert_eq!(
-            checker.block_log.counters().cache_misses, 0,
+            checker.block_log.counters().cache_misses,
+            0,
             "with no providers there is no cache to miss — this must not be counted as one"
         );
     }
@@ -2634,7 +2840,11 @@ mod tests {
         // blocking pool for every subsequent request from this IP.
         assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
         assert_eq!(checker.block_log.counters().cache_hits, 1);
-        assert_eq!(checker.block_log.counters().cache_misses, 1, "a hit must not re-count as a miss");
+        assert_eq!(
+            checker.block_log.counters().cache_misses,
+            1,
+            "a hit must not re-count as a miss"
+        );
     }
 
     #[test]
@@ -2646,7 +2856,8 @@ mod tests {
         assert!(!checker.check_provider(ip));
 
         assert_eq!(
-            checker.check_local(ip), LocalVerdict::Decided(false),
+            checker.check_local(ip),
+            LocalVerdict::Decided(false),
             "a cached over-threshold score must block inline, without a second provider call"
         );
         assert_eq!(checker.block_log.counters().reputation, 2);
@@ -2695,10 +2906,16 @@ mod tests {
 
         for _ in 0..2 {
             breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
-            assert!(breaker.allow_attempt(now), "under the threshold the provider stays in use");
+            assert!(
+                breaker.allow_attempt(now),
+                "under the threshold the provider stays in use"
+            );
         }
         breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
-        assert!(!breaker.allow_attempt(now), "the threshold'th failure opens the breaker");
+        assert!(
+            !breaker.allow_attempt(now),
+            "the threshold'th failure opens the breaker"
+        );
     }
 
     #[test]
@@ -2714,7 +2931,10 @@ mod tests {
         breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
         breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
 
-        assert!(breaker.allow_attempt(now), "consecutive failures, not cumulative, open the breaker");
+        assert!(
+            breaker.allow_attempt(now),
+            "consecutive failures, not cumulative, open the breaker"
+        );
     }
 
     #[test]
@@ -2731,8 +2951,14 @@ mod tests {
         // one may go — releasing the whole waiting population at a provider
         // that is probably still down is the stampede this phase prevents.
         let after = opened_at + cooldown + Duration::from_millis(1);
-        assert!(breaker.allow_attempt(after), "the first caller past the cooldown probes");
-        assert!(!breaker.allow_attempt(after), "a second concurrent caller must not also probe");
+        assert!(
+            breaker.allow_attempt(after),
+            "the first caller past the cooldown probes"
+        );
+        assert!(
+            !breaker.allow_attempt(after),
+            "a second concurrent caller must not also probe"
+        );
         assert!(!breaker.allow_attempt(after), "nor a third");
     }
 
@@ -2747,14 +2973,23 @@ mod tests {
         let t1 = t0 + cooldown + Duration::from_millis(1);
         assert!(breaker.allow_attempt(t1));
         breaker.record_failure("p", ProviderErrorKind::Unavailable, t1);
-        assert!(!breaker.allow_attempt(t1 + Duration::from_secs(30)), "a failed probe restarts the cooldown");
+        assert!(
+            !breaker.allow_attempt(t1 + Duration::from_secs(30)),
+            "a failed probe restarts the cooldown"
+        );
 
         // Probe #2 succeeds — the provider is back in normal rotation.
         let t2 = t1 + cooldown + Duration::from_millis(1);
         assert!(breaker.allow_attempt(t2));
         breaker.record_success("p");
-        assert!(breaker.allow_attempt(t2), "a recovered provider is called again immediately");
-        assert!(breaker.allow_attempt(t2), "and by every caller, not one probe at a time");
+        assert!(
+            breaker.allow_attempt(t2),
+            "a recovered provider is called again immediately"
+        );
+        assert!(
+            breaker.allow_attempt(t2),
+            "and by every caller, not one probe at a time"
+        );
     }
 
     #[test]
@@ -2808,21 +3043,31 @@ mod tests {
     fn a_per_minute_quota_bursts_its_whole_window_then_holds() {
         let quota = CallQuota::per_minute(15);
         assert_eq!(
-            quota.burst_capacity(), 15,
+            quota.burst_capacity(),
+            15,
             "a per-minute allowance should burst its own window — that is what the provider grants"
         );
 
         let budget = CallBudget::new(quota);
         let t0 = Instant::now();
         for i in 0..15 {
-            assert!(budget.allow_at("p", t0), "call {i} is inside the published allowance");
+            assert!(
+                budget.allow_at("p", t0),
+                "call {i} is inside the published allowance"
+            );
         }
-        assert!(!budget.allow_at("p", t0), "the 16th in the same minute is over the line");
+        assert!(
+            !budget.allow_at("p", t0),
+            "the 16th in the same minute is over the line"
+        );
         assert!(budget.is_exhausted());
 
         // Four seconds buys one token back at 15/min.
         assert!(budget.allow_at("p", t0 + Duration::from_secs(4)));
-        assert!(!budget.is_exhausted(), "and the exhausted flag clears once calls resume");
+        assert!(
+            !budget.is_exhausted(),
+            "and the exhausted flag clears once calls resume"
+        );
     }
 
     #[test]
@@ -2831,12 +3076,19 @@ mod tests {
         // second full day inside the provider's own fixed 24h accounting
         // window — up to 2x the allowance, i.e. the 429 this prevents.
         let quota = CallQuota::per_day(1_000);
-        assert_eq!(quota.burst_capacity(), 1, "a daily allowance must trickle, not burst");
+        assert_eq!(
+            quota.burst_capacity(),
+            1,
+            "a daily allowance must trickle, not burst"
+        );
 
         let budget = CallBudget::new(quota);
         let t0 = Instant::now();
         assert!(budget.allow_at("p", t0));
-        assert!(!budget.allow_at("p", t0), "the second back-to-back call is over the sustained rate");
+        assert!(
+            !budget.allow_at("p", t0),
+            "the second back-to-back call is over the sustained rate"
+        );
 
         // 1000/day is one call per 86.4s.
         assert!(!budget.allow_at("p", t0 + Duration::from_secs(80)));
@@ -2856,11 +3108,15 @@ mod tests {
 
         for i in 0..30u8 {
             let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
-            assert!(checker.check_provider(ip), "a clean score, and over budget still fails open");
+            assert!(
+                checker.check_provider(ip),
+                "a clean score, and over budget still fails open"
+            );
         }
 
         assert_eq!(
-            calls.load(std::sync::atomic::Ordering::SeqCst), 2,
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            2,
             "the provider must be asked only as often as it allows — unbudgeted, all 30 uncached \
              IPs are 30 separate calls and the provider is the one doing the refusing"
         );
@@ -2884,7 +3140,8 @@ mod tests {
         }
 
         assert_eq!(
-            calls.load(std::sync::atomic::Ordering::SeqCst), BREAKER_FAILURE_THRESHOLD as usize,
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            BREAKER_FAILURE_THRESHOLD as usize,
             "the breaker should have stopped the calls after its threshold"
         );
         let budget = checker.providers[0].budget.as_ref().unwrap();
@@ -2908,12 +3165,18 @@ mod tests {
         };
         let checker = IpReputationChecker::new(&config).expect("three providers configured");
 
-        let budgeted: Vec<(&str, bool)> = checker.providers.iter()
+        let budgeted: Vec<(&str, bool)> = checker
+            .providers
+            .iter()
             .map(|s| (s.provider.name(), s.budget.is_some()))
             .collect();
         assert_eq!(
             budgeted,
-            vec![("abuseipdb", true), ("crowdsec", false), ("getipintel", true)],
+            vec![
+                ("abuseipdb", true),
+                ("crowdsec", false),
+                ("getipintel", true)
+            ],
             "only the hosted services publish an allowance to stay inside"
         );
     }
@@ -2924,15 +3187,21 @@ mod tests {
             enabled: true,
             abuseipdb_key: Some("a".into()),
             getipintel_email: Some("me@example.com".into()),
-            abuseipdb_daily_quota: Some(50_000),   // a paid plan
+            abuseipdb_daily_quota: Some(50_000), // a paid plan
             getipintel_minute_quota: Some(500),
             ..Default::default()
         };
         let checker = IpReputationChecker::new(&with_override).unwrap();
-        let quotas: Vec<CallQuota> = checker.providers.iter()
+        let quotas: Vec<CallQuota> = checker
+            .providers
+            .iter()
             .filter_map(|s| s.budget.as_ref().map(|b| b.quota))
             .collect();
-        assert_eq!(quotas[0], CallQuota::per_day(50_000), "a paid plan must not be capped at the free tier");
+        assert_eq!(
+            quotas[0],
+            CallQuota::per_day(50_000),
+            "a paid plan must not be capped at the free tier"
+        );
         assert_eq!(quotas[1], CallQuota::per_minute(500));
 
         // Clearing the field must restore the default, not budget the
@@ -2944,11 +3213,16 @@ mod tests {
             ..with_override
         };
         let checker = IpReputationChecker::new(&cleared).unwrap();
-        let quotas: Vec<CallQuota> = checker.providers.iter()
+        let quotas: Vec<CallQuota> = checker
+            .providers
+            .iter()
             .filter_map(|s| s.budget.as_ref().map(|b| b.quota))
             .collect();
         assert_eq!(quotas[0], CallQuota::per_day(ABUSEIPDB_DEFAULT_DAILY_QUOTA));
-        assert_eq!(quotas[1], CallQuota::per_minute(GETIPINTEL_DEFAULT_MINUTE_QUOTA));
+        assert_eq!(
+            quotas[1],
+            CallQuota::per_minute(GETIPINTEL_DEFAULT_MINUTE_QUOTA)
+        );
     }
 
     // ── Failure classification ──
@@ -2960,7 +3234,11 @@ mod tests {
     #[test]
     fn classify_status_separates_a_throttle_from_a_failure_from_a_success() {
         let empty = http::HeaderMap::new();
-        assert_eq!(classify_status(200, &empty), None, "a success must not classify as an error at all");
+        assert_eq!(
+            classify_status(200, &empty),
+            None,
+            "a success must not classify as an error at all"
+        );
         assert_eq!(classify_status(204, &empty), None);
         assert_eq!(
             classify_status(429, &empty),
@@ -2972,8 +3250,15 @@ mod tests {
             Some(ProviderErrorKind::RateLimited { retry_after: None }),
             "503 means come back later too — spending the failure budget on it would be wrong"
         );
-        assert_eq!(classify_status(500, &empty), Some(ProviderErrorKind::Unavailable));
-        assert_eq!(classify_status(403, &empty), Some(ProviderErrorKind::Unavailable), "a bad key is not a throttle");
+        assert_eq!(
+            classify_status(500, &empty),
+            Some(ProviderErrorKind::Unavailable)
+        );
+        assert_eq!(
+            classify_status(403, &empty),
+            Some(ProviderErrorKind::Unavailable),
+            "a bad key is not a throttle"
+        );
     }
 
     #[test]
@@ -2982,13 +3267,18 @@ mod tests {
         headers.insert("retry-after", "120".parse().unwrap());
         assert_eq!(
             classify_status(429, &headers),
-            Some(ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(120)) })
+            Some(ProviderErrorKind::RateLimited {
+                retry_after: Some(Duration::from_secs(120))
+            })
         );
 
         // The RFC's HTTP-date form is deliberately not parsed. Falling back
         // to `None` costs precision, never correctness.
         let mut dated = http::HeaderMap::new();
-        dated.insert("retry-after", "Wed, 21 Oct 2026 07:28:00 GMT".parse().unwrap());
+        dated.insert(
+            "retry-after",
+            "Wed, 21 Oct 2026 07:28:00 GMT".parse().unwrap(),
+        );
         assert_eq!(parse_retry_after(&dated), None);
         assert_eq!(parse_retry_after(&http::HeaderMap::new()), None);
     }
@@ -3000,11 +3290,15 @@ mod tests {
 
         for i in 0..25u8 {
             let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
-            assert!(checker.check_provider(ip), "a throttled provider still fails open");
+            assert!(
+                checker.check_provider(ip),
+                "a throttled provider still fails open"
+            );
         }
 
         assert_eq!(
-            calls.load(std::sync::atomic::Ordering::SeqCst), 1,
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
             "a 429 is the provider stating the limit, not a symptom needing two more identical \
              refusals to confirm — and those two would land against the spent quota"
         );
@@ -3017,11 +3311,23 @@ mod tests {
 
         // The provider asked for 10 minutes — far longer than the 60s the
         // breaker would have guessed on its own.
-        breaker.record_failure("p", ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(600)) }, t0);
+        breaker.record_failure(
+            "p",
+            ProviderErrorKind::RateLimited {
+                retry_after: Some(Duration::from_secs(600)),
+            },
+            t0,
+        );
 
-        assert!(!breaker.allow_attempt(t0 + Duration::from_secs(61)), "the default cooldown must not cut the hint short");
+        assert!(
+            !breaker.allow_attempt(t0 + Duration::from_secs(61)),
+            "the default cooldown must not cut the hint short"
+        );
         assert!(!breaker.allow_attempt(t0 + Duration::from_secs(599)));
-        assert!(breaker.allow_attempt(t0 + Duration::from_secs(601)), "and it must end when the provider said it would");
+        assert!(
+            breaker.allow_attempt(t0 + Duration::from_secs(601)),
+            "and it must end when the provider said it would"
+        );
     }
 
     #[test]
@@ -3031,16 +3337,34 @@ mod tests {
 
         // Zero would make the breaker a no-op and put us straight back
         // into the hammering it exists to prevent.
-        breaker.record_failure("p", ProviderErrorKind::RateLimited { retry_after: Some(Duration::ZERO) }, t0);
-        assert!(!breaker.allow_attempt(t0), "a zero hint must still hold the breaker open for the floor");
+        breaker.record_failure(
+            "p",
+            ProviderErrorKind::RateLimited {
+                retry_after: Some(Duration::ZERO),
+            },
+            t0,
+        );
+        assert!(
+            !breaker.allow_attempt(t0),
+            "a zero hint must still hold the breaker open for the floor"
+        );
         assert!(breaker.allow_attempt(t0 + RETRY_AFTER_MIN + Duration::from_millis(1)));
 
         // A year would wedge the provider off for good.
         let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
         let t1 = Instant::now();
-        breaker.record_failure("p", ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(365 * 24 * 3600)) }, t1);
+        breaker.record_failure(
+            "p",
+            ProviderErrorKind::RateLimited {
+                retry_after: Some(Duration::from_secs(365 * 24 * 3600)),
+            },
+            t1,
+        );
         assert!(!breaker.allow_attempt(t1 + RETRY_AFTER_MAX - Duration::from_secs(1)));
-        assert!(breaker.allow_attempt(t1 + RETRY_AFTER_MAX + Duration::from_secs(1)), "the ceiling must cap an absurd hint");
+        assert!(
+            breaker.allow_attempt(t1 + RETRY_AFTER_MAX + Duration::from_secs(1)),
+            "the ceiling must cap an absurd hint"
+        );
     }
 
     #[test]
@@ -3056,7 +3380,10 @@ mod tests {
         breaker.record_failure("p", ProviderErrorKind::Malformed, now);
         assert!(breaker.allow_attempt(now));
         breaker.record_failure("p", ProviderErrorKind::Malformed, now);
-        assert!(!breaker.allow_attempt(now), "a persistent parse failure must still back off eventually");
+        assert!(
+            !breaker.allow_attempt(now),
+            "a persistent parse failure must still back off eventually"
+        );
     }
 
     #[test]
@@ -3071,7 +3398,10 @@ mod tests {
 
         for i in 0..20u8 {
             let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
-            assert!(!checker.check_provider(ip), "the healthy provider still scores and blocks");
+            assert!(
+                !checker.check_provider(ip),
+                "the healthy provider still scores and blocks"
+            );
         }
 
         assert_eq!(
@@ -3086,9 +3416,13 @@ mod tests {
         let checker = make_checker(vec![Box::new(FailingProvider)], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
 
-        assert!(checker.check_provider(ip), "every provider failing allows — the documented fail-open");
+        assert!(
+            checker.check_provider(ip),
+            "every provider failing allows — the documented fail-open"
+        );
         assert_eq!(
-            checker.block_log.counters().allowed, 1,
+            checker.block_log.counters().allowed,
+            1,
             "fail-open counted as allowed before the split; it still must"
         );
     }
@@ -3100,13 +3434,37 @@ mod tests {
         // the verdict and the resulting counters have to match, so a future
         // edit can't quietly move a block-log write across the boundary.
         let cases: Vec<(&str, fn() -> IpReputationChecker, &str)> = vec![
-            ("clean score", || make_checker(vec![Box::new(MockProvider { score: 10 })], 80), "8.8.8.8"),
-            ("over threshold", || make_checker(vec![Box::new(MockProvider { score: 95 })], 80), "8.8.8.8"),
-            ("provider down", || make_checker(vec![Box::new(FailingProvider)], 80), "8.8.8.8"),
-            ("private skip", || make_checker(vec![Box::new(MockProvider { score: 100 })], 80), "10.0.0.1"),
+            (
+                "clean score",
+                || make_checker(vec![Box::new(MockProvider { score: 10 })], 80),
+                "8.8.8.8",
+            ),
+            (
+                "over threshold",
+                || make_checker(vec![Box::new(MockProvider { score: 95 })], 80),
+                "8.8.8.8",
+            ),
+            (
+                "provider down",
+                || make_checker(vec![Box::new(FailingProvider)], 80),
+                "8.8.8.8",
+            ),
+            (
+                "private skip",
+                || make_checker(vec![Box::new(MockProvider { score: 100 })], 80),
+                "10.0.0.1",
+            ),
             ("no providers", || make_checker(vec![], 80), "8.8.8.8"),
-            ("tor hit", || make_checker_with_tor(&["185.220.101.34"]), "185.220.101.34"),
-            ("tor miss", || make_checker_with_tor(&["185.220.101.34"]), "8.8.8.8"),
+            (
+                "tor hit",
+                || make_checker_with_tor(&["185.220.101.34"]),
+                "185.220.101.34",
+            ),
+            (
+                "tor miss",
+                || make_checker_with_tor(&["185.220.101.34"]),
+                "8.8.8.8",
+            ),
         ];
 
         for (label, build, ip_str) in cases {
@@ -3125,8 +3483,24 @@ mod tests {
             let a = whole.block_log.counters();
             let b = split_checker.block_log.counters();
             assert_eq!(
-                (a.reputation, a.tor, a.vpn, a.geo, a.allowed, a.cache_hits, a.cache_misses),
-                (b.reputation, b.tor, b.vpn, b.geo, b.allowed, b.cache_hits, b.cache_misses),
+                (
+                    a.reputation,
+                    a.tor,
+                    a.vpn,
+                    a.geo,
+                    a.allowed,
+                    a.cache_hits,
+                    a.cache_misses
+                ),
+                (
+                    b.reputation,
+                    b.tor,
+                    b.vpn,
+                    b.geo,
+                    b.allowed,
+                    b.cache_hits,
+                    b.cache_misses
+                ),
                 "{label}: block-log side effects diverged"
             );
         }
@@ -3154,7 +3528,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
     #[test]
     fn parse_tor_list_ignores_non_exit_lines() {
-        let text = "ExitNode ABC\nPublished 2026\nExitAddress 1.2.3.4 2026-01-01 00:00:00\n# comment\n";
+        let text =
+            "ExitNode ABC\nPublished 2026\nExitAddress 1.2.3.4 2026-01-01 00:00:00\n# comment\n";
         let ips = parse_tor_exit_list(text);
         assert_eq!(ips.len(), 1);
         assert!(ips.contains(&"1.2.3.4".parse::<IpAddr>().unwrap()));
@@ -3168,7 +3543,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
     #[test]
     fn parse_tor_list_invalid_ips_skipped() {
-        let text = "ExitAddress not-an-ip 2026-01-01 00:00:00\nExitAddress 8.8.8.8 2026-01-01 00:00:00\n";
+        let text =
+            "ExitAddress not-an-ip 2026-01-01 00:00:00\nExitAddress 8.8.8.8 2026-01-01 00:00:00\n";
         let ips = parse_tor_exit_list(text);
         assert_eq!(ips.len(), 1);
     }
@@ -3198,7 +3574,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         list.apply_fetch_result(Ok(HashSet::new()));
 
         let set = list.ips.lock().unwrap();
-        assert_eq!(set.len(), 1, "a zero-entry fetch result must not clear a previously-populated list");
+        assert_eq!(
+            set.len(),
+            1,
+            "a zero-entry fetch result must not clear a previously-populated list"
+        );
         assert!(set.contains(&"185.220.101.34".parse().unwrap()));
     }
 
@@ -3277,7 +3657,10 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: true,
             ..Default::default()
         };
-        let carried = CarriedState { tor_list: Some(carried_list.clone()), ..Default::default() };
+        let carried = CarriedState {
+            tor_list: Some(carried_list.clone()),
+            ..Default::default()
+        };
 
         let checker = IpReputationChecker::new_with_carried(&config, carried)
             .expect("tor blocking alone activates the checker");
@@ -3296,7 +3679,10 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: true,
             ..Default::default()
         };
-        let carried = CarriedState { vpn_list: Some(carried_list.clone()), ..Default::default() };
+        let carried = CarriedState {
+            vpn_list: Some(carried_list.clone()),
+            ..Default::default()
+        };
 
         let checker = IpReputationChecker::new_with_carried(&config, carried)
             .expect("vpn blocking alone activates the checker");
@@ -3313,15 +3699,21 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let config = IpReputationConfig {
             enabled: true,
             abuseipdb_key: Some("test-key".to_string()), // keeps the checker alive, no network at construction
-            block_tor: false, // flag turned off this rebuild
+            block_tor: false,                            // flag turned off this rebuild
             ..Default::default()
         };
-        let carried = CarriedState { tor_list: Some(carried_list), ..Default::default() };
+        let carried = CarriedState {
+            tor_list: Some(carried_list),
+            ..Default::default()
+        };
 
         let checker = IpReputationChecker::new_with_carried(&config, carried)
             .expect("provider key alone activates the checker");
 
-        assert!(checker.tor_list.is_none(), "a carried Tor list must be dropped once block_tor is disabled");
+        assert!(
+            checker.tor_list.is_none(),
+            "a carried Tor list must be dropped once block_tor is disabled"
+        );
     }
 
     #[test]
@@ -3333,12 +3725,18 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: false, // flag turned off this rebuild
             ..Default::default()
         };
-        let carried = CarriedState { vpn_list: Some(carried_list), ..Default::default() };
+        let carried = CarriedState {
+            vpn_list: Some(carried_list),
+            ..Default::default()
+        };
 
         let checker = IpReputationChecker::new_with_carried(&config, carried)
             .expect("provider key alone activates the checker");
 
-        assert!(checker.vpn_list.is_none(), "a carried VPN list must be dropped once block_vpn is disabled");
+        assert!(
+            checker.vpn_list.is_none(),
+            "a carried VPN list must be dropped once block_vpn is disabled"
+        );
     }
 
     #[test]
@@ -3352,10 +3750,16 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             "carry_state must hand over the SAME block log allocation"
         );
         assert!(
-            Arc::ptr_eq(checker.tor_list.as_ref().unwrap(), carried.tor_list.as_ref().unwrap()),
+            Arc::ptr_eq(
+                checker.tor_list.as_ref().unwrap(),
+                carried.tor_list.as_ref().unwrap()
+            ),
             "carry_state must hand over the SAME tor list allocation"
         );
-        assert!(carried.vpn_list.is_none(), "vpn was never active on this checker, nothing to carry");
+        assert!(
+            carried.vpn_list.is_none(),
+            "vpn was never active on this checker, nothing to carry"
+        );
     }
 
     // ── List-length accessors (tor_list_len / vpn_list_len) ──
@@ -3385,7 +3789,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_log: Arc::new(BlockLog::new(200)),
         };
         assert_eq!(
-            on_but_empty.tor_list_len(), Some(0),
+            on_but_empty.tor_list_len(),
+            Some(0),
             "an active layer with a never-loaded/stuck-empty list must read Some(0), not None"
         );
 
@@ -3411,7 +3816,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_log: Arc::new(BlockLog::new(200)),
         };
         assert_eq!(
-            on_but_empty.vpn_list_len(), Some(0),
+            on_but_empty.vpn_list_len(),
+            Some(0),
             "an active layer with a never-loaded/stuck-empty list must read Some(0), not None"
         );
 
@@ -3473,7 +3879,13 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     fn block_log_records_reputation_block() {
         let log = BlockLog::new(100);
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
-        log.record_block(ip, BlockReason::Reputation { score: 90, provider: "abuseipdb" });
+        log.record_block(
+            ip,
+            BlockReason::Reputation {
+                score: 90,
+                provider: "abuseipdb",
+            },
+        );
 
         let events = log.recent_blocks();
         assert_eq!(events.len(), 1);
@@ -3525,7 +3937,13 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let log = BlockLog::new(3);
         for i in 0..5 {
             let ip: IpAddr = format!("1.2.3.{i}").parse().unwrap();
-            log.record_block(ip, BlockReason::Reputation { score: 80, provider: "test" });
+            log.record_block(
+                ip,
+                BlockReason::Reputation {
+                    score: 80,
+                    provider: "test",
+                },
+            );
         }
 
         let events = log.recent_blocks();
@@ -3540,8 +3958,20 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     fn block_log_sorts_by_severity() {
         let log = BlockLog::new(100);
         log.record_block("1.1.1.1".parse().unwrap(), BlockReason::TorExit); // score None → 0
-        log.record_block("2.2.2.2".parse().unwrap(), BlockReason::Reputation { score: 97, provider: "abuseipdb" });
-        log.record_block("3.3.3.3".parse().unwrap(), BlockReason::Reputation { score: 50, provider: "crowdsec" });
+        log.record_block(
+            "2.2.2.2".parse().unwrap(),
+            BlockReason::Reputation {
+                score: 97,
+                provider: "abuseipdb",
+            },
+        );
+        log.record_block(
+            "3.3.3.3".parse().unwrap(),
+            BlockReason::Reputation {
+                score: 50,
+                provider: "crowdsec",
+            },
+        );
 
         let events = log.recent_blocks();
         assert_eq!(events[0].ip, "2.2.2.2"); // highest score first
@@ -3569,15 +3999,39 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     fn hourly_ring_buckets_by_hour_and_caps_at_24() {
         let log = BlockLog::new(100);
         let base = 1_700_000_000_i64 - (1_700_000_000 % 3600); // hour-aligned
-        log.record_block_at("1.1.1.1".parse().unwrap(), BlockReason::TorExit, None, base + 10);
-        log.record_block_at("1.1.1.2".parse().unwrap(), BlockReason::TorExit, None, base + 20);
-        log.record_block_at("2.2.2.2".parse().unwrap(), BlockReason::Vpn, None, base + 3600 + 5);
+        log.record_block_at(
+            "1.1.1.1".parse().unwrap(),
+            BlockReason::TorExit,
+            None,
+            base + 10,
+        );
+        log.record_block_at(
+            "1.1.1.2".parse().unwrap(),
+            BlockReason::TorExit,
+            None,
+            base + 20,
+        );
+        log.record_block_at(
+            "2.2.2.2".parse().unwrap(),
+            BlockReason::Vpn,
+            None,
+            base + 3600 + 5,
+        );
         let h = log.hourly_blocks();
         assert_eq!(h.len(), 2);
-        assert_eq!(h[0].hour_start, base);      assert_eq!(h[0].tor, 2);
-        assert_eq!(h[1].hour_start, base + 3600); assert_eq!(h[1].vpn, 1);
+        assert_eq!(h[0].hour_start, base);
+        assert_eq!(h[0].tor, 2);
+        assert_eq!(h[1].hour_start, base + 3600);
+        assert_eq!(h[1].vpn, 1);
         // 30 distinct hours -> only the latest 24 buckets survive
-        for i in 0..30 { log.record_block_at("3.3.3.3".parse().unwrap(), BlockReason::TorExit, None, base + 7200 + i * 3600); }
+        for i in 0..30 {
+            log.record_block_at(
+                "3.3.3.3".parse().unwrap(),
+                BlockReason::TorExit,
+                None,
+                base + 7200 + i * 3600,
+            );
+        }
         assert_eq!(log.hourly_blocks().len(), 24);
     }
 
@@ -3627,7 +4081,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         log.record_block_at(ip, BlockReason::Vpn, None, 1001);
 
         let drained = log.drain_pending();
-        assert_eq!(drained.len(), 2, "same IP, different reasons, are separate pending pairs");
+        assert_eq!(
+            drained.len(),
+            2,
+            "same IP, different reasons, are separate pending pairs"
+        );
     }
 
     #[test]
@@ -3636,13 +4094,19 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let ip: IpAddr = "9.9.9.9".parse().unwrap();
         log.record_block_at(
             ip,
-            BlockReason::Reputation { score: 50, provider: "abuseipdb" },
+            BlockReason::Reputation {
+                score: 50,
+                provider: "abuseipdb",
+            },
             None,
             1000,
         );
         log.record_block_at(
             ip,
-            BlockReason::Reputation { score: 95, provider: "crowdsec" },
+            BlockReason::Reputation {
+                score: 95,
+                provider: "crowdsec",
+            },
             Some("DE".into()),
             1001,
         );
@@ -3652,7 +4116,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(drained[0].occurrences, 2);
         assert_eq!(drained[0].score, Some(95), "latest score wins");
         assert_eq!(drained[0].provider, "crowdsec", "latest provider wins");
-        assert_eq!(drained[0].country.as_deref(), Some("DE"), "latest country wins");
+        assert_eq!(
+            drained[0].country.as_deref(),
+            Some("DE"),
+            "latest country wins"
+        );
     }
 
     #[test]
@@ -3671,13 +4139,23 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         log.record_block_at(existing_ip, BlockReason::TorExit, None, 1001);
 
         let drained = log.drain_pending();
-        assert_eq!(drained.len(), 10_000, "pending map must stay capped at 10_000 pairs");
+        assert_eq!(
+            drained.len(),
+            10_000,
+            "pending map must stay capped at 10_000 pairs"
+        );
         assert!(
             !drained.iter().any(|p| p.ip == overflow_ip.to_string()),
             "a new pair beyond the cap must be dropped"
         );
-        let existing = drained.iter().find(|p| p.ip == existing_ip.to_string()).unwrap();
-        assert_eq!(existing.occurrences, 2, "existing pairs keep accumulating at capacity");
+        let existing = drained
+            .iter()
+            .find(|p| p.ip == existing_ip.to_string())
+            .unwrap();
+        assert_eq!(
+            existing.occurrences, 2,
+            "existing pairs keep accumulating at capacity"
+        );
     }
 
     #[test]
@@ -3696,7 +4174,10 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         let redrained = log.drain_pending();
         assert_eq!(redrained.len(), 1);
-        assert_eq!(redrained[0].occurrences, 2, "requeue must preserve the occurrence count");
+        assert_eq!(
+            redrained[0].occurrences, 2,
+            "requeue must preserve the occurrence count"
+        );
         assert_eq!(redrained[0].ip, "1.2.3.4");
         assert_eq!(redrained[0].reason, BlockEventReason::Tor);
     }
@@ -3722,7 +4203,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         log.requeue(first_batch);
 
         let merged = log.drain_pending();
-        assert_eq!(merged.len(), 1, "same (ip, reason) pair merges into one entry");
+        assert_eq!(
+            merged.len(),
+            1,
+            "same (ip, reason) pair merges into one entry"
+        );
         assert_eq!(merged[0].occurrences, 5, "2 requeued + 3 fresh = 5");
     }
 
@@ -3733,7 +4218,10 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         log.record_block_at(
             ip,
-            BlockReason::Reputation { score: 10, provider: "abuseipdb" },
+            BlockReason::Reputation {
+                score: 10,
+                provider: "abuseipdb",
+            },
             None,
             1000,
         );
@@ -3745,7 +4233,10 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         // score/provider/country — this is now the fresher pending entry.
         log.record_block_at(
             ip,
-            BlockReason::Reputation { score: 90, provider: "crowdsec" },
+            BlockReason::Reputation {
+                score: 90,
+                provider: "crowdsec",
+            },
             Some("DE".into()),
             1001,
         );
@@ -3755,9 +4246,20 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let merged = log.drain_pending();
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].occurrences, 2);
-        assert_eq!(merged[0].score, Some(90), "the map's fresher score must win over the requeued stale value");
-        assert_eq!(merged[0].provider, "crowdsec", "the map's fresher provider must win");
-        assert_eq!(merged[0].country.as_deref(), Some("DE"), "the map's fresher country must win");
+        assert_eq!(
+            merged[0].score,
+            Some(90),
+            "the map's fresher score must win over the requeued stale value"
+        );
+        assert_eq!(
+            merged[0].provider, "crowdsec",
+            "the map's fresher provider must win"
+        );
+        assert_eq!(
+            merged[0].country.as_deref(),
+            Some("DE"),
+            "the map's fresher country must win"
+        );
     }
 
     #[test]
@@ -3789,7 +4291,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         log.requeue(batch);
 
         let drained = log.drain_pending();
-        assert_eq!(drained.len(), 10_000, "requeue must respect the same cap as record_block_at");
+        assert_eq!(
+            drained.len(),
+            10_000,
+            "requeue must respect the same cap as record_block_at"
+        );
         assert!(
             !drained.iter().any(|p| p.ip == "255.255.255.254"),
             "a brand-new pair beyond the cap must be dropped on requeue too"
@@ -3828,7 +4334,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         let drained = log.drain_pending();
         assert_eq!(drained.len(), 1);
-        assert_eq!(drained[0].occurrences, u32::MAX, "must saturate at u32::MAX, not wrap or panic");
+        assert_eq!(
+            drained[0].occurrences,
+            u32::MAX,
+            "must saturate at u32::MAX, not wrap or panic"
+        );
     }
 
     /// `record_block_at`'s own pending-map increment must saturate too, not
@@ -3861,7 +4371,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         let drained = log.drain_pending();
         assert_eq!(drained.len(), 1);
-        assert_eq!(drained[0].occurrences, u32::MAX, "must saturate at u32::MAX, not wrap or panic");
+        assert_eq!(
+            drained[0].occurrences,
+            u32::MAX,
+            "must saturate at u32::MAX, not wrap or panic"
+        );
     }
 
     #[test]
@@ -3925,18 +4439,26 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     // ── Complex scenario tests ──
 
     /// Simulates AbuseIPDB returning a score — mock checks the same interface.
-    struct MockAbuseIpDb { threshold_score: u8 }
+    struct MockAbuseIpDb {
+        threshold_score: u8,
+    }
     impl ReputationProvider for MockAbuseIpDb {
-        fn name(&self) -> &'static str { "abuseipdb" }
+        fn name(&self) -> &'static str {
+            "abuseipdb"
+        }
         fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             Ok(self.threshold_score)
         }
     }
 
     /// Simulates CrowdSec returning a score.
-    struct MockCrowdSec { score: u8 }
+    struct MockCrowdSec {
+        score: u8,
+    }
     impl ReputationProvider for MockCrowdSec {
-        fn name(&self) -> &'static str { "crowdsec" }
+        fn name(&self) -> &'static str {
+            "crowdsec"
+        }
         fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             Ok(self.score)
         }
@@ -3948,7 +4470,9 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         default_score: u8,
     }
     impl ReputationProvider for IpAwareProvider {
-        fn name(&self) -> &'static str { "ip-aware" }
+        fn name(&self) -> &'static str {
+            "ip-aware"
+        }
         fn check(&self, ip: IpAddr) -> Result<u8, ProviderError> {
             Ok(*self.scores.get(&ip).unwrap_or(&self.default_score))
         }
@@ -3958,10 +4482,15 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     fn multi_provider_first_wins() {
         // AbuseIPDB says clean (10), CrowdSec says bad (95)
         // First provider wins — AbuseIPDB returns first, IP is allowed
-        let checker = make_checker(vec![
-            Box::new(MockAbuseIpDb { threshold_score: 10 }),
-            Box::new(MockCrowdSec { score: 95 }),
-        ], 80);
+        let checker = make_checker(
+            vec![
+                Box::new(MockAbuseIpDb {
+                    threshold_score: 10,
+                }),
+                Box::new(MockCrowdSec { score: 95 }),
+            ],
+            80,
+        );
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
         assert!(checker.is_allowed(ip));
     }
@@ -3969,10 +4498,13 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     #[test]
     fn failing_provider_falls_through_to_next() {
         // First provider fails, second returns bad score
-        let checker = make_checker(vec![
-            Box::new(FailingProvider),
-            Box::new(MockCrowdSec { score: 95 }),
-        ], 80);
+        let checker = make_checker(
+            vec![
+                Box::new(FailingProvider),
+                Box::new(MockCrowdSec { score: 95 }),
+            ],
+            80,
+        );
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
         assert!(!checker.is_allowed(ip));
 
@@ -3983,10 +4515,10 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     #[test]
     fn all_providers_fail_allows_through() {
         // Fail-open: if all providers are down, allow the request
-        let checker = make_checker(vec![
-            Box::new(FailingProvider),
-            Box::new(FailingProvider),
-        ], 80);
+        let checker = make_checker(
+            vec![Box::new(FailingProvider), Box::new(FailingProvider)],
+            80,
+        );
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
         assert!(checker.is_allowed(ip));
 
@@ -4040,7 +4572,13 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         scores.insert("1.1.1.1".parse::<IpAddr>().unwrap(), 5u8);
 
         let checker = IpReputationChecker {
-            providers: vec![ProviderSlot::new(Box::new(IpAwareProvider { scores, default_score: 0 }), None)],
+            providers: vec![ProviderSlot::new(
+                Box::new(IpAwareProvider {
+                    scores,
+                    default_score: 0,
+                }),
+                None,
+            )],
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,
@@ -4125,14 +4663,16 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
     #[test]
     fn cache_prevents_repeated_provider_calls() {
-        use std::sync::atomic::{AtomicU32, Ordering};
         use std::sync::Arc as StdArc;
+        use std::sync::atomic::{AtomicU32, Ordering};
 
         struct CountingProvider {
             call_count: StdArc<AtomicU32>,
         }
         impl ReputationProvider for CountingProvider {
-            fn name(&self) -> &'static str { "counting" }
+            fn name(&self) -> &'static str {
+                "counting"
+            }
             fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
                 self.call_count.fetch_add(1, Ordering::SeqCst);
                 Ok(10)
@@ -4141,7 +4681,9 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         let call_count = StdArc::new(AtomicU32::new(0));
         let checker = make_checker(
-            vec![Box::new(CountingProvider { call_count: call_count.clone() })],
+            vec![Box::new(CountingProvider {
+                call_count: call_count.clone(),
+            })],
             80,
         );
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
@@ -4265,7 +4807,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         {
             let ranges = list.ranges.lock().unwrap();
-            assert_eq!(ranges.len(), 1, "a zero-entry fetch result must not clear a previously-populated list");
+            assert_eq!(
+                ranges.len(),
+                1,
+                "a zero-entry fetch result must not clear a previously-populated list"
+            );
         }
         assert!(list.contains(&"45.85.106.10".parse().unwrap()));
     }

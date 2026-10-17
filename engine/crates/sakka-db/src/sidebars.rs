@@ -8,7 +8,9 @@ use sakka_content::sidebar_document::{
     SidebarDraft, SidebarEditorState, SidebarSnapshot, SidebarSummary,
 };
 
-pub(crate) async fn lock_queue(tx: &mut sqlx::Transaction<'_, Db>) -> std::result::Result<i64, sqlx::Error> {
+pub(crate) async fn lock_queue(
+    tx: &mut sqlx::Transaction<'_, Db>,
+) -> std::result::Result<i64, sqlx::Error> {
     let now = chrono::Utc::now().timestamp_millis();
     Ok(sqlx::query_scalar(crate::sq("UPDATE publication_queue_state SET last_created_at=CASE WHEN last_created_at >= $1 THEN last_created_at+1 ELSE $2 END WHERE id=1 RETURNING last_created_at"))
         .bind(now).bind(now).fetch_one(&mut **tx).await?)

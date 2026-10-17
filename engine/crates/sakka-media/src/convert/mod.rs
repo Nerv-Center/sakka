@@ -114,7 +114,11 @@ fn spawn_timed(
                 Some(p) => std::fs::read(p).unwrap_or_default(),
                 None => Vec::new(),
             };
-            Ok(Some(std::process::Output { status, stdout, stderr }))
+            Ok(Some(std::process::Output {
+                status,
+                stdout,
+                stderr,
+            }))
         }
         None => {
             let _ = child.kill();
@@ -161,22 +165,40 @@ mod timeout_tests {
     /// A process that runs for ~`secs` seconds (real exe → direct child → clean kill).
     fn sleeper(secs: &str) -> Command {
         #[cfg(windows)]
-        { let mut c = Command::new("ping"); c.args(["-n", secs, "127.0.0.1"]); c }
+        {
+            let mut c = Command::new("ping");
+            c.args(["-n", secs, "127.0.0.1"]);
+            c
+        }
         #[cfg(not(windows))]
-        { let mut c = Command::new("sleep"); c.arg(secs); c }
+        {
+            let mut c = Command::new("sleep");
+            c.arg(secs);
+            c
+        }
     }
     fn quick() -> Command {
         #[cfg(windows)]
-        { let mut c = Command::new("ping"); c.args(["-n", "1", "127.0.0.1"]); c }
+        {
+            let mut c = Command::new("ping");
+            c.args(["-n", "1", "127.0.0.1"]);
+            c
+        }
         #[cfg(not(windows))]
-        { Command::new("true") }
+        {
+            Command::new("true")
+        }
     }
 
     #[test]
     fn read_capped_refuses_oversized_output() {
-        let path = std::env::temp_dir().join(format!("sakka_cap_test_{}.bin", rand::random::<u64>()));
+        let path =
+            std::env::temp_dir().join(format!("sakka_cap_test_{}.bin", rand::random::<u64>()));
         std::fs::write(&path, vec![0u8; 100]).unwrap();
-        assert!(super::read_capped(&path, 1024).is_ok(), "a file under the cap reads");
+        assert!(
+            super::read_capped(&path, 1024).is_ok(),
+            "a file under the cap reads"
+        );
         assert!(
             super::read_capped(&path, 10).is_err(),
             "a file over the cap is refused without reading it"
@@ -190,14 +212,21 @@ mod timeout_tests {
         let start = Instant::now();
         let res = super::run_with_timeout(sleeper("30"), Duration::from_secs(1), &p, None).unwrap();
         let _ = std::fs::remove_file(&p);
-        assert!(res.is_none(), "an overrunning process must time out -> None");
-        assert!(start.elapsed() < Duration::from_secs(15), "must return ~at the timeout, not wait for the process");
+        assert!(
+            res.is_none(),
+            "an overrunning process must time out -> None"
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "must return ~at the timeout, not wait for the process"
+        );
     }
 
     #[test]
     fn returns_output_for_a_quick_process() {
         let p = std::env::temp_dir().join(format!("sakka_to_ok_{}.log", rand::random::<u64>()));
-        let out = super::run_with_timeout(quick(), Duration::from_secs(30), &p, None).unwrap()
+        let out = super::run_with_timeout(quick(), Duration::from_secs(30), &p, None)
+            .unwrap()
             .expect("a quick process finishes within the timeout -> Some");
         let _ = std::fs::remove_file(&p);
         assert!(out.status.success(), "exit 0 -> success");
@@ -220,9 +249,9 @@ impl Default for ConvertConfig {
         Self {
             webp_enabled: true,
             webp_quality: 80.0,
-            avif_enabled: false,  // requires avifenc CLI
+            avif_enabled: false, // requires avifenc CLI
             avif_quality: 80,
-            jxl_enabled: false,   // no browser support
+            jxl_enabled: false, // no browser support
             generate_video_thumbnails: true,
         }
     }
@@ -245,7 +274,9 @@ pub fn generate_image_variants(source: &[u8], config: &ConvertConfig) -> ImageVa
         variants.webp = image::to_webp(source, config.webp_quality).ok().flatten();
     }
     if config.avif_enabled {
-        variants.avif = image::to_avif(source, config.avif_quality).ok().and_then(|o| o.into_bytes());
+        variants.avif = image::to_avif(source, config.avif_quality)
+            .ok()
+            .and_then(|o| o.into_bytes());
     }
     if config.jxl_enabled {
         variants.jxl = image::to_jxl(source).ok().and_then(|o| o.into_bytes());

@@ -1,35 +1,39 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    can_read_post, readable_post_keys_in_space, require_space_read, PostMeta,
+    PostMeta, can_read_post, readable_post_keys_in_space, require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
+use crate::serve::AppState;
 use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
-use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
+use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
 use sakka_content::content::graph::{ContentGraph, ContentId};
-use crate::serve::AppState;
 
 use super::responses::DeletedName;
-use super::{require_content_creator, require_owner_or_admin, require_space_write, validate_slug, ApiError};
+use super::{
+    ApiError, require_content_creator, require_owner_or_admin, require_space_write, validate_slug,
+};
 
 mod metadata;
-pub use metadata::{Contributor, PostInfo, PostFull, PostEntry, CreatePost, UpdatePost, PostAccessQuery};
 pub(crate) use metadata::post_info;
+pub use metadata::{
+    Contributor, CreatePost, PostAccessQuery, PostEntry, PostFull, PostInfo, UpdatePost,
+};
 mod mutations;
-pub use mutations::{create, update};
 pub(crate) use mutations::write_new_source;
+pub use mutations::{create, update};
 mod lifecycle;
-pub use lifecycle::{move_post, delete};
 #[cfg(test)]
 use lifecycle::MovePost;
+pub use lifecycle::{delete, move_post};
 #[cfg(test)]
 use mutations::validate_parent_assignment;
 
@@ -45,7 +49,9 @@ fn serialize_post(fm: &Frontmatter, body: &str) -> Result<String, toml::ser::Err
 /// DB row's `file_mtime` column, but single-post reads parse straight from
 /// disk and need to read the metadata themselves.
 fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
-    sakka_db::posts::file_mtime_ms(path).ok().filter(|mtime| *mtime > 0)
+    sakka_db::posts::file_mtime_ms(path)
+        .ok()
+        .filter(|mtime| *mtime > 0)
 }
 
 /// Default page size for paginated list endpoints.
@@ -102,7 +108,14 @@ pub async fn list_in_space(
     // draft/private posts require authorship or an explicit share.
     let candidates: Vec<(String, String, String, bool)> = rows
         .iter()
-        .map(|r| (r.category.clone(), r.slug.clone(), r.visibility.clone(), r.draft))
+        .map(|r| {
+            (
+                r.category.clone(),
+                r.slug.clone(),
+                r.visibility.clone(),
+                r.draft,
+            )
+        })
         .collect();
     let readable =
         readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
@@ -163,7 +176,14 @@ pub async fn list_readable(
         let rows = sakka_db::posts::list_in_space(&state.pool, space_slug, 500, 0).await?;
         let candidates: Vec<(String, String, String, bool)> = rows
             .iter()
-            .map(|r| (r.category.clone(), r.slug.clone(), r.visibility.clone(), r.draft))
+            .map(|r| {
+                (
+                    r.category.clone(),
+                    r.slug.clone(),
+                    r.visibility.clone(),
+                    r.draft,
+                )
+            })
             .collect();
         let readable =
             readable_post_keys_in_space(&state, Some(&auth_user), space_slug, &candidates).await?;
@@ -181,7 +201,9 @@ pub async fn list_readable(
     // pages in memory — fine at the current scale. A single cross-space query
     // (one SELECT spanning all readable spaces, paged in SQL) is the future
     // optimisation if the space/post count grows.
-    all.sort_by_cached_key(|post| std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.info.date)));
+    all.sort_by_cached_key(|post| {
+        std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.info.date))
+    });
     let paged: Vec<PostEntry> = all
         .into_iter()
         .skip(offset as usize)
@@ -241,7 +263,9 @@ pub async fn list(
         }
     }
 
-    posts.sort_by_cached_key(|post| std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.date)));
+    posts.sort_by_cached_key(|post| {
+        std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.date))
+    });
     Ok(Json(posts))
 }
 
@@ -252,16 +276,16 @@ pub async fn list(
 /// `public_contributions = true` becomes `last_editor`.  When the chain is
 /// exhausted with no visible entry, `last_editor` is left as `None`.
 async fn populate_last_editor(
-    state:    &AppState,
-    space:    &str,
+    state: &AppState,
+    space: &str,
     category: &str,
-    slug:     &str,
-    info:     &mut PostInfo,
+    slug: &str,
+    info: &mut PostInfo,
 ) {
-    let rows = match sakka_db::post_contributors::list_for_post(
-        &state.pool, space, category, slug,
-    ).await {
-        Ok(r)  => r,
+    let rows = match sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug)
+        .await
+    {
+        Ok(r) => r,
         Err(_) => return,
     };
     // Resolve opt-in status for every local contributor in one query, then walk
@@ -275,7 +299,9 @@ async fn populate_last_editor(
             Some(uid) => public_ids.contains(&uid),
             None => true,
         };
-        if !visible { continue; }
+        if !visible {
+            continue;
+        }
         info.last_editor = Some(Contributor::from_row(r));
         return;
     }
@@ -327,17 +353,18 @@ pub async fn get_one(
 
     // --- Gate 1: Draft check (author-only, no role bypass) ---
     if fm.draft {
-        let author_id = sakka_db::posts::find_author_id(
-            &state.pool, &space, &category, &slug,
-        ).await.ok().flatten();
+        let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug)
+            .await
+            .ok()
+            .flatten();
 
         let meta = PostMeta {
-            space_slug:    &space,
+            space_slug: &space,
             category_slug: &category,
-            slug:          &slug,
+            slug: &slug,
             author_id,
-            visibility:    &fm.visibility,
-            draft:         true,
+            visibility: &fm.visibility,
+            draft: true,
         };
 
         if !can_read_post(&state, auth_user.as_ref(), &meta).await? {
@@ -358,7 +385,7 @@ pub async fn get_one(
         };
 
         match share_handled {
-            Some(Ok(())) => {} // valid token — allow
+            Some(Ok(())) => {}             // valid token — allow
             Some(Err(e)) => return Err(e), // invalid token — reject
             None => {
                 // No share token: check bitfield (the published-private sharing mechanism).
@@ -366,23 +393,29 @@ pub async fn get_one(
                 // even admins must have an explicit access grant.
                 let mut allowed = false;
                 if let Some(ref u) = auth_user {
-                    if let Some(bit_idx) = sakka_db::post_access::get_bit_index(
-                        &state.pool, &space, &category, &slug,
-                    ).await? {
-                        allowed = sakka_db::post_access::has_access(
-                            &state.pool, u.id, bit_idx,
-                        ).await?;
+                    if let Some(bit_idx) =
+                        sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
+                            .await?
+                    {
+                        allowed =
+                            sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
                     }
                     // Also check post_shares (unified with draft-share table).
                     if !allowed {
                         allowed = sakka_db::post_shares::is_shared_with(
-                            &state.pool, &space, &category, &slug, u.id,
-                        ).await.unwrap_or(false);
+                            &state.pool,
+                            &space,
+                            &category,
+                            &slug,
+                            u.id,
+                        )
+                        .await
+                        .unwrap_or(false);
                     }
                 }
                 if !allowed {
                     return Err(ApiError::forbidden(
-                        "This post requires access — sign in or use a share link"
+                        "This post requires access — sign in or use a share link",
                     ));
                 }
             }
@@ -406,11 +439,13 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
     // Try cookie first (browser sessions), then Bearer token (API clients).
     // Without the cookie path, logged-in browser users would be treated as
     // unauthenticated when viewing private posts.
-    let token = auth::extract_cookie_token(headers)
-        .or_else(|| headers.get("authorization")
+    let token = auth::extract_cookie_token(headers).or_else(|| {
+        headers
+            .get("authorization")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .map(|s| s.to_string()))?;
+            .map(|s| s.to_string())
+    })?;
 
     let token_hash = auth::sha256_hex(&token);
 
@@ -424,11 +459,14 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
         && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
     {
         let auth_user = AuthUser {
-            id:       user.id,
+            id: user.id,
             username: user.username,
-            role:     user.role,
+            role: user.role,
         };
-        state.session_cache.insert(token_hash, auth_user.clone()).await;
+        state
+            .session_cache
+            .insert(token_hash, auth_user.clone())
+            .await;
         return Some(auth_user);
     }
 
@@ -463,17 +501,19 @@ pub(super) async fn check_share_token(
     match sakka_auth::share_token::validate_share_token(secret, share_token, now) {
         Ok(payload) => {
             if payload.post_path != post_path {
-                return Some(Err(ApiError::forbidden("Share token is for a different post")));
+                return Some(Err(ApiError::forbidden(
+                    "Share token is for a different post",
+                )));
             }
             // Verify nonce matches (revocation check)
-            let current_nonce = match sakka_db::post_access::get_share_nonce(
-                &state.pool, space, category, slug,
-            )
-            .await
-            .map_err(ApiError::from) {
-                Ok(n) => n.unwrap_or_default(),
-                Err(e) => return Some(Err(e)),
-            };
+            let current_nonce =
+                match sakka_db::post_access::get_share_nonce(&state.pool, space, category, slug)
+                    .await
+                    .map_err(ApiError::from)
+                {
+                    Ok(n) => n.unwrap_or_default(),
+                    Err(e) => return Some(Err(e)),
+                };
             if payload.nonce != current_nonce {
                 return Some(Err(ApiError::forbidden("Share link has been revoked")));
             }
@@ -561,7 +601,9 @@ pub async fn list_backlinks(
     let content_id = graph
         .find_by_slug_in_space(space_id, &post_slug)
         .ok_or_else(|| {
-            ApiError::not_found(format!("Post '{post_slug}' not found in space '{space_slug}'"))
+            ApiError::not_found(format!(
+                "Post '{post_slug}' not found in space '{space_slug}'"
+            ))
         })?;
 
     // Collect backlinks.
@@ -569,13 +611,14 @@ pub async fn list_backlinks(
     // caller can read it. Drafts are author-only unless shared via post_shares.
     // Resolve each backlink's parent category once, up front (in-memory graph
     // lookup), so both the access pass and the response build can reuse it.
-    let raw_backlinks: Vec<(String, sakka_content::content::graph::ContentData)> =
-        graph.backlinks_to(content_id).into_iter()
-            .map(|(id, data)| {
-                let (_, cat_data) = graph.parent_category(id);
-                (cat_data.slug.clone(), data.clone())
-            })
-            .collect();
+    let raw_backlinks: Vec<(String, sakka_content::content::graph::ContentData)> = graph
+        .backlinks_to(content_id)
+        .into_iter()
+        .map(|(id, data)| {
+            let (_, cat_data) = graph.parent_category(id);
+            (cat_data.slug.clone(), data.clone())
+        })
+        .collect();
 
     // Resolve read access for all backlinks in one batched pass rather than an
     // author + post_shares lookup per restricted backlink.
@@ -601,8 +644,8 @@ pub async fn list_backlinks(
 
         let snippet = extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
         backlinks.push(BacklinkRef {
-            slug:           src_data.slug.clone(),
-            title:          src_data.frontmatter.title.clone(),
+            slug: src_data.slug.clone(),
+            title: src_data.frontmatter.title.clone(),
             category_slug,
             context_snippet: snippet,
         });
@@ -674,7 +717,10 @@ pub async fn list_lightweight(
     // value is rejected during deserialization) and it truncates an
     // in-memory Vec rather than feeding a SQL `LIMIT`, so the floor the
     // shared helper enforces has nothing to protect against here.
-    let limit = params.limit.unwrap_or(LIST_LIGHT_DEFAULT).min(LIST_LIGHT_MAX);
+    let limit = params
+        .limit
+        .unwrap_or(LIST_LIGHT_DEFAULT)
+        .min(LIST_LIGHT_MAX);
 
     let content_dir = state.project_dir.join("content");
     let config = SiteConfig::load(&state.project_dir)
@@ -739,13 +785,13 @@ pub async fn list_lightweight(
             &content_data.frontmatter.date,
         );
         posts.push(PostLight {
-            slug:         content_data.slug.clone(),
-            title:        content_data.frontmatter.title.clone(),
+            slug: content_data.slug.clone(),
+            title: content_data.frontmatter.title.clone(),
             category_slug: cat_slug,
             updated_at,
-            tags:         content_data.frontmatter.tags.clone(),
+            tags: content_data.frontmatter.tags.clone(),
             parent_category: content_data.frontmatter.parent_category.clone(),
-            parent_slug:     content_data.frontmatter.parent_slug.clone(),
+            parent_slug: content_data.frontmatter.parent_slug.clone(),
         });
     }
 
@@ -834,8 +880,8 @@ fn parse_wikilink_slugs(source: &str) -> Vec<(String, String)> {
 pub(crate) mod tests;
 
 #[cfg(test)]
-mod modified_tests;
-#[cfg(test)]
 mod byline_tests;
+#[cfg(test)]
+mod modified_tests;
 #[cfg(test)]
 mod publication_time_tests;

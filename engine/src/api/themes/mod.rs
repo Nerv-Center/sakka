@@ -1,5 +1,5 @@
 mod catalog;
-pub use catalog::{ThemeInfo, list, create};
+pub use catalog::{ThemeInfo, create, list};
 
 pub(crate) mod appearance;
 pub mod fonts;
@@ -10,28 +10,28 @@ mod transfer;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::response::{Html, IntoResponse, Response};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
+use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::api::responses::{DeletedName, OkResponse};
 use crate::commands::copy_dir_recursive;
-use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
+use sakka_content::config::SiteConfig;
 
-use super::{validate_style_key, validate_slug, ApiError};
+use super::{ApiError, validate_slug, validate_style_key};
 
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
-pub use fonts::{list_fonts, upload_font, delete_font};
+pub use fonts::{delete_font, list_fonts, upload_font};
 // Per-scope token customization handlers.
 pub use tokens::{get_manifest, get_overrides, get_tokens, put_tokens, scope_tokens_css};
 // Per-scope structural-variant customization handlers.
 pub use structure::{get_structure, put_structure};
 // Per-scope appearance (background + decoration) handlers.
-pub use appearance::{get_background, put_background, get_decoration, put_decoration};
+pub use appearance::{get_background, get_decoration, put_background, put_decoration};
 // Theme export / import (download a theme as a zip, install one from a zip).
 pub use transfer::{export, import};
 
@@ -189,7 +189,10 @@ pub async fn put_card(
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
 
-    state.commit_queue.commit(format!("Update theme {name}: card style {key}")).await;
+    state
+        .commit_queue
+        .commit(format!("Update theme {name}: card style {key}"))
+        .await;
 
     Ok(Json(OkKeyResponse { ok: true, key }))
 }
@@ -252,7 +255,10 @@ pub async fn delete_card(
         );
         atomic_write(&css_path, &out)?;
     }
-    state.commit_queue.commit(format!("Update theme {name}: remove card style {key}")).await;
+    state
+        .commit_queue
+        .commit(format!("Update theme {name}: remove card style {key}"))
+        .await;
 
     Ok(Json(OkResponse { ok: true }))
 }
@@ -287,7 +293,11 @@ pub async fn card_preview(
     validate_style_key(&body.key)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_card_preview_adhoc(
-        &themes_dir, &name, &body.key, &body.spec, &body.css,
+        &themes_dir,
+        &name,
+        &body.key,
+        &body.spec,
+        &body.css,
     )
     .map_err(|e| ApiError::not_found(format!("card preview unavailable: {e}")))?;
     Ok(inert_preview_response(html, false))
@@ -305,7 +315,10 @@ pub async fn get_section_styles(
     Path(name): Path<String>,
 ) -> Json<Vec<String>> {
     let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_section_styles(&themes_dir, &name))
+    Json(sakka_content::render::pages::theme_section_styles(
+        &themes_dir,
+        &name,
+    ))
 }
 
 /// `GET /api/themes/{name}/section-styles/{style}/preview` — a self-contained HTML
@@ -319,8 +332,9 @@ pub async fn section_style_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
-        .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
+    let html =
+        sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
+            .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
     Ok(inert_preview_response(html, true))
 }
 
@@ -333,7 +347,10 @@ pub async fn get_hero_styles(
     Path(name): Path<String>,
 ) -> Json<Vec<(String, String)>> {
     let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_hero_styles(&themes_dir, &name))
+    Json(sakka_content::render::pages::theme_hero_styles(
+        &themes_dir,
+        &name,
+    ))
 }
 
 /// `GET /api/themes/{name}/hero-decorators` — `(key, accepts_image)` pairs
@@ -343,7 +360,10 @@ pub async fn get_hero_decorators(
     Path(name): Path<String>,
 ) -> Json<Vec<(String, bool)>> {
     let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_hero_decorators(&themes_dir, &name))
+    Json(sakka_content::render::pages::theme_hero_decorators(
+        &themes_dir,
+        &name,
+    ))
 }
 
 /// `GET /api/themes/{name}/hero-styles/{style}/preview` — a self-contained HTML
@@ -375,7 +395,10 @@ pub async fn hero_decorator_preview(
 }
 
 #[derive(serde::Deserialize)]
-pub struct HeroPreviewBody { #[serde(flatten)] pub props: serde_json::Value }
+pub struct HeroPreviewBody {
+    #[serde(flatten)]
+    pub props: serde_json::Value,
+}
 
 /// A rendered HTML fragment — the live-preview response shape shared by
 /// endpoints that splice server-rendered markup into the editor.
@@ -503,7 +526,10 @@ pub async fn put_section(
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
 
-    state.commit_queue.commit(format!("Update theme {name}: section style {key}")).await;
+    state
+        .commit_queue
+        .commit(format!("Update theme {name}: section style {key}"))
+        .await;
 
     Ok(Json(OkKeyResponse { ok: true, key }))
 }
@@ -540,7 +566,10 @@ pub async fn delete_section(
         );
         atomic_write(&css_path, &out)?;
     }
-    state.commit_queue.commit(format!("Update theme {name}: remove section style {key}")).await;
+    state
+        .commit_queue
+        .commit(format!("Update theme {name}: remove section style {key}"))
+        .await;
 
     Ok(Json(OkResponse { ok: true }))
 }
@@ -570,7 +599,11 @@ pub async fn section_preview(
     validate_style_key(&body.key)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_section_preview_adhoc(
-        &themes_dir, &name, &body.key, &body.spec, &body.css,
+        &themes_dir,
+        &name,
+        &body.key,
+        &body.spec,
+        &body.css,
     )
     .map_err(|e| ApiError::not_found(format!("section preview unavailable: {e}")))?;
     Ok(inert_preview_response(html, false))
@@ -655,19 +688,17 @@ pub async fn delete(
     let target = themes_dir.join(&name);
 
     if !target.exists() {
-        return Err(ApiError::not_found(format!(
-            "Theme '{}' not found",
-            name
-        )));
+        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
     }
 
     // Guard: cannot delete a theme that's in use
     let config = SiteConfig::load(&state.project_dir)?;
-    let site_theme = config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
+    let site_theme = config
+        .default_theme
+        .as_deref()
+        .unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
     if site_theme == name {
-        return Err(ApiError::conflict(
-            "Cannot delete the active site theme",
-        ));
+        return Err(ApiError::conflict("Cannot delete the active site theme"));
     }
 
     // Check if any space uses this theme
@@ -683,8 +714,7 @@ pub async fn delete(
                 if space_config.theme.as_deref() == Some(&name) {
                     return Err(ApiError::conflict(format!(
                         "Theme '{}' is in use by space '{}'",
-                        name,
-                        space_config.name
+                        name, space_config.name
                     )));
                 }
             }
@@ -698,9 +728,15 @@ pub async fn delete(
     let name_audit = name.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::THEME_DELETE,
-            Some("theme"), Some(&name_audit), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::THEME_DELETE,
+            Some("theme"),
+            Some(&name_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(DeletedName { deleted: name }))
@@ -761,17 +797,25 @@ pub async fn update_file(
 
     std::fs::write(&resolved, &payload.content)?;
 
-    state.commit_queue.commit(format!("Update theme {}: {}", name, file_path),
-    ).await;
+    state
+        .commit_queue
+        .commit(format!("Update theme {}: {}", name, file_path))
+        .await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
     let detail = format!("{}/{}", name, file_path);
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::THEME_UPDATE,
-            Some("theme"), Some(&detail), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::THEME_UPDATE,
+            Some("theme"),
+            Some(&detail),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(SavedPath { saved: file_path }))
@@ -804,9 +848,9 @@ fn resolve_theme_file(
     // Ensure resolved path is still inside theme_dir.
     // Fail closed: if canonicalization fails (symlink loop, missing parent),
     // reject the request rather than falling back to an unchecked path.
-    let canonical_theme = theme_dir.canonicalize().map_err(|_| {
-        ApiError::bad_request("Cannot resolve theme directory")
-    })?;
+    let canonical_theme = theme_dir
+        .canonicalize()
+        .map_err(|_| ApiError::bad_request("Cannot resolve theme directory"))?;
 
     // For new files the full path may not exist yet — canonicalize the
     // parent directory (which must exist) and re-append the filename.
@@ -816,9 +860,9 @@ fn resolve_theme_file(
     let parent = resolved
         .parent()
         .ok_or_else(|| ApiError::bad_request("Invalid path"))?;
-    let canonical_parent = parent.canonicalize().map_err(|_| {
-        ApiError::bad_request("Cannot resolve parent directory")
-    })?;
+    let canonical_parent = parent
+        .canonicalize()
+        .map_err(|_| ApiError::bad_request("Cannot resolve parent directory"))?;
     let canonical_file = canonical_parent.join(file_name);
 
     if !canonical_file.starts_with(&canonical_theme) {
@@ -840,25 +884,27 @@ fn collect_files_recursive(
     for entry in entries.flatten() {
         let path = entry.path();
         if let Some(name) = path.file_name().and_then(|n| n.to_str())
-            && name.starts_with('.') {
-                continue;
-            }
+            && name.starts_with('.')
+        {
+            continue;
+        }
 
         if path.is_dir() {
             collect_files_recursive(base, &path, files);
         } else if path.is_file()
-            && let Ok(rel) = path.strip_prefix(base) {
-                let rel_str = rel.to_string_lossy().replace('\\', "/");
-                let kind = if rel_str.starts_with("static/") {
-                    ThemeFileKind::Static
-                } else {
-                    ThemeFileKind::Template
-                };
-                files.push(ThemeFile {
-                    path: rel_str,
-                    kind,
-                });
-            }
+            && let Ok(rel) = path.strip_prefix(base)
+        {
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            let kind = if rel_str.starts_with("static/") {
+                ThemeFileKind::Static
+            } else {
+                ThemeFileKind::Template
+            };
+            files.push(ThemeFile {
+                path: rel_str,
+                kind,
+            });
+        }
     }
 }
 
@@ -867,7 +913,11 @@ fn collect_files_recursive(
 /// - `"full"` — copies everything (default behavior)
 /// - `"homepage"` — only base.html, home.html, home partials, and static/
 /// - `"content"` — everything except home.html and home partials
-fn copy_theme_filtered(src: &std::path::Path, dst: &std::path::Path, theme_type: &str) -> anyhow::Result<()> {
+fn copy_theme_filtered(
+    src: &std::path::Path,
+    dst: &std::path::Path,
+    theme_type: &str,
+) -> anyhow::Result<()> {
     if theme_type == "full" {
         return copy_dir_recursive(src, dst);
     }
@@ -877,7 +927,9 @@ fn copy_theme_filtered(src: &std::path::Path, dst: &std::path::Path, theme_type:
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let ft = entry.file_type()?;
-        if ft.is_symlink() { continue; }
+        if ft.is_symlink() {
+            continue;
+        }
 
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
@@ -893,7 +945,9 @@ fn copy_theme_filtered(src: &std::path::Path, dst: &std::path::Path, theme_type:
                 std::fs::create_dir_all(&dst_path)?;
                 for partial in std::fs::read_dir(&src_path)? {
                     let partial = partial?;
-                    if partial.file_type()?.is_symlink() { continue; }
+                    if partial.file_type()?.is_symlink() {
+                        continue;
+                    }
                     let pname = partial.file_name();
                     let pname_str = pname.to_string_lossy();
                     let include = match theme_type {

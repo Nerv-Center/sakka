@@ -2,25 +2,31 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::time::Duration;
 
-use axum::extract::{Path, State};
-use axum::http::{header, HeaderName, StatusCode};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderName, StatusCode, header};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 pub use crate::builder::BuildOperation as TriggerBuildResponse;
-use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
-use crate::compiler_process::{CompileError, CompileRequest, sources::load_modules, supervisor::{self, CompilerService, CompilePermit, CancelSignal, CancelOnDrop}};
-use sakka_content::config::SiteConfig;
+use crate::compiler_process::{
+    CompileError, CompileRequest,
+    sources::load_modules,
+    supervisor::{self, CancelOnDrop, CancelSignal, CompilePermit, CompilerService},
+};
 use crate::serve::AppState;
+use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
+use sakka_content::config::SiteConfig;
 
-use super::{require_any_space_writer, ApiError};
+use super::{ApiError, require_any_space_writer};
 
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
 ) -> Result<(StatusCode, Json<TriggerBuildResponse>), ApiError> {
-    let operation = state.build_queue.start_tracked()
+    let operation = state
+        .build_queue
+        .start_tracked()
         .ok_or_else(|| ApiError::service_unavailable("Build queue is full. Try again later."))?;
     Ok((StatusCode::ACCEPTED, Json(operation)))
 }
@@ -29,8 +35,11 @@ pub async fn build_status(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<([(HeaderName, &'static str); 1], Json<TriggerBuildResponse>), ApiError> {
-    let operation = state.build_queue.operation(&id).ok_or_else(||
-        ApiError::not_found("Build status is unavailable. The server may have restarted or the result expired."))?;
+    let operation = state.build_queue.operation(&id).ok_or_else(|| {
+        ApiError::not_found(
+            "Build status is unavailable. The server may have restarted or the result expired.",
+        )
+    })?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(operation)))
 }
 
@@ -63,10 +72,14 @@ pub async fn preview(
     let spoiler_labels_json = {
         use sakka_db::settings as s;
         let translations = s::get(&state.pool, s::SP_REVEAL_TRANSLATIONS)
-            .await.ok().flatten()
+            .await
+            .ok()
+            .flatten()
             .filter(|s| !s.is_empty() && s != "{}");
         let single_label = s::get(&state.pool, s::SP_REVEAL_LABEL)
-            .await.ok().flatten()
+            .await
+            .ok()
+            .flatten()
             .filter(|s| !s.is_empty());
         match (translations, single_label) {
             (Some(json), _) => json,
@@ -81,8 +94,15 @@ pub async fn preview(
     let project = state.project_dir.clone();
     run_preview_compile(supervisor::shared().clone(), permit, move || {
         let modules = load_modules(&project, payload.body.len())?;
-        Ok(CompileRequest { body: payload.body, modules, spoiler_labels_json, media_base })
-    }).await.map(|html| Json(PreviewResult { html }))
+        Ok(CompileRequest {
+            body: payload.body,
+            modules,
+            spoiler_labels_json,
+            media_base,
+        })
+    })
+    .await
+    .map(|html| Json(PreviewResult { html }))
 }
 
 async fn run_preview_compile(
@@ -93,10 +113,12 @@ async fn run_preview_compile(
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
     tokio::task::spawn_blocking(move || service.compile_reserved(permit, request()?, cancel))
-        .await.map_err(|error| {
+        .await
+        .map_err(|error| {
             tracing::error!(%error, "Compiler supervisor task failed");
             ApiError::internal("Compilation failed")
-        })?.map_err(compiler_error)
+        })?
+        .map_err(compiler_error)
 }
 
 pub(crate) fn compiler_error(error: CompileError) -> ApiError {
@@ -109,13 +131,13 @@ pub(crate) fn compiler_error(error: CompileError) -> ApiError {
         CompileError::IsolationUnavailable(ref message) => {
             tracing::error!(%message, "Compiler isolation unavailable");
             ApiError::service_unavailable("Compiler isolation is unavailable")
-        },
+        }
         CompileError::Cancelled => ApiError::service_unavailable("Compilation was cancelled"),
         CompileError::ResourceLimit => ApiError::internal(error),
         error => {
             tracing::error!(%error, "Compiler worker failed");
             ApiError::internal("Compilation failed")
-        },
+        }
     }
 }
 
@@ -127,13 +149,26 @@ mod tests {
     #[tokio::test]
     async fn preview_timeout_reaps_before_releasing_capacity() {
         use crate::compiler_process::tests::support::{probe_path, process_exists};
-        let service = CompilerService::fixture(probe_path(), vec!["--fault-worker".into(), "wait".into()], Duration::from_millis(500));
-        let result = run_preview_compile(service.clone(), service.try_reserve().unwrap(), || Ok(CompileRequest {
-            body: "x".repeat(4 * 1024 * 1024), modules: vec![], spoiler_labels_json: "{}".into(), media_base: "/media".into(),
-        })).await;
+        let service = CompilerService::fixture(
+            probe_path(),
+            vec!["--fault-worker".into(), "wait".into()],
+            Duration::from_millis(500),
+        );
+        let result = run_preview_compile(service.clone(), service.try_reserve().unwrap(), || {
+            Ok(CompileRequest {
+                body: "x".repeat(4 * 1024 * 1024),
+                modules: vec![],
+                spoiler_labels_json: "{}".into(),
+                media_base: "/media".into(),
+            })
+        })
+        .await;
         assert_eq!(result.unwrap_err().0, StatusCode::GATEWAY_TIMEOUT);
         assert!(service.last_pid() != 0);
-        assert!(!process_exists(service.last_pid()), "timed-out compiler survived");
+        assert!(
+            !process_exists(service.last_pid()),
+            "timed-out compiler survived"
+        );
         assert!(service.try_reserve().is_ok());
     }
 
@@ -142,11 +177,16 @@ mod tests {
         use axum::response::IntoResponse;
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let generation = crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-        let accepted = tokio::time::timeout(Duration::from_millis(250), trigger_build(State(state))).await;
+        let generation =
+            crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+        let accepted =
+            tokio::time::timeout(Duration::from_millis(250), trigger_build(State(state))).await;
         // Release the worker even when the assertion fails.
         drop(generation);
-        let response = accepted.expect("acceptance must not wait for the build").unwrap().into_response();
+        let response = accepted
+            .expect("acceptance must not wait for the build")
+            .unwrap()
+            .into_response();
         assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
     }
 
@@ -159,15 +199,27 @@ mod tests {
         let (_, Json(operation)) = trigger_build(State(state.clone())).await.unwrap();
         let completed = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let (_, Json(current)) = build_status(State(state.clone()), Path(operation.id.clone())).await.unwrap();
-                if current.status == BuildStatus::Failed { break current; }
+                let (_, Json(current)) =
+                    build_status(State(state.clone()), Path(operation.id.clone()))
+                        .await
+                        .unwrap();
+                if current.status == BuildStatus::Failed {
+                    break current;
+                }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         assert!(completed.result.is_none());
-        assert_eq!(completed.error.as_deref(), Some("Build failed. Check the server logs."));
+        assert_eq!(
+            completed.error.as_deref(),
+            Some("Build failed. Check the server logs.")
+        );
         let fresh = make_state(tmp.path()).await;
-        let error = build_status(State(fresh), Path(operation.id)).await.unwrap_err();
+        let error = build_status(State(fresh), Path(operation.id))
+            .await
+            .unwrap_err();
         assert_eq!(error.0, StatusCode::NOT_FOUND);
     }
 
@@ -190,15 +242,22 @@ mod tests {
         assert_eq!(status, StatusCode::ACCEPTED);
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
-                let (headers, Json(operation)) = build_status(State(state.clone()), Path(operation.id.clone())).await.unwrap();
+                let (headers, Json(operation)) =
+                    build_status(State(state.clone()), Path(operation.id.clone()))
+                        .await
+                        .unwrap();
                 assert_eq!(headers[0].1, "no-store");
                 match operation.status {
                     crate::builder::BuildStatus::Succeeded => return operation.result.unwrap(),
-                    crate::builder::BuildStatus::Failed => panic!("build failed: {:?}", operation.error),
+                    crate::builder::BuildStatus::Failed => {
+                        panic!("build failed: {:?}", operation.error)
+                    }
                     _ => tokio::time::sleep(Duration::from_millis(10)).await,
                 }
             }
-        }).await.unwrap()
+        })
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -215,23 +274,45 @@ mod tests {
         .unwrap();
 
         let state = make_state(tmp.path()).await;
-        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-            slug: "kernel".into(), name: "Kernel".into(), description: None,
-            theme: None, space_type: "blog".into(),
-            layout: None, sections_json: None, cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(), default_visibility: None,
-            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_label: None, accent_color: None,
-            card_source: None, card_animation: None,
-        }).await.unwrap();
+        sakka_db::spaces::insert(
+            &state.pool,
+            &sakka_db::spaces::SpaceRow {
+                slug: "kernel".into(),
+                name: "Kernel".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
         // Dangling: "ghost" has no directory under themes/ at all.
-        sakka_db::theme_assignments::set(&state.pool, "space.kernel", "ghost").await.unwrap();
+        sakka_db::theme_assignments::set(&state.pool, "space.kernel", "ghost")
+            .await
+            .unwrap();
 
         let body = finish_build(state).await;
 
-
-        assert_eq!(body.theme_exclusions.len(), 1, "the dangling assignment must surface: {body:?}");
+        assert_eq!(
+            body.theme_exclusions.len(),
+            1,
+            "the dangling assignment must surface: {body:?}"
+        );
         assert_eq!(body.theme_exclusions[0].theme, "ghost");
         assert!(
             body.theme_exclusions[0].reason.contains("space.kernel"),
@@ -248,7 +329,6 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let body = finish_build(state).await;
-
 
         assert_eq!(body.theme_exclusions.len(), 0);
     }

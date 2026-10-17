@@ -37,7 +37,10 @@ pub async fn list_admin_spaces(
     let spaces = sakka_db::spaces::list(&state.pool)
         .await?
         .into_iter()
-        .map(|space| AdminSpaceSummary { slug: space.slug, name: space.name })
+        .map(|space| AdminSpaceSummary {
+            slug: space.slug,
+            name: space.name,
+        })
         .collect();
     Ok(Json(spaces))
 }

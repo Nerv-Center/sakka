@@ -42,7 +42,8 @@ pub(super) fn card_preview_sample_sb() -> serde_json::Value {
 /// preview page. The strict CSP blocks scripts, but the breakout is closed here at
 /// the source rather than leaning on CSP alone.
 pub(super) fn neutralize_style_close(css: &str) -> std::borrow::Cow<'_, str> {
-    static STYLE_CLOSE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</(style)").unwrap());
+    static STYLE_CLOSE_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)</(style)").unwrap());
     STYLE_CLOSE_RE.replace_all(css, r"\3c/$1")
 }
 
@@ -106,7 +107,8 @@ pub(super) fn wrap_card_preview_page(
 pub(super) fn read_theme_preview_css(themes_dir: &Path, theme: &str) -> (String, String) {
     let theme_dir = themes_dir.join(theme);
     let style_css = std::fs::read_to_string(theme_dir.join("static/style.css")).unwrap_or_default();
-    let anim_css = std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
+    let anim_css =
+        std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
     (style_css, anim_css)
 }
 
@@ -129,7 +131,9 @@ pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
 
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
-    Ok(wrap_card_preview_page(style, &card_html, &style_css, &anim_css, ""))
+    Ok(wrap_card_preview_page(
+        style, &card_html, &style_css, &anim_css, "",
+    ))
 }
 
 /// Render the editor's live preview from an **in-progress** card: the same
@@ -170,7 +174,9 @@ pub fn render_card_preview_adhoc(
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
     // Append the in-progress card CSS after the theme's saved CSS so it overrides
     // any saved `.space-card--<key>` rules for the same style.
-    Ok(wrap_card_preview_page(key, &card_html, &style_css, &anim_css, card_css))
+    Ok(wrap_card_preview_page(
+        key, &card_html, &style_css, &anim_css, card_css,
+    ))
 }
 
 // ── Section preview (the section analogue of the card preview above) ─────────
@@ -259,11 +265,14 @@ pub fn render_section_style_preview(themes_dir: &Path, theme: &str, style: &str)
     let slots = serde_json::to_value(&section_spec.slots)?;
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
-    ctx.insert("section", &serde_json::json!({
-        "style": section_spec.style,
-        "slots": slots,
-        "posts": section_preview_sample(),
-    }));
+    ctx.insert(
+        "section",
+        &serde_json::json!({
+            "style": section_spec.style,
+            "slots": slots,
+            "posts": section_preview_sample(),
+        }),
+    );
     let section_html = engine.render(theme, "partials/section.html", &ctx)?;
 
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
@@ -297,17 +306,25 @@ pub fn render_section_preview_adhoc(
     let slots = serde_json::to_value(&section.slots)?;
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
-    ctx.insert("section", &serde_json::json!({
-        "style": section.style,
-        "slots": slots,
-        "posts": section_preview_sample(),
-    }));
+    ctx.insert(
+        "section",
+        &serde_json::json!({
+            "style": section.style,
+            "slots": slots,
+            "posts": section_preview_sample(),
+        }),
+    );
     let section_html = engine.render(theme, "partials/section.html", &ctx)?;
 
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
     // Append the in-progress section CSS after the theme's saved CSS so it
     // overrides any saved `.section--<key>` rules for the same style.
-    Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
+    Ok(wrap_preview_page(
+        &section_html,
+        &style_css,
+        &anim_css,
+        section_css,
+    ))
 }
 
 /// Normalize a stored media reference into a template-ready `src`. A stored
@@ -342,7 +359,10 @@ pub(super) fn normalize_media_src(value: &str) -> String {
 pub(super) fn normalize_hero_image_prop(props: &mut HashMap<String, serde_json::Value>) {
     if let Some(img) = props.get("hero_image").and_then(|v| v.as_str()) {
         let normalized = normalize_media_src(img);
-        props.insert("hero_image".to_string(), serde_json::Value::String(normalized));
+        props.insert(
+            "hero_image".to_string(),
+            serde_json::Value::String(normalized),
+        );
     }
 }
 
@@ -351,8 +371,15 @@ pub(super) fn normalize_hero_image_prop(props: &mut HashMap<String, serde_json::
 /// into its own preview doc. Generalizes the gallery preview to the full section
 /// config (decorator / mascot / sidebar_bg / top_bar). `theme` must be a
 /// validated slug; an unknown/empty `hero_style` falls back to any catalog hero.
-pub fn render_hero_fragment(themes_dir: &Path, theme: &str, props: &serde_json::Value) -> Result<String> {
-    let requested = props.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+pub fn render_hero_fragment(
+    themes_dir: &Path,
+    theme: &str,
+    props: &serde_json::Value,
+) -> Result<String> {
+    let requested = props
+        .get("hero_style")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let (style, mode, slots) = resolve_hero(requested, &build_hero_catalog(themes_dir, theme))
         .ok_or_else(|| anyhow::anyhow!("no hero styles for theme '{theme}'"))?;
     let engine = TemplateEngine::load_cached(themes_dir, theme)?;
@@ -360,18 +387,27 @@ pub fn render_hero_fragment(themes_dir: &Path, theme: &str, props: &serde_json::
     if let Some(obj) = props.as_object_mut() {
         if let Some(img) = obj.get("hero_image").and_then(|v| v.as_str()) {
             let normalized = normalize_media_src(img);
-            obj.insert("hero_image".to_string(), serde_json::Value::String(normalized));
+            obj.insert(
+                "hero_image".to_string(),
+                serde_json::Value::String(normalized),
+            );
         }
     }
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
-    ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
+    ctx.insert(
+        "space",
+        &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }),
+    );
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
-    ctx.insert("section", &serde_json::json!({
-        "section_type": "hero", "style": style, "mode": mode,
-        "slots": serde_json::to_value(&slots)?, "items": hero_preview_sample(),
-        "props": props,
-    }));
+    ctx.insert(
+        "section",
+        &serde_json::json!({
+            "section_type": "hero", "style": style, "mode": mode,
+            "slots": serde_json::to_value(&slots)?, "items": hero_preview_sample(),
+            "props": props,
+        }),
+    );
     engine.render(theme, "partials/hero.html", &ctx)
 }
 
@@ -394,7 +430,9 @@ pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) 
         anyhow::bail!("unknown hero decorator '{key}' for theme '{theme}'");
     }
     let heroes = build_hero_catalog(themes_dir, theme);
-    let (hstyle, spec) = heroes.iter().find(|(_, s)| s.mode == crate::render::manifest::HeroMode::Focus)
+    let (hstyle, spec) = heroes
+        .iter()
+        .find(|(_, s)| s.mode == crate::render::manifest::HeroMode::Focus)
         .or_else(|| heroes.iter().next())
         .map(|(k, s)| (k.clone(), s.clone()))
         .ok_or_else(|| anyhow::anyhow!("no hero style to preview decorator against"))?;
@@ -403,13 +441,19 @@ pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) 
     let mode = spec.mode.as_str().to_string();
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
-    ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
+    ctx.insert(
+        "space",
+        &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }),
+    );
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
-    ctx.insert("section", &serde_json::json!({
-        "section_type": "hero", "style": hstyle, "mode": mode,
-        "slots": slots, "items": hero_preview_sample(),
-        "props": { "decorator": key, "top_bar": true },
-    }));
+    ctx.insert(
+        "section",
+        &serde_json::json!({
+            "section_type": "hero", "style": hstyle, "mode": mode,
+            "slots": slots, "items": hero_preview_sample(),
+            "props": { "decorator": key, "top_bar": true },
+        }),
+    );
     let html = engine.render(theme, "partials/hero.html", &ctx)?;
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
     Ok(wrap_preview_page(&html, &style_css, &anim_css, ""))
@@ -444,9 +488,27 @@ pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<Stri
         })
     };
     let spaces = vec![
-        sample("Blog", "Thoughts on technology and design", "blog", "blog", 12),
-        sample("Knowledge Base", "Documentation and guides", "wiki", "wiki", 24),
-        sample("Field Notes", "Short-form notes and links", "notes", "notes", 8),
+        sample(
+            "Blog",
+            "Thoughts on technology and design",
+            "blog",
+            "blog",
+            12,
+        ),
+        sample(
+            "Knowledge Base",
+            "Documentation and guides",
+            "wiki",
+            "wiki",
+            24,
+        ),
+        sample(
+            "Field Notes",
+            "Short-form notes and links",
+            "notes",
+            "notes",
+            8,
+        ),
     ];
 
     let mut ctx = Context::new();
@@ -456,10 +518,13 @@ pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<Stri
     // No per-theme [card] overrides in the sample (sb.theme is empty), so every
     // card resolves through the container's chosen catalog style.
     ctx.insert("card_specs", &serde_json::json!({}));
-    ctx.insert("section", &serde_json::json!({
-        "card_style": "",
-        "spaces": spaces,
-    }));
+    ctx.insert(
+        "section",
+        &serde_json::json!({
+            "card_style": "",
+            "spaces": spaces,
+        }),
+    );
 
     engine.render(theme, "partials/home_spaces.html", &ctx)
 }

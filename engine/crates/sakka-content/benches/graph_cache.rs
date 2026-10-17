@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
 
@@ -16,7 +16,11 @@ use sakka_content::content::graph::ContentGraph;
 /// reading, and frontmatter parsing — the cost a warm cache avoids.
 fn build_synthetic_site(root: &Path, spaces: usize, cats_per_space: usize, posts_per_cat: usize) {
     std::fs::create_dir_all(root).unwrap();
-    std::fs::write(root.join("sakka.toml"), "title = \"Bench\"\nbase_url = \"\"\n").unwrap();
+    std::fs::write(
+        root.join("sakka.toml"),
+        "title = \"Bench\"\nbase_url = \"\"\n",
+    )
+    .unwrap();
     let content = root.join("content");
     for s in 0..spaces {
         for c in 0..cats_per_space {

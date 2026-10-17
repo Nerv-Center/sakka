@@ -1,16 +1,16 @@
-use anyhow::Result;
 use super::Pool;
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ApiTokenRow {
-    pub id:           i64,
-    pub user_id:      i64,
-    pub name:         String,
-    pub token_hash:   String,
-    pub scope:        String,
-    pub created_at:   i64,
+    pub id: i64,
+    pub user_id: i64,
+    pub name: String,
+    pub token_hash: String,
+    pub scope: String,
+    pub created_at: i64,
     pub last_used_at: Option<i64>,
-    pub expires_at:   Option<i64>,
+    pub expires_at: Option<i64>,
 }
 
 /// Insert a new API token. Returns the auto-assigned id.
@@ -18,20 +18,20 @@ pub struct ApiTokenRow {
 /// `scope` is `"user"` (full owner privilege) or `"baitai"` (machine token,
 /// valid only on the baitai API).
 pub async fn create(
-    pool:       &Pool,
-    user_id:    i64,
-    name:       &str,
+    pool: &Pool,
+    user_id: i64,
+    name: &str,
     token_hash: &str,
-    scope:      &str,
+    scope: &str,
     expires_at: Option<i64>,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
 
-    let id = sqlx::query_scalar::<_, i64>(
-        crate::sq("INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id"),
-    )
+         RETURNING id",
+    ))
     .bind(user_id)
     .bind(name)
     .bind(token_hash)
@@ -45,17 +45,14 @@ pub async fn create(
 }
 
 /// Find a valid (non-expired) token by its hash.
-pub async fn find_by_hash(
-    pool:       &Pool,
-    token_hash: &str,
-) -> Result<Option<ApiTokenRow>> {
+pub async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
     let now = chrono::Utc::now().timestamp();
 
-    let row = sqlx::query_as::<_, ApiTokenRow>(
-        crate::sq("SELECT * FROM api_tokens
+    let row = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
+        "SELECT * FROM api_tokens
          WHERE token_hash = $1
-           AND (expires_at IS NULL OR expires_at > $2)"),
-    )
+           AND (expires_at IS NULL OR expires_at > $2)",
+    ))
     .bind(token_hash)
     .bind(now)
     .fetch_optional(pool)
@@ -65,9 +62,9 @@ pub async fn find_by_hash(
 }
 
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>> {
-    let rows = sqlx::query_as::<_, ApiTokenRow>(
-        crate::sq("SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY created_at ASC"),
-    )
+    let rows = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
+        "SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY created_at ASC",
+    ))
     .bind(user_id)
     .fetch_all(pool)
     .await?;
@@ -77,11 +74,13 @@ pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>
 /// Update last_used_at to now. Called on each successful authenticated request.
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(crate::sq("UPDATE api_tokens SET last_used_at = $1 WHERE id = $2"))
-        .bind(now)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE api_tokens SET last_used_at = $1 WHERE id = $2",
+    ))
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -90,9 +89,9 @@ pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
 /// heuristic for the admin queue (a live baitai worker touches its token on
 /// every poll / progress post).
 pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option<i64>> {
-    let ts = sqlx::query_scalar::<_, Option<i64>>(
-        crate::sq("SELECT MAX(last_used_at) FROM api_tokens WHERE scope = $1"),
-    )
+    let ts = sqlx::query_scalar::<_, Option<i64>>(crate::sq(
+        "SELECT MAX(last_used_at) FROM api_tokens WHERE scope = $1",
+    ))
     .bind(scope)
     .fetch_one(pool)
     .await?;
@@ -109,10 +108,12 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1"))
-        .bind(now)
-        .execute(pool)
-        .await?;
+    sqlx::query(crate::sq(
+        "DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1",
+    ))
+    .bind(now)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -131,10 +132,15 @@ mod tests {
     async fn test_create_and_find_by_hash() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
-        let id = create(&pool, uid, "CI token", "deadbeef", "user", None).await.unwrap();
+        let id = create(&pool, uid, "CI token", "deadbeef", "user", None)
+            .await
+            .unwrap();
         assert!(id > 0);
 
-        let tok = find_by_hash(&pool, "deadbeef").await.unwrap().expect("must find token");
+        let tok = find_by_hash(&pool, "deadbeef")
+            .await
+            .unwrap()
+            .expect("must find token");
         assert_eq!(tok.user_id, uid);
         assert_eq!(tok.name, "CI token");
         assert!(tok.last_used_at.is_none());
@@ -146,7 +152,9 @@ mod tests {
         let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
         let past = chrono::Utc::now().timestamp() - 1;
-        create(&pool, uid, "old", "expiredhash", "user", Some(past)).await.unwrap();
+        create(&pool, uid, "old", "expiredhash", "user", Some(past))
+            .await
+            .unwrap();
         assert!(find_by_hash(&pool, "expiredhash").await.unwrap().is_none());
     }
 
@@ -154,7 +162,9 @@ mod tests {
     async fn test_non_expiring_token_always_valid() {
         let pool = test_database().await;
         let uid = make_user(&pool, "carol").await;
-        create(&pool, uid, "forever", "foreverhash", "user", None).await.unwrap();
+        create(&pool, uid, "forever", "foreverhash", "user", None)
+            .await
+            .unwrap();
         assert!(find_by_hash(&pool, "foreverhash").await.unwrap().is_some());
     }
 
@@ -169,9 +179,15 @@ mod tests {
         let pool = test_database().await;
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
-        create(&pool, u1, "tok1", "hash1", "user", None).await.unwrap();
-        create(&pool, u1, "tok2", "hash2", "user", None).await.unwrap();
-        create(&pool, u2, "tok3", "hash3", "user", None).await.unwrap();
+        create(&pool, u1, "tok1", "hash1", "user", None)
+            .await
+            .unwrap();
+        create(&pool, u1, "tok2", "hash2", "user", None)
+            .await
+            .unwrap();
+        create(&pool, u2, "tok3", "hash3", "user", None)
+            .await
+            .unwrap();
 
         let u1_tokens = list_for_user(&pool, u1).await.unwrap();
         assert_eq!(u1_tokens.len(), 2);
@@ -185,7 +201,9 @@ mod tests {
     async fn test_touch_last_used() {
         let pool = test_database().await;
         let uid = make_user(&pool, "dave").await;
-        let id = create(&pool, uid, "tok", "touchhash", "user", None).await.unwrap();
+        let id = create(&pool, uid, "tok", "touchhash", "user", None)
+            .await
+            .unwrap();
 
         let before = chrono::Utc::now().timestamp();
         touch_last_used(&pool, id).await.unwrap();
@@ -200,7 +218,9 @@ mod tests {
     async fn test_delete_removes_token() {
         let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
-        let id = create(&pool, uid, "tok", "delhash", "user", None).await.unwrap();
+        let id = create(&pool, uid, "tok", "delhash", "user", None)
+            .await
+            .unwrap();
         delete(&pool, id).await.unwrap();
         assert!(find_by_hash(&pool, "delhash").await.unwrap().is_none());
     }
@@ -217,9 +237,15 @@ mod tests {
         let uid = make_user(&pool, "frank").await;
         let past = chrono::Utc::now().timestamp() - 1;
         let future = chrono::Utc::now().timestamp() + 9999;
-        create(&pool, uid, "expired", "exphash", "user", Some(past)).await.unwrap();
-        create(&pool, uid, "valid", "validhash", "user", Some(future)).await.unwrap();
-        create(&pool, uid, "forever", "forhash", "user", None).await.unwrap();
+        create(&pool, uid, "expired", "exphash", "user", Some(past))
+            .await
+            .unwrap();
+        create(&pool, uid, "valid", "validhash", "user", Some(future))
+            .await
+            .unwrap();
+        create(&pool, uid, "forever", "forhash", "user", None)
+            .await
+            .unwrap();
 
         delete_expired(&pool).await.unwrap();
 
@@ -233,8 +259,13 @@ mod tests {
         let pool = test_database().await;
         let uid = make_user(&pool, "grace").await;
         let injection = "'; DROP TABLE api_tokens; --";
-        let id = create(&pool, uid, "tok", injection, "user", None).await.unwrap();
-        let tok = find_by_hash(&pool, injection).await.unwrap().expect("must survive injection");
+        let id = create(&pool, uid, "tok", injection, "user", None)
+            .await
+            .unwrap();
+        let tok = find_by_hash(&pool, injection)
+            .await
+            .unwrap()
+            .expect("must survive injection");
         assert_eq!(tok.id, id);
         assert!(find_by_hash(&pool, "legit").await.unwrap().is_none());
     }
@@ -244,7 +275,9 @@ mod tests {
         let pool = test_database().await;
         let uid = make_user(&pool, "heidi").await;
         let name = "CI 🦀 日本語";
-        let id = create(&pool, uid, name, "unihash", "user", None).await.unwrap();
+        let id = create(&pool, uid, name, "unihash", "user", None)
+            .await
+            .unwrap();
         let toks = list_for_user(&pool, uid).await.unwrap();
         assert_eq!(toks.len(), 1);
         assert_eq!(toks[0].id, id);
@@ -255,8 +288,13 @@ mod tests {
     async fn test_create_with_baitai_scope_round_trips() {
         let pool = test_database().await;
         let uid = make_user(&pool, "ivan").await;
-        create(&pool, uid, "encoder", "convhash", "baitai", None).await.unwrap();
-        let tok = find_by_hash(&pool, "convhash").await.unwrap().expect("token");
+        create(&pool, uid, "encoder", "convhash", "baitai", None)
+            .await
+            .unwrap();
+        let tok = find_by_hash(&pool, "convhash")
+            .await
+            .unwrap()
+            .expect("token");
         assert_eq!(tok.scope, "baitai");
     }
 
@@ -286,7 +324,10 @@ mod tests {
 
         let ts = latest_used_at_for_scope(&pool, "baitai").await.unwrap();
         let ts = ts.expect("used token must yield Some");
-        assert!(ts >= before && ts <= after, "timestamp must be in the touch window");
+        assert!(
+            ts >= before && ts <= after,
+            "timestamp must be in the touch window"
+        );
 
         // A scope with no matching tokens always returns None.
         let ts_user = latest_used_at_for_scope(&pool, "user").await.unwrap();

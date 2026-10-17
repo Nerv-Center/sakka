@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::Serialize;
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use crate::serve::AppState;
 use super::ApiError;
+use crate::serve::AppState;
 use serde_json;
 
 mod fixtures;
@@ -70,8 +70,7 @@ impl ValueKind {
                 let v = value.trim();
                 v.starts_with('#') && {
                     let hex = &v[1..];
-                    (hex.len() == 3 || hex.len() == 6)
-                        && hex.chars().all(|c| c.is_ascii_hexdigit())
+                    (hex.len() == 3 || hex.len() == 6) && hex.chars().all(|c| c.is_ascii_hexdigit())
                 }
             }
             ValueKind::Text { max_len } => value.len() <= max_len,
@@ -81,8 +80,11 @@ impl ValueKind {
                     // Must be data:image/...;base64,<base64chars> — no CSS injection possible.
                     value.starts_with("data:image/")
                         && value.contains(";base64,")
-                        && value.split(";base64,").nth(1)
-                            .is_some_and(|b64| b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='))
+                        && value.split(";base64,").nth(1).is_some_and(|b64| {
+                            b64.chars().all(|c| {
+                                c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='
+                            })
+                        })
                 }
             }
             ValueKind::JsonStringMap { max_len } => {
@@ -95,20 +97,23 @@ impl ValueKind {
 
     fn error_msg(self, key: &str) -> String {
         match self {
-            ValueKind::Integer { min, max } =>
-                format!("'{key}' must be an integer between {min} and {max}"),
-            ValueKind::Float { min, max } =>
-                format!("'{key}' must be a number between {min} and {max}"),
-            ValueKind::HexColor =>
-                format!("'{key}' must be a hex color (#rgb or #rrggbb)"),
-            ValueKind::Text { max_len } =>
-                format!("'{key}' must be at most {max_len} bytes"),
-            ValueKind::Enum { variants } =>
-                format!("'{key}' must be one of: {}", variants.join(", ")),
-            ValueKind::DataUrlOrEmpty =>
-                format!("'{key}' must be empty or a base64 data:image/... URL"),
-            ValueKind::JsonStringMap { max_len } =>
-                format!("'{key}' must be a JSON object with string values, at most {max_len} bytes"),
+            ValueKind::Integer { min, max } => {
+                format!("'{key}' must be an integer between {min} and {max}")
+            }
+            ValueKind::Float { min, max } => {
+                format!("'{key}' must be a number between {min} and {max}")
+            }
+            ValueKind::HexColor => format!("'{key}' must be a hex color (#rgb or #rrggbb)"),
+            ValueKind::Text { max_len } => format!("'{key}' must be at most {max_len} bytes"),
+            ValueKind::Enum { variants } => {
+                format!("'{key}' must be one of: {}", variants.join(", "))
+            }
+            ValueKind::DataUrlOrEmpty => {
+                format!("'{key}' must be empty or a base64 data:image/... URL")
+            }
+            ValueKind::JsonStringMap { max_len } => {
+                format!("'{key}' must be a JSON object with string values, at most {max_len} bytes")
+            }
         }
     }
 }
@@ -116,104 +121,251 @@ impl ValueKind {
 // ── Component registry ────────────────────────────────────────────────────────
 
 struct KeyDef {
-    key:     &'static str,
-    kind:    ValueKind,
+    key: &'static str,
+    kind: ValueKind,
     /// Fallback used when the DB row is missing (shouldn't happen post-migration).
     default: &'static str,
 }
 
 struct ComponentDef {
-    name:        &'static str,
-    label:       &'static str,
-    icon:        &'static str,
+    name: &'static str,
+    label: &'static str,
+    icon: &'static str,
     description: &'static str,
-    keys:        &'static [KeyDef],
+    keys: &'static [KeyDef],
 }
 
 /// All built-in components. Add new components here — handlers are generic
 /// over this slice and require no other changes (except a fixture arm below).
 static COMPONENTS: &[ComponentDef] = &[
     ComponentDef {
-        name:        "spoiler",
-        label:       "Spoiler",
-        icon:        "i-carbon-view-off",
+        name: "spoiler",
+        label: "Spoiler",
+        icon: "i-carbon-view-off",
         description: "Hides content behind a blur or black-box overlay until the reader reveals it.",
         keys: &[
-            KeyDef { key: "blur_amount",          kind: ValueKind::Integer { min: 1,  max: 30 }, default: "10"      },
-            KeyDef { key: "mosaic_block_size",    kind: ValueKind::Integer { min: 4,  max: 40 }, default: "10"      },
-            KeyDef { key: "censor_blur",          kind: ValueKind::Float   { min: 0.0, max: 8.0 }, default: "1.5"   },
-            KeyDef { key: "placeholder_bg",       kind: ValueKind::HexColor,                     default: "#111111"  },
-            KeyDef { key: "placeholder_fg",       kind: ValueKind::HexColor,                     default: "#ffffff"  },
-            KeyDef { key: "reveal_label",         kind: ValueKind::Text { max_len: 200 },        default: "⚠ Spoiler — click to reveal" },
-            KeyDef { key: "reveal_preset",        kind: ValueKind::Enum { variants: &["spoiler", "nsfw", "content_warning", "answer", "hidden", "custom"] }, default: "spoiler" },
-            KeyDef { key: "reveal_icon",          kind: ValueKind::Text { max_len: 100 },        default: "⚠️" },
-            KeyDef { key: "reveal_translations",  kind: ValueKind::JsonStringMap { max_len: 4000 }, default: "{}" },
-            KeyDef { key: "placeholder_pattern",  kind: ValueKind::Enum { variants: &["none", "stripes", "crosshatch", "dots", "image"] }, default: "none" },
-            KeyDef { key: "placeholder_image",    kind: ValueKind::DataUrlOrEmpty,               default: ""         },
+            KeyDef {
+                key: "blur_amount",
+                kind: ValueKind::Integer { min: 1, max: 30 },
+                default: "10",
+            },
+            KeyDef {
+                key: "mosaic_block_size",
+                kind: ValueKind::Integer { min: 4, max: 40 },
+                default: "10",
+            },
+            KeyDef {
+                key: "censor_blur",
+                kind: ValueKind::Float { min: 0.0, max: 8.0 },
+                default: "1.5",
+            },
+            KeyDef {
+                key: "placeholder_bg",
+                kind: ValueKind::HexColor,
+                default: "#111111",
+            },
+            KeyDef {
+                key: "placeholder_fg",
+                kind: ValueKind::HexColor,
+                default: "#ffffff",
+            },
+            KeyDef {
+                key: "reveal_label",
+                kind: ValueKind::Text { max_len: 200 },
+                default: "⚠ Spoiler — click to reveal",
+            },
+            KeyDef {
+                key: "reveal_preset",
+                kind: ValueKind::Enum {
+                    variants: &[
+                        "spoiler",
+                        "nsfw",
+                        "content_warning",
+                        "answer",
+                        "hidden",
+                        "custom",
+                    ],
+                },
+                default: "spoiler",
+            },
+            KeyDef {
+                key: "reveal_icon",
+                kind: ValueKind::Text { max_len: 100 },
+                default: "⚠️",
+            },
+            KeyDef {
+                key: "reveal_translations",
+                kind: ValueKind::JsonStringMap { max_len: 4000 },
+                default: "{}",
+            },
+            KeyDef {
+                key: "placeholder_pattern",
+                kind: ValueKind::Enum {
+                    variants: &["none", "stripes", "crosshatch", "dots", "image"],
+                },
+                default: "none",
+            },
+            KeyDef {
+                key: "placeholder_image",
+                kind: ValueKind::DataUrlOrEmpty,
+                default: "",
+            },
         ],
     },
     ComponentDef {
-        name:        "carousel",
-        label:       "Carousel",
-        icon:        "i-carbon-carousel-horizontal",
+        name: "carousel",
+        label: "Carousel",
+        icon: "i-carbon-carousel-horizontal",
         description: "Swipeable image carousel with navigation arrows, dots, and optional autoplay.",
         keys: &[
-            KeyDef { key: "transition_speed", kind: ValueKind::Integer { min: 100, max: 1000 }, default: "300"   },
-            KeyDef { key: "show_arrows",      kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
-            KeyDef { key: "show_dots",        kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
-            KeyDef { key: "max_height",       kind: ValueKind::Integer { min: 200, max: 1000 }, default: "500"   },
-            KeyDef { key: "object_fit",       kind: ValueKind::Enum { variants: &["cover", "contain", "fill"] }, default: "contain" },
+            KeyDef {
+                key: "transition_speed",
+                kind: ValueKind::Integer {
+                    min: 100,
+                    max: 1000,
+                },
+                default: "300",
+            },
+            KeyDef {
+                key: "show_arrows",
+                kind: ValueKind::Enum {
+                    variants: &["true", "false"],
+                },
+                default: "true",
+            },
+            KeyDef {
+                key: "show_dots",
+                kind: ValueKind::Enum {
+                    variants: &["true", "false"],
+                },
+                default: "true",
+            },
+            KeyDef {
+                key: "max_height",
+                kind: ValueKind::Integer {
+                    min: 200,
+                    max: 1000,
+                },
+                default: "500",
+            },
+            KeyDef {
+                key: "object_fit",
+                kind: ValueKind::Enum {
+                    variants: &["cover", "contain", "fill"],
+                },
+                default: "contain",
+            },
         ],
     },
     ComponentDef {
-        name:        "compare",
-        label:       "Compare",
-        icon:        "i-carbon-compare",
+        name: "compare",
+        label: "Compare",
+        icon: "i-carbon-compare",
         description: "Before/after image comparison slider with a draggable handle.",
         keys: &[
-            KeyDef { key: "handle_color", kind: ValueKind::HexColor,                                   default: "#ffffff" },
-            KeyDef { key: "handle_width", kind: ValueKind::Integer { min: 1, max: 6 },                 default: "3"       },
-            KeyDef { key: "show_labels",  kind: ValueKind::Enum { variants: &["true", "false"] },      default: "true"    },
+            KeyDef {
+                key: "handle_color",
+                kind: ValueKind::HexColor,
+                default: "#ffffff",
+            },
+            KeyDef {
+                key: "handle_width",
+                kind: ValueKind::Integer { min: 1, max: 6 },
+                default: "3",
+            },
+            KeyDef {
+                key: "show_labels",
+                kind: ValueKind::Enum {
+                    variants: &["true", "false"],
+                },
+                default: "true",
+            },
         ],
     },
     ComponentDef {
-        name:        "figure",
-        label:       "Figure",
-        icon:        "i-sakka-figure",
+        name: "figure",
+        label: "Figure",
+        icon: "i-sakka-figure",
         description: "Visual frame treatment for images with captions.",
         keys: &[
-            KeyDef { key: "style",        kind: ValueKind::Enum { variants: &["none", "shadow", "polaroid", "editorial", "vintage"] }, default: "none" },
-            KeyDef { key: "caption_align", kind: ValueKind::Enum { variants: &["center", "left", "right"] }, default: "center" },
+            KeyDef {
+                key: "style",
+                kind: ValueKind::Enum {
+                    variants: &["none", "shadow", "polaroid", "editorial", "vintage"],
+                },
+                default: "none",
+            },
+            KeyDef {
+                key: "caption_align",
+                kind: ValueKind::Enum {
+                    variants: &["center", "left", "right"],
+                },
+                default: "center",
+            },
         ],
     },
     ComponentDef {
-        name:        "cards",
-        label:       "Cards",
-        icon:        "i-carbon-tile",
+        name: "cards",
+        label: "Cards",
+        icon: "i-carbon-tile",
         description: "Depth, border, and image treatment for post cards, space cards, and other card-style elements. Shape comes from the global Shape preset.",
         keys: &[
-            KeyDef { key: "depth",        kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle"  },
-            KeyDef { key: "borders",      kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
-            KeyDef { key: "image_style",  kind: ValueKind::Enum { variants: &["none", "glass", "dominant", "banner", "tint", "cutout"] }, default: "dominant" },
+            KeyDef {
+                key: "depth",
+                kind: ValueKind::Enum {
+                    variants: &["flat", "subtle", "elevated"],
+                },
+                default: "subtle",
+            },
+            KeyDef {
+                key: "borders",
+                kind: ValueKind::Enum {
+                    variants: &["none", "hairline", "visible"],
+                },
+                default: "hairline",
+            },
+            KeyDef {
+                key: "image_style",
+                kind: ValueKind::Enum {
+                    variants: &["none", "glass", "dominant", "banner", "tint", "cutout"],
+                },
+                default: "dominant",
+            },
         ],
     },
     ComponentDef {
-        name:        "shape",
-        label:       "Shape",
-        icon:        "i-carbon-shape-join",
+        name: "shape",
+        label: "Shape",
+        icon: "i-carbon-shape-join",
         description: "Global border radius preset. Applies to cards, buttons, inputs, tags, and other UI elements.",
-        keys: &[
-            KeyDef { key: "preset", kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft" },
-        ],
+        keys: &[KeyDef {
+            key: "preset",
+            kind: ValueKind::Enum {
+                variants: &["sharp", "soft", "rounded"],
+            },
+            default: "soft",
+        }],
     },
     ComponentDef {
-        name:        "buttons",
-        label:       "Buttons",
-        icon:        "i-carbon-touch-1",
+        name: "buttons",
+        label: "Buttons",
+        icon: "i-carbon-touch-1",
         description: "Depth and border treatment for buttons. Shape comes from the global Shape preset.",
         keys: &[
-            KeyDef { key: "depth",   kind: ValueKind::Enum { variants: &["flat", "subtle", "raised"] }, default: "subtle" },
-            KeyDef { key: "borders", kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
+            KeyDef {
+                key: "depth",
+                kind: ValueKind::Enum {
+                    variants: &["flat", "subtle", "raised"],
+                },
+                default: "subtle",
+            },
+            KeyDef {
+                key: "borders",
+                kind: ValueKind::Enum {
+                    variants: &["none", "hairline", "visible"],
+                },
+                default: "hairline",
+            },
         ],
     },
 ];
@@ -304,16 +456,20 @@ fn config_state(
         sources.insert(kd.key.to_string(), resolve_source(kd, db, manifest));
         inherited.insert(kd.key.to_string(), resolve_key(kd, &empty, manifest));
     }
-    ComponentConfigState { values, sources, inherited }
+    ComponentConfigState {
+        values,
+        sources,
+        inherited,
+    }
 }
 
 // ── API response type ─────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Clone, schemars::JsonSchema)]
 pub struct ComponentInfo {
-    pub name:        String,
-    pub label:       String,
-    pub icon:        String,
+    pub name: String,
+    pub label: String,
+    pub icon: String,
     pub description: String,
 }
 
@@ -321,12 +477,17 @@ pub struct ComponentInfo {
 
 /// `GET /api/components` — list all registered UI components.
 pub async fn list_components() -> Json<Vec<ComponentInfo>> {
-    Json(COMPONENTS.iter().map(|c| ComponentInfo {
-        name:        c.name.to_string(),
-        label:       c.label.to_string(),
-        icon:        c.icon.to_string(),
-        description: c.description.to_string(),
-    }).collect())
+    Json(
+        COMPONENTS
+            .iter()
+            .map(|c| ComponentInfo {
+                name: c.name.to_string(),
+                label: c.label.to_string(),
+                icon: c.icon.to_string(),
+                description: c.description.to_string(),
+            })
+            .collect(),
+    )
 }
 
 /// `GET /api/components/:name/config?theme=<slug>` — read config for a component.
@@ -372,7 +533,6 @@ pub async fn update_config(
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<ComponentConfigPatch>,
 ) -> Result<Json<ComponentConfigState>, ApiError> {
-
     let Some(def) = find_component(&name) else {
         return Err(ApiError::not_found(format!("unknown component: {name}")));
     };
@@ -400,7 +560,9 @@ pub async fn update_config(
 
     // Existing overrides → apply set → drop reset keys.
     let mut config_obj = serde_json::Map::new();
-    if let Some(existing) = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name).await? {
+    if let Some(existing) =
+        sakka_db::theme_configs::get(&state.pool, &theme, "component", &name).await?
+    {
         if let serde_json::Value::Object(map) = existing {
             config_obj = map;
         }
@@ -417,9 +579,13 @@ pub async fn update_config(
         sakka_db::theme_configs::delete(&state.pool, &theme, "component", &name).await?;
     } else {
         sakka_db::theme_configs::set(
-            &state.pool, &theme, "component", &name,
+            &state.pool,
+            &theme,
+            "component",
+            &name,
             &serde_json::Value::Object(config_obj),
-        ).await?;
+        )
+        .await?;
     }
 
     // Re-read and return current state (same cascade as get_config).

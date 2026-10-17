@@ -182,7 +182,10 @@ pub fn clean_tool_spec() -> ConfineSpec {
         ro: ro_system_dirs(),
         rw: vec![std::env::temp_dir()],
         net: false,
-        env: CLEAN_ENV_ALLOWLIST.iter().map(|s| (*s).to_string()).collect(),
+        env: CLEAN_ENV_ALLOWLIST
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
         env_set: Vec::new(),
         rlimits: CLEAN_RLIMITS,
     }
@@ -264,7 +267,12 @@ fn versioned_resource_dirs(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     };
     let mut found: Vec<std::path::PathBuf> = entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_str().map(looks_like_version_dir).unwrap_or(false))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .map(looks_like_version_dir)
+                .unwrap_or(false)
+        })
         .map(|e| e.path())
         .filter(|p| p.join("scripts").is_dir() || p.join("datafiles").is_dir())
         .collect();
@@ -527,7 +535,9 @@ where
     I: IntoIterator<Item = (String, String)>,
 {
     let allow: std::collections::HashSet<&str> = allow.iter().map(String::as_str).collect();
-    vars.into_iter().filter(|(k, _)| allow.contains(k.as_str())).collect()
+    vars.into_iter()
+        .filter(|(k, _)| allow.contains(k.as_str()))
+        .collect()
 }
 
 // ── Landlock availability probe (parent side) ───────────────────────────────
@@ -701,7 +711,9 @@ fn build_ruleset(spec: &ConfineSpec) -> Option<landlock::RulesetCreated> {
 }
 
 #[cfg(target_os = "linux")]
-fn try_build_ruleset(spec: &ConfineSpec) -> Result<landlock::RulesetCreated, landlock::RulesetError> {
+fn try_build_ruleset(
+    spec: &ConfineSpec,
+) -> Result<landlock::RulesetCreated, landlock::RulesetError> {
     use landlock::{
         ABI, Access, AccessFs, AccessNet, Ruleset, RulesetAttr, RulesetCreatedAttr,
         path_beneath_rules,
@@ -713,10 +725,18 @@ fn try_build_ruleset(spec: &ConfineSpec) -> Result<landlock::RulesetCreated, lan
     // parent-side probe already guaranteed at least ABI v1 before we get here.
     let abi = ABI::V5;
 
-    let ro: Vec<&std::path::Path> =
-        spec.ro.iter().map(std::path::PathBuf::as_path).filter(|p| p.exists()).collect();
-    let rw: Vec<&std::path::Path> =
-        spec.rw.iter().map(std::path::PathBuf::as_path).filter(|p| p.exists()).collect();
+    let ro: Vec<&std::path::Path> = spec
+        .ro
+        .iter()
+        .map(std::path::PathBuf::as_path)
+        .filter(|p| p.exists())
+        .collect();
+    let rw: Vec<&std::path::Path> = spec
+        .rw
+        .iter()
+        .map(std::path::PathBuf::as_path)
+        .filter(|p| p.exists())
+        .collect();
 
     // Handle (deny-by-default) ALL filesystem AND network access, grant RO to the
     // system dirs and RW to temp, and add NO NetPort rules — so bind/connect are
@@ -770,7 +790,10 @@ mod tests {
         assert_eq!(decide(Enforced, false), ConfineDecision::Refuse);
         // Best-effort runs either way; warns when unconfined.
         assert_eq!(decide(BestEffort, true), ConfineDecision::Run);
-        assert_eq!(decide(BestEffort, false), ConfineDecision::RunUnconfinedWarn);
+        assert_eq!(
+            decide(BestEffort, false),
+            ConfineDecision::RunUnconfinedWarn
+        );
     }
 
     #[test]
@@ -788,12 +811,24 @@ mod tests {
         ];
         let kept = filter_env(&spec.env, seeded);
         let keys: std::collections::HashSet<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
-        assert!(keys.contains("PATH"), "PATH must survive (program + linker resolution)");
+        assert!(
+            keys.contains("PATH"),
+            "PATH must survive (program + linker resolution)"
+        );
         assert!(keys.contains("LANG"), "locale must survive");
-        assert!(!keys.contains("SAKKA_BAITAI_TOKEN"), "the worker token must be scrubbed");
+        assert!(
+            !keys.contains("SAKKA_BAITAI_TOKEN"),
+            "the worker token must be scrubbed"
+        );
         assert!(!keys.contains("SAKKA_URL"), "SAKKA_* must be scrubbed");
-        assert!(!keys.contains("AWS_SECRET_ACCESS_KEY"), "cloud secrets must be scrubbed");
-        assert!(!keys.contains("RANDOM_NOISE"), "non-allowlisted vars must be dropped");
+        assert!(
+            !keys.contains("AWS_SECRET_ACCESS_KEY"),
+            "cloud secrets must be scrubbed"
+        );
+        assert!(
+            !keys.contains("RANDOM_NOISE"),
+            "non-allowlisted vars must be dropped"
+        );
     }
 
     #[test]
@@ -802,7 +837,10 @@ mod tests {
         // be a subset of the allowlist.
         let spec = clean_tool_spec();
         for (k, _) in env_allowlist(&spec) {
-            assert!(spec.env.contains(&k), "public env_allowlist leaked non-allowlisted key {k}");
+            assert!(
+                spec.env.contains(&k),
+                "public env_allowlist leaked non-allowlisted key {k}"
+            );
         }
     }
 
@@ -837,16 +875,30 @@ mod tests {
 
         // RO: the discovered resource dir (bundled python/scripts/datafiles)
         // plus fontconfig's config tree. Read-ONLY — never writable.
-        assert!(spec.ro.contains(&resources), "blender resource dir must be RO-granted");
         assert!(
-            spec.ro.iter().any(|p| p == std::path::Path::new("/etc/fonts")),
+            spec.ro.contains(&resources),
+            "blender resource dir must be RO-granted"
+        );
+        assert!(
+            spec.ro
+                .iter()
+                .any(|p| p == std::path::Path::new("/etc/fonts")),
             "/etc/fonts must be readable (fontconfig)"
         );
-        assert!(!spec.rw.contains(&resources), "the resource dir must not be writable");
+        assert!(
+            !spec.rw.contains(&resources),
+            "the resource dir must not be writable"
+        );
 
         // RW: temp (like the clean tools) PLUS the per-job fontconfig cache.
-        assert!(spec.rw.contains(&std::env::temp_dir()), "temp_dir must stay RW");
-        assert!(spec.rw.contains(&cache), "per-job fontconfig cache dir must be RW");
+        assert!(
+            spec.rw.contains(&std::env::temp_dir()),
+            "temp_dir must stay RW"
+        );
+        assert!(
+            spec.rw.contains(&cache),
+            "per-job fontconfig cache dir must be RW"
+        );
 
         // CPU-only posture: no broad /dev, no GPU device nodes. The ONLY /dev
         // entries are the two harmless ones the clean spec also grants.
@@ -873,11 +925,10 @@ mod tests {
             .find(|(k, _)| k == "XDG_CACHE_HOME")
             .expect("XDG_CACHE_HOME must be forced to the per-job cache dir");
         assert_eq!(std::path::Path::new(&xdg.1), cache.as_path());
-        let home = spec
-            .env_set
-            .iter()
-            .find(|(k, _)| k == "HOME")
-            .expect("HOME must be forced to a granted writable dir (no real $HOME in the jail)");
+        let home =
+            spec.env_set.iter().find(|(k, _)| k == "HOME").expect(
+                "HOME must be forced to a granted writable dir (no real $HOME in the jail)",
+            );
         assert_eq!(std::path::Path::new(&home.1), cache.as_path());
     }
 
@@ -885,10 +936,19 @@ mod tests {
     fn blender_rlimits_wider_than_clean_but_still_bounded() {
         let clean = clean_tool_spec().rlimits;
         let b = BLENDER_RLIMITS;
-        assert!(b.as_bytes > clean.as_bytes, "blender needs more address space than the clean tools");
+        assert!(
+            b.as_bytes > clean.as_bytes,
+            "blender needs more address space than the clean tools"
+        );
         assert_eq!(b.core_bytes, 0, "no core dumps, ever");
-        assert_eq!(b.nproc, clean.nproc, "same fork-bomb cap as the clean tools");
-        assert_eq!(b.fsize_bytes, clean.fsize_bytes, "same single-file output cap");
+        assert_eq!(
+            b.nproc, clean.nproc,
+            "same fork-bomb cap as the clean tools"
+        );
+        assert_eq!(
+            b.fsize_bytes, clean.fsize_bytes,
+            "same single-file output cap"
+        );
         // RLIMIT_CPU counts CPU time across ALL threads; blender legitimately
         // saturates every core. The backstop must never fire BEFORE the
         // wall-clock timeout on a many-core host, or it would kill legitimate
@@ -916,7 +976,10 @@ mod tests {
             "enforced + undiscoverable resources must refuse the job"
         );
         // Discovery FAILED + best-effort → unconfined (None), after a warning.
-        assert!(matches!(blender_spec_decision(BestEffort, None, &cache), Ok(None)));
+        assert!(matches!(
+            blender_spec_decision(BestEffort, None, &cache),
+            Ok(None)
+        ));
         // Off → no spec regardless (nothing would be applied anyway).
         assert!(matches!(blender_spec_decision(Off, None, &cache), Ok(None)));
         assert!(matches!(
@@ -944,8 +1007,7 @@ mod tests {
         std::fs::write(&bin, b"#!fake").unwrap();
         std::fs::create_dir_all(tmp.path().join("4.2").join("datafiles")).unwrap();
 
-        let grants =
-            blender_resource_grants_for(&bin).expect("portable layout must be discovered");
+        let grants = blender_resource_grants_for(&bin).expect("portable layout must be discovered");
         assert!(
             grants.iter().any(|p| p.ends_with("4.2")),
             "the versioned resource dir must be granted: {grants:?}"
@@ -1052,7 +1114,11 @@ mod tests {
         let inside_status = run_cat(&inside);
         // /etc/passwd is deliberately NOT in the blender RO set.
         let passwd = std::path::Path::new("/etc/passwd");
-        let outside_status = if passwd.exists() { run_cat(passwd) } else { None };
+        let outside_status = if passwd.exists() {
+            run_cat(passwd)
+        } else {
+            None
+        };
 
         let _ = std::fs::remove_dir_all(&fake_res);
         let _ = std::fs::remove_dir_all(&cache);
@@ -1243,7 +1309,10 @@ mod tests {
             ro: ro_system_dirs(),
             rw: vec![jail.clone()],
             net: false,
-            env: CLEAN_ENV_ALLOWLIST.iter().map(|s| (*s).to_string()).collect(),
+            env: CLEAN_ENV_ALLOWLIST
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
             env_set: Vec::new(),
             rlimits: CLEAN_RLIMITS,
         };

@@ -1,12 +1,12 @@
 //! Owns staged build publication; rendering alone never changes the active generation.
 
-use anyhow::Result;
-use std::path::Path;
-use crate::builder::{BuildReport, PageData};
 use crate::builder::assets::precompress_static_assets;
 use crate::builder::render::{render_into, run_hooks};
+use crate::builder::{BuildReport, PageData};
 use crate::publication::BuildGeneration;
+use anyhow::Result;
 use sakka_content::config::SiteConfig;
+use std::path::Path;
 
 pub fn build(
     project_dir: &Path,
@@ -22,22 +22,38 @@ pub fn build(
     video_variants: &std::collections::HashMap<String, bool>,
 ) -> Result<BuildReport> {
     let generation = BuildGeneration::begin(output_dir)?;
-    let report = render_into(project_dir, generation.path(), include_drafts, overrides,
-        spoiler_labels_json, home_sections, standalone_pages, canary_secret, minify,
-        preloaded, video_variants, Default::default())?;
+    let report = render_into(
+        project_dir,
+        generation.path(),
+        include_drafts,
+        overrides,
+        spoiler_labels_json,
+        home_sections,
+        standalone_pages,
+        canary_secret,
+        minify,
+        preloaded,
+        video_variants,
+        Default::default(),
+    )?;
     finish(project_dir, generation, minify)?;
     Ok(report)
 }
 
 pub(super) fn finish(project: &Path, generation: BuildGeneration, compress: bool) -> Result<()> {
-    prepare(project,&generation,compress)?;
+    prepare(project, &generation, compress)?;
     activate(generation.prepare_publication()?)?.cleanup();
     Ok(())
 }
 
-pub(super) fn prepare(project:&Path,generation:&BuildGeneration,compress:bool)->Result<()> {
+pub(super) fn prepare(project: &Path, generation: &BuildGeneration, compress: bool) -> Result<()> {
     let config = SiteConfig::load(project)?;
-    run_hooks(&config.hooks.post_build, "post_build", project, generation.path())?;
+    run_hooks(
+        &config.hooks.post_build,
+        "post_build",
+        project,
+        generation.path(),
+    )?;
     crate::builder::assets::version_page_controls(generation.path(), &config.base_url)?;
     if compress {
         precompress_static_assets(generation.path())?;
@@ -45,9 +61,16 @@ pub(super) fn prepare(project:&Path,generation:&BuildGeneration,compress:bool)->
     Ok(())
 }
 
-pub(super) fn activate(generation:crate::publication::PreparedGeneration)->Result<crate::publication::PublishedGeneration> {
+pub(super) fn activate(
+    generation: crate::publication::PreparedGeneration,
+) -> Result<crate::publication::PublishedGeneration> {
     let published = generation.activate()?;
-    println!("Output: {}", tool_path(published.path()).unwrap_or_else(|_|published.path().to_owned()).display());
+    println!(
+        "Output: {}",
+        tool_path(published.path())
+            .unwrap_or_else(|_| published.path().to_owned())
+            .display()
+    );
     Ok(published)
 }
 
@@ -60,8 +83,10 @@ pub(super) async fn begin(output: std::path::PathBuf) -> Result<BuildGeneration>
 /// Verify the ordinary spelling still identifies this directory before using it.
 pub(super) fn tool_path(path: &Path) -> Result<std::path::PathBuf> {
     let candidate = ordinary_tool_path(path);
-    anyhow::ensure!(std::fs::canonicalize(&candidate)? == std::fs::canonicalize(path)?,
-        "Hook output path cannot be represented for native tools");
+    anyhow::ensure!(
+        std::fs::canonicalize(&candidate)? == std::fs::canonicalize(path)?,
+        "Hook output path cannot be represented for native tools"
+    );
     Ok(candidate)
 }
 
@@ -72,7 +97,9 @@ fn ordinary_tool_path(path: &Path) -> std::path::PathBuf {
         let mut components = path.components();
         if let Some(Component::Prefix(prefix)) = components.next() {
             let mut ordinary = match prefix.kind() {
-                Prefix::VerbatimDisk(drive) => std::path::PathBuf::from(format!("{}:\\", drive as char)),
+                Prefix::VerbatimDisk(drive) => {
+                    std::path::PathBuf::from(format!("{}:\\", drive as char))
+                }
                 Prefix::VerbatimUNC(server, share) => {
                     let mut root = std::ffi::OsString::from("\\\\");
                     root.push(server);
@@ -82,7 +109,9 @@ fn ordinary_tool_path(path: &Path) -> std::path::PathBuf {
                 }
                 _ => return path.to_path_buf(),
             };
-            if matches!(components.clone().next(), Some(Component::RootDir)) { components.next(); }
+            if matches!(components.clone().next(), Some(Component::RootDir)) {
+                components.next();
+            }
             ordinary.push(components.as_path());
             return ordinary;
         }
@@ -96,7 +125,13 @@ mod tests {
 
     #[test]
     fn native_hook_paths_preserve_disk_and_unc_roots() {
-        assert_eq!(ordinary_tool_path(Path::new(r"\\?\C:\site\stage")), Path::new(r"C:\site\stage"));
-        assert_eq!(ordinary_tool_path(Path::new(r"\\?\UNC\server\share\site")), Path::new(r"\\server\share\site"));
+        assert_eq!(
+            ordinary_tool_path(Path::new(r"\\?\C:\site\stage")),
+            Path::new(r"C:\site\stage")
+        );
+        assert_eq!(
+            ordinary_tool_path(Path::new(r"\\?\UNC\server\share\site")),
+            Path::new(r"\\server\share\site")
+        );
     }
 }

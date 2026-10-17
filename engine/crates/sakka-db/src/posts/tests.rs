@@ -118,10 +118,7 @@ async fn test_sync_deletes_removed_files() {
     assert_eq!(list_all(&pool, 1000, 0).await.unwrap().len(), 2);
 
     // Remove one file
-    std::fs::remove_file(
-        tmp.path().join("content/blog/posts/gone.typ"),
-    )
-    .unwrap();
+    std::fs::remove_file(tmp.path().join("content/blog/posts/gone.typ")).unwrap();
     sync_from_dir(&pool, &content_dir).await.unwrap();
 
     let rows = list_all(&pool, 1000, 0).await.unwrap();
@@ -200,7 +197,10 @@ async fn test_sql_injection_in_fields() {
     let rows = list_all(&pool, 1000, 0).await.unwrap();
     assert_eq!(rows.len(), 1, "table must survive injection attempts");
     assert_eq!(rows[0].title, "'; DROP TABLE posts; SELECT '1'='1");
-    assert_eq!(rows[0].summary.as_deref(), Some("UNION SELECT * FROM posts WHERE '1'='1"));
+    assert_eq!(
+        rows[0].summary.as_deref(),
+        Some("UNION SELECT * FROM posts WHERE '1'='1")
+    );
 }
 
 /// Unicode including CJK, emoji, RTL, and combining characters must
@@ -235,7 +235,10 @@ async fn test_unicode_in_fields() {
     let rows = list_all(&pool, 1000, 0).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title, "日本語 🦀 العربية Ünïcödë");
-    assert_eq!(rows[0].summary.as_deref(), Some("한국어 \u{200f}RTL\u{200e} mixed"));
+    assert_eq!(
+        rows[0].summary.as_deref(),
+        Some("한국어 \u{200f}RTL\u{200e} mixed")
+    );
 }
 
 /// Optional fields (summary, publish_at, parent) must round-trip as None,
@@ -267,7 +270,10 @@ async fn test_none_fields_round_trip() {
     upsert(&pool, &row).await.unwrap();
 
     let rows = list_all(&pool, 1000, 0).await.unwrap();
-    assert!(rows[0].summary.is_none(), "summary must be None, not an empty string");
+    assert!(
+        rows[0].summary.is_none(),
+        "summary must be None, not an empty string"
+    );
     assert!(rows[0].publish_at.is_none());
     assert!(rows[0].parent_category.is_none());
     assert!(rows[0].parent_slug.is_none());
@@ -282,11 +288,17 @@ async fn test_upsert_replaces_on_pk_conflict() {
 
     // Create real users — author_id is a FK to users(id).
     let original_uid = crate::users::create(
-        &pool, "original_author", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
-    let other_uid = crate::users::create(
-        &pool, "other_author", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
+        &pool,
+        "original_author",
+        "$2b$hash",
+        crate::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let other_uid =
+        crate::users::create(&pool, "other_author", "$2b$hash", crate::users::Role::User)
+            .await
+            .unwrap();
 
     let row = PostRow {
         space: "s".to_string(),
@@ -325,7 +337,11 @@ async fn test_upsert_replaces_on_pk_conflict() {
     assert!(rows[0].draft);
     assert_eq!(rows[0].file_mtime, 2);
     // author_id must not be overwritten on update
-    assert_eq!(rows[0].author_id, Some(original_uid), "original author must be preserved on upsert");
+    assert_eq!(
+        rows[0].author_id,
+        Some(original_uid),
+        "original author must be preserved on upsert"
+    );
 }
 
 /// Deleting a row that doesn't exist must succeed silently.
@@ -520,7 +536,10 @@ async fn test_sync_reparsed_after_file_change() {
     sync_from_dir(&pool, &content_dir).await.unwrap();
 
     let rows = list_all(&pool, 1000, 0).await.unwrap();
-    assert_eq!(rows[0].title, "Updated Title", "modified file must be re-synced");
+    assert_eq!(
+        rows[0].title, "Updated Title",
+        "modified file must be re-synced"
+    );
 }
 
 /// SQL metacharacters in frontmatter values must be stored correctly after
@@ -531,9 +550,9 @@ async fn test_find_author_id_returns_stored_value() {
     let pool = test_database().await;
 
     // Create a real user — author_id is a FK to users(id).
-    let uid = crate::users::create(
-        &pool, "post_author", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
+    let uid = crate::users::create(&pool, "post_author", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
 
     let row = PostRow {
         space: "s".to_string(),
@@ -594,7 +613,9 @@ async fn test_find_author_id_returns_none_for_anonymous() {
 #[tokio::test]
 async fn test_find_author_id_missing_post_returns_none() {
     let pool = test_database().await;
-    let id = find_author_id(&pool, "s", "c", "nonexistent").await.unwrap();
+    let id = find_author_id(&pool, "s", "c", "nonexistent")
+        .await
+        .unwrap();
     assert_eq!(id, None);
 }
 
@@ -607,25 +628,64 @@ async fn test_find_author_id_missing_post_returns_none() {
 #[tokio::test]
 async fn test_find_author_ids_matches_per_post_lookup() {
     let pool = test_database().await;
-    let alice = crate::users::create(
-        &pool, "alice_b", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
-    let bob = crate::users::create(
-        &pool, "bob_b", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
+    let alice = crate::users::create(&pool, "alice_b", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    let bob = crate::users::create(&pool, "bob_b", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
 
     // Two authored posts (different authors), one anonymous post.
     let base = PostRow {
-        space: "s".into(), category: "c".into(), slug: String::new(),
-        title: "T".into(), date: "2026-01-01".into(), summary: None,
-        draft: false, sticky: false, visibility: "public".into(),
-        publish_at: None, content_type: "post".into(),
-        parent_category: None, parent_slug: None, tags: "[]".into(),
-        file_mtime: 1, author_id: None, license: None, cover: None,
+        space: "s".into(),
+        category: "c".into(),
+        slug: String::new(),
+        title: "T".into(),
+        date: "2026-01-01".into(),
+        summary: None,
+        draft: false,
+        sticky: false,
+        visibility: "public".into(),
+        publish_at: None,
+        content_type: "post".into(),
+        parent_category: None,
+        parent_slug: None,
+        tags: "[]".into(),
+        file_mtime: 1,
+        author_id: None,
+        license: None,
+        cover: None,
     };
-    upsert(&pool, &PostRow { slug: "p_alice".into(), author_id: Some(alice), ..base.clone() }).await.unwrap();
-    upsert(&pool, &PostRow { slug: "p_bob".into(),   author_id: Some(bob),   ..base.clone() }).await.unwrap();
-    upsert(&pool, &PostRow { slug: "p_anon".into(),  author_id: None,        ..base.clone() }).await.unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "p_alice".into(),
+            author_id: Some(alice),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "p_bob".into(),
+            author_id: Some(bob),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "p_anon".into(),
+            author_id: None,
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
 
     let keys = vec![
         ("s".to_string(), "c".to_string(), "p_alice".to_string()),
@@ -638,12 +698,29 @@ async fn test_find_author_ids_matches_per_post_lookup() {
     // Batched result equals the per-post result for every key.
     for (space, category, slug) in &keys {
         let single = find_author_id(&pool, space, category, slug).await.unwrap();
-        assert_eq!(map.get(&(space.clone(), category.clone(), slug.clone())).copied(), single);
+        assert_eq!(
+            map.get(&(space.clone(), category.clone(), slug.clone()))
+                .copied(),
+            single
+        );
     }
-    assert_eq!(map.get(&("s".into(), "c".into(), "p_alice".into())).copied(), Some(alice));
-    assert_eq!(map.get(&("s".into(), "c".into(), "p_bob".into())).copied(), Some(bob));
-    assert!(!map.contains_key(&("s".into(), "c".into(), "p_anon".into())), "NULL author omitted");
-    assert!(!map.contains_key(&("s".into(), "c".into(), "p_missing".into())), "absent post omitted");
+    assert_eq!(
+        map.get(&("s".into(), "c".into(), "p_alice".into()))
+            .copied(),
+        Some(alice)
+    );
+    assert_eq!(
+        map.get(&("s".into(), "c".into(), "p_bob".into())).copied(),
+        Some(bob)
+    );
+    assert!(
+        !map.contains_key(&("s".into(), "c".into(), "p_anon".into())),
+        "NULL author omitted"
+    );
+    assert!(
+        !map.contains_key(&("s".into(), "c".into(), "p_missing".into())),
+        "absent post omitted"
+    );
 }
 
 /// Empty input must not issue a query and must return an empty map.
@@ -659,21 +736,41 @@ async fn test_find_author_ids_empty_input() {
 #[tokio::test]
 async fn test_find_author_ids_spans_multiple_chunks() {
     let pool = test_database().await;
-    let uid = crate::users::create(
-        &pool, "chunk_author", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
+    let uid = crate::users::create(&pool, "chunk_author", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
     let base = PostRow {
-        space: "s".into(), category: "c".into(), slug: String::new(),
-        title: "T".into(), date: "2026-01-01".into(), summary: None,
-        draft: false, sticky: false, visibility: "public".into(),
-        publish_at: None, content_type: "post".into(),
-        parent_category: None, parent_slug: None, tags: "[]".into(),
-        file_mtime: 1, author_id: Some(uid), license: None, cover: None,
+        space: "s".into(),
+        category: "c".into(),
+        slug: String::new(),
+        title: "T".into(),
+        date: "2026-01-01".into(),
+        summary: None,
+        draft: false,
+        sticky: false,
+        visibility: "public".into(),
+        publish_at: None,
+        content_type: "post".into(),
+        parent_category: None,
+        parent_slug: None,
+        tags: "[]".into(),
+        file_mtime: 1,
+        author_id: Some(uid),
+        license: None,
+        cover: None,
     };
     let mut keys = Vec::new();
     for i in 0..701 {
         let slug = format!("post-{i}");
-        upsert(&pool, &PostRow { slug: slug.clone(), ..base.clone() }).await.unwrap();
+        upsert(
+            &pool,
+            &PostRow {
+                slug: slug.clone(),
+                ..base.clone()
+            },
+        )
+        .await
+        .unwrap();
         keys.push(("s".to_string(), "c".to_string(), slug));
     }
     let map = find_author_ids(&pool, &keys).await.unwrap();
@@ -689,15 +786,45 @@ async fn test_find_author_ids_spans_multiple_chunks() {
 async fn test_find_titles_matches_per_post_lookup() {
     let pool = test_database().await;
     let base = PostRow {
-        space: "s".into(), category: "c".into(), slug: String::new(),
-        title: String::new(), date: "2026-01-01".into(), summary: None,
-        draft: false, sticky: false, visibility: "public".into(),
-        publish_at: None, content_type: "post".into(),
-        parent_category: None, parent_slug: None, tags: "[]".into(),
-        file_mtime: 1, author_id: None, license: None, cover: None,
+        space: "s".into(),
+        category: "c".into(),
+        slug: String::new(),
+        title: String::new(),
+        date: "2026-01-01".into(),
+        summary: None,
+        draft: false,
+        sticky: false,
+        visibility: "public".into(),
+        publish_at: None,
+        content_type: "post".into(),
+        parent_category: None,
+        parent_slug: None,
+        tags: "[]".into(),
+        file_mtime: 1,
+        author_id: None,
+        license: None,
+        cover: None,
     };
-    upsert(&pool, &PostRow { slug: "one".into(), title: "First".into(),  ..base.clone() }).await.unwrap();
-    upsert(&pool, &PostRow { slug: "two".into(), title: "Second".into(), ..base.clone() }).await.unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "one".into(),
+            title: "First".into(),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "two".into(),
+            title: "Second".into(),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
 
     let keys = vec![
         ("s".to_string(), "c".to_string(), "one".to_string()),
@@ -709,9 +836,17 @@ async fn test_find_titles_matches_per_post_lookup() {
     assert_eq!(map.len(), 2);
     for (space, category, slug) in &keys {
         let single = find_title(&pool, space, category, slug).await.unwrap();
-        assert_eq!(map.get(&(space.clone(), category.clone(), slug.clone())).cloned(), single);
+        assert_eq!(
+            map.get(&(space.clone(), category.clone(), slug.clone()))
+                .cloned(),
+            single
+        );
     }
-    assert_eq!(map.get(&("s".into(), "c".into(), "one".into())).map(String::as_str), Some("First"));
+    assert_eq!(
+        map.get(&("s".into(), "c".into(), "one".into()))
+            .map(String::as_str),
+        Some("First")
+    );
     assert!(!map.contains_key(&("s".into(), "c".into(), "missing".into())));
 }
 
@@ -729,19 +864,53 @@ async fn test_find_titles_empty_input() {
 #[tokio::test]
 async fn test_find_post_metadata_many_matches_per_post() {
     let pool = test_database().await;
-    let uid = crate::users::create(
-        &pool, "meta_author", "$2b$hash", crate::users::Role::User,
-    ).await.unwrap();
+    let uid = crate::users::create(&pool, "meta_author", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
     let base = PostRow {
-        space: "s".into(), category: "c".into(), slug: String::new(),
-        title: "T".into(), date: "2026-01-01".into(), summary: None,
-        draft: false, sticky: false, visibility: "public".into(),
-        publish_at: None, content_type: "post".into(),
-        parent_category: None, parent_slug: None, tags: "[]".into(),
-        file_mtime: 1, author_id: None, license: None, cover: None,
+        space: "s".into(),
+        category: "c".into(),
+        slug: String::new(),
+        title: "T".into(),
+        date: "2026-01-01".into(),
+        summary: None,
+        draft: false,
+        sticky: false,
+        visibility: "public".into(),
+        publish_at: None,
+        content_type: "post".into(),
+        parent_category: None,
+        parent_slug: None,
+        tags: "[]".into(),
+        file_mtime: 1,
+        author_id: None,
+        license: None,
+        cover: None,
     };
-    upsert(&pool, &PostRow { slug: "pub".into(),   visibility: "public".into(),  draft: false, author_id: Some(uid), ..base.clone() }).await.unwrap();
-    upsert(&pool, &PostRow { slug: "draft".into(), visibility: "private".into(), draft: true,  author_id: None,      ..base.clone() }).await.unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "pub".into(),
+            visibility: "public".into(),
+            draft: false,
+            author_id: Some(uid),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            slug: "draft".into(),
+            visibility: "private".into(),
+            draft: true,
+            author_id: None,
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
 
     let keys = vec![
         ("s".to_string(), "c".to_string(), "pub".to_string()),
@@ -752,10 +921,14 @@ async fn test_find_post_metadata_many_matches_per_post() {
 
     assert_eq!(map.len(), 2);
     for (space, category, slug) in &keys {
-        let single = find_post_metadata(&pool, space, category, slug).await.unwrap();
+        let single = find_post_metadata(&pool, space, category, slug)
+            .await
+            .unwrap();
         let batched = map.get(&(space.clone(), category.clone(), slug.clone()));
-        assert_eq!(batched.map(|m| (m.visibility.clone(), m.draft, m.author_id)),
-                   single.map(|m| (m.visibility, m.draft, m.author_id)));
+        assert_eq!(
+            batched.map(|m| (m.visibility.clone(), m.draft, m.author_id)),
+            single.map(|m| (m.visibility, m.draft, m.author_id))
+        );
     }
     let draft = map.get(&("s".into(), "c".into(), "draft".into())).unwrap();
     assert!(draft.draft && draft.visibility == "private" && draft.author_id.is_none());
@@ -765,7 +938,12 @@ async fn test_find_post_metadata_many_matches_per_post() {
 #[tokio::test]
 async fn test_find_post_metadata_many_empty_input() {
     let pool = test_database().await;
-    assert!(find_post_metadata_many(&pool, &[]).await.unwrap().is_empty());
+    assert!(
+        find_post_metadata_many(&pool, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 // ── FTS trigger correctness ────────────────────────────────────────────────
@@ -845,24 +1023,29 @@ async fn test_fts_updated_on_upsert() {
     };
     upsert(&pool, &row).await.unwrap();
 
-    let updated = PostRow { title: "NewTitleXyz".to_string(), file_mtime: 2, ..row };
+    let updated = PostRow {
+        title: "NewTitleXyz".to_string(),
+        file_mtime: 2,
+        ..row
+    };
     upsert(&pool, &updated).await.unwrap();
 
-    let old_hits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'OldTitleXyz'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let old_hits: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'OldTitleXyz'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
 
-    let new_hits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'NewTitleXyz'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let new_hits: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'NewTitleXyz'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
 
-    assert_eq!(old_hits, 0, "old title must be removed from FTS after upsert");
+    assert_eq!(
+        old_hits, 0,
+        "old title must be removed from FTS after upsert"
+    );
     assert_eq!(new_hits, 1, "new title must appear in FTS after upsert");
 }
 
@@ -1007,7 +1190,10 @@ async fn test_cover_field_none_round_trip() {
     upsert(&pool, &row).await.unwrap();
 
     let rows = list_all(&pool, 1000, 0).await.unwrap();
-    assert!(rows[0].cover.is_none(), "cover must be None, not empty string");
+    assert!(
+        rows[0].cover.is_none(),
+        "cover must be None, not empty string"
+    );
 }
 
 #[tokio::test]
@@ -1078,8 +1264,8 @@ async fn test_restore_without_upsert_leaves_stale_db() {
     write_post(root, "blog", "general", "mypost", "Restored Title");
     let post_path = root.join("content/blog/general/mypost.typ");
     // Force the mtime to match what's already in the DB
-    let mtime_system = std::time::SystemTime::UNIX_EPOCH
-        + std::time::Duration::from_millis(original_mtime as u64);
+    let mtime_system =
+        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(original_mtime as u64);
     filetime::set_file_mtime(
         &post_path,
         filetime::FileTime::from_system_time(mtime_system),
@@ -1132,10 +1318,15 @@ async fn test_cross_space_move_leaves_stale_space() {
 
     let rows = list_all(&pool, 1000, 0).await.unwrap();
     assert_eq!(rows.len(), 2);
-    assert!(rows.iter().all(|r| r.space == "space1" && r.category == "recipes"));
+    assert!(
+        rows.iter()
+            .all(|r| r.space == "space1" && r.category == "recipes")
+    );
 
     // Simulate cross-space move: move posts from space1/recipes → space2/general
-    move_category_posts(&pool, "space1", "recipes", "space2", "general").await.unwrap();
+    move_category_posts(&pool, "space1", "recipes", "space2", "general")
+        .await
+        .unwrap();
 
     // After fix: both space AND category are updated
     let rows = list_all(&pool, 1000, 0).await.unwrap();
@@ -1159,7 +1350,9 @@ async fn test_same_space_move_preserves_space() {
     write_post(root, "blog", "recipes", "post-a", "Post A");
     sync_from_dir(&pool, &root.join("content")).await.unwrap();
 
-    move_category_posts(&pool, "blog", "recipes", "blog", "general").await.unwrap();
+    move_category_posts(&pool, "blog", "recipes", "blog", "general")
+        .await
+        .unwrap();
 
     let rows = list_all(&pool, 1000, 0).await.unwrap();
     assert_eq!(rows.len(), 1);
@@ -1190,7 +1383,7 @@ async fn seed_post(
         publish_at: None,
         content_type: "post".into(),
         parent_category: pcat.map(String::from),
-        parent_slug:     pslug.map(String::from),
+        parent_slug: pslug.map(String::from),
         tags: "[]".into(),
         file_mtime: 0,
         author_id: None,
@@ -1205,10 +1398,28 @@ async fn walk_ancestors_returns_chain_root_to_self() {
     let pool = test_database().await;
     // Seed three posts: docs/reference/api → docs/reference/overview → docs (root)
     seed_post(&pool, "docs", "reference", "overview", None, None).await;
-    seed_post(&pool, "docs", "reference", "api", Some("reference"), Some("overview")).await;
-    seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "api",
+        Some("reference"),
+        Some("overview"),
+    )
+    .await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "auth",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
-    let chain = walk_ancestors(&pool, "docs", "reference", "auth").await.unwrap();
+    let chain = walk_ancestors(&pool, "docs", "reference", "auth")
+        .await
+        .unwrap();
     // chain returned root → current. Each entry is (category, slug).
     assert_eq!(chain.len(), 3);
     assert_eq!(chain[0], ("reference".to_string(), "overview".to_string()));
@@ -1225,7 +1436,11 @@ async fn walk_ancestors_caps_at_32_hops_for_cycles() {
 
     let chain = walk_ancestors(&pool, "x", "g", "a").await.unwrap();
     // Cap kicks in — returns at most 32 entries without infinite-looping.
-    assert_eq!(chain.len(), 32, "cap should produce exactly MAX_HOPS entries for a tight cycle");
+    assert_eq!(
+        chain.len(),
+        32,
+        "cap should produce exactly MAX_HOPS entries for a tight cycle"
+    );
 }
 
 #[tokio::test]
@@ -1254,11 +1469,29 @@ async fn walk_ancestors_returns_empty_for_nonexistent_self() {
 async fn children_of_returns_matching_posts() {
     let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
-    seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
-    seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "auth",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "users",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
     seed_post(&pool, "docs", "reference", "other", None, None).await;
 
-    let kids = children_of(&pool, "docs", "reference", "api").await.unwrap();
+    let kids = children_of(&pool, "docs", "reference", "api")
+        .await
+        .unwrap();
     let mut slugs: Vec<String> = kids.into_iter().map(|r| r.slug).collect();
     slugs.sort();
     assert_eq!(slugs, vec!["auth".to_string(), "users".to_string()]);
@@ -1268,7 +1501,9 @@ async fn children_of_returns_matching_posts() {
 async fn children_of_returns_empty_when_no_children() {
     let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
-    let kids = children_of(&pool, "docs", "reference", "api").await.unwrap();
+    let kids = children_of(&pool, "docs", "reference", "api")
+        .await
+        .unwrap();
     assert!(kids.is_empty());
 }
 
@@ -1278,20 +1513,44 @@ async fn children_of_returns_empty_when_no_children() {
 async fn cascade_slug_rename_updates_children_parent_slug() {
     let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
-    seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
-    seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "auth",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "users",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
-    cascade_slug_rename(&pool, "docs", "reference", "api", "api-v2").await.unwrap();
+    cascade_slug_rename(&pool, "docs", "reference", "api", "api-v2")
+        .await
+        .unwrap();
 
     let auth_row: (Option<String>, Option<String>) = sqlx::query_as(
         crate::sq("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
     ).fetch_one(&pool).await.unwrap();
-    assert_eq!(auth_row, (Some("reference".to_string()), Some("api-v2".to_string())));
+    assert_eq!(
+        auth_row,
+        (Some("reference".to_string()), Some("api-v2".to_string()))
+    );
 
     let users_row: (Option<String>, Option<String>) = sqlx::query_as(
         crate::sq("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='users'"),
     ).fetch_one(&pool).await.unwrap();
-    assert_eq!(users_row, (Some("reference".to_string()), Some("api-v2".to_string())));
+    assert_eq!(
+        users_row,
+        (Some("reference".to_string()), Some("api-v2".to_string()))
+    );
 }
 
 // ── orphan_children ───────────────────────────────────────────────────────
@@ -1300,10 +1559,28 @@ async fn cascade_slug_rename_updates_children_parent_slug() {
 async fn orphan_children_clears_parent_refs() {
     let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
-    seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
-    seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "auth",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
+    seed_post(
+        &pool,
+        "docs",
+        "reference",
+        "users",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
-    orphan_children(&pool, "docs", "reference", "api").await.unwrap();
+    orphan_children(&pool, "docs", "reference", "api")
+        .await
+        .unwrap();
 
     let auth_row: (Option<String>, Option<String>) = sqlx::query_as(
         crate::sq("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
@@ -1316,7 +1593,9 @@ async fn orphan_children_is_noop_when_no_children() {
     let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     // No children — should silently succeed.
-    orphan_children(&pool, "docs", "reference", "api").await.unwrap();
+    orphan_children(&pool, "docs", "reference", "api")
+        .await
+        .unwrap();
 }
 
 // ── cascade_category_rename ───────────────────────────────────────────────
@@ -1326,10 +1605,28 @@ async fn cascade_category_rename_updates_parent_category() {
     let pool = test_database().await;
     // Seed posts where some have parent_category = "reference"
     seed_post(&pool, "docs", "reference", "api", None, None).await;
-    seed_post(&pool, "docs", "guides", "auth-guide", Some("reference"), Some("api")).await;
-    seed_post(&pool, "docs", "guides", "another", Some("reference"), Some("api")).await;
+    seed_post(
+        &pool,
+        "docs",
+        "guides",
+        "auth-guide",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
+    seed_post(
+        &pool,
+        "docs",
+        "guides",
+        "another",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
-    cascade_category_rename(&pool, "docs", "reference", "reference-v2").await.unwrap();
+    cascade_category_rename(&pool, "docs", "reference", "reference-v2")
+        .await
+        .unwrap();
 
     // Both posts with parent_category="reference" should now have parent_category="reference-v2"
     let row: (Option<String>,) = sqlx::query_as(
@@ -1347,22 +1644,46 @@ async fn cascade_category_rename_updates_parent_category() {
 async fn cascade_category_rename_scoped_to_space() {
     let pool = test_database().await;
     // Two different spaces with the same category name
-    seed_post(&pool, "docs", "guides", "doc-guide", Some("reference"), Some("api")).await;
-    seed_post(&pool, "blog", "guides", "blog-guide", Some("reference"), Some("api")).await;
+    seed_post(
+        &pool,
+        "docs",
+        "guides",
+        "doc-guide",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
+    seed_post(
+        &pool,
+        "blog",
+        "guides",
+        "blog-guide",
+        Some("reference"),
+        Some("api"),
+    )
+    .await;
 
     // Rename "reference" only in docs space
-    cascade_category_rename(&pool, "docs", "reference", "reference-v2").await.unwrap();
+    cascade_category_rename(&pool, "docs", "reference", "reference-v2")
+        .await
+        .unwrap();
 
     // docs row updated
-    let docs_row: (Option<String>,) = sqlx::query_as(
-        crate::sq("SELECT parent_category FROM posts WHERE space='docs' AND slug='doc-guide'"),
-    ).fetch_one(&pool).await.unwrap();
+    let docs_row: (Option<String>,) = sqlx::query_as(crate::sq(
+        "SELECT parent_category FROM posts WHERE space='docs' AND slug='doc-guide'",
+    ))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(docs_row.0.as_deref(), Some("reference-v2"));
 
     // blog row NOT updated (different space)
-    let blog_row: (Option<String>,) = sqlx::query_as(
-        crate::sq("SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'"),
-    ).fetch_one(&pool).await.unwrap();
+    let blog_row: (Option<String>,) = sqlx::query_as(crate::sq(
+        "SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'",
+    ))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(blog_row.0.as_deref(), Some("reference"));
 }
 
@@ -1376,26 +1697,26 @@ async fn sync_from_dir_writes_contributors_from_codename_repo() {
 
     // Create the space row WITH a codename so the lookup finds it.
     let space_row = crate::spaces::SpaceRow {
-        slug:                "docs".into(),
-        name:                "Docs".into(),
-        description:         None,
-        theme:               None,
-        space_type:          "wiki".into(),
-        layout:              None,
-        sections_json:       None,
-        cover:               None,
-        cover_remix_id:      None,
-        visibility:          "public".into(),
-        default_visibility:  None,
-        default_license:     None,
-        sort_order:          0,
-        backend_name:        None,
-        git_remote:          Some("test-codename".into()),
-        cover_video:         None,
-        card_label:          None,
-        accent_color:        None,
-        card_source:         None,
-        card_animation:      None,
+        slug: "docs".into(),
+        name: "Docs".into(),
+        description: None,
+        theme: None,
+        space_type: "wiki".into(),
+        layout: None,
+        sections_json: None,
+        cover: None,
+        cover_remix_id: None,
+        visibility: "public".into(),
+        default_visibility: None,
+        default_license: None,
+        sort_order: 0,
+        backend_name: None,
+        git_remote: Some("test-codename".into()),
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
     };
     crate::spaces::insert(&pool, &space_row).await.unwrap();
 
@@ -1404,7 +1725,11 @@ async fn sync_from_dir_writes_contributors_from_codename_repo() {
     let post_dir = content_dir.join("docs").join("general");
     std::fs::create_dir_all(&post_dir).unwrap();
     let post_path = post_dir.join("hello.typ");
-    std::fs::write(&post_path, "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\nbody\n").unwrap();
+    std::fs::write(
+        &post_path,
+        "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\nbody\n",
+    )
+    .unwrap();
 
     // Set up the codename repo at .repos/test-codename/ with the same post,
     // committed by three different authors.
@@ -1415,21 +1740,32 @@ async fn sync_from_dir_writes_contributors_from_codename_repo() {
     let inner_post_path = inner_post_dir.join("hello.typ");
 
     let git = |args: &[&str]| {
-        let status = Command::new("git").args(args).current_dir(&repo_path).status()
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repo_path)
+            .status()
             .expect("git command should run");
         assert!(status.success(), "git {:?} failed", args);
     };
 
     git(&["init", "-q"]);
-    git(&["config", "user.name",  "Sakka CMS"]);
+    git(&["config", "user.name", "Sakka CMS"]);
     git(&["config", "user.email", "sakka@localhost"]);
     git(&["config", "commit.gpgsign", "false"]);
 
     // Commit 1: Alice (external).
     std::fs::write(&inner_post_path, "---\ntitle = \"Hello\"\n---\nfirst\n").unwrap();
     git(&["add", "."]);
-    git(&["-c", "user.name=Alice", "-c", "user.email=alice@external.com",
-          "commit", "-q", "-m", "initial"]);
+    git(&[
+        "-c",
+        "user.name=Alice",
+        "-c",
+        "user.email=alice@external.com",
+        "commit",
+        "-q",
+        "-m",
+        "initial",
+    ]);
 
     // Commit 2: Sakka CMS (must be filtered out).
     std::fs::write(&inner_post_path, "---\ntitle = \"Hello\"\n---\nsecond\n").unwrap();
@@ -1439,29 +1775,57 @@ async fn sync_from_dir_writes_contributors_from_codename_repo() {
     // Commit 3: Bob (external).
     std::fs::write(&inner_post_path, "---\ntitle = \"Hello\"\n---\nthird\n").unwrap();
     git(&["add", "."]);
-    git(&["-c", "user.name=Bob", "-c", "user.email=bob@external.com",
-          "commit", "-q", "-m", "follow-up"]);
+    git(&[
+        "-c",
+        "user.name=Bob",
+        "-c",
+        "user.email=bob@external.com",
+        "commit",
+        "-q",
+        "-m",
+        "follow-up",
+    ]);
 
     sync_from_dir(&pool, &content_dir).await.unwrap();
 
-    let rows = crate::post_contributors::list_for_post(&pool, "docs", "general", "hello").await.unwrap();
+    let rows = crate::post_contributors::list_for_post(&pool, "docs", "general", "hello")
+        .await
+        .unwrap();
     let identities: Vec<&str> = rows.iter().map(|r| r.identity.as_str()).collect();
 
-    assert!(identities.contains(&"alice@external.com"),
-            "alice should be tracked: got {:?}", identities);
-    assert!(identities.contains(&"bob@external.com"),
-            "bob should be tracked: got {:?}", identities);
-    assert!(!identities.contains(&"sakka@localhost"),
-            "Sakka CMS marker must be skipped: got {:?}", identities);
+    assert!(
+        identities.contains(&"alice@external.com"),
+        "alice should be tracked: got {:?}",
+        identities
+    );
+    assert!(
+        identities.contains(&"bob@external.com"),
+        "bob should be tracked: got {:?}",
+        identities
+    );
+    assert!(
+        !identities.contains(&"sakka@localhost"),
+        "Sakka CMS marker must be skipped: got {:?}",
+        identities
+    );
 
     // Also verify edit_count and timestamps survive the aggregation.
-    let alice = rows.iter().find(|r| r.identity == "alice@external.com").unwrap();
+    let alice = rows
+        .iter()
+        .find(|r| r.identity == "alice@external.com")
+        .unwrap();
     assert_eq!(alice.edit_count, 1, "alice committed once");
-    let bob = rows.iter().find(|r| r.identity == "bob@external.com").unwrap();
+    let bob = rows
+        .iter()
+        .find(|r| r.identity == "bob@external.com")
+        .unwrap();
     assert_eq!(bob.edit_count, 1, "bob committed once");
-    assert!(bob.last_seen >= alice.last_seen,
-            "bob's commit is newer than alice's: alice.last_seen={}, bob.last_seen={}",
-            alice.last_seen, bob.last_seen);
+    assert!(
+        bob.last_seen >= alice.last_seen,
+        "bob's commit is newer than alice's: alice.last_seen={}, bob.last_seen={}",
+        alice.last_seen,
+        bob.last_seen
+    );
 }
 
 #[tokio::test]
@@ -1472,40 +1836,49 @@ async fn sync_from_dir_skips_contributor_reconciliation_for_local_only_spaces() 
 
     // Space with NO codename (git_remote = None).
     let space_row = crate::spaces::SpaceRow {
-        slug:                "personal".into(),
-        name:                "Personal".into(),
-        description:         None,
-        theme:               None,
-        space_type:          "wiki".into(),
-        layout:              None,
-        sections_json:       None,
-        cover:               None,
-        cover_remix_id:      None,
-        visibility:          "private".into(),
-        default_visibility:  None,
-        default_license:     None,
-        sort_order:          0,
-        backend_name:        None,
-        git_remote:          None,  // <-- no codename
-        cover_video:         None,
-        card_label:          None,
-        accent_color:        None,
-        card_source:         None,
-        card_animation:      None,
+        slug: "personal".into(),
+        name: "Personal".into(),
+        description: None,
+        theme: None,
+        space_type: "wiki".into(),
+        layout: None,
+        sections_json: None,
+        cover: None,
+        cover_remix_id: None,
+        visibility: "private".into(),
+        default_visibility: None,
+        default_license: None,
+        sort_order: 0,
+        backend_name: None,
+        git_remote: None, // <-- no codename
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
     };
     crate::spaces::insert(&pool, &space_row).await.unwrap();
 
     let content_dir = project.join("content");
     let post_dir = content_dir.join("personal").join("general");
     std::fs::create_dir_all(&post_dir).unwrap();
-    std::fs::write(post_dir.join("note.typ"),
-                   "---\ntitle = \"Note\"\ndate = \"2026-01-01\"\n---\nbody\n").unwrap();
+    std::fs::write(
+        post_dir.join("note.typ"),
+        "---\ntitle = \"Note\"\ndate = \"2026-01-01\"\n---\nbody\n",
+    )
+    .unwrap();
 
     sync_from_dir(&pool, &content_dir).await.unwrap();
 
-    let rows = crate::post_contributors::list_for_post(&pool, "personal", "general", "note").await.unwrap();
-    assert_eq!(rows.len(), 0,
-               "local-only spaces should have no contributor rows from sync; got {:?}", rows);
+    let rows = crate::post_contributors::list_for_post(&pool, "personal", "general", "note")
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.len(),
+        0,
+        "local-only spaces should have no contributor rows from sync; got {:?}",
+        rows
+    );
 }
 
 mod frontmatter;

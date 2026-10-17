@@ -8,8 +8,8 @@ use std::collections::HashSet;
 
 mod media;
 pub use media::*;
-mod compatibility;
 mod collections;
+mod compatibility;
 pub use collections::*;
 mod featured;
 pub use featured::*;
@@ -65,7 +65,7 @@ pub struct PageSection {
     pub name: String,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub links: std::collections::BTreeMap<String, crate::navigation::LinkDestination>,
-    #[serde(default, skip_serializing_if="Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_on: Option<crate::sidebar_document::SectionAudience>,
     #[serde(default)]
     pub style: String,
@@ -334,8 +334,11 @@ impl PageDocument {
         }
         let mut all_sections = Vec::new();
         collect_sections(&self.sections, 0, &mut all_sections)?;
-        let css_size: usize = self.css.len() + all_sections.iter().map(|s| s.css.len()).sum::<usize>();
-        if css_size > 64 * 1024 { bail!("Page CSS exceeds 64 KiB"); }
+        let css_size: usize =
+            self.css.len() + all_sections.iter().map(|s| s.css.len()).sum::<usize>();
+        if css_size > 64 * 1024 {
+            bail!("Page CSS exceeds 64 KiB");
+        }
         scoped_css(&self.css, &format!("page-{slug}"))?;
         validate_script_id(self.script.as_deref())?;
         let mut ids = HashSet::new();
@@ -344,15 +347,28 @@ impl PageDocument {
             if self.version < 3 && section.has_portable_links() {
                 bail!("Portable links require page document version 3");
             }
-            if section.links.len() > 100 { bail!("A section supports at most 100 text links"); }
+            if section.links.len() > 100 {
+                bail!("A section supports at most 100 text links");
+            }
             for (marker, link) in &section.links {
-                if !crate::navigation::valid_map_key(marker) { bail!("Invalid text link identity"); }
+                if !crate::navigation::valid_map_key(marker) {
+                    bail!("Invalid text link identity");
+                }
                 link.validate()?;
             }
             match &section.props {
-                PageSectionProps::Text {body,..}|PageSectionProps::Buttons {body,..}=>crate::navigation::resolve::validate_rich_text_markers(body,&section.links)?,
-                PageSectionProps::Carousel {slides,..}=>{ for slide in slides { crate::navigation::resolve::validate_rich_text_markers(&slide.body,&section.links)?; } },
-                _=>{},
+                PageSectionProps::Text { body, .. } | PageSectionProps::Buttons { body, .. } => {
+                    crate::navigation::resolve::validate_rich_text_markers(body, &section.links)?
+                }
+                PageSectionProps::Carousel { slides, .. } => {
+                    for slide in slides {
+                        crate::navigation::resolve::validate_rich_text_markers(
+                            &slide.body,
+                            &section.links,
+                        )?;
+                    }
+                }
+                _ => {}
             }
             if !valid_identifier(&section.id) || !ids.insert(&section.id) {
                 bail!("Section IDs must be valid and unique");
@@ -360,13 +376,15 @@ impl PageDocument {
             if section.name.len() > 256 {
                 bail!("Section name exceeds 256 bytes");
             }
-            if !section.style.is_empty() && !valid_identifier(&section.style) { bail!("Invalid section style"); }
+            if !section.style.is_empty() && !valid_identifier(&section.style) {
+                bail!("Invalid section style");
+            }
             section.band.validate()?;
             scoped_css(&section.css, &format!("section-{}", section.id))?;
             validate_script_id(section.script.as_deref())?;
             match &section.props {
                 PageSectionProps::FeaturedPosts { feature } => feature.validate()?,
-                PageSectionProps::Masthead {} => {},
+                PageSectionProps::Masthead {} => {}
                 PageSectionProps::Hero {
                     cta_url,
                     cta_target,
@@ -378,10 +396,17 @@ impl PageDocument {
                     buttons,
                     ..
                 } => {
-                    crate::navigation::validate_authored_link(cta_url, cta_target.as_ref(), cta_section_id.as_deref())?;
+                    crate::navigation::validate_authored_link(
+                        cta_url,
+                        cta_target.as_ref(),
+                        cta_section_id.as_deref(),
+                    )?;
                     validate_url(hero_image, true)?;
                     validate_local_media(background_video, &["mp4", "webm", "ogv"])?;
-                    validate_local_media(video_poster, &["png", "jpg", "jpeg", "webp", "avif", "gif"])?;
+                    validate_local_media(
+                        video_poster,
+                        &["png", "jpg", "jpeg", "webp", "avif", "gif"],
+                    )?;
                     validate_items(layers.iter().map(|l| l.id.as_str()), 16)?;
                     for layer in layers {
                         validate_url(&layer.src, true)?;
@@ -395,7 +420,11 @@ impl PageDocument {
                     }
                     for image in images {
                         validate_url(&image.src, true)?;
-                        crate::navigation::validate_authored_link(&image.url, image.target.as_ref(), image.section_id.as_deref())?;
+                        crate::navigation::validate_authored_link(
+                            &image.url,
+                            image.target.as_ref(),
+                            image.section_id.as_deref(),
+                        )?;
                     }
                 }
                 PageSectionProps::Buttons { items, .. } => {
@@ -415,7 +444,11 @@ impl PageDocument {
                 } => {
                     validate_posts(*count, *allocation, presentation, *pagination)?;
                     if *pagination {
-                        if paginated { bail!("Only one Posts section can paginate, with at least one post per page"); }
+                        if paginated {
+                            bail!(
+                                "Only one Posts section can paginate, with at least one post per page"
+                            );
+                        }
                         paginated = true;
                     }
                     if slugs.len() > 64
@@ -433,9 +466,24 @@ impl PageDocument {
                     {
                         bail!("Invalid posts space");
                     }
-                    if category.as_ref().is_some_and(|s|!s.is_empty() && !valid_identifier(s)) {bail!("Invalid posts category");}
-                    if tag.as_ref().is_some_and(|s|s.len()>128 || s.chars().any(char::is_control)) {bail!("Invalid posts tag");}
-                    if byline.as_ref().is_some_and(|s|s.len()>256 || s.chars().any(char::is_control)) {bail!("Invalid posts byline");}
+                    if category
+                        .as_ref()
+                        .is_some_and(|s| !s.is_empty() && !valid_identifier(s))
+                    {
+                        bail!("Invalid posts category");
+                    }
+                    if tag
+                        .as_ref()
+                        .is_some_and(|s| s.len() > 128 || s.chars().any(char::is_control))
+                    {
+                        bail!("Invalid posts tag");
+                    }
+                    if byline
+                        .as_ref()
+                        .is_some_and(|s| s.len() > 256 || s.chars().any(char::is_control))
+                    {
+                        bail!("Invalid posts byline");
+                    }
                 }
                 PageSectionProps::Spaces {
                     count,
@@ -448,16 +496,26 @@ impl PageDocument {
                         bail!("Invalid card style");
                     }
                 }
-                PageSectionProps::Carousel { slides, interval, .. } => {
+                PageSectionProps::Carousel {
+                    slides, interval, ..
+                } => {
                     validate_items(slides.iter().map(|s| s.id.as_str()), 32)?;
-                    if !(1000..=60000).contains(interval) { bail!("Slide interval must be 1000–60000 ms"); }
+                    if !(1000..=60000).contains(interval) {
+                        bail!("Slide interval must be 1000–60000 ms");
+                    }
                     for slide in slides {
                         validate_url(&slide.heading_image, true)?;
-                        if slide.details.len() > 32 { bail!("A slide supports at most 32 details"); }
+                        if slide.details.len() > 32 {
+                            bail!("A slide supports at most 32 details");
+                        }
                         validate_url(&slide.image, true)?;
                         validate_url(&slide.mobile_image, true)?;
                         validate_url(&slide.thumbnail, true)?;
-                        crate::navigation::validate_authored_link(&slide.url, slide.target.as_ref(), slide.section_id.as_deref())?;
+                        crate::navigation::validate_authored_link(
+                            &slide.url,
+                            slide.target.as_ref(),
+                            slide.section_id.as_deref(),
+                        )?;
                     }
                 }
                 PageSectionProps::Video { url, poster, .. } => {
@@ -466,7 +524,12 @@ impl PageDocument {
                 }
                 PageSectionProps::Tabs { tabs, .. } => {
                     validate_items(tabs.iter().map(|t| t.id.as_str()), 16)?;
-                    if tabs.iter().any(|t| t.label.trim().is_empty() || t.label.len() > 256) { bail!("Tab labels must contain 1–256 bytes"); }
+                    if tabs
+                        .iter()
+                        .any(|t| t.label.trim().is_empty() || t.label.len() > 256)
+                    {
+                        bail!("Tab labels must contain 1–256 bytes");
+                    }
                 }
                 PageSectionProps::Text { .. } | PageSectionProps::Group { .. } => {}
             }
@@ -475,18 +538,29 @@ impl PageDocument {
     }
 }
 
-
-fn collect_sections<'a>(sections: &'a [PageSection], depth: usize, out: &mut Vec<&'a PageSection>) -> Result<()> {
+fn collect_sections<'a>(
+    sections: &'a [PageSection],
+    depth: usize,
+    out: &mut Vec<&'a PageSection>,
+) -> Result<()> {
     for section in sections {
         out.push(section);
-        if out.len() > 64 { bail!("A page supports at most 64 sections"); }
+        if out.len() > 64 {
+            bail!("A page supports at most 64 sections");
+        }
         match &section.props {
             PageSectionProps::Tabs { tabs, .. } => {
-                if depth >= 2 { bail!("Sections support at most two container levels"); }
-                for tab in tabs { collect_sections(&tab.sections, depth + 1, out)?; }
+                if depth >= 2 {
+                    bail!("Sections support at most two container levels");
+                }
+                for tab in tabs {
+                    collect_sections(&tab.sections, depth + 1, out)?;
+                }
             }
             PageSectionProps::Group { sections } => {
-                if depth >= 2 { bail!("Sections support at most two container levels"); }
+                if depth >= 2 {
+                    bail!("Sections support at most two container levels");
+                }
                 collect_sections(sections, depth + 1, out)?;
             }
             _ => {}
@@ -506,27 +580,44 @@ impl PageDocument {
 
 impl PageSection {
     pub fn has_portable_links(&self) -> bool {
-        !self.links.is_empty() || match &self.props {
-            PageSectionProps::Hero { cta_target, buttons, .. } => cta_target.is_some() || buttons.iter().any(|b| b.target.is_some()),
-            PageSectionProps::Buttons { items, .. } => items.iter().any(|b| b.target.is_some()),
-            PageSectionProps::Gallery { images, .. } => images.iter().any(|i| i.target.is_some()),
-            PageSectionProps::Carousel { slides, .. } => slides.iter().any(|s| s.target.is_some()),
-            _ => false,
-        }
+        !self.links.is_empty()
+            || match &self.props {
+                PageSectionProps::Hero {
+                    cta_target,
+                    buttons,
+                    ..
+                } => cta_target.is_some() || buttons.iter().any(|b| b.target.is_some()),
+                PageSectionProps::Buttons { items, .. } => items.iter().any(|b| b.target.is_some()),
+                PageSectionProps::Gallery { images, .. } => {
+                    images.iter().any(|i| i.target.is_some())
+                }
+                PageSectionProps::Carousel { slides, .. } => {
+                    slides.iter().any(|s| s.target.is_some())
+                }
+                _ => false,
+            }
     }
 }
 
-fn validate_items<'a>(items: impl Iterator<Item=&'a str>, max: usize) -> Result<()> {
+fn validate_items<'a>(items: impl Iterator<Item = &'a str>, max: usize) -> Result<()> {
     let mut ids = HashSet::new();
     for id in items {
-        if !valid_identifier(id) || !ids.insert(id) || ids.len() > max { bail!("Collection IDs must be valid, unique and within the item limit"); }
+        if !valid_identifier(id) || !ids.insert(id) || ids.len() > max {
+            bail!("Collection IDs must be valid, unique and within the item limit");
+        }
     }
     Ok(())
 }
 fn validate_buttons(items: &[PageButton]) -> Result<()> {
-    if items.len() > 32 { bail!("A buttons section supports at most 32 buttons"); }
+    if items.len() > 32 {
+        bail!("A buttons section supports at most 32 buttons");
+    }
     for item in items {
-        crate::navigation::validate_authored_link(&item.url, item.target.as_ref(), item.section_id.as_deref())?;
+        crate::navigation::validate_authored_link(
+            &item.url,
+            item.target.as_ref(),
+            item.section_id.as_deref(),
+        )?;
         validate_url(&item.image, true)?;
     }
     Ok(())

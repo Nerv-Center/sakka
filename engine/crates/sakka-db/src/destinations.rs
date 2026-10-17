@@ -26,7 +26,10 @@ pub struct Search<'a> {
 
 /// Read only the published section document after the caller authorizes its owner.
 pub async fn published_document(
-    pool: &Pool, owner: &str, kind: &str, key: &str,
+    pool: &Pool,
+    owner: &str,
+    kind: &str,
+    key: &str,
 ) -> anyhow::Result<Option<sakka_content::page_document::PageDocument>> {
     let json: Option<String> = match kind {
         "space" => sqlx::query_scalar(sq("SELECT published_json FROM space_portals WHERE space_slug=$1 AND published_json IS NOT NULL"))
@@ -37,11 +40,15 @@ pub async fn published_document(
     };
     json.map(|json| {
         if kind == "space" {
-            Ok(serde_json::from_str::<sakka_content::space_portal::SpacePortalDraft>(&json)?.document)
+            Ok(
+                serde_json::from_str::<sakka_content::space_portal::SpacePortalDraft>(&json)?
+                    .document,
+            )
         } else {
             Ok(serde_json::from_str::<sakka_content::space_page::SpacePageDraft>(&json)?.document)
         }
-    }).transpose()
+    })
+    .transpose()
 }
 pub async fn search(
     pool: &Pool,

@@ -45,15 +45,27 @@ fn card_allowlists_are_mirrored_in_typescript() {
     // rename diverging from the TS array).
     let serde_str = |v: serde_json::Value| v.as_str().unwrap().to_string();
     for r in [
-        CardRegion::Chrome, CardRegion::Eyebrow, CardRegion::Title, CardRegion::Desc,
-        CardRegion::Footer, CardRegion::Meta, CardRegion::Body,
+        CardRegion::Chrome,
+        CardRegion::Eyebrow,
+        CardRegion::Title,
+        CardRegion::Desc,
+        CardRegion::Footer,
+        CardRegion::Meta,
+        CardRegion::Body,
     ] {
         assert_eq!(serde_str(serde_json::to_value(r).unwrap()), region(r));
     }
     for s in [
-        CardSource::Name, CardSource::Description, CardSource::Slug, CardSource::BasePath,
-        CardSource::SpaceType, CardSource::PostCount, CardSource::LatestTitle,
-        CardSource::LatestDate, CardSource::Visual, CardSource::CardLabel,
+        CardSource::Name,
+        CardSource::Description,
+        CardSource::Slug,
+        CardSource::BasePath,
+        CardSource::SpaceType,
+        CardSource::PostCount,
+        CardSource::LatestTitle,
+        CardSource::LatestDate,
+        CardSource::Visual,
+        CardSource::CardLabel,
     ] {
         assert_eq!(serde_str(serde_json::to_value(s).unwrap()), source(s));
     }
@@ -73,16 +85,23 @@ fn card_allowlists_are_mirrored_in_typescript() {
         }
     }
     for s in [
-        PostSource::Title, PostSource::Summary, PostSource::Cover, PostSource::Tags,
-        PostSource::Date, PostSource::ReadTime, PostSource::SpaceName,
+        PostSource::Title,
+        PostSource::Summary,
+        PostSource::Cover,
+        PostSource::Tags,
+        PostSource::Date,
+        PostSource::ReadTime,
+        PostSource::SpaceName,
     ] {
         assert_eq!(serde_str(serde_json::to_value(s).unwrap()), post_source(s));
     }
 }
 
 fn tmp_dir(suffix: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir()
-        .join(format!("sakka_manifest_test_{suffix}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "sakka_manifest_test_{suffix}_{}",
+        std::process::id()
+    ));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -123,9 +142,8 @@ fn manifest_parses_component_defaults() {
 
 #[test]
 fn manifest_parses_layout_defaults() {
-    let m: ThemeManifest = toml::from_str(
-        "[layout]\nmax_width = 60\nsticky_nav = true\ntoc = \"none\"\n",
-    ).unwrap();
+    let m: ThemeManifest =
+        toml::from_str("[layout]\nmax_width = 60\nsticky_nav = true\ntoc = \"none\"\n").unwrap();
     let l = m.layout.unwrap();
     assert_eq!(l.max_width, Some(60));
     assert_eq!(l.sticky_nav, Some(true));
@@ -270,7 +288,13 @@ fn card_slot_parses_optional_effect() {
     )
     .unwrap();
     assert!(matches!(
-        ThemeManifest::load(&dir).unwrap().unwrap().card.unwrap().slots[0].effect,
+        ThemeManifest::load(&dir)
+            .unwrap()
+            .unwrap()
+            .card
+            .unwrap()
+            .slots[0]
+            .effect,
         Some(CardEffect::Goo)
     ));
     fs::remove_dir_all(&dir).ok();
@@ -282,7 +306,16 @@ fn card_slot_parses_optional_effect() {
         "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\" } ]\n",
     )
     .unwrap();
-    assert!(ThemeManifest::load(&dir2).unwrap().unwrap().card.unwrap().slots[0].effect.is_none());
+    assert!(
+        ThemeManifest::load(&dir2)
+            .unwrap()
+            .unwrap()
+            .card
+            .unwrap()
+            .slots[0]
+            .effect
+            .is_none()
+    );
     fs::remove_dir_all(&dir2).ok();
 
     // an unknown effect is rejected at parse time (the allowlist boundary).
@@ -292,7 +325,10 @@ fn card_slot_parses_optional_effect() {
         "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\", effect = \"sparkle\" } ]\n",
     )
     .unwrap();
-    assert!(ThemeManifest::load(&dir3).is_err(), "unknown effect must be rejected");
+    assert!(
+        ThemeManifest::load(&dir3).is_err(),
+        "unknown effect must be rejected"
+    );
     fs::remove_dir_all(&dir3).ok();
 }
 
@@ -331,7 +367,11 @@ fn load_rejects_card_without_style() {
 #[test]
 fn load_rejects_unknown_top_level_field() {
     let dir = tmp_dir("unknown_field");
-    fs::write(dir.join("theme.toml"), "inherits = \"base\"\nbogus = true\n").unwrap();
+    fs::write(
+        dir.join("theme.toml"),
+        "inherits = \"base\"\nbogus = true\n",
+    )
+    .unwrap();
     let err = ThemeManifest::load(&dir).unwrap_err();
     assert!(
         format!("{err:#}").contains("bogus"),
@@ -353,7 +393,10 @@ fn catalog_chapter_entry_parses_from_cards_table() {
     let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
 
     assert!(m.card.is_none(), "no identity [card] block was declared");
-    let chapter = m.cards.get("chapter").expect("catalog entry 'chapter' must be present");
+    let chapter = m
+        .cards
+        .get("chapter")
+        .expect("catalog entry 'chapter' must be present");
     assert_eq!(chapter.style, "chapter");
     assert_eq!(chapter.slots.len(), 1);
     assert!(matches!(chapter.slots[0].region, CardRegion::Body));
@@ -391,8 +434,7 @@ fn scaffold_terminal_manifest_is_valid() {
     // typo in the real manifest fails here rather than silently disabling
     // the terminal identity's editable surface at runtime.
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let terminal_dir =
-        std::path::Path::new(manifest_dir).join("../../scaffold/themes/terminal");
+    let terminal_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes/terminal");
     let m = ThemeManifest::load(&terminal_dir)
         .expect("terminal theme.toml must be a valid manifest")
         .expect("terminal theme.toml must exist");
@@ -415,7 +457,10 @@ fn scaffold_terminal_manifest_is_valid() {
     // at least one slot the generic partial can render.
     let card = m.card.expect("terminal ships a [card] block");
     assert_eq!(card.style, "terminal");
-    assert!(!card.slots.is_empty(), "terminal card declares content slots");
+    assert!(
+        !card.slots.is_empty(),
+        "terminal card declares content slots"
+    );
 }
 
 #[test]
@@ -424,8 +469,7 @@ fn scaffold_vanilla_base_manifest_matches_vocabulary() {
     // tokens — a typo'd path would offer a control the validate-overrides
     // gate then rejects at save time.
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let vb_dir =
-        std::path::Path::new(manifest_dir).join("../../scaffold/themes/vanilla-base");
+    let vb_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes/vanilla-base");
     let m = ThemeManifest::load(&vb_dir)
         .expect("vanilla-base theme.toml must be a valid manifest")
         .expect("vanilla-base theme.toml must exist");
@@ -439,7 +483,10 @@ fn scaffold_vanilla_base_manifest_matches_vocabulary() {
     let tokens_json = std::fs::read_to_string(vb_dir.join("tokens.json")).unwrap();
     let vocab = crate::render::tokens::token_css_vars(&tokens_json, None).unwrap();
     for path in m.editable.keys() {
-        assert!(vocab.contains_key(path), "editable token '{path}' is not in tokens.json");
+        assert!(
+            vocab.contains_key(path),
+            "editable token '{path}' is not in tokens.json"
+        );
     }
     for preset in &m.presets {
         for path in preset.tokens.keys() {
@@ -473,8 +520,7 @@ fn scaffold_range_tokens_have_consistent_units() {
         }
     }
 
-    let themes_dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let themes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     for theme in ["vanilla-base", "terminal", "editorial", "codex"] {
         let dir = themes_dir.join(theme);
         let m = ThemeManifest::load(&dir).unwrap().unwrap();
@@ -523,7 +569,9 @@ fn scaffold_editable_tokens_are_consumed_by_css() {
         let mut out = String::new();
         let mut stack = vec![dir.to_path_buf()];
         while let Some(d) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&d) else { continue };
+            let Ok(entries) = std::fs::read_dir(&d) else {
+                continue;
+            };
             for e in entries.flatten() {
                 let p = e.path();
                 if p.is_dir() {
@@ -539,8 +587,7 @@ fn scaffold_editable_tokens_are_consumed_by_css() {
         out
     }
 
-    let themes_dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let themes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     for theme in ["vanilla-base", "terminal", "editorial", "codex"] {
         let dir = themes_dir.join(theme);
         let m = ThemeManifest::load(&dir).unwrap().unwrap();
@@ -580,8 +627,7 @@ fn structure_defaults_resolve_from_terminal_manifest() {
     // The shipped terminal manifest declares chrome/prompts/scanlines, each
     // default-on; structure_defaults must surface those resolved defaults.
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let terminal_dir =
-        std::path::Path::new(manifest_dir).join("../../scaffold/themes/terminal");
+    let terminal_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes/terminal");
     let m = ThemeManifest::load(&terminal_dir)
         .expect("terminal theme.toml must be a valid manifest")
         .expect("terminal theme.toml must exist");
@@ -603,7 +649,10 @@ fn structure_defaults_fall_back_to_on_when_absent() {
     )
     .unwrap();
     let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
-    assert_eq!(m.structure_defaults().get("chrome").map(String::as_str), Some("on"));
+    assert_eq!(
+        m.structure_defaults().get("chrome").map(String::as_str),
+        Some("on")
+    );
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -613,8 +662,20 @@ fn json_schema_describes_manifest() {
     let s = serde_json::to_string(&schema).unwrap();
 
     // Every documented top-level property must appear.
-    for key in ["name", "inherits", "tokens", "editable", "presets", "structure", "card", "meta"] {
-        assert!(s.contains(&format!("\"{key}\"")), "schema must mention `{key}`");
+    for key in [
+        "name",
+        "inherits",
+        "tokens",
+        "editable",
+        "presets",
+        "structure",
+        "card",
+        "meta",
+    ] {
+        assert!(
+            s.contains(&format!("\"{key}\"")),
+            "schema must mention `{key}`"
+        );
     }
     // The control-kind enum must surface its lowercase variants.
     for kind in ["color", "select", "range", "text", "toggle"] {
@@ -631,8 +692,16 @@ fn json_schema_describes_manifest() {
             "schema must enumerate card region `{region}`"
         );
     }
-    for source in ["name", "description", "slug", "base_path", "space_type",
-                   "post_count", "latest_title", "latest_date"] {
+    for source in [
+        "name",
+        "description",
+        "slug",
+        "base_path",
+        "space_type",
+        "post_count",
+        "latest_title",
+        "latest_date",
+    ] {
         assert!(
             s.contains(&format!("\"{source}\"")),
             "schema must enumerate card source `{source}`"

@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::Serialize;
 
 use crate::api::auth::AuthUser;
-use sakka_content::content::frontmatter::parse_frontmatter;
 use crate::serve::AppState;
+use sakka_content::content::frontmatter::parse_frontmatter;
 
 use super::responses::DeletedName;
-use super::{validate_slug, ApiError};
+use super::{ApiError, validate_slug};
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct TrashedPost {
@@ -175,24 +175,45 @@ pub async fn restore(
     let (mut fm, body) = parse_frontmatter(&raw)?;
     fm.deleted_at = None;
 
-    let content=fm.serialize_with_body(&body).map_err(|e|anyhow::anyhow!(e))?;
-    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
-    sakka_db::posts::restore_in(&mut tx,
-        &sakka_db::posts::row_from_fm(&space,&category,&slug,&fm,&trash_path,None)).await?;
-    crate::api::posts::write_new_source(&target_path,content.as_bytes())?;
-    if let Err(error)=std::fs::remove_file(&trash_path) {
-        std::fs::remove_file(&target_path).map_err(|undo|ApiError::internal(format!("Restore failed: {error}; cleanup failed: {undo}")))?;
+    let content = fm
+        .serialize_with_body(&body)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    sakka_db::posts::restore_in(
+        &mut tx,
+        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
+    )
+    .await?;
+    crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
+    if let Err(error) = std::fs::remove_file(&trash_path) {
+        std::fs::remove_file(&target_path).map_err(|undo| {
+            ApiError::internal(format!("Restore failed: {error}; cleanup failed: {undo}"))
+        })?;
         return Err(error.into());
     }
-    if let Err(error)=tx.commit().await {
-        crate::api::posts::write_new_source(&trash_path,raw.as_bytes()).map_err(|undo|ApiError::internal(format!("Restore commit failed: {error}; trash restoration failed: {undo:?}")))?;
-        std::fs::remove_file(&target_path).map_err(|undo|ApiError::internal(format!("Restore commit failed: {error}; cleanup failed: {undo}")))?;
+    if let Err(error) = tx.commit().await {
+        crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
+            ApiError::internal(format!(
+                "Restore commit failed: {error}; trash restoration failed: {undo:?}"
+            ))
+        })?;
+        std::fs::remove_file(&target_path).map_err(|undo| {
+            ApiError::internal(format!(
+                "Restore commit failed: {error}; cleanup failed: {undo}"
+            ))
+        })?;
         return Err(error.into());
     }
-    clean_empty_parents(&state.project_dir.join(".trash"),&trash_path);
+    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
-    super::commit_for_space(&state, &space, vec![rel], format!("Restore {}/{}/{}", space, category, slug)).await;
+    super::commit_for_space(
+        &state,
+        &space,
+        vec![rel],
+        format!("Restore {}/{}/{}", space, category, slug),
+    )
+    .await;
 
     state.build_queue.build_background();
 
@@ -232,18 +253,28 @@ pub async fn destroy(
         )));
     }
 
-    let raw=std::fs::read(&trash_path)?;
-    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
-    sakka_db::posts::forget_trashed_in(&mut tx,&space,&category,&slug).await?;
+    let raw = std::fs::read(&trash_path)?;
+    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
     std::fs::remove_file(&trash_path)?;
-    if let Err(error)=tx.commit().await {
-        crate::api::posts::write_new_source(&trash_path,&raw).map_err(|undo|ApiError::internal(format!("Purge commit failed: {error}; trash restoration failed: {undo:?}")))?;
+    if let Err(error) = tx.commit().await {
+        crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
+            ApiError::internal(format!(
+                "Purge commit failed: {error}; trash restoration failed: {undo:?}"
+            ))
+        })?;
         return Err(error.into());
     }
-    clean_empty_parents(&state.project_dir.join(".trash"),&trash_path);
+    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
-    super::commit_for_space(&state, &space, vec![rel], format!("Permanently delete {}/{}/{}", space, category, slug)).await;
+    super::commit_for_space(
+        &state,
+        &space,
+        vec![rel],
+        format!("Permanently delete {}/{}/{}", space, category, slug),
+    )
+    .await;
 
     Ok(Json(DeletedName { deleted: slug }))
 }
@@ -255,7 +286,10 @@ fn clean_empty_parents(root: &std::path::Path, file: &std::path::Path) {
         if d == root {
             break;
         }
-        if std::fs::read_dir(d).map(|mut r| r.next().is_none()).unwrap_or(true) {
+        if std::fs::read_dir(d)
+            .map(|mut r| r.next().is_none())
+            .unwrap_or(true)
+        {
             let _ = std::fs::remove_dir(d);
         } else {
             break;

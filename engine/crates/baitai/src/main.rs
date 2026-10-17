@@ -80,12 +80,24 @@ mod tests {
     fn sandbox_flag_parses_to_mode() {
         use sakka_media::convert::confine::SandboxMode;
         let a = Args::try_parse_from([
-            "baitai", "--sakka-url", "u", "--token", "t", "--sandbox", "best-effort",
+            "baitai",
+            "--sakka-url",
+            "u",
+            "--token",
+            "t",
+            "--sandbox",
+            "best-effort",
         ])
         .unwrap();
         assert_eq!(a.sandbox, "best-effort");
-        assert_eq!(a.sandbox.parse::<SandboxMode>().unwrap(), SandboxMode::BestEffort);
+        assert_eq!(
+            a.sandbox.parse::<SandboxMode>().unwrap(),
+            SandboxMode::BestEffort
+        );
         // The default string parses to the closed mode.
-        assert_eq!("enforced".parse::<SandboxMode>().unwrap(), SandboxMode::Enforced);
+        assert_eq!(
+            "enforced".parse::<SandboxMode>().unwrap(),
+            SandboxMode::Enforced
+        );
     }
 }

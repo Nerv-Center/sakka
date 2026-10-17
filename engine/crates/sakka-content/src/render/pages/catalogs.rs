@@ -10,7 +10,10 @@ use super::*;
 /// cards. Manifests are read from `themes_dir` (the same source as token-layer
 /// resolution); a missing or malformed manifest is skipped (a card is an
 /// enhancement, never a hard dependency of the home page rendering).
-pub(super) fn build_card_specs(themes_dir: &Path, graph: &ContentGraph) -> BTreeMap<String, CardSpec> {
+pub(super) fn build_card_specs(
+    themes_dir: &Path,
+    graph: &ContentGraph,
+) -> BTreeMap<String, CardSpec> {
     let mut specs = BTreeMap::new();
     for theme in graph.unique_themes() {
         if let Ok(Some(manifest)) = ThemeManifest::load(&themes_dir.join(theme))
@@ -72,7 +75,11 @@ pub(super) fn theme_default_card_style(themes_dir: &Path, theme: &str) -> String
     let Some(manifest) = ThemeManifest::load(&themes_dir.join(theme)).ok().flatten() else {
         return "dominant".to_string();
     };
-    match manifest.components.get("cards").and_then(|c| c.get("image_style")) {
+    match manifest
+        .components
+        .get("cards")
+        .and_then(|c| c.get("image_style"))
+    {
         Some(key) if manifest.cards.contains_key(key) => key.clone(),
         _ => "dominant".to_string(),
     }
@@ -87,7 +94,10 @@ pub fn theme_card_styles(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> 
     build_card_catalog(themes_dir, theme)
         .into_iter()
         .map(|(key, spec)| {
-            let has_body = spec.slots.iter().any(|slot| slot.source == CardSource::Visual);
+            let has_body = spec
+                .slots
+                .iter()
+                .any(|slot| slot.source == CardSource::Visual);
             (key, has_body)
         })
         .collect()
@@ -102,7 +112,9 @@ pub fn theme_card_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<Card
 /// or an empty string if the style has no marker block (e.g. an inline-only style).
 pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let Ok(css) = std::fs::read_to_string(css_path) else {
+        return String::new();
+    };
     let open = format!("/* >>> sakka-card:{key} */");
     let close = format!("/* <<< sakka-card:{key} */");
     crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
@@ -114,7 +126,10 @@ pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
 
 /// The theme's `[sections.*]` catalog, resolved across the inheritance chain so a
 /// child theme inherits its base's built-ins (see [`load_manifest_chain`]).
-pub(super) fn build_section_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, SectionSpec> {
+pub(super) fn build_section_catalog(
+    themes_dir: &Path,
+    theme: &str,
+) -> BTreeMap<String, SectionSpec> {
     let mut catalog = BTreeMap::new();
     for manifest in load_manifest_chain(themes_dir, theme) {
         catalog.extend(manifest.sections);
@@ -130,14 +145,18 @@ pub fn theme_section_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<S
 /// The named section styles a theme's catalog offers, for the CMS picker (every
 /// `[sections.*]` key, sorted). The catalog is the single source of truth.
 pub fn theme_section_styles(themes_dir: &Path, theme: &str) -> Vec<String> {
-    build_section_catalog(themes_dir, theme).into_keys().collect()
+    build_section_catalog(themes_dir, theme)
+        .into_keys()
+        .collect()
 }
 
 /// The CSS block a section style owns in `static/style.css` (the
 /// `/* >>> sakka-section:<key> */` block), or an empty string if none.
 pub fn read_section_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let Ok(css) = std::fs::read_to_string(css_path) else {
+        return String::new();
+    };
     let open = format!("/* >>> sakka-section:{key} */");
     let close = format!("/* <<< sakka-section:{key} */");
     crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
@@ -155,7 +174,10 @@ pub(super) fn build_hero_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<Str
     catalog
 }
 
-pub(super) fn build_hero_decorator_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, HeroDecoratorSpec> {
+pub(super) fn build_hero_decorator_catalog(
+    themes_dir: &Path,
+    theme: &str,
+) -> BTreeMap<String, HeroDecoratorSpec> {
     let mut catalog = BTreeMap::new();
     for manifest in load_manifest_chain(themes_dir, theme) {
         catalog.extend(manifest.hero_decorators);
@@ -187,7 +209,9 @@ pub fn theme_hero_decorators(themes_dir: &Path, theme: &str) -> Vec<(String, boo
 /// The CSS block a hero style owns (`/* >>> sakka-hero:<key> */`), or "".
 pub fn read_hero_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let Ok(css) = std::fs::read_to_string(css_path) else {
+        return String::new();
+    };
     let open = format!("/* >>> sakka-hero:{key} */");
     let close = format!("/* <<< sakka-hero:{key} */");
     crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
@@ -196,7 +220,9 @@ pub fn read_hero_css(themes_dir: &Path, theme: &str, key: &str) -> String {
 /// The CSS block a hero decorator owns (`/* >>> sakka-hero-deco:<key> */`), or "".
 pub fn read_hero_deco_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let Ok(css) = std::fs::read_to_string(css_path) else {
+        return String::new();
+    };
     let open = format!("/* >>> sakka-hero-deco:{key} */");
     let close = format!("/* <<< sakka-hero-deco:{key} */");
     crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()

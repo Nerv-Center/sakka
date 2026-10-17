@@ -16,12 +16,18 @@ fn patch_body(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, se
 // the handler itself, so proving it fires means calling the handler.
 
 /// PATCH `/api/settings/instance` through the real handler, as an admin.
-async fn patch_instance(state: &Arc<AppState>, pairs: &[(&str, serde_json::Value)]) -> PatchResponse {
+async fn patch_instance(
+    state: &Arc<AppState>,
+    pairs: &[(&str, serde_json::Value)],
+) -> PatchResponse {
     patch_instance_settings(
         State(state.clone()),
         Extension(admin_auth()),
         Json(patch_body(pairs)),
-    ).await.unwrap().0
+    )
+    .await
+    .unwrap()
+    .0
 }
 
 /// Seed instance KV settings directly (bypassing validation) to establish
@@ -38,11 +44,18 @@ async fn seed_settings(state: &AppState, pairs: &[(&str, &str)]) {
 /// editor preferences).
 async fn author_auth(state: &AppState) -> AuthUser {
     let user_id = sakka_db::users::create(
-        &state.pool, "author-user",
+        &state.pool,
+        "author-user",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::User,
-    ).await.unwrap();
-    AuthUser { id: user_id, username: "author-user".to_string(), role: "author".to_string() }
+    )
+    .await
+    .unwrap();
+    AuthUser {
+        id: user_id,
+        username: "author-user".to_string(),
+        role: "author".to_string(),
+    }
 }
 
 /// `tests_support::admin_auth()` uses a fabricated id (1) that was never
@@ -57,11 +70,18 @@ async fn author_auth(state: &AppState) -> AuthUser {
 /// of hand-rolling a second copy of it.
 pub(super) async fn real_admin_auth(state: &AppState) -> AuthUser {
     let user_id = sakka_db::users::create(
-        &state.pool, "real-admin",
+        &state.pool,
+        "real-admin",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
         sakka_db::users::Role::Admin,
-    ).await.unwrap();
-    AuthUser { id: user_id, username: "real-admin".to_string(), role: "admin".to_string() }
+    )
+    .await
+    .unwrap();
+    AuthUser {
+        id: user_id,
+        username: "real-admin".to_string(),
+        role: "admin".to_string(),
+    }
 }
 
 async fn real_space_admin_auth(state: &AppState, space: &str) -> AuthUser {
@@ -94,9 +114,14 @@ async fn patch_instance_settings_updates_value_with_no_restart() {
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[("site.title", serde_json::json!("New"))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    assert_eq!(resp.0.settings.values["site.title"], serde_json::json!("New"));
+    assert_eq!(
+        resp.0.settings.values["site.title"],
+        serde_json::json!("New")
+    );
     assert!(resp.0.restart_required.is_empty());
 }
 
@@ -118,17 +143,28 @@ async fn fresh_instance_settings_save_with_unset_default_visibility_succeeds() {
     let resp = patch_instance_settings(
         State(state.clone()),
         Extension(admin_auth()),
-        Json(patch_body(&[("site.default_visibility", serde_json::json!(""))])),
-    ).await.unwrap();
+        Json(patch_body(&[(
+            "site.default_visibility",
+            serde_json::json!(""),
+        )])),
+    )
+    .await
+    .unwrap();
 
-    assert_eq!(resp.0.settings.values["site.default_visibility"], serde_json::json!(""));
+    assert_eq!(
+        resp.0.settings.values["site.default_visibility"],
+        serde_json::json!("")
+    );
 
     // A genuine second GET (not just the PATCH's own re-read) confirms
     // the empty value is durably stored, not merely tolerated in the
     // PATCH response.
-    let read = get_instance_settings(State(state), Extension(admin_auth())).await.unwrap();
+    let read = get_instance_settings(State(state), Extension(admin_auth()))
+        .await
+        .unwrap();
     assert_eq!(
-        read.0.values["site.default_visibility"], serde_json::json!(""),
+        read.0.values["site.default_visibility"],
+        serde_json::json!(""),
         "empty default_visibility must round-trip as a harmless empty string, not vanish or error",
     );
 }
@@ -142,10 +178,15 @@ async fn patch_instance_settings_toml_key_reports_restart_required() {
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[("base_url", serde_json::json!("https://x"))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     assert_eq!(resp.0.restart_required, vec!["base_url".to_string()]);
-    assert_eq!(resp.0.settings.values["base_url"], serde_json::json!("https://x"));
+    assert_eq!(
+        resp.0.settings.values["base_url"],
+        serde_json::json!("https://x")
+    );
 }
 
 #[tokio::test]
@@ -157,7 +198,9 @@ async fn patch_instance_settings_bad_key_rejected_with_400() {
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[("not.a.real.key", serde_json::json!("x"))])),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
 }
@@ -173,13 +216,15 @@ async fn patch_instance_settings_audits_the_write() {
         State(state.clone()),
         Extension(auth_user),
         Json(patch_body(&[("site.title", serde_json::json!("Audited"))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
     assert!(
-        log.iter().any(|e|
-            e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
-        ),
+        log.iter()
+            .any(|e| e.action == sakka_db::audit::actions::SETTINGS_UPDATE
+                && e.user_id == Some(admin_id)),
         "instance PATCH must write a settings.update audit entry for the acting admin",
     );
 }
@@ -188,13 +233,23 @@ async fn patch_instance_settings_audits_the_write() {
 async fn get_instance_settings_includes_private_keys_and_secrets_set() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    sakka_db::settings::set(&state.pool, "registration_open", "true").await.unwrap();
+    sakka_db::settings::set(&state.pool, "registration_open", "true")
+        .await
+        .unwrap();
 
-    let resp = get_instance_settings(State(state), Extension(admin_auth())).await.unwrap();
+    let resp = get_instance_settings(State(state), Extension(admin_auth()))
+        .await
+        .unwrap();
 
-    assert_eq!(resp.0.values.get("registration_open"), Some(&serde_json::json!(true)),
-        "instance GET is Admin-gated, so include_private=true — AdminPrivate keys must show");
-    assert!(resp.0.secrets_set.is_some(), "instance GET must carry the secrets-set fingerprint map");
+    assert_eq!(
+        resp.0.values.get("registration_open"),
+        Some(&serde_json::json!(true)),
+        "instance GET is Admin-gated, so include_private=true — AdminPrivate keys must show"
+    );
+    assert!(
+        resp.0.secrets_set.is_some(),
+        "instance GET must carry the secrets-set fingerprint map"
+    );
 }
 
 // ── security.mac_config: phantom-defaults regression ─────────────
@@ -227,21 +282,31 @@ async fn admin_reads_reflect_a_stored_custom_mac_config_not_defaults() {
     // `"required"`, so this value could only appear via a real read of
     // what's actually stored.
     let custom = r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}},"users":{}}"#;
-    sakka_db::settings::set(&state.pool, "security.mac_config", custom).await.unwrap();
+    sakka_db::settings::set(&state.pool, "security.mac_config", custom)
+        .await
+        .unwrap();
 
     // Surface 1: the legacy `GET /settings` handler's `runtime_settings`
     // — the exact field `SecuritySettings.vue`'s `loadSettings` reads.
     let headers = bearer_for(&state, "mac-config-reader", sakka_db::users::Role::Admin).await;
-    let legacy = crate::api::settings::get_settings(State(state.clone()), headers).await.unwrap();
+    let legacy = crate::api::settings::get_settings(State(state.clone()), headers)
+        .await
+        .unwrap();
     assert_eq!(
-        legacy.0.runtime_settings.get("security.mac_config").map(String::as_str),
+        legacy
+            .0
+            .runtime_settings
+            .get("security.mac_config")
+            .map(String::as_str),
         Some(custom),
         "an authenticated admin must read the real stored MAC policy back, not see it stripped to absent",
     );
 
     // Surface 2: the scoped instance GET (`AdminPrivate` + `include_private
     // = true`, the same gate `registration_open` uses).
-    let scoped = get_instance_settings(State(state), Extension(admin_auth())).await.unwrap();
+    let scoped = get_instance_settings(State(state), Extension(admin_auth()))
+        .await
+        .unwrap();
     assert_eq!(
         scoped.0.values.get("security.mac_config"),
         Some(&serde_json::json!(custom)),
@@ -263,19 +328,37 @@ async fn patch_instance_settings_mac_config_round_trips_and_rejects_invalid_json
     let resp = patch_instance_settings(
         State(state.clone()),
         Extension(admin_auth()),
-        Json(patch_body(&[("security.mac_config", serde_json::json!(custom))])),
-    ).await.unwrap();
-    assert_eq!(resp.0.settings.values["security.mac_config"], serde_json::json!(custom));
+        Json(patch_body(&[(
+            "security.mac_config",
+            serde_json::json!(custom),
+        )])),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        resp.0.settings.values["security.mac_config"],
+        serde_json::json!(custom)
+    );
 
-    let read = get_instance_settings(State(state.clone()), Extension(admin_auth())).await.unwrap();
-    assert_eq!(read.0.values["security.mac_config"], serde_json::json!(custom),
-        "a genuine second GET must reflect the PATCHed value, not just the PATCH's own echo");
+    let read = get_instance_settings(State(state.clone()), Extension(admin_auth()))
+        .await
+        .unwrap();
+    assert_eq!(
+        read.0.values["security.mac_config"],
+        serde_json::json!(custom),
+        "a genuine second GET must reflect the PATCHed value, not just the PATCH's own echo"
+    );
 
     let err = patch_instance_settings(
         State(state),
         Extension(admin_auth()),
-        Json(patch_body(&[("security.mac_config", serde_json::json!("not valid json"))])),
-    ).await.unwrap_err();
+        Json(patch_body(&[(
+            "security.mac_config",
+            serde_json::json!("not valid json"),
+        )])),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     assert!(err.1.contains("invalid mac_config JSON"), "{}", err.1);
 }
@@ -293,13 +376,20 @@ async fn patch_user_settings_persists_to_that_users_prefs_as_non_admin() {
         State(state.clone()),
         Extension(auth_user),
         Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     assert_eq!(resp.0.settings.values["vim-mode"], serde_json::json!(true));
-    assert!(resp.0.restart_required.is_empty(), "user settings never require a restart");
+    assert!(
+        resp.0.restart_required.is_empty(),
+        "user settings never require a restart"
+    );
 
     // Persisted under the caller's own id — not fabricated, not another user's row.
-    let stored = sakka_db::user_preferences::get(&state.pool, user_id, "vim-mode").await.unwrap();
+    let stored = sakka_db::user_preferences::get(&state.pool, user_id, "vim-mode")
+        .await
+        .unwrap();
     assert_eq!(stored.as_deref(), Some("true"));
 }
 
@@ -319,8 +409,13 @@ async fn patch_user_settings_editor_dialog_legacy_1_0_vocabulary_round_trips() {
     let resp = patch_user_settings(
         State(state.clone()),
         Extension(auth_user.clone()),
-        Json(patch_body(&[("word-wrap", serde_json::json!("1")), ("vim-mode", serde_json::json!("0"))])),
-    ).await.unwrap();
+        Json(patch_body(&[
+            ("word-wrap", serde_json::json!("1")),
+            ("vim-mode", serde_json::json!("0")),
+        ])),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(resp.0.settings.values["word-wrap"], serde_json::json!("1"));
     assert_eq!(resp.0.settings.values["vim-mode"], serde_json::json!("0"));
@@ -328,7 +423,9 @@ async fn patch_user_settings_editor_dialog_legacy_1_0_vocabulary_round_trips() {
     // A genuine second GET (not just the PATCH's own re-read) confirms
     // the legacy strings are durably stored, not merely tolerated in the
     // PATCH response.
-    let read = get_user_settings(State(state), Extension(auth_user)).await.unwrap();
+    let read = get_user_settings(State(state), Extension(auth_user))
+        .await
+        .unwrap();
     assert_eq!(read.0.values["word-wrap"], serde_json::json!("1"));
     assert_eq!(read.0.values["vim-mode"], serde_json::json!("0"));
 }
@@ -344,7 +441,9 @@ async fn patch_user_settings_bad_key_rejected_with_400() {
         State(state),
         Extension(auth_user),
         Json(patch_body(&[("site.title", serde_json::json!("nope"))])),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
 }
@@ -359,10 +458,15 @@ async fn patch_user_settings_never_audits() {
         State(state.clone()),
         Extension(auth_user),
         Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
-    assert!(log.is_empty(), "user-scope PATCH must not audit — parity with today's preferences endpoint");
+    assert!(
+        log.is_empty(),
+        "user-scope PATCH must not audit — parity with today's preferences endpoint"
+    );
 }
 
 /// Security invariant carried over from Task 4's review: `secrets_set` is
@@ -376,16 +480,25 @@ async fn user_scope_responses_never_populate_secrets_set() {
     let state = admin_state(tmp.path()).await;
     let auth_user = author_auth(&state).await;
 
-    let get_resp = get_user_settings(State(state.clone()), Extension(auth_user.clone())).await.unwrap();
-    assert!(get_resp.0.secrets_set.is_none(), "user scope GET must never carry secrets_set");
+    let get_resp = get_user_settings(State(state.clone()), Extension(auth_user.clone()))
+        .await
+        .unwrap();
+    assert!(
+        get_resp.0.secrets_set.is_none(),
+        "user scope GET must never carry secrets_set"
+    );
 
     let patch_resp = patch_user_settings(
         State(state),
         Extension(auth_user),
         Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
-    ).await.unwrap();
-    assert!(patch_resp.0.settings.secrets_set.is_none(),
-        "user scope PATCH response must never carry secrets_set");
+    )
+    .await
+    .unwrap();
+    assert!(
+        patch_resp.0.settings.secrets_set.is_none(),
+        "user scope PATCH response must never carry secrets_set"
+    );
 }
 
 // ── space scope ────────────────────────────────────────────────
@@ -393,16 +506,33 @@ async fn user_scope_responses_never_populate_secrets_set() {
 /// Seed a space DB row with a couple of pre-set nullable columns so a
 /// later patch has something meaningful to overwrite/clear.
 async fn seed_space(state: &AppState, slug: &str) {
-    sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-        slug: slug.into(), name: slug.into(), description: Some("Old desc".into()),
-        theme: None, space_type: "blog".into(),
-        layout: None, sections_json: None, cover: None,
-        cover_remix_id: None,
-        visibility: "public".into(), default_visibility: None,
-        default_license: Some("CC-BY".into()), sort_order: 0, backend_name: None, git_remote: None,
-        cover_video: None, card_label: None, accent_color: None,
-        card_source: None, card_animation: None,
-    }).await.unwrap();
+    sakka_db::spaces::insert(
+        &state.pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: slug.into(),
+            name: slug.into(),
+            description: Some("Old desc".into()),
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: Some("CC-BY".into()),
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
 }
 
 /// The dead-field regression this whole sub-project exists to fix,
@@ -425,16 +555,31 @@ async fn patch_space_settings_updates_value_and_null_clears_then_reread_confirms
             ("description", serde_json::json!("d")),
             ("default_license", serde_json::Value::Null),
         ])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    assert_eq!(resp.0.settings.values["description"], serde_json::json!("d"));
-    assert!(resp.0.settings.values.get("default_license").is_none(),
-        "null-cleared default_license must be absent from the response, not JSON null");
-    assert!(resp.0.restart_required.is_empty(), "space settings never require a restart");
+    assert_eq!(
+        resp.0.settings.values["description"],
+        serde_json::json!("d")
+    );
+    assert!(
+        resp.0.settings.values.get("default_license").is_none(),
+        "null-cleared default_license must be absent from the response, not JSON null"
+    );
+    assert!(
+        resp.0.restart_required.is_empty(),
+        "space settings never require a restart"
+    );
 
     // Re-read (not just an echo of the PATCH response) confirms persistence.
-    let read = get_space_settings(State(state), Extension(admin_auth()), Path("blog".to_string()))
-        .await.unwrap();
+    let read = get_space_settings(
+        State(state),
+        Extension(admin_auth()),
+        Path("blog".to_string()),
+    )
+    .await
+    .unwrap();
     assert_eq!(read.0.values["description"], serde_json::json!("d"));
     assert!(read.0.values.get("default_license").is_none());
 }
@@ -562,39 +707,72 @@ async fn system_admin_can_customize_when_space_policy_is_locked() {
 async fn patch_space_settings_cover_remix_id_zero_clears_like_legacy_handler() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-        slug: "blog".into(), name: "blog".into(), description: None,
-        theme: None, space_type: "blog".into(),
-        layout: None, sections_json: None, cover: None,
-        cover_remix_id: Some(99),
-        visibility: "public".into(), default_visibility: None,
-        default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-        cover_video: None, card_label: None, accent_color: None,
-        card_source: None, card_animation: None,
-    }).await.unwrap();
+    sakka_db::spaces::insert(
+        &state.pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(),
+            name: "blog".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: Some(99),
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
 
     let resp = patch_space_settings(
         State(state.clone()),
         Extension(admin_auth()),
         Path("blog".to_string()),
         Json(patch_body(&[("cover_remix_id", serde_json::json!(0))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    assert!(resp.0.settings.values.get("cover_remix_id").is_none(),
-        "cover_remix_id: 0 must clear, not echo back Some(0)");
+    assert!(
+        resp.0.settings.values.get("cover_remix_id").is_none(),
+        "cover_remix_id: 0 must clear, not echo back Some(0)"
+    );
 
     // Direct row read: the column itself must be NULL, not the integer 0.
-    let row = sakka_db::spaces::get(&state.pool, "blog").await.unwrap().unwrap();
-    assert!(row.cover_remix_id.is_none(),
+    let row = sakka_db::spaces::get(&state.pool, "blog")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        row.cover_remix_id.is_none(),
         "cover_remix_id column must be NULL after a 0 patch, matching the legacy \
-         handler's `<= 0 => None` contract");
+         handler's `<= 0 => None` contract"
+    );
 
     // Genuine second GET (not just the PATCH's own re-read) confirms the
     // clear is durably stored, not merely reflected in the PATCH response.
-    let read = get_space_settings(State(state), Extension(admin_auth()), Path("blog".to_string()))
-        .await.unwrap();
-    assert!(read.0.values.get("cover_remix_id").is_none(),
-        "cleared cover_remix_id must be absent from the scoped GET, not JSON 0");
+    let read = get_space_settings(
+        State(state),
+        Extension(admin_auth()),
+        Path("blog".to_string()),
+    )
+    .await
+    .unwrap();
+    assert!(
+        read.0.values.get("cover_remix_id").is_none(),
+        "cleared cover_remix_id must be absent from the scoped GET, not JSON 0"
+    );
 }
 
 /// Space settings (theme, name, sections, cover, ...) shape the rendered
@@ -632,28 +810,42 @@ async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     config.git.enabled = true;
     config.save(&state.project_dir).unwrap();
 
-    assert!(!tmp.path().join(".git").exists(),
-        "no commit has been enqueued yet — the repo must not exist before the PATCH");
+    assert!(
+        !tmp.path().join(".git").exists(),
+        "no commit has been enqueued yet — the repo must not exist before the PATCH"
+    );
 
     let _ = patch_space_settings(
         State(state),
         Extension(admin_auth()),
         Path("blog".to_string()),
-        Json(patch_body(&[("description", serde_json::json!("triggers rebuild"))])),
-    ).await.unwrap();
+        Json(patch_body(&[(
+            "description",
+            serde_json::json!("triggers rebuild"),
+        )])),
+    )
+    .await
+    .unwrap();
 
-    assert!(tmp.path().join(".git").exists(),
+    assert!(
+        tmp.path().join(".git").exists(),
         "space settings PATCH must enqueue a commit — the site otherwise silently \
          never picks up the change (commit_queue.commit(..).await only returns after \
-         the queue's flush loop has actually run against project_dir)");
+         the queue's flush loop has actually run against project_dir)"
+    );
 }
 
 #[tokio::test]
 async fn get_space_settings_unknown_space_404() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    let err = get_space_settings(State(state), Extension(admin_auth()), Path("nope".to_string()))
-        .await.unwrap_err();
+    let err = get_space_settings(
+        State(state),
+        Extension(admin_auth()),
+        Path("nope".to_string()),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.status(), axum::http::StatusCode::NOT_FOUND);
 }
 
@@ -666,7 +858,9 @@ async fn patch_space_settings_unknown_space_404() {
         Extension(admin_auth()),
         Path("nope".to_string()),
         Json(patch_body(&[("description", serde_json::json!("x"))])),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.status(), axum::http::StatusCode::NOT_FOUND);
 }
 
@@ -687,16 +881,17 @@ async fn patch_space_settings_audits_the_write_against_the_space() {
         Extension(auth_user),
         Path("blog".to_string()),
         Json(patch_body(&[("description", serde_json::json!("audited"))])),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
     assert!(
-        log.iter().any(|e|
-            e.action == sakka_db::audit::actions::SPACE_UPDATE
+        log.iter()
+            .any(|e| e.action == sakka_db::audit::actions::SPACE_UPDATE
                 && e.user_id == Some(admin_id)
                 && e.resource_type.as_deref() == Some("space")
-                && e.resource_id.as_deref() == Some("blog")
-        ),
+                && e.resource_id.as_deref() == Some("blog")),
         "space PATCH must write a space.update audit entry scoped to the space slug, \
          mirroring the legacy PUT /spaces/{{slug}}/settings handler",
     );
@@ -708,18 +903,30 @@ async fn space_scope_responses_never_populate_secrets_set() {
     let state = admin_state(tmp.path()).await;
     seed_space(&state, "blog").await;
 
-    let get_resp = get_space_settings(State(state.clone()), Extension(admin_auth()), Path("blog".to_string()))
-        .await.unwrap();
-    assert!(get_resp.0.secrets_set.is_none(), "space scope GET must never carry secrets_set");
+    let get_resp = get_space_settings(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("blog".to_string()),
+    )
+    .await
+    .unwrap();
+    assert!(
+        get_resp.0.secrets_set.is_none(),
+        "space scope GET must never carry secrets_set"
+    );
 
     let patch_resp = patch_space_settings(
         State(state),
         Extension(admin_auth()),
         Path("blog".to_string()),
         Json(patch_body(&[("description", serde_json::json!("x"))])),
-    ).await.unwrap();
-    assert!(patch_resp.0.settings.secrets_set.is_none(),
-        "space scope PATCH response must never carry secrets_set");
+    )
+    .await
+    .unwrap();
+    assert!(
+        patch_resp.0.settings.secrets_set.is_none(),
+        "space scope PATCH response must never carry secrets_set"
+    );
 }
 
 // ── instance secrets (write-only) ─────────────────────────────────
@@ -733,33 +940,57 @@ async fn put_instance_secret_sets_value_and_masks_it_in_response() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
-        Json(SecretBody { value: "sk-super-secret".to_string() }),
-    ).await.unwrap();
+        Json(SecretBody {
+            value: "sk-super-secret".to_string(),
+        }),
+    )
+    .await
+    .unwrap();
 
-    assert_eq!(resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"], true);
-    assert!(resp.0.values.get("security.abuseipdb_key").is_none(),
-        "the secret value must never appear in `values`");
+    assert_eq!(
+        resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"],
+        true
+    );
+    assert!(
+        resp.0.values.get("security.abuseipdb_key").is_none(),
+        "the secret value must never appear in `values`"
+    );
 
-    let stored = sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap();
-    assert_eq!(stored.as_deref(), Some("sk-super-secret"),
-        "the raw KV row must equal the PUT input value exactly");
+    let stored = sakka_db::settings::get(&state.pool, "security.abuseipdb_key")
+        .await
+        .unwrap();
+    assert_eq!(
+        stored.as_deref(),
+        Some("sk-super-secret"),
+        "the raw KV row must equal the PUT input value exactly"
+    );
 }
 
 #[tokio::test]
 async fn delete_instance_secret_clears_value_and_kv_row() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "sk-to-delete").await.unwrap();
+    sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "sk-to-delete")
+        .await
+        .unwrap();
 
     let resp = delete_instance_secret(
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
-    assert_eq!(resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"], false);
+    assert_eq!(
+        resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"],
+        false
+    );
     assert!(
-        sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none(),
+        sakka_db::settings::get(&state.pool, "security.abuseipdb_key")
+            .await
+            .unwrap()
+            .is_none(),
         "the KV row must be gone after DELETE",
     );
 }
@@ -773,8 +1004,12 @@ async fn put_instance_secret_non_secret_key_rejected_with_400() {
         State(state),
         Extension(admin_auth()),
         Path("site.title".to_string()),
-        Json(SecretBody { value: "nope".to_string() }),
-    ).await.unwrap_err();
+        Json(SecretBody {
+            value: "nope".to_string(),
+        }),
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     assert!(err.1.contains("not a secret"), "{}", err.1);
@@ -789,8 +1024,12 @@ async fn put_instance_secret_unknown_key_404() {
         State(state),
         Extension(admin_auth()),
         Path("not.a.real.key".to_string()),
-        Json(SecretBody { value: "x".to_string() }),
-    ).await.unwrap_err();
+        Json(SecretBody {
+            value: "x".to_string(),
+        }),
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
@@ -806,8 +1045,12 @@ async fn put_instance_secret_internal_key_rejected_with_400() {
         State(state),
         Extension(admin_auth()),
         Path("crawler.canary_secret".to_string()),
-        Json(SecretBody { value: "x".to_string() }),
-    ).await.unwrap_err();
+        Json(SecretBody {
+            value: "x".to_string(),
+        }),
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     assert!(err.1.contains("not settable"), "{}", err.1);
@@ -821,16 +1064,31 @@ async fn delete_instance_secret_non_secret_unknown_and_internal_keys_rejected() 
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
-    let err = delete_instance_secret(State(state.clone()), Extension(admin_auth()), Path("site.title".to_string()))
-        .await.unwrap_err();
+    let err = delete_instance_secret(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("site.title".to_string()),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
-    let err = delete_instance_secret(State(state.clone()), Extension(admin_auth()), Path("not.a.real.key".to_string()))
-        .await.unwrap_err();
+    let err = delete_instance_secret(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("not.a.real.key".to_string()),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 
-    let err = delete_instance_secret(State(state), Extension(admin_auth()), Path("crawler.canary_secret".to_string()))
-        .await.unwrap_err();
+    let err = delete_instance_secret(
+        State(state),
+        Extension(admin_auth()),
+        Path("crawler.canary_secret".to_string()),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -852,8 +1110,12 @@ async fn put_and_delete_instance_secret_reject_mac_config_as_not_a_secret() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.mac_config".to_string()),
-        Json(SecretBody { value: "{}".to_string() }),
-    ).await.unwrap_err();
+        Json(SecretBody {
+            value: "{}".to_string(),
+        }),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     assert!(err.1.contains("not a secret"), "{}", err.1);
 
@@ -861,12 +1123,17 @@ async fn put_and_delete_instance_secret_reject_mac_config_as_not_a_secret() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.mac_config".to_string()),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     assert!(err.1.contains("not a secret"), "{}", err.1);
 
     assert!(
-        sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap().is_none(),
+        sakka_db::settings::get(&state.pool, "security.mac_config")
+            .await
+            .unwrap()
+            .is_none(),
         "a rejected PUT must not persist anything",
     );
 }
@@ -884,13 +1151,19 @@ async fn put_instance_secret_value_never_appears_anywhere_in_serialized_response
         State(state),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
-        Json(SecretBody { value: secret_value.to_string() }),
-    ).await.unwrap();
+        Json(SecretBody {
+            value: secret_value.to_string(),
+        }),
+    )
+    .await
+    .unwrap();
 
     let serialized = serde_json::to_value(&resp.0).unwrap();
     let stringified = serde_json::to_string(&serialized).unwrap();
-    assert!(!stringified.contains(secret_value),
-        "the secret value must never appear anywhere in the serialized response: {stringified}");
+    assert!(
+        !stringified.contains(secret_value),
+        "the secret value must never appear anywhere in the serialized response: {stringified}"
+    );
 }
 
 #[tokio::test]
@@ -905,14 +1178,21 @@ async fn put_instance_secret_audits_the_write_without_leaking_the_value() {
         State(state.clone()),
         Extension(auth_user),
         Path("security.abuseipdb_key".to_string()),
-        Json(SecretBody { value: secret_value.to_string() }),
-    ).await.unwrap();
+        Json(SecretBody {
+            value: secret_value.to_string(),
+        }),
+    )
+    .await
+    .unwrap();
 
     let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
-    let entry = log.iter().find(|e|
+    let entry = log.iter().find(|e| {
         e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
+    });
+    assert!(
+        entry.is_some(),
+        "PUT must write a settings.update audit entry for the acting admin"
     );
-    assert!(entry.is_some(), "PUT must write a settings.update audit entry for the acting admin");
     let entry = entry.unwrap();
     // Key names are public manifest constants, not secrets — recording
     // which key rotated improves incident attribution ("which secret
@@ -924,14 +1204,19 @@ async fn put_instance_secret_audits_the_write_without_leaking_the_value() {
     // secret — not just the detail/resource_id fields a narrower check
     // might think to look at.
     let row_debug = format!("{:?}", entry);
-    assert!(!row_debug.contains(secret_value), "audit row must never contain the secret value: {row_debug}");
+    assert!(
+        !row_debug.contains(secret_value),
+        "audit row must never contain the secret value: {row_debug}"
+    );
 }
 
 #[tokio::test]
 async fn delete_instance_secret_audits_the_write() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
-    sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "sk-to-delete").await.unwrap();
+    sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "sk-to-delete")
+        .await
+        .unwrap();
     let auth_user = real_admin_auth(&state).await;
     let admin_id = auth_user.id;
 
@@ -939,17 +1224,25 @@ async fn delete_instance_secret_audits_the_write() {
         State(state.clone()),
         Extension(auth_user),
         Path("security.abuseipdb_key".to_string()),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
-    let entry = log.iter().find(|e|
+    let entry = log.iter().find(|e| {
         e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
+    });
+    assert!(
+        entry.is_some(),
+        "DELETE must write a settings.update audit entry for the acting admin"
     );
-    assert!(entry.is_some(), "DELETE must write a settings.update audit entry for the acting admin");
     let entry = entry.unwrap();
     assert_eq!(entry.resource_type.as_deref(), Some("setting"));
-    assert_eq!(entry.resource_id.as_deref(), Some("security.abuseipdb_key"),
-        "DELETE must record which key was cleared, for incident attribution");
+    assert_eq!(
+        entry.resource_id.as_deref(),
+        Some("security.abuseipdb_key"),
+        "DELETE must record which key was cleared, for incident attribution"
+    );
 }
 
 mod reputation;

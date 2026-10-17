@@ -7,32 +7,117 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
     let pool = pool().await;
     for n in 0..301 {
         let slug = format!("circle-{n}");
-        sqlx::query(crate::sq("INSERT INTO spaces(slug,name,visibility) VALUES($1,$2,'public')"))
-            .bind(&slug).bind(format!("東方 Circle {n}"))
-            .execute(&pool).await.unwrap();
-        crate::space_pages::create(&pool, &slug, &SpacePageDraft::blank("登場人物", "characters"))
-            .await.unwrap();
+        sqlx::query(crate::sq(
+            "INSERT INTO spaces(slug,name,visibility) VALUES($1,$2,'public')",
+        ))
+        .bind(&slug)
+        .bind(format!("東方 Circle {n}"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::space_pages::create(
+            &pool,
+            &slug,
+            &SpacePageDraft::blank("登場人物", "characters"),
+        )
+        .await
+        .unwrap();
     }
     for n in 0..125 {
-        crate::space_pages::create(&pool, "circle-0", &SpacePageDraft::blank(&format!("作品 {n}"), &format!("work-{n}")))
-            .await.unwrap();
+        crate::space_pages::create(
+            &pool,
+            "circle-0",
+            &SpacePageDraft::blank(&format!("作品 {n}"), &format!("work-{n}")),
+        )
+        .await
+        .unwrap();
     }
-    let first = crate::space_pages::list(&pool, "circle-0", "", None, 25, 0).await.unwrap();
-    let second = crate::space_pages::list(&pool, "circle-0", "", None, 25, 25).await.unwrap();
+    let first = crate::space_pages::list(&pool, "circle-0", "", None, 25, 0)
+        .await
+        .unwrap();
+    let second = crate::space_pages::list(&pool, "circle-0", "", None, 25, 25)
+        .await
+        .unwrap();
     assert_eq!(first.total, 126);
     assert_eq!((first.items.len(), second.items.len()), (25, 25));
-    assert!(second.items.iter().all(|item| !first.items.iter().any(|old| old.key == item.key)));
-    assert_eq!(crate::space_pages::list(&pool, "circle-0", "", None, 1000, 0).await.unwrap().items.len(), 100);
-    assert_eq!(crate::space_pages::list(&pool, "circle-1", "登場人物", None, 25, 0).await.unwrap().total, 1);
-    let owner = crate::content_references::at_address(&pool, "space", "", "", "circle-0").await.unwrap().unwrap();
-    let foreign = crate::content_references::at_address(&pool, "space", "", "", "circle-1").await.unwrap().unwrap();
-    let spaces = search(&pool, &owner.key, Search { selected_owner: "", kind: "space", query: "東方", cursor: "", key: "", limit: 1000 }).await.unwrap();
+    assert!(
+        second
+            .items
+            .iter()
+            .all(|item| !first.items.iter().any(|old| old.key == item.key))
+    );
+    assert_eq!(
+        crate::space_pages::list(&pool, "circle-0", "", None, 1000, 0)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        100
+    );
+    assert_eq!(
+        crate::space_pages::list(&pool, "circle-1", "登場人物", None, 25, 0)
+            .await
+            .unwrap()
+            .total,
+        1
+    );
+    let owner = crate::content_references::at_address(&pool, "space", "", "", "circle-0")
+        .await
+        .unwrap()
+        .unwrap();
+    let foreign = crate::content_references::at_address(&pool, "space", "", "", "circle-1")
+        .await
+        .unwrap()
+        .unwrap();
+    let spaces = search(
+        &pool,
+        &owner.key,
+        Search {
+            selected_owner: "",
+            kind: "space",
+            query: "東方",
+            cursor: "",
+            key: "",
+            limit: 1000,
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(spaces.len(), 101);
-    let local = search(&pool, &owner.key, Search { selected_owner: &owner.key, kind: "page", query: "", cursor: "", key: "", limit: 26 }).await.unwrap();
+    let local = search(
+        &pool,
+        &owner.key,
+        Search {
+            selected_owner: &owner.key,
+            kind: "page",
+            query: "",
+            cursor: "",
+            key: "",
+            limit: 26,
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(local.len(), 26);
     assert!(local.iter().all(|item| item.owner_slug == "circle-0"));
-    let other = search(&pool, &owner.key, Search { selected_owner: &foreign.key, kind: "page", query: "", cursor: "", key: "", limit: 26 }).await.unwrap();
-    assert!(other.is_empty(), "Unpublished foreign pages must remain undisclosed at scale");
+    let other = search(
+        &pool,
+        &owner.key,
+        Search {
+            selected_owner: &foreign.key,
+            kind: "page",
+            query: "",
+            cursor: "",
+            key: "",
+            limit: 26,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        other.is_empty(),
+        "Unpublished foreign pages must remain undisclosed at scale"
+    );
     cleanup(pool).await;
 }
 

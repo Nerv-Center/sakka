@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use typst_as_lib::{TypstAsLibError, TypstEngine};
 
 use super::sanitize::sanitize_html;
@@ -150,11 +150,10 @@ pub fn compile_typst(
 
     let doc = result.output.map_err(format_typst_error)?;
 
-    let html = typst_html::html(&doc, &typst_html::HtmlOptions::default())
-        .map_err(|errs| {
-            let msgs: Vec<String> = errs.iter().map(format_diagnostic).collect();
-            anyhow!("{}", msgs.join("\n"))
-        })?;
+    let html = typst_html::html(&doc, &typst_html::HtmlOptions::default()).map_err(|errs| {
+        let msgs: Vec<String> = errs.iter().map(format_diagnostic).collect();
+        anyhow!("{}", msgs.join("\n"))
+    })?;
 
     let body = extract_body(&html);
     postprocess_warnings(&body);
@@ -253,11 +252,7 @@ pub fn parse_exports(source: &str) -> Vec<String> {
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
                 .collect();
-            if name.is_empty() {
-                None
-            } else {
-                Some(name)
-            }
+            if name.is_empty() { None } else { Some(name) }
         })
         .collect()
 }
@@ -273,7 +268,10 @@ mod tests {
         let src = "See [[goku]] for details.";
         let out = preprocess_wikilinks(src);
         assert!(out.contains("__wikilink:goku"), "placeholder href missing");
-        assert!(!out.contains("[[goku]]"), "raw wikilink syntax should be replaced");
+        assert!(
+            !out.contains("[[goku]]"),
+            "raw wikilink syntax should be replaced"
+        );
         assert!(out.contains("[goku]"), "slug used as display text");
     }
 
@@ -316,9 +314,16 @@ mod tests {
         let src = "See [[goku]] for the character.";
         let preprocessed = preprocess_wikilinks(src);
         let result = compile_typst(&preprocessed, &[], "", "/media");
-        assert!(result.is_ok(), "Preprocessed wikilink failed to compile: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "Preprocessed wikilink failed to compile: {:?}",
+            result.err()
+        );
         let html = result.unwrap();
-        assert!(html.contains("__wikilink:goku"), "placeholder href should survive compilation");
+        assert!(
+            html.contains("__wikilink:goku"),
+            "placeholder href should survive compilation"
+        );
         assert!(html.contains("goku"), "link text should be present");
     }
 
@@ -351,11 +356,17 @@ mod tests {
 )
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("youtube.com/embed/dQw4w9WgXcQ"), "youtube iframe missing");
+        assert!(
+            html.contains("youtube.com/embed/dQw4w9WgXcQ"),
+            "youtube iframe missing"
+        );
         assert!(html.contains("example.com/img.jpg"), "web-img missing");
         assert!(html.contains("<details"), "accordion missing");
         assert!(html.contains("<summary"), "accordion summary missing");
-        assert!(html.contains("class=\"sortable\""), "sortable table class missing");
+        assert!(
+            html.contains("class=\"sortable\""),
+            "sortable table class missing"
+        );
         assert!(html.contains("<thead"), "thead missing");
         assert!(html.contains("<th"), "th missing");
         assert!(html.contains("<tbody"), "tbody missing");
@@ -386,7 +397,10 @@ mod tests {
 #youtube("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("youtube.com/embed/dQw4w9WgXcQ"), "ID not extracted from full URL");
+        assert!(
+            html.contains("youtube.com/embed/dQw4w9WgXcQ"),
+            "ID not extracted from full URL"
+        );
     }
 
     #[test]
@@ -583,7 +597,10 @@ Done: #i
 "#;
         let html = compile_typst(source, &lib, "", "/media").unwrap();
         assert!(html.contains("Custom hello"), "custom lib missing");
-        assert!(html.contains("youtube.com/embed/abc123"), "sakka helper missing");
+        assert!(
+            html.contains("youtube.com/embed/abc123"),
+            "sakka helper missing"
+        );
     }
 
     // --- parse_exports tests ---
@@ -629,7 +646,10 @@ Some body text
 #media("photo.jpg")
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("src=\"/media/photo.jpg\""), "media src missing");
+        assert!(
+            html.contains("src=\"/media/photo.jpg\""),
+            "media src missing"
+        );
         assert!(html.contains("loading=\"lazy\""), "lazy loading missing");
     }
 
@@ -640,7 +660,10 @@ Some body text
 #media("scenic.png", alt: "A scenic view", caption: [Photo by Someone])
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("src=\"/media/scenic.png\""), "media src missing");
+        assert!(
+            html.contains("src=\"/media/scenic.png\""),
+            "media src missing"
+        );
         assert!(html.contains("alt=\"A scenic view\""), "alt text missing");
         assert!(html.contains("<figure"), "figure wrapper missing");
         assert!(html.contains("<figcaption"), "figcaption missing");
@@ -688,7 +711,10 @@ Some body text
             "full URL should be used as-is, got: {}",
             html
         );
-        assert!(!html.contains("/media/https"), "URL should not be prefixed with media base");
+        assert!(
+            !html.contains("/media/https"),
+            "URL should not be prefixed with media base"
+        );
     }
 
     #[test]
@@ -715,7 +741,10 @@ Some body text
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
         assert!(html.contains("<video"), "should emit <video> tag");
-        assert!(html.contains("src=\"/media/clip.mp4\""), "video src missing");
+        assert!(
+            html.contains("src=\"/media/clip.mp4\""),
+            "video src missing"
+        );
         assert!(html.contains("controls"), "controls attr missing");
         assert!(html.contains("preload=\"metadata\""), "preload missing");
         assert!(!html.contains("<img"), "should NOT emit <img> for video");
@@ -768,8 +797,15 @@ Some body text
 #media("hero.jpg", height: "400px")
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("height:400px"), "height style missing, got: {}", html);
-        assert!(html.contains("object-fit:cover"), "object-fit should be set with explicit height");
+        assert!(
+            html.contains("height:400px"),
+            "height style missing, got: {}",
+            html
+        );
+        assert!(
+            html.contains("object-fit:cover"),
+            "object-fit should be set with explicit height"
+        );
     }
 
     #[test]
@@ -779,7 +815,11 @@ Some body text
 #media("photo.jpg", fit: "contain", height: "300px")
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("object-fit:contain"), "contain fit missing, got: {}", html);
+        assert!(
+            html.contains("object-fit:contain"),
+            "contain fit missing, got: {}",
+            html
+        );
     }
 
     #[test]
@@ -790,7 +830,11 @@ Some body text
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
         // CSS uses "fill" for stretch semantics
-        assert!(html.contains("object-fit:fill"), "stretch should map to fill, got: {}", html);
+        assert!(
+            html.contains("object-fit:fill"),
+            "stretch should map to fill, got: {}",
+            html
+        );
     }
 
     #[test]
@@ -800,7 +844,11 @@ Some body text
 #media("pixel-art.png", scaling: "pixelated")
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("image-rendering:pixelated"), "pixelated rendering missing, got: {}", html);
+        assert!(
+            html.contains("image-rendering:pixelated"),
+            "pixelated rendering missing, got: {}",
+            html
+        );
     }
 
     #[test]
@@ -811,7 +859,11 @@ Some body text
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
         // Default (width:100%, height:auto, fit:cover) should NOT emit object-fit
-        assert!(!html.contains("object-fit"), "default should not include object-fit, got: {}", html);
+        assert!(
+            !html.contains("object-fit"),
+            "default should not include object-fit, got: {}",
+            html
+        );
     }
 
     #[test]
@@ -821,9 +873,21 @@ Some body text
 #figure(media("photo.jpg"), caption: [A beautiful photo])
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("src=\"/media/photo.jpg\""), "media src missing, got: {}", html);
-        assert!(html.contains("A beautiful photo"), "caption missing, got: {}", html);
-        assert!(html.contains("Figure"), "Typst figure numbering missing, got: {}", html);
+        assert!(
+            html.contains("src=\"/media/photo.jpg\""),
+            "media src missing, got: {}",
+            html
+        );
+        assert!(
+            html.contains("A beautiful photo"),
+            "caption missing, got: {}",
+            html
+        );
+        assert!(
+            html.contains("Figure"),
+            "Typst figure numbering missing, got: {}",
+            html
+        );
     }
 
     #[test]
@@ -833,9 +897,21 @@ Some body text
 #media("photo.jpg", width: 60%, height: 300pt)
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("width:60%"), "native ratio width missing, got: {}", html);
-        assert!(html.contains("height:300pt"), "native length height missing, got: {}", html);
-        assert!(html.contains("object-fit:cover"), "object-fit should be set with explicit height, got: {}", html);
+        assert!(
+            html.contains("width:60%"),
+            "native ratio width missing, got: {}",
+            html
+        );
+        assert!(
+            html.contains("height:300pt"),
+            "native length height missing, got: {}",
+            html
+        );
+        assert!(
+            html.contains("object-fit:cover"),
+            "object-fit should be set with explicit height, got: {}",
+            html
+        );
     }
 
     #[test]
@@ -845,9 +921,21 @@ Some body text
 #media("photo.jpg", width: 100%)
 "#;
         let html = compile_typst(source, &[], "", "/media").unwrap();
-        assert!(html.contains("width:100%"), "native 100% width missing, got: {}", html);
-        assert!(html.contains("height:auto"), "default auto height missing, got: {}", html);
-        assert!(!html.contains("object-fit"), "no object-fit for default height, got: {}", html);
+        assert!(
+            html.contains("width:100%"),
+            "native 100% width missing, got: {}",
+            html
+        );
+        assert!(
+            html.contains("height:auto"),
+            "default auto height missing, got: {}",
+            html
+        );
+        assert!(
+            !html.contains("object-fit"),
+            "no object-fit for default height, got: {}",
+            html
+        );
     }
 
     /// External @preview package imports must fail with a compile error —
@@ -858,7 +946,10 @@ Some body text
         let source = r#"#import "@preview/note-me:0.6.0": note
 #note[Hello from a package!]"#;
         let result = compile_typst(source, &[], "", "/media");
-        assert!(result.is_err(), "External package import should have been blocked");
+        assert!(
+            result.is_err(),
+            "External package import should have been blocked"
+        );
     }
 
     // --- Spoiler i18n tests ---
@@ -872,8 +963,14 @@ Some body text
 "#;
         let html = compile_typst(source, &[], labels, "/media").unwrap();
         assert!(html.contains("sakka-spoiler"), "wrapper class missing");
-        assert!(html.contains("data-labels"), "data-labels attribute missing");
-        assert!(html.contains("Spoiler"), "English label missing from data-labels");
+        assert!(
+            html.contains("data-labels"),
+            "data-labels attribute missing"
+        );
+        assert!(
+            html.contains("Spoiler"),
+            "English label missing from data-labels"
+        );
     }
 
     #[test]
@@ -884,9 +981,15 @@ Some body text
 #spoiler(label: "Custom label")[Hidden text.]
 "#;
         let html = compile_typst(source, &[], labels, "/media").unwrap();
-        assert!(html.contains("Custom label"), "explicit label should appear");
+        assert!(
+            html.contains("Custom label"),
+            "explicit label should appear"
+        );
         // data-labels still present on wrapper for JS
-        assert!(html.contains("data-labels"), "data-labels should still be present");
+        assert!(
+            html.contains("data-labels"),
+            "data-labels should still be present"
+        );
     }
 
     #[test]
@@ -919,7 +1022,10 @@ Some body text
 #spoiler[Spoiled.]
 "#;
         let html = compile_typst(source, &[], labels, "/media").unwrap();
-        assert!(html.contains("sakka-spoiler"), "should compile with special chars");
+        assert!(
+            html.contains("sakka-spoiler"),
+            "should compile with special chars"
+        );
     }
 
     #[test]
@@ -930,7 +1036,10 @@ Some body text
 #spoiler(style: "block")[Sensitive content.]
 "#;
         let html = compile_typst(source, &[], labels, "/media").unwrap();
-        assert!(html.contains("sp-btn-dark"), "block style should have dark button");
+        assert!(
+            html.contains("sp-btn-dark"),
+            "block style should have dark button"
+        );
         assert!(html.contains("sakka-spoiler"), "wrapper should be present");
     }
 
@@ -942,9 +1051,18 @@ Some body text
 "#;
         let html = compile_typst(source, &[], "{}", "/media").unwrap();
         assert!(html.contains("sp-redacted"), "should have redacted class");
-        assert!(html.contains("sp-redacted-text"), "should have inner text span");
-        assert!(!html.contains("sakka-spoiler"), "redacted should NOT use block wrapper");
-        assert!(!html.contains("sp-toggle"), "redacted should NOT have checkbox");
+        assert!(
+            html.contains("sp-redacted-text"),
+            "should have inner text span"
+        );
+        assert!(
+            !html.contains("sakka-spoiler"),
+            "redacted should NOT use block wrapper"
+        );
+        assert!(
+            !html.contains("sp-toggle"),
+            "redacted should NOT have checkbox"
+        );
     }
 
     /// Regression: tinymist couldn't analyze sakka.typ because it uses html.elem()
@@ -960,7 +1078,13 @@ Some body text
         fn public_fns(src: &str) -> Vec<&str> {
             src.lines()
                 .filter(|l| l.starts_with("#let ") && l.contains('('))
-                .map(|l| l.trim_start_matches("#let ").split('(').next().unwrap().trim())
+                .map(|l| {
+                    l.trim_start_matches("#let ")
+                        .split('(')
+                        .next()
+                        .unwrap()
+                        .trim()
+                })
                 .filter(|name| !name.starts_with('_') && !name.contains('='))
                 .collect()
         }
@@ -968,9 +1092,11 @@ Some body text
         let real_fns = public_fns(real);
         let stub_fns = public_fns(stub);
 
-        assert_eq!(real_fns, stub_fns,
+        assert_eq!(
+            real_fns, stub_fns,
             "LSP stub public functions must match real helpers.\n  Real: {:?}\n  Stub: {:?}",
-            real_fns, stub_fns);
+            real_fns, stub_fns
+        );
     }
 
     /// The LSP stub must NOT call html.elem() in code — that's the whole point.
@@ -980,10 +1106,13 @@ Some body text
         let stub = SAKKA_HELPERS_LSP;
         for line in stub.lines() {
             let trimmed = line.trim();
-            if trimmed.starts_with("//") { continue; }
+            if trimmed.starts_with("//") {
+                continue;
+            }
             assert!(
                 !trimmed.contains("html.elem"),
-                "LSP stub code line must not call html.elem: {}", trimmed
+                "LSP stub code line must not call html.elem: {}",
+                trimmed
             );
         }
     }

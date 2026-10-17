@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Json;
+use axum::extract::{Path, State};
 
-use crate::api::responses::OkResponse;
-use crate::serve::AppState;
 use super::ApiError;
 use super::components::ThemeQuery;
+use crate::api::responses::OkResponse;
+use crate::serve::AppState;
 
 /// `GET /api/theme-configs/:scope/:key?theme=<slug>` — read a single config blob.
 pub async fn get_config(

@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
 use axum::Json;
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
-use crate::serve::AppState;
-use super::responses::DeletedId;
 use super::ApiError;
+use super::responses::DeletedId;
+use crate::serve::AppState;
 
 // ── Handlers ─────────────────────────────────────────────────────────
 
@@ -54,14 +54,10 @@ pub async fn create(
     validate_transforms(&body.transforms)?;
 
     let transforms_str = serde_json::to_string(&body.transforms).unwrap();
-    let id = sakka_db::media_remixes::create(
-        &state.pool,
-        &body.filename,
-        &body.label,
-        &transforms_str,
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!(e))?;
+    let id =
+        sakka_db::media_remixes::create(&state.pool, &body.filename, &body.label, &transforms_str)
+            .await
+            .map_err(|e| anyhow::anyhow!(e))?;
 
     let remix = sakka_db::media_remixes::get(&state.pool, id)
         .await
@@ -89,14 +85,9 @@ pub async fn update(
     validate_transforms(&body.transforms)?;
 
     let transforms_str = serde_json::to_string(&body.transforms).unwrap();
-    let updated = sakka_db::media_remixes::update(
-        &state.pool,
-        id,
-        &body.label,
-        &transforms_str,
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!(e))?;
+    let updated = sakka_db::media_remixes::update(&state.pool, id, &body.label, &transforms_str)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
 
     if !updated {
         return Err(ApiError::not_found(format!("Remix {id} not found")));
@@ -148,14 +139,17 @@ pub async fn usage(
 /// Validate the transforms JSON. v1 only allows `focal`.
 fn validate_transforms(transforms: &serde_json::Value) -> Result<(), ApiError> {
     if let Some(focal) = transforms.get("focal") {
-        let s = focal.as_str()
+        let s = focal
+            .as_str()
             .ok_or_else(|| ApiError::bad_request("focal must be a string like '50% 50%'"))?;
         // Validate format: "N% N%" where N is 0-100
         let parts: Vec<&str> = s.split_whitespace().collect();
         if parts.len() != 2
             || !parts.iter().all(|p| {
                 p.ends_with('%')
-                    && p[..p.len() - 1].parse::<f32>().map_or(false, |n| (0.0..=100.0).contains(&n))
+                    && p[..p.len() - 1]
+                        .parse::<f32>()
+                        .map_or(false, |n| (0.0..=100.0).contains(&n))
             })
         {
             return Err(ApiError::bad_request(
@@ -184,19 +178,29 @@ mod tests {
     async fn admin_session(pool: &sakka_db::Pool) -> String {
         let hash = crate::api::auth::hash_password("password123").expect("hash");
         let id = sakka_db::users::create(pool, "admin1", &hash, sakka_db::users::Role::Admin)
-            .await.expect("create user");
+            .await
+            .expect("create user");
         let token = sakka_auth::generate_token();
-        sakka_db::sessions::create(pool, &token, id, 604800).await.expect("create session");
+        sakka_db::sessions::create(pool, &token, id, 604800)
+            .await
+            .expect("create session");
         token
     }
 
-    fn json_request(method: &str, uri: &str, token: &str, body: serde_json::Value) -> axum::http::Request<axum::body::Body> {
+    fn json_request(
+        method: &str,
+        uri: &str,
+        token: &str,
+        body: serde_json::Value,
+    ) -> axum::http::Request<axum::body::Body> {
         axum::http::Request::builder()
             .method(method)
             .uri(uri)
             .header("cookie", format!("sakka_session={token}"))
             .header("content-type", "application/json")
-            .body(axum::body::Body::from(serde_json::to_string(&body).unwrap()))
+            .body(axum::body::Body::from(
+                serde_json::to_string(&body).unwrap(),
+            ))
             .unwrap()
     }
 
@@ -209,7 +213,9 @@ mod tests {
     }
 
     async fn response_json(resp: axum::response::Response) -> serde_json::Value {
-        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
         serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null)
     }
 
@@ -232,13 +238,21 @@ mod tests {
         let id = body["id"].as_i64().unwrap();
 
         // Get
-        let resp = app.clone().oneshot(get_request(&format!("/admin/remixes/{id}"), &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request(&format!("/admin/remixes/{id}"), &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = response_json(resp).await;
         assert_eq!(body["label"], "face crop");
 
         // List by file
-        let resp = app.clone().oneshot(get_request("/admin/remixes/by-file/photo.jpg", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/remixes/by-file/photo.jpg", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = response_json(resp).await;
         assert_eq!(body.as_array().unwrap().len(), 1);
@@ -253,20 +267,34 @@ mod tests {
         assert_eq!(body["label"], "updated crop");
 
         // Usage (empty)
-        let resp = app.clone().oneshot(get_request(&format!("/admin/remixes/{id}/usage"), &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request(&format!("/admin/remixes/{id}/usage"), &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = response_json(resp).await;
         assert!(body["spaces"].as_array().unwrap().is_empty());
 
         // Delete
-        let resp = app.clone().oneshot(json_request(
-            "DELETE", &format!("/admin/remixes/{id}"), &token,
-            serde_json::json!({}),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "DELETE",
+                &format!("/admin/remixes/{id}"),
+                &token,
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
 
         // Verify gone
-        let resp = app.clone().oneshot(get_request(&format!("/admin/remixes/{id}"), &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request(&format!("/admin/remixes/{id}"), &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
@@ -319,10 +347,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "POST", "/admin/remixes", &token,
-            serde_json::json!({ "filename": "", "label": "bad", "transforms": {} }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/remixes",
+                &token,
+                serde_json::json!({ "filename": "", "label": "bad", "transforms": {} }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 
@@ -333,10 +367,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "PUT", "/admin/remixes/999", &token,
-            serde_json::json!({ "label": "ghost", "transforms": {} }),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                "/admin/remixes/999",
+                &token,
+                serde_json::json!({ "label": "ghost", "transforms": {} }),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
@@ -347,10 +387,16 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(json_request(
-            "DELETE", "/admin/remixes/999", &token,
-            serde_json::json!({}),
-        )).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "DELETE",
+                "/admin/remixes/999",
+                &token,
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
@@ -361,7 +407,11 @@ mod tests {
         let token = admin_session(&state.pool).await;
         let app = crate::api::router(state);
 
-        let resp = app.clone().oneshot(get_request("/admin/remixes/by-file/nothing.jpg", &token)).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_request("/admin/remixes/by-file/nothing.jpg", &token))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = response_json(resp).await;
         assert!(body.as_array().unwrap().is_empty());

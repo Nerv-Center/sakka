@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
+use axum::Router;
 use axum::extract::Request;
-use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode, Uri};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
-use axum::Router;
 use rust_embed::Embed;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
@@ -61,35 +61,36 @@ const PREVIEW_REFILL_PER_SEC: f64 = 3.0;
 // Per-route rate limits (general / write) are configured as tower_governor
 // layers in `api::router`. Only the auth-tier limit is kept here, as a
 // programmatic inner check on the API-token verify slow path.
-const RATE_LIMIT_AUTH: (u32, u64)     = (10, 15 * 60);   // 10 req / 15 min
+const RATE_LIMIT_AUTH: (u32, u64) = (10, 15 * 60); // 10 req / 15 min
 pub(crate) const BACKOFF_MAX_DELAY_SECS: u64 = 300;
-const BACKOFF_EXPIRY_SECS: u64        = 1800;             // 30 min
-const BACKOFF_MAX_ENTRIES: usize      = 10_000;
-const COMMIT_QUEUE_WINDOW_MS: u64     = 300;
-const IP_REP_DEFAULT_THRESHOLD: u8    = 80;
-const IP_REP_CACHE_TTL_SECS: u64     = 3600;
+const BACKOFF_EXPIRY_SECS: u64 = 1800; // 30 min
+const BACKOFF_MAX_ENTRIES: usize = 10_000;
+const COMMIT_QUEUE_WINDOW_MS: u64 = 300;
+const IP_REP_DEFAULT_THRESHOLD: u8 = 80;
+const IP_REP_CACHE_TTL_SECS: u64 = 3600;
 
-
-mod state;
-mod policy;
-mod bootstrap;
 mod background;
+mod bootstrap;
 mod handlers;
+mod policy;
+mod state;
 
-pub use state::{AppState, OidcProviderMeta, OidcFlowState, CrawlerCache, SessionCache};
 pub use bootstrap::run;
-pub(crate) use policy::{build_ip_reputation_checker_with_carried, build_ip_reputation_checker};
-#[cfg(test)]
-pub(crate) use policy::build_ip_reputation_config;
-use policy::{apply_cache_headers, apply_security_headers};
-#[cfg(test)]
-use policy::static_cache_control;
-use handlers::{serve_robots_txt, serve_media, honeypot_trap, serve_cms, shutdown_signal, tarpit_response};
 #[cfg(test)]
 use bootstrap::{check_dev_mode_consent, downgrade_bind_for_dev, is_loopback_bind};
+use handlers::{
+    honeypot_trap, serve_cms, serve_media, serve_robots_txt, shutdown_signal, tarpit_response,
+};
+#[cfg(test)]
+pub(crate) use policy::build_ip_reputation_config;
+#[cfg(test)]
+use policy::static_cache_control;
+use policy::{apply_cache_headers, apply_security_headers};
+pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
 #[cfg(test)]
 pub(crate) use state::test_app_state;
-#[cfg(test)]
-mod tests;
+pub use state::{AppState, CrawlerCache, OidcFlowState, OidcProviderMeta, SessionCache};
 #[cfg(test)]
 mod serve_media_gate_tests;
+#[cfg(test)]
+mod tests;

@@ -1,14 +1,14 @@
 use std::path::Path as StdPath;
 use std::sync::Arc;
 
-use axum::extract::{Multipart, Path, State};
 use axum::Json;
+use axum::extract::{Multipart, Path, State};
 use serde::Serialize;
 
 use crate::api::responses::DeletedName;
 use crate::serve::AppState;
 
-use super::super::{validate_slug, ApiError};
+use super::super::{ApiError, validate_slug};
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -65,13 +65,16 @@ pub fn scan_theme_fonts(theme_dir: &StdPath) -> Vec<FontFamily> {
             let meta = font_meta_from_filename(&filename);
             let size = path.metadata().map(|m| m.len()).unwrap_or(0);
 
-            families.entry(meta.family.clone()).or_default().push(FontFile {
-                filename,
-                format: meta.format,
-                weight: meta.weight,
-                style: meta.style,
-                size,
-            });
+            families
+                .entry(meta.family.clone())
+                .or_default()
+                .push(FontFile {
+                    filename,
+                    format: meta.format,
+                    weight: meta.weight,
+                    style: meta.style,
+                    size,
+                });
         }
     }
 
@@ -165,7 +168,9 @@ pub async fn upload_font(
 
     let mut uploaded = Vec::new();
 
-    while let Some(field) = multipart.next_field().await
+    while let Some(field) = multipart
+        .next_field()
+        .await
         .map_err(|e| ApiError::bad_request(format!("Multipart error: {}", e)))?
     {
         let filename = match field.file_name() {
@@ -190,7 +195,9 @@ pub async fn upload_font(
             return Err(ApiError::bad_request("Invalid filename"));
         }
 
-        let data = field.bytes().await
+        let data = field
+            .bytes()
+            .await
             .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
 
         if data.len() > MAX_FONT_SIZE {
@@ -241,7 +248,11 @@ pub async fn delete_font(
         return Err(ApiError::forbidden("The built-in theme is read-only"));
     }
 
-    if filename.contains('/') || filename.contains('\\') || filename.contains("..") || filename.contains('\0') {
+    if filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains("..")
+        || filename.contains('\0')
+    {
         return Err(ApiError::bad_request("Invalid filename"));
     }
 
@@ -249,13 +260,18 @@ pub async fn delete_font(
     let font_path = theme_dir.join("static").join("fonts").join(&filename);
 
     if !font_path.exists() {
-        return Err(ApiError::not_found(format!("Font '{}' not found", filename)));
+        return Err(ApiError::not_found(format!(
+            "Font '{}' not found",
+            filename
+        )));
     }
 
     std::fs::remove_file(&font_path)?;
 
-    state.commit_queue.commit(format!("Remove font {} from theme {}", filename, name),
-    ).await;
+    state
+        .commit_queue
+        .commit(format!("Remove font {} from theme {}", filename, name))
+        .await;
 
     Ok(Json(DeletedName { deleted: filename }))
 }
@@ -267,7 +283,13 @@ mod tests {
     use super::*;
 
     /// Build a minimal valid WOFF2 header for testing.
-    fn make_woff2_header(len: u32, flavor: &[u8; 4], num_tables: u16, reserved: u16, compressed_size: u32) -> Vec<u8> {
+    fn make_woff2_header(
+        len: u32,
+        flavor: &[u8; 4],
+        num_tables: u16,
+        reserved: u16,
+        compressed_size: u32,
+    ) -> Vec<u8> {
         let mut h = Vec::with_capacity(48);
         h.extend_from_slice(b"wOF2");
         h.extend_from_slice(flavor);

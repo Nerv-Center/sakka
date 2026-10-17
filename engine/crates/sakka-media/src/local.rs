@@ -6,7 +6,10 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry, OutputAccess, VariantEvictionReport};
+use super::{
+    MediaBackend, MediaEntry, OutputAccess, VariantEvictionReport, is_meta_path, is_scoped_path,
+    is_variant_path,
+};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 struct Manifest {
@@ -53,7 +56,12 @@ fn collect_variant_files(dir: &Path, prefix: &str, out: &mut Vec<VariantFileInfo
             }
             let Ok(md) = entry.metadata() else { continue };
             let mtime = md.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            out.push(VariantFileInfo { rel, full: entry.path(), size: md.len(), mtime });
+            out.push(VariantFileInfo {
+                rel,
+                full: entry.path(),
+                size: md.len(),
+                mtime,
+            });
         }
         // symlinks / other types: intentionally skipped
     }
@@ -119,7 +127,9 @@ impl LocalBackend {
                     name == "_meta"
                         || (!name.starts_with('_')
                             && !name.starts_with('.')
-                            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                            && name
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
                 } else if prefix.starts_with("_meta") {
                     // Inside _meta/: recurse deeper
                     true
@@ -182,7 +192,11 @@ impl LocalBackend {
         let total_before: u64 = variants.iter().map(|v| v.size).sum();
         // Under the high-water mark → nothing to do (the common case).
         if total_before <= max_bytes {
-            return Ok(VariantEvictionReport { total_before, evicted_files: 0, evicted_bytes: 0 });
+            return Ok(VariantEvictionReport {
+                total_before,
+                evicted_files: 0,
+                evicted_bytes: 0,
+            });
         }
 
         // Low-water = 90% of the ceiling. Evicting down to it (not merely to the
@@ -206,7 +220,11 @@ impl LocalBackend {
             // already filtered on `is_variant_path`; re-assert here as
             // defense-in-depth, because a wrong deletion would destroy a user's
             // original upload — never acceptable.
-            debug_assert!(is_variant_path(&v.rel), "eviction candidate must be a variant path: {}", v.rel);
+            debug_assert!(
+                is_variant_path(&v.rel),
+                "eviction candidate must be a variant path: {}",
+                v.rel
+            );
             if !is_variant_path(&v.rel) {
                 continue;
             }
@@ -234,14 +252,19 @@ impl LocalBackend {
             let _ = self.save_manifest(&manifest);
         }
 
-        Ok(VariantEvictionReport { total_before, evicted_files, evicted_bytes })
+        Ok(VariantEvictionReport {
+            total_before,
+            evicted_files,
+            evicted_bytes,
+        })
     }
 }
 
 #[async_trait]
 impl MediaBackend for LocalBackend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
+        let is_structured =
+            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -258,8 +281,7 @@ impl MediaBackend for LocalBackend {
             anyhow::bail!("File not found: {}", filename);
         }
 
-        std::fs::read(&path)
-            .with_context(|| format!("Failed to read {}", path.display()))
+        std::fs::read(&path).with_context(|| format!("Failed to read {}", path.display()))
     }
 
     async fn output_access(&self, filename: &str, _expiry_secs: u32) -> Result<OutputAccess> {
@@ -267,25 +289,24 @@ impl MediaBackend for LocalBackend {
         let root = tokio::fs::canonicalize(&self.media_dir).await?;
         let path = tokio::fs::canonicalize(self.media_dir.join(filename)).await?;
         anyhow::ensure!(path.starts_with(&root), "variant escapes media directory");
-        anyhow::ensure!(tokio::fs::metadata(&path).await?.is_file(), "variant is not a file");
+        anyhow::ensure!(
+            tokio::fs::metadata(&path).await?.is_file(),
+            "variant is not a file"
+        );
         Ok(OutputAccess::LocalFile(path))
     }
 
-    async fn upload(
-        &self,
-        filename: &str,
-        data: &[u8],
-        _content_type: &str,
-    ) -> Result<MediaEntry> {
-        let safe_name = if is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename) {
-            filename.to_string()
-        } else {
-            let name = filename.replace(['/', '\\'], "_");
-            if name.is_empty() || name.starts_with('.') {
-                anyhow::bail!("Invalid filename: '{}'", filename);
-            }
-            name
-        };
+    async fn upload(&self, filename: &str, data: &[u8], _content_type: &str) -> Result<MediaEntry> {
+        let safe_name =
+            if is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename) {
+                filename.to_string()
+            } else {
+                let name = filename.replace(['/', '\\'], "_");
+                if name.is_empty() || name.starts_with('.') {
+                    anyhow::bail!("Invalid filename: '{}'", filename);
+                }
+                name
+            };
 
         std::fs::create_dir_all(&self.media_dir).context("Failed to create media directory")?;
 
@@ -324,7 +345,8 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
+        let is_structured =
+            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -368,17 +390,27 @@ impl MediaBackend for LocalBackend {
 
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry> {
         // Validate source path
-        let from_valid = is_meta_path(from) || is_scoped_path(from)
-            || (!from.is_empty() && !from.starts_with('.') && !from.contains('/')
-                && !from.contains('\\') && !from.contains('\0') && from != "..");
+        let from_valid = is_meta_path(from)
+            || is_scoped_path(from)
+            || (!from.is_empty()
+                && !from.starts_with('.')
+                && !from.contains('/')
+                && !from.contains('\\')
+                && !from.contains('\0')
+                && from != "..");
         if !from_valid {
             anyhow::bail!("Invalid source filename: '{}'", from);
         }
 
         // Validate destination path
-        let to_valid = is_meta_path(to) || is_scoped_path(to)
-            || (!to.is_empty() && !to.starts_with('.') && !to.contains('/')
-                && !to.contains('\\') && !to.contains('\0') && to != "..");
+        let to_valid = is_meta_path(to)
+            || is_scoped_path(to)
+            || (!to.is_empty()
+                && !to.starts_with('.')
+                && !to.contains('/')
+                && !to.contains('\\')
+                && !to.contains('\0')
+                && to != "..");
         if !to_valid {
             anyhow::bail!("Invalid destination filename: '{}'", to);
         }

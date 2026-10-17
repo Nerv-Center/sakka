@@ -36,7 +36,10 @@ async fn test_create_and_find_valid() {
         ..default_params("goodhash")
     };
     create(&pool, &p).await.unwrap();
-    let inv = find_valid(&pool, "goodhash").await.unwrap().expect("must find invitation");
+    let inv = find_valid(&pool, "goodhash")
+        .await
+        .unwrap()
+        .expect("must find invitation");
     assert_eq!(inv.email.as_deref(), Some("user@example.com"));
     assert_eq!(inv.role, "author");
     assert!(inv.used_at.is_none());
@@ -48,7 +51,10 @@ async fn test_create_and_find_valid() {
 #[tokio::test]
 async fn test_expired_invitation_not_found() {
     let pool = test_database().await;
-    let p = CreateParams { ttl_secs: -1, ..default_params("exphash") };
+    let p = CreateParams {
+        ttl_secs: -1,
+        ..default_params("exphash")
+    };
     create(&pool, &p).await.unwrap();
     assert!(find_valid(&pool, "exphash").await.unwrap().is_none());
 }
@@ -64,13 +70,20 @@ async fn test_used_invitation_not_found() {
 #[tokio::test]
 async fn test_claim_then_find_valid_returns_none() {
     let pool = test_database().await;
-    let p = CreateParams { email: Some("a@b.com"), role: "editor", ..default_params("markhash") };
+    let p = CreateParams {
+        email: Some("a@b.com"),
+        role: "editor",
+        ..default_params("markhash")
+    };
     create(&pool, &p).await.unwrap();
     assert!(find_valid(&pool, "markhash").await.unwrap().is_some());
     let claimed = claim(&pool, "markhash").await.unwrap();
     assert!(claimed.is_some(), "claim must return the invitation");
     let c = claimed.unwrap();
-    assert!(c.used_at.is_some(), "single-use claimed invitation must have used_at set");
+    assert!(
+        c.used_at.is_some(),
+        "single-use claimed invitation must have used_at set"
+    );
     assert_eq!(c.use_count, 1);
     assert!(find_valid(&pool, "markhash").await.unwrap().is_none());
 }
@@ -78,7 +91,10 @@ async fn test_claim_then_find_valid_returns_none() {
 #[tokio::test]
 async fn test_multi_use_token() {
     let pool = test_database().await;
-    let p = CreateParams { max_uses: 3, ..default_params("multihash") };
+    let p = CreateParams {
+        max_uses: 3,
+        ..default_params("multihash")
+    };
     create(&pool, &p).await.unwrap();
 
     // First two claims should succeed and keep the token valid
@@ -112,12 +128,16 @@ async fn test_identity_based_invitation() {
     };
     create(&pool, &p).await.unwrap();
 
-    let found = find_by_identity(&pool, "email", "alice@example.com").await.unwrap();
+    let found = find_by_identity(&pool, "email", "alice@example.com")
+        .await
+        .unwrap();
     assert!(found.is_some());
     assert_eq!(found.unwrap().token_hash, "idhash");
 
     // Wrong identity should not find it
-    let nope = find_by_identity(&pool, "email", "bob@example.com").await.unwrap();
+    let nope = find_by_identity(&pool, "email", "bob@example.com")
+        .await
+        .unwrap();
     assert!(nope.is_none());
 }
 
@@ -152,7 +172,10 @@ async fn test_theme_and_message() {
 #[tokio::test]
 async fn test_delete_expired_removes_only_expired() {
     let pool = test_database().await;
-    let p1 = CreateParams { ttl_secs: -1, ..default_params("exphash2") };
+    let p1 = CreateParams {
+        ttl_secs: -1,
+        ..default_params("exphash2")
+    };
     create(&pool, &p1).await.unwrap();
     create(&pool, &default_params("validhash")).await.unwrap();
 
@@ -166,7 +189,10 @@ async fn test_delete_expired_removes_only_expired() {
 async fn test_list_all() {
     let pool = test_database().await;
     create(&pool, &default_params("h1")).await.unwrap();
-    let p2 = CreateParams { role: "editor", ..default_params("h2") };
+    let p2 = CreateParams {
+        role: "editor",
+        ..default_params("h2")
+    };
     create(&pool, &p2).await.unwrap();
 
     let invs = list(&pool, 1000, 0).await.unwrap();
@@ -183,7 +209,10 @@ async fn test_count_by_status() {
     create(&pool, &default_params("used1")).await.unwrap();
     claim(&pool, "used1").await.unwrap();
     // Expired
-    let exp = CreateParams { ttl_secs: -1, ..default_params("exp1") };
+    let exp = CreateParams {
+        ttl_secs: -1,
+        ..default_params("exp1")
+    };
     create(&pool, &exp).await.unwrap();
 
     let counts = count_by_status(&pool).await.unwrap();
@@ -201,13 +230,19 @@ async fn test_claim_is_atomic_no_double_use() {
     assert!(first.is_some(), "first claim must succeed");
 
     let second = claim(&pool, "atomichash").await.unwrap();
-    assert!(second.is_none(), "second claim must fail — invitation already consumed");
+    assert!(
+        second.is_none(),
+        "second claim must fail — invitation already consumed"
+    );
 }
 
 #[tokio::test]
 async fn test_claim_expired_returns_none() {
     let pool = test_database().await;
-    let p = CreateParams { ttl_secs: -1, ..default_params("expclaimhash") };
+    let p = CreateParams {
+        ttl_secs: -1,
+        ..default_params("expclaimhash")
+    };
     create(&pool, &p).await.unwrap();
     assert!(claim(&pool, "expclaimhash").await.unwrap().is_none());
 }
@@ -222,7 +257,9 @@ async fn test_claim_nonexistent_returns_none() {
 async fn test_list_pagination() {
     let pool = test_database().await;
     for i in 0..5 {
-        create(&pool, &default_params(&format!("page{i}"))).await.unwrap();
+        create(&pool, &default_params(&format!("page{i}")))
+            .await
+            .unwrap();
     }
 
     let page1 = list(&pool, 2, 0).await.unwrap();
@@ -243,14 +280,20 @@ async fn test_sql_injection_in_token_hash() {
     let pool = test_database().await;
     let injection = "'; DROP TABLE invitations; --";
     create(&pool, &default_params(injection)).await.unwrap();
-    let inv = find_valid(&pool, injection).await.unwrap().expect("must survive injection");
+    let inv = find_valid(&pool, injection)
+        .await
+        .unwrap()
+        .expect("must survive injection");
     assert_eq!(inv.token_hash, injection);
 }
 
 #[tokio::test]
 async fn test_unicode_in_email() {
     let pool = test_database().await;
-    let p = CreateParams { email: Some("用户@example.日本語"), ..default_params("unihash") };
+    let p = CreateParams {
+        email: Some("用户@example.日本語"),
+        ..default_params("unihash")
+    };
     create(&pool, &p).await.unwrap();
     let inv = find_valid(&pool, "unihash").await.unwrap().unwrap();
     assert_eq!(inv.email.as_deref(), Some("用户@example.日本語"));
@@ -263,10 +306,21 @@ async fn test_update_role() {
     let pool = test_database().await;
     create(&pool, &default_params("upd1")).await.unwrap();
 
-    let inv = update(&pool, "upd1", &UpdateParams {
-        role: Some("admin".into()),
-        scope_type: None, scope_value: None, max_uses: None, theme: None, message: None,
-    }).await.unwrap().unwrap();
+    let inv = update(
+        &pool,
+        "upd1",
+        &UpdateParams {
+            role: Some("admin".into()),
+            scope_type: None,
+            scope_value: None,
+            max_uses: None,
+            theme: None,
+            message: None,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(inv.role, "admin");
 
     // Other fields unchanged
@@ -279,14 +333,21 @@ async fn test_update_multiple_fields() {
     let pool = test_database().await;
     create(&pool, &default_params("upd2")).await.unwrap();
 
-    let inv = update(&pool, "upd2", &UpdateParams {
-        role: Some("editor".into()),
-        scope_type: Some("space".into()),
-        scope_value: Some("blog".into()),
-        max_uses: Some(10),
-        theme: Some("dark".into()),
-        message: Some("Welcome!".into()),
-    }).await.unwrap().unwrap();
+    let inv = update(
+        &pool,
+        "upd2",
+        &UpdateParams {
+            role: Some("editor".into()),
+            scope_type: Some("space".into()),
+            scope_value: Some("blog".into()),
+            max_uses: Some(10),
+            theme: Some("dark".into()),
+            message: Some("Welcome!".into()),
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
 
     assert_eq!(inv.role, "editor");
     assert_eq!(inv.scope_type, "space");
@@ -301,10 +362,21 @@ async fn test_update_no_fields_returns_existing() {
     let pool = test_database().await;
     create(&pool, &default_params("upd3")).await.unwrap();
 
-    let inv = update(&pool, "upd3", &UpdateParams {
-        role: None, scope_type: None, scope_value: None,
-        max_uses: None, theme: None, message: None,
-    }).await.unwrap().unwrap();
+    let inv = update(
+        &pool,
+        "upd3",
+        &UpdateParams {
+            role: None,
+            scope_type: None,
+            scope_value: None,
+            max_uses: None,
+            theme: None,
+            message: None,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(inv.role, "author"); // unchanged default
 }
 
@@ -312,10 +384,20 @@ async fn test_update_no_fields_returns_existing() {
 async fn test_update_nonexistent_returns_none() {
     let pool = test_database().await;
 
-    let inv = update(&pool, "doesnotexist", &UpdateParams {
-        role: Some("admin".into()),
-        scope_type: None, scope_value: None, max_uses: None, theme: None, message: None,
-    }).await.unwrap();
+    let inv = update(
+        &pool,
+        "doesnotexist",
+        &UpdateParams {
+            role: Some("admin".into()),
+            scope_type: None,
+            scope_value: None,
+            max_uses: None,
+            theme: None,
+            message: None,
+        },
+    )
+    .await
+    .unwrap();
     assert!(inv.is_none());
 }
 
@@ -331,7 +413,10 @@ async fn test_delete_one_removes_invitation() {
 
     // Second delete returns false (already gone)
     let found2 = delete_one(&pool, "del1").await.unwrap();
-    assert!(!found2, "delete_one must return false when invitation is already deleted");
+    assert!(
+        !found2,
+        "delete_one must return false when invitation is already deleted"
+    );
 }
 
 #[tokio::test]
@@ -348,17 +433,27 @@ async fn test_record_and_list_redemptions() {
     create(&pool, &default_params("redeemhash")).await.unwrap();
 
     // No redemptions yet.
-    assert!(list_redemptions(&pool, "redeemhash").await.unwrap().is_empty());
+    assert!(
+        list_redemptions(&pool, "redeemhash")
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     // Record one redemption.
-    record_redemption(&pool, "redeemhash", uid, Some("203.0.113.7")).await.unwrap();
+    record_redemption(&pool, "redeemhash", uid, Some("203.0.113.7"))
+        .await
+        .unwrap();
 
     let rows = list_redemptions(&pool, "redeemhash").await.unwrap();
     assert_eq!(rows.len(), 1, "exactly one redemption recorded");
     assert_eq!(rows[0].token_hash, "redeemhash");
     assert_eq!(rows[0].user_id, uid);
     assert_eq!(rows[0].ip_addr.as_deref(), Some("203.0.113.7"));
-    assert!(rows[0].redeemed_at > 0, "redeemed_at must be a real timestamp");
+    assert!(
+        rows[0].redeemed_at > 0,
+        "redeemed_at must be a real timestamp"
+    );
 }
 
 #[tokio::test]
@@ -378,16 +473,50 @@ async fn test_list_redeemers_resolves_usernames() {
 async fn test_list_for_scope_filters_to_space() {
     let pool = test_database().await;
     // Two space-scoped invites for "tech", one for "cooking", one site-wide.
-    create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t1") }).await.unwrap();
-    create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t2") }).await.unwrap();
-    create(&pool, &CreateParams { scope_type: "space", scope_value: Some("cooking"), ..default_params("c1") }).await.unwrap();
+    create(
+        &pool,
+        &CreateParams {
+            scope_type: "space",
+            scope_value: Some("tech"),
+            ..default_params("t1")
+        },
+    )
+    .await
+    .unwrap();
+    create(
+        &pool,
+        &CreateParams {
+            scope_type: "space",
+            scope_value: Some("tech"),
+            ..default_params("t2")
+        },
+    )
+    .await
+    .unwrap();
+    create(
+        &pool,
+        &CreateParams {
+            scope_type: "space",
+            scope_value: Some("cooking"),
+            ..default_params("c1")
+        },
+    )
+    .await
+    .unwrap();
     create(&pool, &default_params("site1")).await.unwrap();
 
-    let tech = list_for_scope(&pool, "space", "tech", 100, 0).await.unwrap();
+    let tech = list_for_scope(&pool, "space", "tech", 100, 0)
+        .await
+        .unwrap();
     assert_eq!(tech.len(), 2, "only the two tech invites");
-    assert!(tech.iter().all(|r| r.scope_value.as_deref() == Some("tech")));
+    assert!(
+        tech.iter()
+            .all(|r| r.scope_value.as_deref() == Some("tech"))
+    );
 
-    let cooking = list_for_scope(&pool, "space", "cooking", 100, 0).await.unwrap();
+    let cooking = list_for_scope(&pool, "space", "cooking", 100, 0)
+        .await
+        .unwrap();
     assert_eq!(cooking.len(), 1);
 }
 
@@ -396,15 +525,27 @@ async fn test_find_by_token_hash_returns_any_status() {
     let pool = test_database().await;
     // An already-expired invite — find_valid rejects it, but revoke must
     // still be able to find (and delete) it.
-    create(&pool, &CreateParams { ttl_secs: -10, ..default_params("dead") })
-        .await
-        .unwrap();
-    assert!(find_valid(&pool, "dead").await.unwrap().is_none(), "expired → not valid");
+    create(
+        &pool,
+        &CreateParams {
+            ttl_secs: -10,
+            ..default_params("dead")
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        find_valid(&pool, "dead").await.unwrap().is_none(),
+        "expired → not valid"
+    );
     assert!(
         find_by_token_hash(&pool, "dead").await.unwrap().is_some(),
         "find_by_token_hash must return an expired invite regardless of status",
     );
-    assert!(find_by_token_hash(&pool, "nope").await.unwrap().is_none(), "missing → None");
+    assert!(
+        find_by_token_hash(&pool, "nope").await.unwrap().is_none(),
+        "missing → None"
+    );
 }
 
 #[tokio::test]
@@ -417,18 +558,30 @@ async fn test_find_by_token_hash_finds_invite_beyond_the_scan_window() {
     let mut tokens = Vec::new();
     for i in 0..501 {
         let tok = format!("k{i:04}");
-        create(&pool, &CreateParams {
-            scope_type: "space", scope_value: Some("tech"), ..default_params(&tok)
-        }).await.unwrap();
+        create(
+            &pool,
+            &CreateParams {
+                scope_type: "space",
+                scope_value: Some("tech"),
+                ..default_params(&tok)
+            },
+        )
+        .await
+        .unwrap();
         tokens.push(tok);
     }
     // The bounded scan the old revoke used sees only 500 of the 501.
-    let scanned = list_for_scope(&pool, "space", "tech", 500, 0).await.unwrap();
+    let scanned = list_for_scope(&pool, "space", "tech", 500, 0)
+        .await
+        .unwrap();
     assert_eq!(scanned.len(), 500, "scan is capped at the page window");
     let seen: std::collections::HashSet<&str> =
         scanned.iter().map(|r| r.token_hash.as_str()).collect();
     let missed = tokens.iter().filter(|t| !seen.contains(t.as_str())).count();
-    assert_eq!(missed, 1, "exactly one invite falls outside the 500-row window");
+    assert_eq!(
+        missed, 1,
+        "exactly one invite falls outside the 500-row window"
+    );
     // The point lookup finds all 501, including the one the scan missed.
     for t in &tokens {
         assert!(
@@ -454,15 +607,35 @@ async fn test_list_redeemers_for_tokens_groups_by_token() {
 
     let map = list_redeemers_for_tokens(
         &pool,
-        &["inv_a".to_string(), "inv_b".to_string(), "inv_none".to_string()],
+        &[
+            "inv_a".to_string(),
+            "inv_b".to_string(),
+            "inv_none".to_string(),
+        ],
     )
     .await
     .unwrap();
 
-    assert_eq!(map.get("inv_a").map(|v| v.len()), Some(2), "inv_a has two redeemers");
-    assert_eq!(map.get("inv_b").map(|v| v.len()), Some(1), "inv_b has one redeemer");
-    assert!(!map.contains_key("inv_none"), "a token with no redemptions is absent");
+    assert_eq!(
+        map.get("inv_a").map(|v| v.len()),
+        Some(2),
+        "inv_a has two redeemers"
+    );
+    assert_eq!(
+        map.get("inv_b").map(|v| v.len()),
+        Some(1),
+        "inv_b has one redeemer"
+    );
+    assert!(
+        !map.contains_key("inv_none"),
+        "a token with no redemptions is absent"
+    );
 
     // Empty input short-circuits to an empty map.
-    assert!(list_redeemers_for_tokens(&pool, &[]).await.unwrap().is_empty());
+    assert!(
+        list_redeemers_for_tokens(&pool, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

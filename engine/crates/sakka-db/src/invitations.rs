@@ -1,39 +1,39 @@
-use anyhow::Result;
 use super::{Pool, q};
+use anyhow::Result;
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct InvitationRow {
-    pub token_hash:     String,
-    pub email:          Option<String>,
-    pub role:           String,
-    pub invited_by:     Option<i64>,
-    pub created_at:     i64,
-    pub expires_at:     i64,
-    pub used_at:        Option<i64>,
-    pub identity_type:  Option<String>,
+    pub token_hash: String,
+    pub email: Option<String>,
+    pub role: String,
+    pub invited_by: Option<i64>,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub used_at: Option<i64>,
+    pub identity_type: Option<String>,
     pub identity_value: Option<String>,
-    pub scope_type:     String,
-    pub scope_value:    Option<String>,
-    pub max_uses:       i64,
-    pub use_count:      i64,
-    pub theme:          Option<String>,
-    pub message:        Option<String>,
+    pub scope_type: String,
+    pub scope_value: Option<String>,
+    pub max_uses: i64,
+    pub use_count: i64,
+    pub theme: Option<String>,
+    pub message: Option<String>,
 }
 
 /// Parameters for creating an invitation.
 pub struct CreateParams<'a> {
-    pub token_hash:     &'a str,
-    pub email:          Option<&'a str>,
-    pub role:           &'a str,
-    pub invited_by:     Option<i64>,
-    pub ttl_secs:       i64,
-    pub identity_type:  Option<&'a str>,
+    pub token_hash: &'a str,
+    pub email: Option<&'a str>,
+    pub role: &'a str,
+    pub invited_by: Option<i64>,
+    pub ttl_secs: i64,
+    pub identity_type: Option<&'a str>,
     pub identity_value: Option<&'a str>,
-    pub scope_type:     &'a str,
-    pub scope_value:    Option<&'a str>,
-    pub max_uses:       i64,
-    pub theme:          Option<&'a str>,
-    pub message:        Option<&'a str>,
+    pub scope_type: &'a str,
+    pub scope_value: Option<&'a str>,
+    pub max_uses: i64,
+    pub theme: Option<&'a str>,
+    pub message: Option<&'a str>,
 }
 
 /// Create an invitation. `token_hash` must be hex(sha256(raw_token)).
@@ -41,13 +41,13 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let expires_at = now + p.ttl_secs;
 
-    sqlx::query(
-        crate::sq("INSERT INTO invitations
+    sqlx::query(crate::sq(
+        "INSERT INTO invitations
          (token_hash, email, role, invited_by, created_at, expires_at,
           identity_type, identity_value, scope_type, scope_value,
           max_uses, use_count, theme, message)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13)"),
-    )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13)",
+    ))
     .bind(p.token_hash)
     .bind(p.email)
     .bind(p.role)
@@ -69,18 +69,15 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
 
 /// Find an invitation that is valid: not expired, not fully used.
 /// For multi-use tokens, checks `use_count < max_uses` instead of `used_at IS NULL`.
-pub async fn find_valid(
-    pool:       &Pool,
-    token_hash: &str,
-) -> Result<Option<InvitationRow>> {
+pub async fn find_valid(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
-    let row = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("SELECT * FROM invitations
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations
          WHERE token_hash = $1
            AND use_count < max_uses
-           AND expires_at > $2"),
-    )
+           AND expires_at > $2",
+    ))
     .bind(token_hash)
     .bind(now)
     .fetch_optional(pool)
@@ -97,8 +94,8 @@ pub async fn find_valid(
 pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
-    let row = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("UPDATE invitations
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "UPDATE invitations
          SET use_count = use_count + 1,
              used_at = CASE
                WHEN use_count + 1 >= max_uses THEN $1
@@ -107,8 +104,8 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
          WHERE token_hash = $2
            AND use_count < max_uses
            AND expires_at > $3
-         RETURNING *"),
-    )
+         RETURNING *",
+    ))
     .bind(now)
     .bind(token_hash)
     .bind(now)
@@ -126,21 +123,23 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
 /// rolls the claim back as well, so an invitation is never consumed without a
 /// corresponding account.
 pub async fn claim_and_create_user(
-    pool:          &Pool,
-    token_hash:    &str,
-    username:      &str,
+    pool: &Pool,
+    token_hash: &str,
+    username: &str,
     password_hash: &str,
-    force_admin:   bool,
-    ip_addr:       Option<&str>,
+    force_admin: bool,
+    ip_addr: Option<&str>,
 ) -> Result<Option<(i64, InvitationRow)>> {
     let mut tx = pool.begin().await?;
 
     #[cfg(feature = "sqlite")]
-    sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
+    sqlx::query("PRAGMA busy_timeout = 5000")
+        .execute(&mut *tx)
+        .await?;
 
     let now = chrono::Utc::now().timestamp();
-    let invitation = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("UPDATE invitations
+    let invitation = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "UPDATE invitations
          SET use_count = use_count + 1,
              used_at = CASE
                WHEN use_count + 1 >= max_uses THEN $1
@@ -149,8 +148,8 @@ pub async fn claim_and_create_user(
          WHERE token_hash = $2
            AND use_count < max_uses
            AND expires_at > $3
-         RETURNING *"),
-    )
+         RETURNING *",
+    ))
     .bind(now)
     .bind(token_hash)
     .bind(now)
@@ -167,11 +166,11 @@ pub async fn claim_and_create_user(
     } else {
         "user"
     };
-    let user_id = sqlx::query_scalar::<_, i64>(
-        crate::sq("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+    let user_id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id"),
-    )
+         RETURNING id",
+    ))
     .bind(username)
     .bind(password_hash)
     .bind(system_role)
@@ -187,11 +186,11 @@ pub async fn claim_and_create_user(
             "reader" | "author" | "editor" | "space-admin"
         )
     {
-        sqlx::query(
-            crate::sq("INSERT INTO space_permissions (user_id, space_slug, role)
+        sqlx::query(crate::sq(
+            "INSERT INTO space_permissions (user_id, space_slug, role)
              VALUES ($1, $2, $3)
-             ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role"),
-        )
+             ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role",
+        ))
         .bind(user_id)
         .bind(space_slug)
         .bind(&invitation.role)
@@ -199,10 +198,10 @@ pub async fn claim_and_create_user(
         .await?;
     }
 
-    sqlx::query(
-        crate::sq("INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
-         VALUES ($1, $2, $3, $4)"),
-    )
+    sqlx::query(crate::sq(
+        "INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
+         VALUES ($1, $2, $3, $4)",
+    ))
     .bind(token_hash)
     .bind(user_id)
     .bind(now)
@@ -216,11 +215,11 @@ pub async fn claim_and_create_user(
         "role": invitation.role,
     })
     .to_string();
-    sqlx::query(
-        crate::sq("INSERT INTO audit_log
+    sqlx::query(crate::sq(
+        "INSERT INTO audit_log
          (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)"),
-    )
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    ))
     .bind(Some(user_id))
     .bind("invite.redeem")
     .bind("invitation")
@@ -238,20 +237,20 @@ pub async fn claim_and_create_user(
 /// Find a valid invitation by identity (for identity-based invitations).
 /// Used during registration to match an incoming identity against pending invitations.
 pub async fn find_by_identity(
-    pool:           &Pool,
-    identity_type:  &str,
+    pool: &Pool,
+    identity_type: &str,
     identity_value: &str,
 ) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
-    let row = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("SELECT * FROM invitations
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations
          WHERE identity_type = $1
            AND identity_value = $2
            AND use_count < max_uses
            AND expires_at > $3
-         LIMIT 1"),
-    )
+         LIMIT 1",
+    ))
     .bind(identity_type)
     .bind(identity_value)
     .bind(now)
@@ -263,23 +262,27 @@ pub async fn find_by_identity(
 
 /// Parameters for updating an existing invitation. All fields optional.
 pub struct UpdateParams {
-    pub role:           Option<String>,
-    pub scope_type:     Option<String>,
-    pub scope_value:    Option<String>,
-    pub max_uses:       Option<i64>,
-    pub theme:          Option<String>,
-    pub message:        Option<String>,
+    pub role: Option<String>,
+    pub scope_type: Option<String>,
+    pub scope_value: Option<String>,
+    pub max_uses: Option<i64>,
+    pub theme: Option<String>,
+    pub message: Option<String>,
 }
 
 /// Update an existing invitation. Only non-None fields are changed.
 /// Returns the updated row, or None if the invitation doesn't exist.
 pub async fn update(
-    pool:       &Pool,
+    pool: &Pool,
     token_hash: &str,
-    p:          &UpdateParams,
+    p: &UpdateParams,
 ) -> Result<Option<InvitationRow>> {
-    if p.role.is_none() && p.scope_type.is_none() && p.scope_value.is_none()
-        && p.max_uses.is_none() && p.theme.is_none() && p.message.is_none()
+    if p.role.is_none()
+        && p.scope_type.is_none()
+        && p.scope_value.is_none()
+        && p.max_uses.is_none()
+        && p.theme.is_none()
+        && p.message.is_none()
     {
         return find_by_token_hash(pool, token_hash).await;
     }
@@ -309,9 +312,9 @@ pub async fn update(
 /// `token_hash` primary key, so it stays O(1) no matter how many invitations
 /// a scope has accumulated.
 pub async fn find_by_token_hash(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
-    let row = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("SELECT * FROM invitations WHERE token_hash = $1"),
-    )
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations WHERE token_hash = $1",
+    ))
     .bind(token_hash)
     .fetch_optional(pool)
     .await?;
@@ -338,9 +341,9 @@ pub async fn delete_expired(pool: &Pool) -> Result<()> {
 
 /// List invitations (for the admin UI) with pagination.
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<InvitationRow>> {
-    let rows = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("SELECT * FROM invitations ORDER BY created_at DESC LIMIT $1 OFFSET $2"),
-    )
+    let rows = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations ORDER BY created_at DESC LIMIT $1 OFFSET $2",
+    ))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -352,18 +355,18 @@ pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Invitation
 /// scope_value="tech"), newest first, with pagination. Powers the space-scoped
 /// invitation surface so a space-admin only ever sees their own space's invites.
 pub async fn list_for_scope(
-    pool:        &Pool,
-    scope_type:  &str,
+    pool: &Pool,
+    scope_type: &str,
     scope_value: &str,
-    limit:       i64,
-    offset:      i64,
+    limit: i64,
+    offset: i64,
 ) -> Result<Vec<InvitationRow>> {
-    let rows = sqlx::query_as::<_, InvitationRow>(
-        crate::sq("SELECT * FROM invitations
+    let rows = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations
             WHERE scope_type = $1 AND scope_value = $2
             ORDER BY created_at DESC
-            LIMIT $3 OFFSET $4"),
-    )
+            LIMIT $3 OFFSET $4",
+    ))
     .bind(scope_type)
     .bind(scope_value)
     .bind(limit)
@@ -394,34 +397,34 @@ pub async fn count_by_status(pool: &Pool) -> Result<StatusCounts> {
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct StatusCounts {
-    pub active:  i64,
-    pub used:    i64,
+    pub active: i64,
+    pub used: i64,
     pub expired: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct RedemptionRow {
-    pub id:          i64,
-    pub token_hash:  String,
-    pub user_id:     i64,
+    pub id: i64,
+    pub token_hash: String,
+    pub user_id: i64,
     pub redeemed_at: i64,
-    pub ip_addr:     Option<String>,
+    pub ip_addr: Option<String>,
 }
 
 /// Record that `user_id` redeemed the invitation `token_hash`. One row per
 /// redemption — for multi-use invites this is how "who joined via this link"
 /// is answered (the invitations counter only has use_count/used_at).
 pub async fn record_redemption(
-    pool:       &Pool,
+    pool: &Pool,
     token_hash: &str,
-    user_id:    i64,
-    ip_addr:    Option<&str>,
+    user_id: i64,
+    ip_addr: Option<&str>,
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(
-        crate::sq("INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
-         VALUES ($1, $2, $3, $4)"),
-    )
+    sqlx::query(crate::sq(
+        "INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
+         VALUES ($1, $2, $3, $4)",
+    ))
     .bind(token_hash)
     .bind(user_id)
     .bind(now)
@@ -433,10 +436,10 @@ pub async fn record_redemption(
 
 /// List redemptions for one invitation, newest first.
 pub async fn list_redemptions(pool: &Pool, token_hash: &str) -> Result<Vec<RedemptionRow>> {
-    let rows = sqlx::query_as::<_, RedemptionRow>(
-        crate::sq("SELECT * FROM invite_redemptions WHERE token_hash = $1
-            ORDER BY redeemed_at DESC, id DESC"),
-    )
+    let rows = sqlx::query_as::<_, RedemptionRow>(crate::sq(
+        "SELECT * FROM invite_redemptions WHERE token_hash = $1
+            ORDER BY redeemed_at DESC, id DESC",
+    ))
     .bind(token_hash)
     .fetch_all(pool)
     .await?;
@@ -445,19 +448,19 @@ pub async fn list_redemptions(pool: &Pool, token_hash: &str) -> Result<Vec<Redem
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct RedeemerRow {
-    pub user_id:     i64,
-    pub username:    String,
+    pub user_id: i64,
+    pub username: String,
     pub redeemed_at: i64,
 }
 
 /// List the redeemers of one invitation with usernames resolved (one indexed
 /// join). Powers the instance oversight "Redeemed by" column.
 pub async fn list_redeemers(pool: &Pool, token_hash: &str) -> Result<Vec<RedeemerRow>> {
-    let rows = sqlx::query_as::<_, RedeemerRow>(
-        crate::sq("SELECT ir.user_id AS user_id, u.username AS username, ir.redeemed_at AS redeemed_at \
+    let rows = sqlx::query_as::<_, RedeemerRow>(crate::sq(
+        "SELECT ir.user_id AS user_id, u.username AS username, ir.redeemed_at AS redeemed_at \
             FROM invite_redemptions ir JOIN users u ON u.id = ir.user_id \
-            WHERE ir.token_hash = $1 ORDER BY ir.redeemed_at DESC"),
-    )
+            WHERE ir.token_hash = $1 ORDER BY ir.redeemed_at DESC",
+    ))
     .bind(token_hash)
     .fetch_all(pool)
     .await?;
@@ -466,9 +469,9 @@ pub async fn list_redeemers(pool: &Pool, token_hash: &str) -> Result<Vec<Redeeme
 
 #[derive(sqlx::FromRow)]
 struct RedeemerWithToken {
-    token_hash:  String,
-    user_id:     i64,
-    username:    String,
+    token_hash: String,
+    user_id: i64,
+    username: String,
     redeemed_at: i64,
 }
 
@@ -479,7 +482,7 @@ struct RedeemerWithToken {
 /// to an empty list. Empty input → empty map. Each group preserves newest-first
 /// order, matching [`list_redeemers`].
 pub async fn list_redeemers_for_tokens(
-    pool:   &Pool,
+    pool: &Pool,
     tokens: &[String],
 ) -> Result<std::collections::HashMap<String, Vec<RedeemerRow>>> {
     let mut out: std::collections::HashMap<String, Vec<RedeemerRow>> =
@@ -490,8 +493,7 @@ pub async fn list_redeemers_for_tokens(
     // Chunk to stay well under the per-statement bind-parameter limit
     // (SQLite ~999, Postgres 65535). 500 matches the other batched helpers.
     for chunk in tokens.chunks(500) {
-        let placeholders: Vec<String> =
-            (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
         let raw = format!(
             "SELECT ir.token_hash AS token_hash, ir.user_id AS user_id, \
              u.username AS username, ir.redeemed_at AS redeemed_at \
@@ -506,8 +508,8 @@ pub async fn list_redeemers_for_tokens(
         }
         for row in query.fetch_all(pool).await? {
             out.entry(row.token_hash).or_default().push(RedeemerRow {
-                user_id:     row.user_id,
-                username:    row.username,
+                user_id: row.user_id,
+                username: row.username,
                 redeemed_at: row.redeemed_at,
             });
         }

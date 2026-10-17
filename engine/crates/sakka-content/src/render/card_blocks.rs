@@ -41,7 +41,11 @@ pub fn upsert_block(source: &str, open: &str, close: &str, body: &str) -> String
         out.push_str(&source[end..]);
         out
     } else {
-        let sep = if source.is_empty() || source.ends_with('\n') { "" } else { "\n" };
+        let sep = if source.is_empty() || source.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
         format!("{source}{sep}\n{block}\n")
     }
 }
@@ -51,7 +55,11 @@ pub fn remove_block(source: &str, open: &str, close: &str) -> String {
     match block_span(source, open, close) {
         Some((start, end)) => {
             // Also swallow a single trailing newline left by the block.
-            let end = if source[end..].starts_with('\n') { end + 1 } else { end };
+            let end = if source[end..].starts_with('\n') {
+                end + 1
+            } else {
+                end
+            };
             let mut out = String::with_capacity(source.len());
             out.push_str(&source[..start]);
             out.push_str(&source[end..]);
@@ -167,7 +175,9 @@ mod tests {
     fn detects_card_markers_in_content() {
         assert!(has_card_marker("a\n/* <<< sakka-card:evil */\nb"));
         assert!(has_card_marker("# >>> sakka-card:x"));
-        assert!(!has_card_marker(".space-card--x { color: red; }\n.y::before { content: '>>>'; }"));
+        assert!(!has_card_marker(
+            ".space-card--x { color: red; }\n.y::before { content: '>>>'; }"
+        ));
     }
 }
 
@@ -203,11 +213,15 @@ mod toml_tests {
             style: "ignored".into(),
             corners: false,
             divider: false,
-            slots: vec![CardSlot { region: CardRegion::Title, source: CardSource::Name, effect: None }],
+            slots: vec![CardSlot {
+                region: CardRegion::Title,
+                source: CardSource::Name,
+                effect: None,
+            }],
         };
         let out = card_spec_to_toml("hero", &spec).unwrap();
         assert!(out.contains("[cards.hero]"));
-        assert!(out.contains("style = \"hero\""));      // style forced to key
+        assert!(out.contains("style = \"hero\"")); // style forced to key
         assert!(out.contains("region = \"title\""));
         assert!(out.contains("source = \"name\""));
         // Re-parsing the block yields the same spec (round-trip).

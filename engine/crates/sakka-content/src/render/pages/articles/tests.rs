@@ -6,14 +6,24 @@ fn article_recent_posts_use_public_metadata_and_exclude_the_current_post() {
     let tmp = tempfile::tempdir().unwrap();
     let theme = tmp.path().join("vanilla-base");
     std::fs::create_dir(&theme).unwrap();
-    std::fs::write(theme.join("post.html"), "{% for item in recent_posts %}{{item.title}} {{item.url}} {{item.byline}};{% endfor %}").unwrap();
+    std::fs::write(
+        theme.join("post.html"),
+        "{% for item in recent_posts %}{{item.title}} {{item.url}} {{item.byline}};{% endfor %}",
+    )
+    .unwrap();
     let engine = TemplateEngine::load(tmp.path(), &["vanilla-base"]).unwrap();
     let graph = crate::content::graph::build_test_graph();
-    let html = render_post_page(&engine, &graph, graph.resolve_wikilink("ep-001").unwrap()).unwrap();
+    let html =
+        render_post_page(&engine, &graph, graph.resolve_wikilink("ep-001").unwrap()).unwrap();
     assert!(html.contains("Episode 2"));
     assert!(!html.contains("Episode 1"));
     let graph = crate::content::graph::build_visibility_test_graph();
-    let html = render_post_page(&engine, &graph, graph.resolve_wikilink("live-post").unwrap()).unwrap();
+    let html = render_post_page(
+        &engine,
+        &graph,
+        graph.resolve_wikilink("live-post").unwrap(),
+    )
+    .unwrap();
     assert!(html.is_empty(), "private or current posts leaked: {html}");
 }
 

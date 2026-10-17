@@ -55,7 +55,8 @@ struct CancelResp {
 /// Blocking POST of a job to the hub's `/v1/jobs`. Returns the hub's job id.
 fn submit_blocking(hub_url: &str, submit_key: &str, spec: &HubSubmit) -> Result<i64> {
     let url = format!("{}/v1/jobs", hub_url.trim_end_matches('/'));
-    let resp: SubmitResp = request_agent().post(&url)
+    let resp: SubmitResp = request_agent()
+        .post(&url)
         .header("authorization", &format!("Bearer {submit_key}"))
         .send_json(spec)
         .context("submit to baitai-hub failed")?
@@ -83,7 +84,8 @@ pub async fn submit(hub_url: &str, submit_key: &str, spec: HubSubmit) -> Result<
 /// Blocking GET of the hub's admin queue (`GET {hub}/admin/jobs`).
 fn list_jobs_blocking(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsResponse> {
     let url = format!("{}/admin/jobs", hub_url.trim_end_matches('/'));
-    let resp: HubAdminJobsResponse = request_agent().get(&url)
+    let resp: HubAdminJobsResponse = request_agent()
+        .get(&url)
         .header("authorization", &format!("Bearer {admin_key}"))
         .call()
         .context("list jobs from baitai-hub failed")?
@@ -133,7 +135,8 @@ pub async fn get_job(hub_url: &str, admin_key: &str, id: i64) -> Result<Option<H
 /// Blocking POST `{hub}/admin/jobs/{id}/cancel`. Returns the hub's `canceled` flag.
 fn cancel_blocking(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
     let url = format!("{}/admin/jobs/{}/cancel", hub_url.trim_end_matches('/'), id);
-    let resp: CancelResp = request_agent().post(&url)
+    let resp: CancelResp = request_agent()
+        .post(&url)
         .header("authorization", &format!("Bearer {admin_key}"))
         .send_empty()
         .context("cancel on baitai-hub failed")?
@@ -188,7 +191,9 @@ fn read_capped_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>, cap: usize) -> Res
                     return Ok(buf.len());
                 }
                 if buf.len() > cap {
-                    anyhow::bail!("SSE line exceeded {cap} bytes — aborting oversized/hostile stream");
+                    anyhow::bail!(
+                        "SSE line exceeded {cap} bytes — aborting oversized/hostile stream"
+                    );
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -284,17 +289,29 @@ mod tests {
         let pool = baitai_hub::db::init_in_memory().await.unwrap();
         let state = baitai_hub::HubState::new(pool.clone());
         let submit_raw = "sub-key".to_string();
-        baitai_hub::db::keys::create(&pool, &baitai_hub::auth::sha256_hex(&submit_raw), "submit", "sakka")
-            .await
-            .unwrap();
+        baitai_hub::db::keys::create(
+            &pool,
+            &baitai_hub::auth::sha256_hex(&submit_raw),
+            "submit",
+            "sakka",
+        )
+        .await
+        .unwrap();
         let admin_raw = "adm-key".to_string();
-        baitai_hub::db::keys::create(&pool, &baitai_hub::auth::sha256_hex(&admin_raw), "admin", "sakka")
-            .await
-            .unwrap();
+        baitai_hub::db::keys::create(
+            &pool,
+            &baitai_hub::auth::sha256_hex(&admin_raw),
+            "admin",
+            "sakka",
+        )
+        .await
+        .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            axum::serve(listener, baitai_hub::router(state)).await.unwrap();
+            axum::serve(listener, baitai_hub::router(state))
+                .await
+                .unwrap();
         });
         (format!("http://{addr}"), pool, submit_raw, admin_raw)
     }
@@ -321,11 +338,22 @@ mod tests {
         let job_id = submit(&hub_url, &key, spec()).await.unwrap();
 
         // The job landed in the HUB's DB with the absolute caps stored verbatim.
-        let row = baitai_hub::db::jobs::get(&pool, job_id).await.unwrap().unwrap();
+        let row = baitai_hub::db::jobs::get(&pool, job_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.media_filename, "blog/cat.png");
         assert_eq!(row.kind, "avif");
-        assert_eq!(row.download_url.as_deref(), Some("https://sakka.example/media-cap/READ"));
-        assert!(row.outputs_json.as_deref().unwrap().contains("media-cap/WRITE"));
+        assert_eq!(
+            row.download_url.as_deref(),
+            Some("https://sakka.example/media-cap/READ")
+        );
+        assert!(
+            row.outputs_json
+                .as_deref()
+                .unwrap()
+                .contains("media-cap/WRITE")
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -378,7 +406,11 @@ mod tests {
         // Cancel the pending job → true, and the hub row is canceled.
         assert!(cancel(&hub_url, &admin_key, job_id).await.unwrap());
         assert_eq!(
-            baitai_hub::db::jobs::get(&pool, job_id).await.unwrap().unwrap().status,
+            baitai_hub::db::jobs::get(&pool, job_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
             "canceled"
         );
         // A second cancel is a no-op → false.
@@ -390,21 +422,25 @@ mod tests {
             download_url: submitted.download_url,
             outputs: submitted.outputs,
         };
-        assert!(!retry_with_refs(&hub_url, &admin_key, job_id, refs).await.unwrap());
+        assert!(
+            !retry_with_refs(&hub_url, &admin_key, job_id, refs)
+                .await
+                .unwrap()
+        );
     }
 
     #[test]
     fn parse_sse_data_line_extracts_events_and_ignores_noise() {
         // A well-formed data line yields the event.
-        let ev = parse_sse_data_line(
-            r#"data: {"job_id":7,"status":"processing","progress":33}"#,
-        )
-        .expect("a data line must parse");
+        let ev = parse_sse_data_line(r#"data: {"job_id":7,"status":"processing","progress":33}"#)
+            .expect("a data line must parse");
         assert_eq!(ev.job_id, 7);
         assert_eq!(ev.status, "processing");
         assert_eq!(ev.progress, 33);
         // No space after the colon still parses.
-        assert!(parse_sse_data_line(r#"data:{"job_id":1,"status":"done","progress":100}"#).is_some());
+        assert!(
+            parse_sse_data_line(r#"data:{"job_id":1,"status":"done","progress":100}"#).is_some()
+        );
         // Non-data lines (comment/keep-alive, event:, blank) are ignored.
         assert!(parse_sse_data_line(":keep-alive").is_none());
         assert!(parse_sse_data_line("event: message").is_none());
@@ -428,7 +464,11 @@ mod tests {
             read_capped_line(&mut r, &mut buf, 1024).is_err(),
             "an oversized newline-less line must be rejected, not buffered"
         );
-        assert!(buf.len() <= 1025, "must not buffer far past the cap, got {}", buf.len());
+        assert!(
+            buf.len() <= 1025,
+            "must not buffer far past the cap, got {}",
+            buf.len()
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -437,14 +477,21 @@ mod tests {
         let pool = baitai_hub::db::init_in_memory().await.unwrap();
         let hub_state = baitai_hub::HubState::new(pool.clone());
         let admin_raw = "adm-relay".to_string();
-        baitai_hub::db::keys::create(&pool, &baitai_hub::auth::sha256_hex(&admin_raw), "admin", "s")
-            .await
-            .unwrap();
+        baitai_hub::db::keys::create(
+            &pool,
+            &baitai_hub::auth::sha256_hex(&admin_raw),
+            "admin",
+            "s",
+        )
+        .await
+        .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let served = hub_state.clone();
         tokio::spawn(async move {
-            axum::serve(listener, baitai_hub::router(served)).await.unwrap();
+            axum::serve(listener, baitai_hub::router(served))
+                .await
+                .unwrap();
         });
         let hub_url = format!("http://{addr}");
 
@@ -472,15 +519,29 @@ mod tests {
 /// Retry with newly minted capabilities while the hub preserves the immutable
 /// recipe snapshot. The separate endpoint prevents an older hub from silently
 /// ignoring fresh refs and reporting a successful but unusable retry.
-pub async fn retry_with_refs(hub_url: &str, admin_key: &str, id: i64, refs: baitai_types::RetryJobRefs) -> Result<bool> {
+pub async fn retry_with_refs(
+    hub_url: &str,
+    admin_key: &str,
+    id: i64,
+    refs: baitai_types::RetryJobRefs,
+) -> Result<bool> {
     let hub_url = hub_url.to_string();
     let admin_key = admin_key.to_string();
     tokio::task::spawn_blocking(move || -> Result<bool> {
-        let url = format!("{}/admin/jobs/{id}/retry-with-refs", hub_url.trim_end_matches('/'));
-        let response: RetryResp = request_agent().post(&url)
+        let url = format!(
+            "{}/admin/jobs/{id}/retry-with-refs",
+            hub_url.trim_end_matches('/')
+        );
+        let response: RetryResp = request_agent()
+            .post(&url)
             .header("authorization", &format!("Bearer {admin_key}"))
-            .send_json(&refs).context("retry with refreshed refs failed; the hub must support retry-with-refs")?
-            .body_mut().read_json().context("invalid retry response from hub")?;
+            .send_json(&refs)
+            .context("retry with refreshed refs failed; the hub must support retry-with-refs")?
+            .body_mut()
+            .read_json()
+            .context("invalid retry response from hub")?;
         Ok(response.retried)
-    }).await.context("hub retry task panicked")?
+    })
+    .await
+    .context("hub retry task panicked")?
 }

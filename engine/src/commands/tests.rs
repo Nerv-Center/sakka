@@ -12,18 +12,26 @@ mod setup_token_tests {
 title = "Test"
 base_url = "http://localhost:8080"
 "#,
-        ).unwrap();
+        )
+        .unwrap();
     }
 
     #[test]
     fn generate_writes_argon2_hash_to_secrets() {
         let tmp = TempDir::new().unwrap();
         write_minimal_config(tmp.path());
-        assert!(SiteConfig::load(tmp.path()).unwrap().setup_token_hash.is_none());
+        assert!(
+            SiteConfig::load(tmp.path())
+                .unwrap()
+                .setup_token_hash
+                .is_none()
+        );
 
         setup_token_generate(tmp.path()).unwrap();
 
-        let hash = SiteConfig::load(tmp.path()).unwrap().setup_token_hash
+        let hash = SiteConfig::load(tmp.path())
+            .unwrap()
+            .setup_token_hash
             .expect("setup token hash must be persisted");
         assert!(
             hash.starts_with("$argon2"),
@@ -36,11 +44,21 @@ base_url = "http://localhost:8080"
         let tmp = TempDir::new().unwrap();
         write_minimal_config(tmp.path());
         setup_token_generate(tmp.path()).unwrap();
-        assert!(SiteConfig::load(tmp.path()).unwrap().setup_token_hash.is_some());
+        assert!(
+            SiteConfig::load(tmp.path())
+                .unwrap()
+                .setup_token_hash
+                .is_some()
+        );
 
         setup_token_remove(tmp.path()).unwrap();
 
-        assert!(SiteConfig::load(tmp.path()).unwrap().setup_token_hash.is_none());
+        assert!(
+            SiteConfig::load(tmp.path())
+                .unwrap()
+                .setup_token_hash
+                .is_none()
+        );
     }
 
     #[test]
@@ -58,10 +76,16 @@ base_url = "http://localhost:8080"
         let tmp = TempDir::new().unwrap();
         write_minimal_config(tmp.path());
         setup_token_generate(tmp.path()).unwrap();
-        let first = SiteConfig::load(tmp.path()).unwrap().setup_token_hash.unwrap();
+        let first = SiteConfig::load(tmp.path())
+            .unwrap()
+            .setup_token_hash
+            .unwrap();
 
         setup_token_generate(tmp.path()).unwrap();
-        let second = SiteConfig::load(tmp.path()).unwrap().setup_token_hash.unwrap();
+        let second = SiteConfig::load(tmp.path())
+            .unwrap()
+            .setup_token_hash
+            .unwrap();
 
         assert_ne!(first, second, "regenerated token must produce a fresh hash");
     }
@@ -99,12 +123,13 @@ mod addon_scaffold_tests {
         let tmp = TempDir::new().unwrap();
         restore_builtin_addons(tmp.path()).unwrap();
         restore_builtin_addons(tmp.path()).unwrap();
-        assert!(tmp
-            .path()
-            .join("addons")
-            .join("crt-screen")
-            .join("style.css")
-            .exists());
+        assert!(
+            tmp.path()
+                .join("addons")
+                .join("crt-screen")
+                .join("style.css")
+                .exists()
+        );
     }
 
     /// `restore_builtin_addons`'s target (`addons/`) mixes the scaffold's
@@ -157,12 +182,24 @@ mod theme_scaffold_tests {
 
         restore_default_theme(tmp.path()).unwrap();
 
-        assert!(!vanilla_base.join("retired.html").exists(), "top-level retired file must be pruned");
-        assert!(!retired_partial.exists(), "retired nested partial must be pruned");
-        assert!(!retired_dir.exists(), "retired subdirectory must be pruned entirely");
+        assert!(
+            !vanilla_base.join("retired.html").exists(),
+            "top-level retired file must be pruned"
+        );
+        assert!(
+            !retired_partial.exists(),
+            "retired nested partial must be pruned"
+        );
+        assert!(
+            !retired_dir.exists(),
+            "retired subdirectory must be pruned entirely"
+        );
 
         // The scaffold's own files must be untouched by the sync.
-        assert!(vanilla_base.join("base.html").exists(), "scaffold file base.html must remain");
+        assert!(
+            vanilla_base.join("base.html").exists(),
+            "scaffold file base.html must remain"
+        );
         assert!(
             vanilla_base.join("partials").join("hero.html").exists(),
             "scaffold partial hero.html must remain"
@@ -177,13 +214,23 @@ mod theme_scaffold_tests {
         let tmp = TempDir::new().unwrap();
         let user_theme = tmp.path().join("themes").join("my-custom-theme");
         std::fs::create_dir_all(&user_theme).unwrap();
-        std::fs::write(user_theme.join("theme.toml"), "name = \"My Custom Theme\"\n").unwrap();
+        std::fs::write(
+            user_theme.join("theme.toml"),
+            "name = \"My Custom Theme\"\n",
+        )
+        .unwrap();
         std::fs::write(user_theme.join("page.html"), "<p>custom</p>").unwrap();
 
         restore_default_theme(tmp.path()).unwrap();
 
-        assert!(user_theme.join("theme.toml").exists(), "a sibling user theme must survive");
-        assert!(user_theme.join("page.html").exists(), "a sibling user theme's files must survive");
+        assert!(
+            user_theme.join("theme.toml").exists(),
+            "a sibling user theme must survive"
+        );
+        assert!(
+            user_theme.join("page.html").exists(),
+            "a sibling user theme's files must survive"
+        );
     }
 }
 
@@ -349,7 +396,8 @@ mod theme_migrate_tests {
         let once = rewrite_numeric_index_access("{{ items.10.2 }}").unwrap();
         assert_eq!(once, "{{ items[10][2] }}");
         assert_eq!(
-            rewrite_numeric_index_access(&once), None,
+            rewrite_numeric_index_access(&once),
+            None,
             "a fully-converted line must report no further findings on rescan"
         );
     }
@@ -358,7 +406,9 @@ mod theme_migrate_tests {
 
     #[test]
     fn detects_slice_filter_with_args() {
-        assert!(line_uses_slice_filter("{{ items | slice(start=0, end=3) }}"));
+        assert!(line_uses_slice_filter(
+            "{{ items | slice(start=0, end=3) }}"
+        ));
     }
 
     #[test]
@@ -392,7 +442,9 @@ mod theme_migrate_tests {
 
     #[test]
     fn does_not_detect_slice_outside_any_tera_span() {
-        assert!(!line_uses_slice_filter("<!-- pipe the water | slice it -->"));
+        assert!(!line_uses_slice_filter(
+            "<!-- pipe the water | slice it -->"
+        ));
     }
 
     // ── theme_migrate: end-to-end scan/report/write ─────────────────────
@@ -441,26 +493,39 @@ mod theme_migrate_tests {
     fn migrate_write_rewrites_numeric_index_only() {
         let tmp = TempDir::new().unwrap();
         write_scaffold_and_user_themes(&tmp);
-        let vanilla_base_page = tmp.path().join("themes").join("vanilla-base").join("base.html");
+        let vanilla_base_page = tmp
+            .path()
+            .join("themes")
+            .join("vanilla-base")
+            .join("base.html");
         let vanilla_base_before = std::fs::read_to_string(&vanilla_base_page).unwrap();
 
         theme_migrate(tmp.path(), true).unwrap();
 
-        let page = std::fs::read_to_string(
-            tmp.path().join("themes").join("legacy").join("page.html"),
-        )
-        .unwrap();
-        assert!(page.contains("{{ sb.slots[0].name }}"), "numeric index must be rewritten:\n{page}");
+        let page =
+            std::fs::read_to_string(tmp.path().join("themes").join("legacy").join("page.html"))
+                .unwrap();
+        assert!(
+            page.contains("{{ sb.slots[0].name }}"),
+            "numeric index must be rewritten:\n{page}"
+        );
         assert!(
             page.contains("{{ items | slice(end=3) }}"),
             "the slice filter usage must be left untouched (report-only):\n{page}"
         );
 
         let card = std::fs::read_to_string(
-            tmp.path().join("themes").join("legacy").join("partials").join("card.html"),
+            tmp.path()
+                .join("themes")
+                .join("legacy")
+                .join("partials")
+                .join("card.html"),
         )
         .unwrap();
-        assert!(card.contains("{{ card[0] }}"), "nested-file numeric index must be rewritten:\n{card}");
+        assert!(
+            card.contains("{{ card[0] }}"),
+            "nested-file numeric index must be rewritten:\n{card}"
+        );
 
         // The scaffold-shipped default theme is never scanned or touched.
         let vanilla_base_after = std::fs::read_to_string(&vanilla_base_page).unwrap();

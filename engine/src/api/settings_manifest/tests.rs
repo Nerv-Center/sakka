@@ -4,7 +4,12 @@ use super::*;
 fn keys_unique_per_scope() {
     let mut seen = std::collections::HashSet::new();
     for d in MANIFEST {
-        assert!(seen.insert((d.scope, d.key)), "duplicate manifest key: {:?} {}", d.scope, d.key);
+        assert!(
+            seen.insert((d.scope, d.key)),
+            "duplicate manifest key: {:?} {}",
+            d.scope,
+            d.key
+        );
     }
 }
 #[test]
@@ -42,7 +47,11 @@ fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {
             assert_eq!(d.scope, SettingScope::Instance, "{}", d.key);
         }
         if d.store == Store::Toml {
-            assert!(d.has(SettingFlag::RestartRequired), "TOML key {} must be restart-flagged", d.key);
+            assert!(
+                d.has(SettingFlag::RestartRequired),
+                "TOML key {} must be restart-flagged",
+                d.key
+            );
         }
     }
 }
@@ -57,7 +66,12 @@ fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {
 fn secret_flagged_keys_are_kv_backed() {
     for d in MANIFEST {
         if d.has(SettingFlag::Secret) {
-            assert_eq!(d.store, Store::Kv, "{} must be Store::Kv for the secrets endpoints", d.key);
+            assert_eq!(
+                d.store,
+                Store::Kv,
+                "{} must be Store::Kv for the secrets endpoints",
+                d.key
+            );
         }
     }
 }
@@ -74,16 +88,33 @@ fn stores_match_scopes() {
 }
 #[test]
 fn dual_scope_keys_link_to_real_instance_keys() {
-    let pairs: Vec<_> = MANIFEST.iter().filter_map(|d| d.inherits_instance.map(|i| (d.key, i))).collect();
+    let pairs: Vec<_> = MANIFEST
+        .iter()
+        .filter_map(|d| d.inherits_instance.map(|i| (d.key, i)))
+        .collect();
     assert_eq!(pairs.len(), 3);
     for (k, inst) in pairs {
-        assert!(find(SettingScope::Instance, inst).is_some(), "{k} inherits missing instance key {inst}");
+        assert!(
+            find(SettingScope::Instance, inst).is_some(),
+            "{k} inherits missing instance key {inst}"
+        );
     }
 }
 #[test]
 fn user_prefs_cover_the_known_frontend_keys() {
-    for k in ["sidebar-side","split-ratio","vim-mode","autosave-interval","admin-theme-mode","editor-theme-override","editor_fab_visible"] {
-        assert!(find(SettingScope::User, k).is_some(), "missing user pref {k}");
+    for k in [
+        "sidebar-side",
+        "split-ratio",
+        "vim-mode",
+        "autosave-interval",
+        "admin-theme-mode",
+        "editor-theme-override",
+        "editor_fab_visible",
+    ] {
+        assert!(
+            find(SettingScope::User, k).is_some(),
+            "missing user pref {k}"
+        );
     }
 }
 
@@ -99,7 +130,11 @@ fn unknown_key_rejected() {
 fn secret_via_patch_rejected() {
     let mut m = serde_json::Map::new();
     m.insert("security.abuseipdb_key".into(), serde_json::json!("k"));
-    assert!(validate_patch(SettingScope::Instance, &m).unwrap_err().contains("secrets endpoint"));
+    assert!(
+        validate_patch(SettingScope::Instance, &m)
+            .unwrap_err()
+            .contains("secrets endpoint")
+    );
 }
 
 #[test]
@@ -181,20 +216,29 @@ fn null_clears_space_override_but_not_required() {
 #[test]
 fn mac_config_validator_accepts_valid_and_rejects_invalid_with_sanitized_message() {
     let mut m = serde_json::Map::new();
-    m.insert("security.mac_config".into(), serde_json::json!("not valid json"));
+    m.insert(
+        "security.mac_config".into(),
+        serde_json::json!("not valid json"),
+    );
     let err = validate_patch(SettingScope::Instance, &m).unwrap_err();
     assert_eq!(err, "'security.mac_config': invalid mac_config JSON");
 
     m.clear();
     m.insert("security.mac_config".into(), serde_json::json!("{}"));
-    assert!(validate_patch(SettingScope::Instance, &m).is_ok(), "empty MacConfig document must be accepted");
+    assert!(
+        validate_patch(SettingScope::Instance, &m).is_ok(),
+        "empty MacConfig document must be accepted"
+    );
 
     m.clear();
     m.insert(
         "security.mac_config".into(),
         serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
     );
-    assert!(validate_patch(SettingScope::Instance, &m).is_ok(), "a real MacConfig document must be accepted");
+    assert!(
+        validate_patch(SettingScope::Instance, &m).is_ok(),
+        "a real MacConfig document must be accepted"
+    );
 }
 
 #[test]
@@ -267,7 +311,10 @@ fn cover_rejects_path_traversal_and_accepts_safe_filenames() {
     assert!(err.contains("cover"), "{err}");
 
     m.clear();
-    m.insert("cover_video".into(), serde_json::json!("..\\..\\windows\\win.ini"));
+    m.insert(
+        "cover_video".into(),
+        serde_json::json!("..\\..\\windows\\win.ini"),
+    );
     assert!(validate_patch(SettingScope::Space, &m).is_err());
 
     m.clear();
@@ -340,39 +387,64 @@ fn card_source_and_animation_reject_unknown_values() {
 #[test]
 fn sections_rejects_unknown_type_and_accepts_known_ones() {
     let mut m = serde_json::Map::new();
-    m.insert("sections".into(), serde_json::json!(r#"[{"type":"post_carousel"}]"#));
+    m.insert(
+        "sections".into(),
+        serde_json::json!(r#"[{"type":"post_carousel"}]"#),
+    );
     let err = validate_patch(SettingScope::Space, &m).unwrap_err();
     assert!(err.contains("sections"), "{err}");
 
     m.clear();
-    m.insert("sections".into(), serde_json::json!(r#"[{"type":"post_grid","limit":0}]"#));
-    assert!(validate_patch(SettingScope::Space, &m).is_err(), "limit=0 is out of range");
+    m.insert(
+        "sections".into(),
+        serde_json::json!(r#"[{"type":"post_grid","limit":0}]"#),
+    );
+    assert!(
+        validate_patch(SettingScope::Space, &m).is_err(),
+        "limit=0 is out of range"
+    );
 
     m.clear();
-    m.insert("sections".into(), serde_json::json!(r#"[{"type":"masthead"}]"#));
+    m.insert(
+        "sections".into(),
+        serde_json::json!(r#"[{"type":"masthead"}]"#),
+    );
     assert!(validate_patch(SettingScope::Space, &m).is_ok());
 
     m.clear();
     m.insert("sections".into(), serde_json::json!("[]"));
-    assert!(validate_patch(SettingScope::Space, &m).is_ok(), "empty sections array is valid");
+    assert!(
+        validate_patch(SettingScope::Space, &m).is_ok(),
+        "empty sections array is valid"
+    );
 }
 
 #[test]
 fn manifest_meta_json_roundtrips() {
     let json = manifest_meta_json();
-    let entries = json.as_array().expect("manifest_meta_json returns a JSON array");
+    let entries = json
+        .as_array()
+        .expect("manifest_meta_json returns a JSON array");
     assert_eq!(entries.len(), MANIFEST.len());
 
     // One spot-check per scope.
-    let site_title = entries.iter().find(|e| e["key"] == "site.title").expect("site.title present");
+    let site_title = entries
+        .iter()
+        .find(|e| e["key"] == "site.title")
+        .expect("site.title present");
     assert_eq!(site_title["scope"], "instance");
     assert_eq!(site_title["section"], "general");
     assert_eq!(site_title["type"]["kind"], "str");
     assert_eq!(site_title["legacy_field"], "title");
-    assert!(site_title.get("inherits_instance").is_none(), "no inherits_instance for an instance key");
+    assert!(
+        site_title.get("inherits_instance").is_none(),
+        "no inherits_instance for an instance key"
+    );
 
-    let space_theme =
-        entries.iter().find(|e| e["scope"] == "space" && e["key"] == "theme").expect("space theme present");
+    let space_theme = entries
+        .iter()
+        .find(|e| e["scope"] == "space" && e["key"] == "theme")
+        .expect("space theme present");
     assert_eq!(space_theme["section"], "space");
     assert_eq!(space_theme["inherits_instance"], "site.default_theme");
     assert_eq!(space_theme["legacy_field"], "theme");
@@ -383,29 +455,52 @@ fn manifest_meta_json_roundtrips() {
         .expect("user vim-mode present");
     assert_eq!(user_vim["section"], "editor");
     assert_eq!(user_vim["type"]["kind"], "bool");
-    assert!(user_vim.get("legacy_field").is_none(), "user prefs have no legacy_field");
+    assert!(
+        user_vim.get("legacy_field").is_none(),
+        "user prefs have no legacy_field"
+    );
 
     // u64::MAX is the "unbounded" sentinel - it must NOT round-trip as a
     // JSON number (see manifest_meta_json's doc comment).
-    let invite_ttl = entries.iter().find(|e| e["key"] == "invite_ttl_hours").expect("invite_ttl_hours present");
+    let invite_ttl = entries
+        .iter()
+        .find(|e| e["key"] == "invite_ttl_hours")
+        .expect("invite_ttl_hours present");
     assert_eq!(invite_ttl["type"]["kind"], "uint");
-    assert!(invite_ttl["type"].get("max").is_none(), "u64::MAX bound must be omitted, got {:?}", invite_ttl["type"]);
+    assert!(
+        invite_ttl["type"].get("max").is_none(),
+        "u64::MAX bound must be omitted, got {:?}",
+        invite_ttl["type"]
+    );
 
     // A real (non-sentinel) bound is always kept, including u32::MAX -
     // it fits an f64 exactly, unlike u64::MAX.
-    let max_height =
-        entries.iter().find(|e| e["key"] == "media.convert.video.max_height").expect("max_height present");
+    let max_height = entries
+        .iter()
+        .find(|e| e["key"] == "media.convert.video.max_height")
+        .expect("max_height present");
     assert_eq!(max_height["type"]["max"], u32::MAX as u64);
 
     // Float bounds are always both present (no sentinel-omission rule for Float).
-    let split_ratio = entries.iter().find(|e| e["key"] == "split-ratio").expect("split-ratio present");
+    let split_ratio = entries
+        .iter()
+        .find(|e| e["key"] == "split-ratio")
+        .expect("split-ratio present");
     assert_eq!(split_ratio["type"]["kind"], "float");
     assert_eq!(split_ratio["type"]["min"], 0.0);
     assert_eq!(split_ratio["type"]["max"], 100.0);
 
     // flags serialize to their wire strings.
-    let canary = entries.iter().find(|e| e["key"] == "crawler.canary_secret").expect("canary present");
-    let flags: Vec<&str> = canary["flags"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    let canary = entries
+        .iter()
+        .find(|e| e["key"] == "crawler.canary_secret")
+        .expect("canary present");
+    let flags: Vec<&str> = canary["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
     assert_eq!(flags, vec!["secret", "internal"]);
 }
 

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use axum::extract::State;
 use axum::Json;
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
-use sakka_security::crawlers::{self, CrawlerPolicy};
 use crate::serve::AppState;
+use sakka_security::crawlers::{self, CrawlerPolicy};
 
 use sakka_content::config::SiteConfig;
 
@@ -17,7 +17,9 @@ pub struct CrawlerObservationStatus {
     pub providers: Vec<crawlers::identity::ProviderIdentityStatus>,
 }
 
-pub async fn observation_status(State(state): State<Arc<AppState>>) -> Json<CrawlerObservationStatus> {
+pub async fn observation_status(
+    State(state): State<Arc<AppState>>,
+) -> Json<CrawlerObservationStatus> {
     Json(CrawlerObservationStatus {
         observation: state.collection_observer.snapshot(),
         providers: state.crawler_identity.statuses(std::time::Instant::now()),

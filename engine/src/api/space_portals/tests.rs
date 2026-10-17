@@ -22,17 +22,19 @@ async fn app() -> (tempfile::TempDir, Arc<crate::serve::AppState>, String) {
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let pool = sakka_db::test_support::pool().await;
     for slug in ["news", "other", "secret"] {
-        sqlx::query(sakka_db::sq("INSERT INTO spaces (slug,name,visibility) VALUES ($1,$2,$3)"))
-            .bind(slug)
-            .bind(slug)
-            .bind(if slug == "secret" {
-                "private"
-            } else {
-                "public"
-            })
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(sakka_db::sq(
+            "INSERT INTO spaces (slug,name,visibility) VALUES ($1,$2,$3)",
+        ))
+        .bind(slug)
+        .bind(slug)
+        .bind(if slug == "secret" {
+            "private"
+        } else {
+            "public"
+        })
+        .execute(&pool)
+        .await
+        .unwrap();
         std::fs::create_dir_all(tmp.path().join("content").join(slug).join("general")).unwrap();
     }
     let state = Arc::new(crate::serve::AppState {

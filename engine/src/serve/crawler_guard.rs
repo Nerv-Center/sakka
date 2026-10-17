@@ -75,9 +75,14 @@ pub(crate) async fn api_middleware(
         );
     }
     let observation = super::crawler_observer::prepare(
-        &state, req.headers().clone(), req.uri().path().to_owned(),
-        req.method().clone(), ip, super::crawler_observer::Surface::Api,
-    ).await;
+        &state,
+        req.headers().clone(),
+        req.uri().path().to_owned(),
+        req.method().clone(),
+        ip,
+        super::crawler_observer::Surface::Api,
+    )
+    .await;
     let mut response = next.run(req).await;
     add_robots_header(&mut response, &flags);
     // These routes vary by session/share token as well as crawler IP/UA.
@@ -158,9 +163,14 @@ pub(crate) async fn reader_middleware(
     }
 
     let observation = super::crawler_observer::prepare(
-        &state, req.headers().clone(), req.uri().path().to_owned(),
-        req.method().clone(), ip, super::crawler_observer::Surface::Reader,
-    ).await;
+        &state,
+        req.headers().clone(),
+        req.uri().path().to_owned(),
+        req.method().clone(),
+        ip,
+        super::crawler_observer::Surface::Reader,
+    )
+    .await;
     let mut response = next.run(req).await;
     add_robots_header(&mut response, &flags);
     if flags.ai_403 || !flags.seo_index || flags.honeypot || flags.tarpit {

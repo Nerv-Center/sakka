@@ -1,8 +1,8 @@
 //! Generates social preview images using the existing build cache and themes.
 
-use anyhow::Result;
 use crate::cache::BuildCache;
 use crate::cache::multi_hash;
+use anyhow::Result;
 use rayon::prelude::*;
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
@@ -28,15 +28,18 @@ pub(super) fn generate_og_images(
 
     // Load site icon if configured
     let media_dir = project_dir.join("media");
-    let icon_data = config.icon.as_ref().and_then(|name| {
-        std::fs::read(media_dir.join(name)).ok()
-    });
+    let icon_data = config
+        .icon
+        .as_ref()
+        .and_then(|name| std::fs::read(media_dir.join(name)).ok());
     let icon_ref = icon_data.as_deref();
 
     // Global inputs that affect all OG images
     let colors_hash_input = format!(
         "{}\0{}\0{}\0{}",
-        colors.bg, colors.fg, colors.accent,
+        colors.bg,
+        colors.fg,
+        colors.accent,
         config.icon.as_deref().unwrap_or(""),
     );
 
@@ -82,9 +85,16 @@ pub(super) fn generate_og_images(
                 site_title,
             ]);
 
-            let cover_bytes = data.frontmatter.cover.as_ref().map(|name| Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
-                    Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-                }))).filter(|b| !b.is_empty());
+            let cover_bytes = data
+                .frontmatter
+                .cover
+                .as_ref()
+                .map(|name| {
+                    Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
+                        Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
+                    }))
+                })
+                .filter(|b| !b.is_empty());
 
             PostOgData {
                 title: data.frontmatter.title.clone(),
@@ -182,9 +192,11 @@ pub(super) fn generate_og_images(
     let mut space_theme_colors: HashMap<String, og::ThemeColors> = HashMap::new();
     let mut spaces_generated = 0usize;
     for (_space_id, space) in graph.spaces() {
-        let theme_name = space.config.theme.as_deref().unwrap_or_else(|| {
-            config.theme()
-        });
+        let theme_name = space
+            .config
+            .theme
+            .as_deref()
+            .unwrap_or_else(|| config.theme());
         // Normalize the "default"/"" sentinels to the built-in theme so we never
         // build a bogus themes/""/style.css path (→ wrong-color fallback).
         let theme_name = if theme_name.is_empty() || theme_name == "default" {
@@ -200,11 +212,16 @@ pub(super) fn generate_og_images(
             });
 
         let prefix = type_prefix(&space.config.space_type);
-        let cover_bytes = space.config.cover.as_ref().map(|name| {
-            Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
-                Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-            }))
-        }).filter(|b| !b.is_empty());
+        let cover_bytes = space
+            .config
+            .cover
+            .as_ref()
+            .map(|name| {
+                Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
+                    Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
+                }))
+            })
+            .filter(|b| !b.is_empty());
 
         let cover_debug = format!("{:?}", space.config.cover);
         let og_hash = multi_hash(&[
@@ -263,7 +280,11 @@ pub(super) fn generate_og_images(
     }
 
     let generated = (posts.len() + 1).saturating_sub(skipped) + spaces_generated;
-    println!("  Generated {} social card{}", generated, if generated == 1 { "" } else { "s" });
+    println!(
+        "  Generated {} social card{}",
+        generated,
+        if generated == 1 { "" } else { "s" }
+    );
 
     Ok(())
 }

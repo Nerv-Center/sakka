@@ -3,7 +3,9 @@
 
 use super::*;
 
-pub(super) fn post_count() -> Option<u32> { Some(6) }
+pub(super) fn post_count() -> Option<u32> {
+    Some(6)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -21,16 +23,36 @@ pub enum PostsPresentation {
 }
 
 impl Default for PostsPresentation {
-    fn default() -> Self { Self::Cards { layout: "cards".into() } }
+    fn default() -> Self {
+        Self::Cards {
+            layout: "cards".into(),
+        }
+    }
 }
 
-pub(super) fn validate_posts(count: Option<u32>, allocation: PostsAllocation, presentation: &PostsPresentation, pagination: bool) -> Result<()> {
+pub(super) fn validate_posts(
+    count: Option<u32>,
+    allocation: PostsAllocation,
+    presentation: &PostsPresentation,
+    pagination: bool,
+) -> Result<()> {
     match count {
-        None if allocation != PostsAllocation::Remaining || pagination => bail!("All remaining posts requires a non-paginated remaining feed"),
-        Some(n) if n > 100 || (n == 0 && (pagination || allocation == PostsAllocation::Remaining)) => bail!("Invalid posts count"),
+        None if allocation != PostsAllocation::Remaining || pagination => {
+            bail!("All remaining posts requires a non-paginated remaining feed")
+        }
+        Some(n)
+            if n > 100 || (n == 0 && (pagination || allocation == PostsAllocation::Remaining)) =>
+        {
+            bail!("Invalid posts count")
+        }
         _ => {}
     }
-    let id = match presentation { PostsPresentation::Cards { layout } => layout, PostsPresentation::Section { style } => style };
-    if !valid_identifier(id) { bail!("Invalid posts presentation"); }
+    let id = match presentation {
+        PostsPresentation::Cards { layout } => layout,
+        PostsPresentation::Section { style } => style,
+    };
+    if !valid_identifier(id) {
+        bail!("Invalid posts presentation");
+    }
     Ok(())
 }

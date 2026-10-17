@@ -1,15 +1,15 @@
 //! Loads database build settings and enriches rendered output asynchronously.
 
-use anyhow::Result;
 use crate::builder::BuildReport;
 use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
 use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
-use crate::builder::render::render_with_portals;
 use crate::builder::pipeline;
-use crate::publication::BuildGeneration;
+use crate::builder::render::render_with_portals;
 use crate::builder::render::resolve_default_theme;
+use crate::publication::BuildGeneration;
+use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
 use std::collections::HashMap;
 use std::path::Path;
@@ -18,7 +18,9 @@ use std::path::PathBuf;
 #[derive(Debug)]
 pub(super) struct ActivatedBuildError(anyhow::Error);
 impl std::fmt::Display for ActivatedBuildError {
-    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {write!(f,"Published generation needs export recovery: {}",self.0)}
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Published generation needs export recovery: {}", self.0)
+    }
 }
 impl std::error::Error for ActivatedBuildError {}
 
@@ -55,7 +57,10 @@ pub(super) async fn resolve_space_theme(
                 "theme assignment for scope '{scope}' points to missing theme '{slug}'; falling back to default theme '{default_theme}'"
             );
             tracing::warn!("{reason}");
-            let notice = ThemeExclusion { theme: slug.clone(), reason };
+            let notice = ThemeExclusion {
+                theme: slug.clone(),
+                reason,
+            };
             (Some(default_theme.to_string()), Some(notice))
         }
     };
@@ -63,17 +68,31 @@ pub(super) async fn resolve_space_theme(
     // The effective theme's default card style — the theme-default card
     // structure: the DB cards config, else the theme's manifest
     // [components.cards] declaration.
-    let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
+    let eff_theme = space_theme
+        .clone()
+        .unwrap_or_else(|| "vanilla-base".to_string());
     let theme_card_default = match card_default_by_theme.get(&eff_theme) {
         Some(v) => v.clone(),
         None => {
             let v = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
                 .await?
-                .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
+                .and_then(|cfg| {
+                    cfg.get("image_style")
+                        .and_then(|s| s.as_str())
+                        .map(String::from)
+                })
                 .or_else(|| {
-                    sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(&eff_theme))
-                        .ok().flatten()
-                        .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
+                    sakka_content::render::manifest::ThemeManifest::load(
+                        &themes_dir.join(&eff_theme),
+                    )
+                    .ok()
+                    .flatten()
+                    .and_then(|m| {
+                        m.components
+                            .get("cards")
+                            .and_then(|c| c.get("image_style"))
+                            .cloned()
+                    })
                 });
             card_default_by_theme.insert(eff_theme, v.clone());
             v
@@ -93,33 +112,45 @@ pub(super) async fn build_in_generation(
     // Initialize persistent defaults before capturing public inputs. The reads
     // below must still invalidate the build if another writer changes them.
     prepare_build_settings(&pool).await?;
-    let public_revision=sakka_db::build_revision::read(&pool).await?;
+    let public_revision = sakka_db::build_revision::read(&pool).await?;
     let output_dir = generation.path().to_path_buf();
-    let (page_override,sidebar_override,portal_override,owned_override,navigation_override)=match input {
-        Some(sakka_db::publications::Input::Page(page))=>(Some(page),None,None,None,None),
-        Some(sakka_db::publications::Input::Sidebar(sidebar))=>(None,Some(sidebar),None,None,None),
-        Some(sakka_db::publications::Input::SpacePortal(portal))=>(None,None,Some(portal),None,None),
-        Some(sakka_db::publications::Input::SpacePage(page))=>(None,None,None,Some(page),None),
-        Some(sakka_db::publications::Input::SpaceNavigation(navigation))=>(None,None,None,None,Some(navigation)),
-        None=>(None,None,None,None,None),
-    };
+    let (page_override, sidebar_override, portal_override, owned_override, navigation_override) =
+        match input {
+            Some(sakka_db::publications::Input::Page(page)) => (Some(page), None, None, None, None),
+            Some(sakka_db::publications::Input::Sidebar(sidebar)) => {
+                (None, Some(sidebar), None, None, None)
+            }
+            Some(sakka_db::publications::Input::SpacePortal(portal)) => {
+                (None, None, Some(portal), None, None)
+            }
+            Some(sakka_db::publications::Input::SpacePage(page)) => {
+                (None, None, None, Some(page), None)
+            }
+            Some(sakka_db::publications::Input::SpaceNavigation(navigation)) => {
+                (None, None, None, None, Some(navigation))
+            }
+            None => (None, None, None, None, None),
+        };
     let mut owned = sakka_content::navigation::identity::OwnedSnapshots {
-        portals:vec![],
-        pages:sakka_db::space_pages::list_published(&pool).await?,
-        navigation:sakka_db::space_navigation::list_published(&pool).await?,
-        references:sakka_db::space_exports::references(&pool).await?,
+        portals: vec![],
+        pages: sakka_db::space_pages::list_published(&pool).await?,
+        navigation: sakka_db::space_navigation::list_published(&pool).await?,
+        references: sakka_db::space_exports::references(&pool).await?,
     };
-    if let Some(page)=owned_override {
-        owned.pages.retain(|p|p.key!=page.key);
+    if let Some(page) = owned_override {
+        owned.pages.retain(|p| p.key != page.key);
         owned.pages.push(page);
     }
     for page in &owned.pages {
-        let reference=owned.references.iter_mut().find(|r|r.key==page.key)
-            .ok_or_else(||anyhow::anyhow!("Published page identity is missing"))?;
-        reference.slug=page.draft.slug.clone();
+        let reference = owned
+            .references
+            .iter_mut()
+            .find(|r| r.key == page.key)
+            .ok_or_else(|| anyhow::anyhow!("Published page identity is missing"))?;
+        reference.slug = page.draft.slug.clone();
     }
-    if let Some(navigation)=navigation_override {
-        owned.navigation.retain(|n|n.space!=navigation.space);
+    if let Some(navigation) = navigation_override {
+        owned.navigation.retain(|n| n.space != navigation.space);
         owned.navigation.push(navigation);
     }
     let mut portals = sakka_db::space_portals::list_published(&pool).await?;
@@ -127,15 +158,21 @@ pub(super) async fn build_in_generation(
         portals.retain(|existing| existing.space != portal.space);
         portals.push(portal);
     }
-    owned.portals=portals.clone();
-    let mut sidebar_snapshots=sakka_db::sidebars::list_published(&pool).await?;
-    if let Some(sidebar)=sidebar_override {
-        sidebar_snapshots.retain(|s|s.slug!=sidebar.slug);
+    owned.portals = portals.clone();
+    let mut sidebar_snapshots = sakka_db::sidebars::list_published(&pool).await?;
+    if let Some(sidebar) = sidebar_override {
+        sidebar_snapshots.retain(|s| s.slug != sidebar.slug);
         sidebar_snapshots.push(sidebar);
     }
-    let snippets:Vec<sakka_content::page_document::ManagedSnippet>=serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
-    let config=sakka_content::config::SiteConfig::load(&project_dir)?;
-    let shared_sidebars=std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(sidebar_snapshots,snippets.clone(),config.security.allow_custom_js,false)?);
+    let snippets: Vec<sakka_content::page_document::ManagedSnippet> =
+        serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
+    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    let shared_sidebars = std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(
+        sidebar_snapshots,
+        snippets.clone(),
+        config.security.allow_custom_js,
+        false,
+    )?);
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     let active_theme = sakka_db::theme_assignments::get_default(&pool).await?;
@@ -169,7 +206,8 @@ pub(super) async fn build_in_generation(
     let standalone_pages: Vec<PageData> = {
         let mut rows = sakka_db::pages::list_full(&pool).await?;
         if let Some(page) = page_override {
-            let mut row = sakka_db::pages::get_by_slug(&pool, &page.slug).await?
+            let mut row = sakka_db::pages::get_by_slug(&pool, &page.slug)
+                .await?
                 .ok_or_else(|| anyhow::anyhow!("Requested page no longer exists"))?;
             row.title = page.draft.title;
             row.in_nav = page.draft.in_nav;
@@ -177,18 +215,24 @@ pub(super) async fn build_in_generation(
             row.body = serde_json::to_string(&page.draft.document)?;
             rows.retain(|existing| existing.slug != page.slug);
             rows.push(row);
-            rows.sort_by(|a,b| a.nav_order.cmp(&b.nav_order).then_with(|| a.title.cmp(&b.title)));
+            rows.sort_by(|a, b| {
+                a.nav_order
+                    .cmp(&b.nav_order)
+                    .then_with(|| a.title.cmp(&b.title))
+            });
         }
         let snippets = std::sync::Arc::new(snippets.clone());
-        rows.into_iter().map(|r| PageData {
-            slug: r.slug,
-            title: r.title,
-            mode: r.mode,
-            body: r.body,
-            layout: r.layout,
-            in_nav: r.in_nav,
-            snippets: std::sync::Arc::clone(&snippets),
-        }).collect()
+        rows.into_iter()
+            .map(|r| PageData {
+                slug: r.slug,
+                title: r.title,
+                mode: r.mode,
+                body: r.body,
+                layout: r.layout,
+                in_nav: r.in_nav,
+                snippets: std::sync::Arc::clone(&snippets),
+            })
+            .collect()
     };
 
     // Resolve each on-disk theme's structural-variant values (manifest defaults
@@ -209,9 +253,9 @@ pub(super) async fn build_in_generation(
 
     // Pre-load space/category metadata from DB for the content graph
     let preloaded = {
+        use sakka_content::content::category::CategoryConfig;
         use sakka_content::content::graph::PreloadedConfig;
         use sakka_content::content::space::SpaceConfig;
-        use sakka_content::content::category::CategoryConfig;
 
         let space_rows = sakka_db::spaces::list(&pool).await?;
         let mut spaces = std::collections::HashMap::new();
@@ -222,11 +266,14 @@ pub(super) async fn build_in_generation(
             std::collections::HashMap::new();
 
         for sr in &space_rows {
-            let sections = sr.sections_json.as_deref()
+            let sections = sr
+                .sections_json
+                .as_deref()
                 .and_then(|json| serde_json::from_str(json).ok());
             // Resolve cover focal point from linked remix.
             let cover_focal = if let Some(rid) = sr.cover_remix_id {
-                sakka_db::media_remixes::get(&pool, rid).await?
+                sakka_db::media_remixes::get(&pool, rid)
+                    .await?
                     .and_then(|r| {
                         let t: serde_json::Value = serde_json::from_str(&r.transforms).ok()?;
                         t.get("focal")?.as_str().map(|s| s.to_string())
@@ -239,45 +286,61 @@ pub(super) async fn build_in_generation(
             // falling back to the site default when the assignment is
             // dangling — see `resolve_space_theme`'s own doc comment.
             let scope = format!("space.{}", sr.slug);
-            let (space_theme, theme_card_default, notice) =
-                resolve_space_theme(&pool, &themes_dir, &scope, &default_theme, &mut card_default_by_theme).await?;
+            let (space_theme, theme_card_default, notice) = resolve_space_theme(
+                &pool,
+                &themes_dir,
+                &scope,
+                &default_theme,
+                &mut card_default_by_theme,
+            )
+            .await?;
             if let Some(notice) = notice {
                 dangling_notices.push(notice);
             }
 
-            spaces.insert(sr.slug.clone(), SpaceConfig {
-                name: sr.name.clone(),
-                description: sr.description.clone(),
-                theme: space_theme,
-                space_type: sr.space_type.clone(),
-                layout: sr.layout.clone(),
-                sections,
-                cover: sr.cover.clone(),
-                cover_focal,
-                cover_video: sr.cover_video.clone(),
-                theme_card_default,
-                card_label: sr.card_label.clone(),
-                accent_color: sr.accent_color.clone(),
-                card_source: sr.card_source.clone(),
-                card_animation: sr.card_animation.clone(),
-                visibility: sr.visibility.clone(),
-                default_visibility: sr.default_visibility.clone(),
-                default_license: sr.default_license.clone(),
-                backend_name: sr.backend_name.clone(),
-            });
+            spaces.insert(
+                sr.slug.clone(),
+                SpaceConfig {
+                    name: sr.name.clone(),
+                    description: sr.description.clone(),
+                    theme: space_theme,
+                    space_type: sr.space_type.clone(),
+                    layout: sr.layout.clone(),
+                    sections,
+                    cover: sr.cover.clone(),
+                    cover_focal,
+                    cover_video: sr.cover_video.clone(),
+                    theme_card_default,
+                    card_label: sr.card_label.clone(),
+                    accent_color: sr.accent_color.clone(),
+                    card_source: sr.card_source.clone(),
+                    card_animation: sr.card_animation.clone(),
+                    visibility: sr.visibility.clone(),
+                    default_visibility: sr.default_visibility.clone(),
+                    default_license: sr.default_license.clone(),
+                    backend_name: sr.backend_name.clone(),
+                },
+            );
 
             let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await?;
             for cr in cat_rows {
-                categories.insert((sr.slug.clone(), cr.slug.clone()), CategoryConfig {
-                    name: cr.name,
-                    description: cr.description,
-                    icon: cr.icon,
-                    color: cr.color,
-                });
+                categories.insert(
+                    (sr.slug.clone(), cr.slug.clone()),
+                    CategoryConfig {
+                        name: cr.name,
+                        description: cr.description,
+                        icon: cr.icon,
+                        color: cr.color,
+                    },
+                );
             }
         }
 
-        PreloadedConfig { spaces, categories, structure_by_theme }
+        PreloadedConfig {
+            spaces,
+            categories,
+            structure_by_theme,
+        }
     };
 
     // Which videos have baitai-encoded variants (filename -> av1 exists). Read
@@ -292,12 +355,30 @@ pub(super) async fn build_in_generation(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let result = render_with_portals(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded), &video_variants, shared_sidebars, Some(&portals), &snippets, Some(owned));
+            let result = render_with_portals(
+                &proj_for_build,
+                &out,
+                include_drafts,
+                &overrides,
+                &spoiler_labels_json,
+                &home_sections,
+                &standalone_pages,
+                canary.as_deref(),
+                minify,
+                Some(&preloaded),
+                &video_variants,
+                shared_sidebars,
+                Some(&portals),
+                &snippets,
+                Some(owned),
+            );
             let _ = tx.send((generation, result));
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
-    let (generation, result) = rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
-    let (mut report,owned_exports) = result?;
+    let (generation, result) = rx
+        .await
+        .map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
+    let (mut report, owned_exports) = result?;
     // Dangling-assignment notices, discovered during preload above, come
     // first — chronologically earlier than any exclusion `build()`'s own
     // `load_lenient` pass finds while actually loading templates.
@@ -309,7 +390,8 @@ pub(super) async fn build_in_generation(
 
     // Resolve custom code snippets (CSS + JS) from DB.
     let config = sakka_content::config::SiteConfig::load(&project_dir)?;
-    let (css_block, js_block) = resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
+    let (css_block, js_block) =
+        resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
     if !css_block.is_empty() {
         append_custom_css(&output_dir, &css_block).await?;
     }
@@ -328,23 +410,38 @@ pub(super) async fn build_in_generation(
     #[cfg(feature = "analytics")]
     inject_analytics(&project_dir, &output_dir)?;
 
-    let export_project=project_dir.clone(); let check_exports=owned_exports.clone();
-    tokio::task::spawn_blocking(move || crate::builder::publications::owned_exports::validate(&export_project,&check_exports)).await??;
-    sakka_db::space_exports::capture(&pool,generation.id(),&owned_exports).await?;
-    let generation=tokio::task::spawn_blocking(move || {
-        pipeline::prepare(&project_dir,&generation,minify)?;
-        Ok::<_,anyhow::Error>((project_dir,generation.prepare_publication()?))
-    }).await??;
+    let export_project = project_dir.clone();
+    let check_exports = owned_exports.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::builder::publications::owned_exports::validate(&export_project, &check_exports)
+    })
+    .await??;
+    sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
+    let generation = tokio::task::spawn_blocking(move || {
+        pipeline::prepare(&project_dir, &generation, minify)?;
+        Ok::<_, anyhow::Error>((project_dir, generation.prepare_publication()?))
+    })
+    .await??;
     // Keep the database guard only through the final activation/export step,
     // after compilation, hooks and compression have finished.
-    let guard=sakka_db::build_revision::guard(&pool,public_revision).await?;
-    let published=tokio::task::spawn_blocking(move || {
-        let published=pipeline::activate(generation.1)?;
-        crate::builder::publications::owned_exports::finalize_snapshot(&generation.0,&owned_exports).map_err(|e|anyhow::Error::new(ActivatedBuildError(e)))?;
-        Ok::<_,anyhow::Error>(published)
-    }).await??;
-    guard.commit().await.map_err(|e|ActivatedBuildError(e.into()))?;
-    tokio::task::spawn_blocking(move || published.cleanup()).await.map_err(|e|ActivatedBuildError(e.into()))?;
+    let guard = sakka_db::build_revision::guard(&pool, public_revision).await?;
+    let published = tokio::task::spawn_blocking(move || {
+        let published = pipeline::activate(generation.1)?;
+        crate::builder::publications::owned_exports::finalize_snapshot(
+            &generation.0,
+            &owned_exports,
+        )
+        .map_err(|e| anyhow::Error::new(ActivatedBuildError(e)))?;
+        Ok::<_, anyhow::Error>(published)
+    })
+    .await??;
+    guard
+        .commit()
+        .await
+        .map_err(|e| ActivatedBuildError(e.into()))?;
+    tokio::task::spawn_blocking(move || published.cleanup())
+        .await
+        .map_err(|e| ActivatedBuildError(e.into()))?;
     Ok(report)
 }
 
@@ -375,18 +472,22 @@ pub(super) fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<
     struct Partial {
         analytics: Option<sakka_analytics::AnalyticsConfig>,
     }
-    let parsed: Partial = toml::from_str(&toml_str)
-        .unwrap_or(Partial { analytics: None });
+    let parsed: Partial = toml::from_str(&toml_str).unwrap_or(Partial { analytics: None });
 
-    let Some(config) = parsed.analytics else { return Ok(()) };
+    let Some(config) = parsed.analytics else {
+        return Ok(());
+    };
     let snippet = config.snippet();
-    if snippet.is_empty() { return Ok(()) }
+    if snippet.is_empty() {
+        return Ok(());
+    }
 
     // Walk all .html files in output and inject
-    for entry in walkdir::WalkDir::new(output_dir)
-    {
+    for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
-        if !entry.path().extension().is_some_and(|ext| ext == "html") { continue; }
+        if !entry.path().extension().is_some_and(|ext| ext == "html") {
+            continue;
+        }
         let path = entry.path();
         let html = std::fs::read_to_string(path)?;
         if html.contains("</head>") {
@@ -406,7 +507,7 @@ pub(super) async fn inject_bg_effect(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
 ) -> Result<()> {
-    use crate::api::themes::appearance::{resolve_scope_map, BACKGROUND_KEY};
+    use crate::api::themes::appearance::{BACKGROUND_KEY, resolve_scope_map};
 
     let map: serde_json::Map<String, serde_json::Value> =
         resolve_scope_map(pool, themes_dir, BACKGROUND_KEY).await?;
@@ -435,7 +536,11 @@ pub(super) async fn inject_bg_effect(
 /// the back-to-back background/decoration passes never duplicate a tag. After
 /// rewriting a page, its stale precompressed variants are refreshed so
 /// `ServeDir` does not keep serving the pre-injection HTML to compressed clients.
-pub(super) async fn inject_script_into_all_html(dir: &Path, script_tag: &str, marker: &str) -> Result<()> {
+pub(super) async fn inject_script_into_all_html(
+    dir: &Path,
+    script_tag: &str,
+    marker: &str,
+) -> Result<()> {
     let mut rewritten: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
@@ -484,7 +589,7 @@ pub(super) async fn inject_deco_layers(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
 ) -> Result<()> {
-    use crate::api::themes::appearance::{resolve_scope_map, DECORATION_KEY};
+    use crate::api::themes::appearance::{DECORATION_KEY, resolve_scope_map};
 
     let map: serde_json::Map<String, serde_json::Value> =
         resolve_scope_map(pool, themes_dir, DECORATION_KEY).await?;
@@ -510,20 +615,26 @@ pub(super) async fn inject_deco_layers(
 ///
 /// Priority: custom translations (reveal_translations) > single reveal_label
 /// wrapped in {"en": label} > default translations.
-pub(super) async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str) -> Result<String> {
+pub(super) async fn build_spoiler_labels_json(
+    pool: &sakka_db::Pool,
+    theme: &str,
+) -> Result<String> {
     let spoiler = sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
         .await?
         .unwrap_or_default();
 
     if let Some(json) = spoiler.get("reveal_translations").and_then(|v| v.as_str())
-        && !json.is_empty() && json != "{}" {
-            return Ok(json.to_string());
-        }
+        && !json.is_empty()
+        && json != "{}"
+    {
+        return Ok(json.to_string());
+    }
 
     if let Some(label) = spoiler.get("reveal_label").and_then(|v| v.as_str())
-        && !label.is_empty() {
-            return Ok(serde_json::json!({"en": label}).to_string());
-        }
+        && !label.is_empty()
+    {
+        return Ok(serde_json::json!({"en": label}).to_string());
+    }
 
     Ok(default_spoiler_labels_json())
 }
@@ -551,7 +662,9 @@ pub(super) async fn resolve_structure_by_theme(
     for entry in std::fs::read_dir(&themes_dir)? {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
-            if let Ok(name) = entry.file_name().into_string() { theme_names.push(name); }
+            if let Ok(name) = entry.file_name().into_string() {
+                theme_names.push(name);
+            }
         }
     }
 
@@ -566,8 +679,7 @@ pub(super) async fn resolve_structure_by_theme(
 
         // Overlay the site-wide ("default" scope) override; absent / malformed
         // → keep the manifest defaults.
-        if let Some(v) =
-            sakka_db::theme_configs::get(pool, &theme, "default", "structure").await?
+        if let Some(v) = sakka_db::theme_configs::get(pool, &theme, "default", "structure").await?
             && let Ok(delta) =
                 serde_json::from_value::<std::collections::BTreeMap<String, String>>(v)
         {
@@ -610,9 +722,13 @@ pub(super) fn merge_component_cfg(
 /// built static/style.css. Idempotent — safe to call on every build.
 /// `themes_dir` is the project themes directory (manifests provide each
 /// theme's layout posture defaults).
-pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    use sakka_db::settings as s;
+pub(super) async fn append_component_vars(
+    output_dir: &Path,
+    themes_dir: &Path,
+    pool: &sakka_db::Pool,
+) -> Result<()> {
     use crate::api::components::pattern_to_css;
+    use sakka_db::settings as s;
 
     // Helper: extract string field from JSON blob or use code default
     let v = |cfg: &serde_json::Value, key: &str, default: &str| -> String {
@@ -632,32 +748,33 @@ pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, 
     // Collect all themes from assignments + the default.
     let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
     let all_assignments = sakka_db::theme_assignments::get_all(pool).await?;
-    let mut themes: std::collections::BTreeSet<String> = all_assignments.into_iter()
-        .map(|(_, t)| t).collect();
+    let mut themes: std::collections::BTreeSet<String> =
+        all_assignments.into_iter().map(|(_, t)| t).collect();
     themes.insert(default_theme.clone());
 
     // Generate CSS for each theme from its own component configs.
     let generate_component_css = |spoiler_cfg: &serde_json::Value,
-                                   carousel_cfg: &serde_json::Value,
-                                   compare_cfg: &serde_json::Value,
-                                   cards_cfg: &serde_json::Value,
-                                   shape_cfg: &serde_json::Value,
-                                   buttons_cfg: &serde_json::Value| -> String {
-        let blur    = v(spoiler_cfg, "blur_amount", "10");
-        let bg      = v(spoiler_cfg, "placeholder_bg", "#111111");
-        let fg      = v(spoiler_cfg, "placeholder_fg", "#ffffff");
+                                  carousel_cfg: &serde_json::Value,
+                                  compare_cfg: &serde_json::Value,
+                                  cards_cfg: &serde_json::Value,
+                                  shape_cfg: &serde_json::Value,
+                                  buttons_cfg: &serde_json::Value|
+     -> String {
+        let blur = v(spoiler_cfg, "blur_amount", "10");
+        let bg = v(spoiler_cfg, "placeholder_bg", "#111111");
+        let fg = v(spoiler_cfg, "placeholder_fg", "#ffffff");
         let pattern = v(spoiler_cfg, "placeholder_pattern", "none");
-        let image   = v(spoiler_cfg, "placeholder_image", "");
+        let image = v(spoiler_cfg, "placeholder_image", "");
         let placeholder_image = pattern_to_css(&pattern, &image);
 
-        let cr_speed  = v(carousel_cfg, "transition_speed", "300");
+        let cr_speed = v(carousel_cfg, "transition_speed", "300");
         let cr_height = v(carousel_cfg, "max_height", "500");
-        let cr_fit    = v(carousel_cfg, "object_fit", "contain");
+        let cr_fit = v(carousel_cfg, "object_fit", "contain");
         let cr_arrows = v(carousel_cfg, "show_arrows", "true");
-        let cr_dots   = v(carousel_cfg, "show_dots", "true");
+        let cr_dots = v(carousel_cfg, "show_dots", "true");
 
-        let cm_color  = v(compare_cfg, "handle_color", "#ffffff");
-        let cm_width  = v(compare_cfg, "handle_width", "3");
+        let cm_color = v(compare_cfg, "handle_color", "#ffffff");
+        let cm_width = v(compare_cfg, "handle_width", "3");
         let cm_labels = v(compare_cfg, "show_labels", "true");
 
         // Global shape (was cards.shape, now its own component)
@@ -665,43 +782,47 @@ pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, 
         // Fall back: if shape component not configured, check old cards.shape for compat
         let shape_preset = if shape_preset == "soft" {
             let legacy = v(cards_cfg, "shape", "");
-            if legacy.is_empty() { shape_preset } else { legacy }
+            if legacy.is_empty() {
+                shape_preset
+            } else {
+                legacy
+            }
         } else {
             shape_preset
         };
 
-        let cd_depth   = v(cards_cfg, "depth", "subtle");
+        let cd_depth = v(cards_cfg, "depth", "subtle");
         let cd_borders = v(cards_cfg, "borders", "hairline");
-        let cd_image   = v(cards_cfg, "image_style", "dominant");
+        let cd_image = v(cards_cfg, "image_style", "dominant");
 
-        let btn_depth   = v(buttons_cfg, "depth", "subtle");
+        let btn_depth = v(buttons_cfg, "depth", "subtle");
         let btn_borders = v(buttons_cfg, "borders", "hairline");
 
         let (card_radius, card_radius_sm, card_radius_lg) = match shape_preset.as_str() {
-            "sharp"   => ("0", "0", "0"),
+            "sharp" => ("0", "0", "0"),
             "rounded" => ("0.75rem", "0.375rem", "1rem"),
-            _         => ("0.5rem", "0.25rem", "0.75rem"),
+            _ => ("0.5rem", "0.25rem", "0.75rem"),
         };
         let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
-            "flat"     => ("none", "none"),
+            "flat" => ("none", "none"),
             "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
-            _          => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
+            _ => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
         };
         let card_border = match cd_borders.as_str() {
-            "none"    => "none",
+            "none" => "none",
             "visible" => "1px solid var(--border)",
-            _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
+            _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
         };
 
         let btn_shadow = match btn_depth.as_str() {
-            "flat"   => "none",
+            "flat" => "none",
             "raised" => "0 2px 4px rgb(0 0 0 / 12%)",
-            _        => "0 1px 2px rgb(0 0 0 / 8%)", // subtle
+            _ => "0 1px 2px rgb(0 0 0 / 8%)", // subtle
         };
         let btn_border = match btn_borders.as_str() {
-            "none"    => "none",
+            "none" => "none",
             "visible" => "1px solid var(--border)",
-            _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
+            _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
         };
 
         let mut css = format!(
@@ -744,34 +865,65 @@ pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, 
     for theme in &themes {
         // The theme's manifest provides both its layout posture and its
         // component-chrome defaults (the middle leg of each cascade).
-        let manifest = sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
-            .ok().flatten();
-        let mc = manifest.as_ref().map(|m| m.components.clone()).unwrap_or_default();
+        let manifest =
+            sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
+                .ok()
+                .flatten();
+        let mc = manifest
+            .as_ref()
+            .map(|m| m.components.clone())
+            .unwrap_or_default();
 
         let spoiler_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "spoiler").await?.unwrap_or_default(),
-            mc.get("spoiler"));
+            &sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
+                .await?
+                .unwrap_or_default(),
+            mc.get("spoiler"),
+        );
         let carousel_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "carousel").await?.unwrap_or_default(),
-            mc.get("carousel"));
+            &sakka_db::theme_configs::get(pool, theme, "component", "carousel")
+                .await?
+                .unwrap_or_default(),
+            mc.get("carousel"),
+        );
         let compare_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "compare").await?.unwrap_or_default(),
-            mc.get("compare"));
+            &sakka_db::theme_configs::get(pool, theme, "component", "compare")
+                .await?
+                .unwrap_or_default(),
+            mc.get("compare"),
+        );
         let cards_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "cards").await?.unwrap_or_default(),
-            mc.get("cards"));
+            &sakka_db::theme_configs::get(pool, theme, "component", "cards")
+                .await?
+                .unwrap_or_default(),
+            mc.get("cards"),
+        );
         let shape_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "shape").await?.unwrap_or_default(),
-            mc.get("shape"));
+            &sakka_db::theme_configs::get(pool, theme, "component", "shape")
+                .await?
+                .unwrap_or_default(),
+            mc.get("shape"),
+        );
         let buttons_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "buttons").await?.unwrap_or_default(),
-            mc.get("buttons"));
+            &sakka_db::theme_configs::get(pool, theme, "component", "buttons")
+                .await?
+                .unwrap_or_default(),
+            mc.get("buttons"),
+        );
 
-        let component_css = generate_component_css(&spoiler_cfg, &carousel_cfg, &compare_cfg, &cards_cfg, &shape_cfg, &buttons_cfg);
+        let component_css = generate_component_css(
+            &spoiler_cfg,
+            &carousel_cfg,
+            &compare_cfg,
+            &cards_cfg,
+            &shape_cfg,
+            &buttons_cfg,
+        );
 
         // This theme's resolved layout posture.
         let manifest_layout = manifest.and_then(|m| m.layout);
-        let (effective, _) = crate::layout_cascade::resolve_layout(&layout_ov, manifest_layout.as_ref());
+        let (effective, _) =
+            crate::layout_cascade::resolve_layout(&layout_ov, manifest_layout.as_ref());
         let theme_layout_css = crate::layout_cascade::layout_css(&effective);
         let full_css = format!("{theme_layout_css}{component_css}");
 
@@ -780,15 +932,23 @@ pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, 
             let style_path = output_dir.join("static").join("style.css");
             if style_path.exists() {
                 let mut file = tokio::fs::OpenOptions::new()
-                    .append(true).open(&style_path).await?;
+                    .append(true)
+                    .open(&style_path)
+                    .await?;
                 file.write_all(full_css.as_bytes()).await?;
             }
         }
         // All themes (including default) → /static/themes/{name}/style.css
-        let theme_style = output_dir.join("static").join("themes").join(theme).join("style.css");
+        let theme_style = output_dir
+            .join("static")
+            .join("themes")
+            .join(theme)
+            .join("style.css");
         if theme_style.exists() {
             let mut file = tokio::fs::OpenOptions::new()
-                .append(true).open(&theme_style).await?;
+                .append(true)
+                .open(&theme_style)
+                .await?;
             file.write_all(full_css.as_bytes()).await?;
         }
     }
@@ -814,24 +974,27 @@ pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Re
 
     let themes_static = output_dir.join("static").join("themes");
     if themes_static.try_exists()? {
-            for entry in std::fs::read_dir(&themes_static)? {
-                let entry = entry?;
-                let theme_style = entry.path().join("style.css");
-                if theme_style.exists() {
-                    let mut file = tokio::fs::OpenOptions::new()
-                        .append(true)
-                        .open(&theme_style)
-                        .await?;
-                    file.write_all(block.as_bytes()).await?;
-                }
+        for entry in std::fs::read_dir(&themes_static)? {
+            let entry = entry?;
+            let theme_style = entry.path().join("style.css");
+            if theme_style.exists() {
+                let mut file = tokio::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&theme_style)
+                    .await?;
+                file.write_all(block.as_bytes()).await?;
             }
         }
+    }
     Ok(())
 }
 
 /// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.
 /// Returns `(css_block, js_block)`. JS block is empty if `allow_js` is false.
-pub(super) async fn resolve_custom_snippets(pool: &sakka_db::Pool, allow_js: bool) -> Result<(String, String)> {
+pub(super) async fn resolve_custom_snippets(
+    pool: &sakka_db::Pool,
+    allow_js: bool,
+) -> Result<(String, String)> {
     let json = sakka_db::settings::build::custom_snippets_migrated(pool).await?;
     let snippets: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
 
@@ -843,12 +1006,21 @@ pub(super) async fn resolve_custom_snippets(pool: &sakka_db::Pool, allow_js: boo
     sorted.sort_by_key(|s| s["sort_order"].as_i64().unwrap_or(0));
 
     for s in sorted {
-        if s["enabled"].as_bool() != Some(true) { continue; }
+        if s["enabled"].as_bool() != Some(true) {
+            continue;
+        }
         // Missing placement is the historical site-wide behavior. A page-only
         // attachment must never also enter the global bundle.
-        if s["placement"].as_str().is_some_and(|placement| placement != "site") { continue; }
+        if s["placement"]
+            .as_str()
+            .is_some_and(|placement| placement != "site")
+        {
+            continue;
+        }
         let code = s["code"].as_str().unwrap_or("");
-        if code.is_empty() { continue; }
+        if code.is_empty() {
+            continue;
+        }
         let name = s["name"].as_str().unwrap_or("untitled");
         match s["type"].as_str() {
             Some("css") => css_parts.push(format!("/* snippet: {} */\n{}", name, code)),

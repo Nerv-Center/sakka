@@ -36,8 +36,14 @@ fn admin_job(r: crate::db::jobs::JobRow) -> HubAdminJob {
         created_at: r.created_at,
         completed_at: r.completed_at,
         claimed_at: r.claimed_at,
-        params: r.params_json.as_deref().and_then(|s| serde_json::from_str(s).ok()),
-        error_log: r.error_log.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+        params: r
+            .params_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok()),
+        error_log: r
+            .error_log
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok()),
     }
 }
 
@@ -55,14 +61,19 @@ struct CancelResponse {
 /// encoder-online flag. Returns the shared `HubAdminJob` projection (the
 /// job-plane fields the hub owns); a proxying client layers byte-plane
 /// derivations on top.
-async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<HubAdminJobsResponse>, HubError> {
+async fn list_jobs(
+    State(state): State<Arc<HubState>>,
+) -> Result<Json<HubAdminJobsResponse>, HubError> {
     let rows = crate::db::jobs::list_recent(&state.pool, 100).await?;
     let jobs = rows.into_iter().map(admin_job).collect();
     let now = chrono::Utc::now().timestamp();
     let encoder_online = crate::db::keys::latest_worker_used_at(&state.pool)
         .await?
         .is_some_and(|ts| now - ts <= ENCODER_ONLINE_WINDOW_SECS);
-    Ok(Json(HubAdminJobsResponse { jobs, encoder_online }))
+    Ok(Json(HubAdminJobsResponse {
+        jobs,
+        encoder_online,
+    }))
 }
 
 /// `GET /admin/jobs/{id}` — one job by stable id, independent of list limits.
@@ -153,8 +164,10 @@ async fn cancel_job(
 async fn events(
     State(state): State<Arc<HubState>>,
 ) -> Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>> {
-    let stream = BroadcastStream::new(state.events.subscribe())
-        .filter_map(|res| res.ok().map(|ev| Ok(Event::default().json_data(ev).unwrap_or_default())));
+    let stream = BroadcastStream::new(state.events.subscribe()).filter_map(|res| {
+        res.ok()
+            .map(|ev| Ok(Event::default().json_data(ev).unwrap_or_default()))
+    });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
@@ -192,15 +205,29 @@ mod tests {
     /// Enqueue an avif job attributed to a worker key (for claimed_by FK), then
     /// drive it to terminal `failed` so retry can act on it.
     async fn enqueue_failed(st: &HubState) -> i64 {
-        let wkid = crate::db::keys::create(&st.pool, "wh", "worker", "w").await.unwrap();
+        let wkid = crate::db::keys::create(&st.pool, "wh", "worker", "w")
+            .await
+            .unwrap();
         let id = crate::db::jobs::enqueue(
-            &st.pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(wkid),
-            Some("/r"), Some(r#"[{"format":"avif","url":"/w"}]"#),
+            &st.pool,
+            "blog/cat.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+            Some(wkid),
+            Some("/r"),
+            Some(r#"[{"format":"avif","url":"/w"}]"#),
         )
         .await
         .unwrap();
-        crate::db::jobs::claim_next(&st.pool, wkid, 600, &[]).await.unwrap();
-        crate::db::jobs::mark_failed(&st.pool, id, "boom", 1).await.unwrap(); // max=1 → terminal
+        crate::db::jobs::claim_next(&st.pool, wkid, 600, &[])
+            .await
+            .unwrap();
+        crate::db::jobs::mark_failed(&st.pool, id, "boom", 1)
+            .await
+            .unwrap(); // max=1 → terminal
         id
     }
 
@@ -209,7 +236,12 @@ mod tests {
         let st = state_with_admin().await;
         // No auth → 401.
         let res = crate::router(st.clone())
-            .oneshot(Request::builder().uri("/admin/jobs").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/admin/jobs")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
@@ -221,7 +253,11 @@ mod tests {
         let _ = enqueue_failed(&st).await;
         let res = crate::router(st)
             .oneshot(
-                Request::builder().uri("/admin/jobs").header("authorization", "Bearer akey").body(Body::empty()).unwrap(),
+                Request::builder()
+                    .uri("/admin/jobs")
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -230,7 +266,10 @@ mod tests {
             .await
             .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        let jobs = val.get("jobs").and_then(|j| j.as_array()).expect("jobs array");
+        let jobs = val
+            .get("jobs")
+            .and_then(|j| j.as_array())
+            .expect("jobs array");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0]["status"], "failed");
         assert_eq!(jobs[0]["media_filename"], "blog/cat.png");
@@ -238,7 +277,9 @@ mod tests {
         // error log it owns. An avif job has no params; the failed attempt left
         // an error_log array.
         assert!(jobs[0]["params"].is_null(), "avif job has no params");
-        let log = jobs[0]["error_log"].as_array().expect("error_log array on a failed job");
+        let log = jobs[0]["error_log"]
+            .as_array()
+            .expect("error_log array on a failed job");
         assert_eq!(log.last().unwrap()["summary"], "boom");
         // The job was claimed via the DB directly (no HTTP poll), so no worker key
         // registered activity → encoder offline.
@@ -249,7 +290,15 @@ mod tests {
     async fn get_job_returns_an_old_job_beyond_the_recent_list_cap() {
         let st = state_with_admin().await;
         let old_id = crate::db::jobs::enqueue(
-            &st.pool, "old.png", None, "local", "avif", 80, None, None, Some("/r"),
+            &st.pool,
+            "old.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            Some("/r"),
             Some(r#"[{"format":"avif","url":"/w"}]"#),
         )
         .await
@@ -282,7 +331,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let job: HubAdminJob = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(job.id, old_id);
         assert_eq!(job.media_filename, "old.png");
@@ -319,11 +370,19 @@ mod tests {
     async fn list_jobs_reports_encoder_online_from_worker_activity() {
         let st = state_with_admin().await;
         // A worker key that has polled (touched) → encoder online.
-        let wkid = crate::db::keys::create(&st.pool, "wh-online", "worker", "w").await.unwrap();
-        crate::db::keys::touch_last_used(&st.pool, wkid).await.unwrap();
+        let wkid = crate::db::keys::create(&st.pool, "wh-online", "worker", "w")
+            .await
+            .unwrap();
+        crate::db::keys::touch_last_used(&st.pool, wkid)
+            .await
+            .unwrap();
         let res = crate::router(st)
             .oneshot(
-                Request::builder().uri("/admin/jobs").header("authorization", "Bearer akey").body(Body::empty()).unwrap(),
+                Request::builder()
+                    .uri("/admin/jobs")
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -331,7 +390,10 @@ mod tests {
             .await
             .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(val["encoder_online"], true, "a recently-polled worker key means an encoder is online");
+        assert_eq!(
+            val["encoder_online"], true,
+            "a recently-polled worker key means an encoder is online"
+        );
     }
 
     #[tokio::test]
@@ -355,7 +417,14 @@ mod tests {
             .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(val["retried"], true);
-        assert_eq!(crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap().status, "pending");
+        assert_eq!(
+            crate::db::jobs::get(&st.pool, id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "pending"
+        );
 
         // A second retry on the now-pending job returns false.
         let res = crate::router(st)
@@ -424,7 +493,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(val["retried"], true);
         let row = crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap();
@@ -450,7 +521,9 @@ mod tests {
             )
             .await
             .unwrap();
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(val["retried"], false);
         assert!(events.try_recv().is_err(), "nonfailed retry must not emit");
@@ -525,10 +598,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(val["canceled"], true);
-        assert_eq!(crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap().status, "canceled");
+        assert_eq!(
+            crate::db::jobs::get(&st.pool, id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "canceled"
+        );
 
         // A second cancel returns false.
         let res = crate::router(st)
@@ -542,9 +624,14 @@ mod tests {
             )
             .await
             .unwrap();
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(val["canceled"], false, "already-canceled job → canceled:false");
+        assert_eq!(
+            val["canceled"], false,
+            "already-canceled job → canceled:false"
+        );
     }
 
     /// SSE smoke: subscribe to the broadcast channel, emit a state change, and
@@ -570,7 +657,11 @@ mod tests {
         let st = state_with_admin().await;
         let res = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/admin/events").header("authorization", "Bearer akey").body(Body::empty()).unwrap(),
+                Request::builder()
+                    .uri("/admin/events")
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -586,16 +677,30 @@ mod tests {
         let frame = body.frame().await.expect("a frame").unwrap();
         let chunk = frame.into_data().expect("data frame");
         let text = String::from_utf8_lossy(&chunk);
-        assert!(text.contains("data:"), "must be an SSE data frame, got: {text}");
-        assert!(text.contains("\"job_id\":7"), "must carry the event JSON, got: {text}");
-        assert!(text.contains("\"progress\":33"), "must carry the progress, got: {text}");
+        assert!(
+            text.contains("data:"),
+            "must be an SSE data frame, got: {text}"
+        );
+        assert!(
+            text.contains("\"job_id\":7"),
+            "must carry the event JSON, got: {text}"
+        );
+        assert!(
+            text.contains("\"progress\":33"),
+            "must carry the progress, got: {text}"
+        );
     }
 
     #[tokio::test]
     async fn events_requires_an_admin_key() {
         let st = state_with_admin().await;
         let res = crate::router(st)
-            .oneshot(Request::builder().uri("/admin/events").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/admin/events")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);

@@ -3,14 +3,14 @@
 #[cfg(feature = "serve")]
 mod server;
 #[cfg(feature = "serve")]
-pub use server::{reset_password, baitai_key, password_audit, setup};
+pub use server::{baitai_key, password_audit, reset_password, setup};
 #[cfg(test)]
 mod tests;
 
 use std::path::Path;
 
-use anyhow::{anyhow, Result};
-use include_dir::{include_dir, Dir};
+use anyhow::{Result, anyhow};
+use include_dir::{Dir, include_dir};
 
 use crate::cli::{NewKind, SetupTokenAction, TokenAction};
 use sakka_content::config::SiteConfig;
@@ -43,7 +43,10 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     // Apply template substitutions to sakka.toml
     let toml_path = project_dir.join("sakka.toml");
     let toml_content = std::fs::read_to_string(&toml_path)?;
-    std::fs::write(&toml_path, toml_content.replace("{{site_name}}", &site_name))?;
+    std::fs::write(
+        &toml_path,
+        toml_content.replace("{{site_name}}", &site_name),
+    )?;
 
     // Write sakka.typ stub so tinymist (Typst LSP) can resolve #import "sakka.typ"
     // Uses LSP-specific stub without html.elem for proper type checking.
@@ -152,7 +155,10 @@ fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
     let keep: std::collections::HashSet<std::ffi::OsString> = dir
         .files()
         .filter_map(|f| f.path().file_name().map(|n| n.to_os_string()))
-        .chain(dir.dirs().filter_map(|d| d.path().file_name().map(|n| n.to_os_string())))
+        .chain(
+            dir.dirs()
+                .filter_map(|d| d.path().file_name().map(|n| n.to_os_string())),
+        )
         .collect();
 
     for entry in entries {
@@ -166,7 +172,10 @@ fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
         } else {
             std::fs::remove_file(&path)?;
         }
-        tracing::warn!("pruning file the scaffold no longer ships: {}", path.display());
+        tracing::warn!(
+            "pruning file the scaffold no longer ships: {}",
+            path.display()
+        );
     }
     Ok(())
 }
@@ -189,10 +198,7 @@ fn new_space(project_dir: &Path, name: &str) -> Result<()> {
     }
 
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(
-        dir.join("_space.toml"),
-        format!("name = \"{}\"\n", name),
-    )?;
+    std::fs::write(dir.join("_space.toml"), format!("name = \"{}\"\n", name))?;
 
     println!("Created space: content/{}/", slug);
     Ok(())
@@ -227,17 +233,17 @@ fn new_category(project_dir: &Path, path: &str) -> Result<()> {
         format!("name = \"{}\"\n", category_name),
     )?;
 
-    println!("Created category: content/{}/{}/", space_slug, category_slug);
+    println!(
+        "Created category: content/{}/{}/",
+        space_slug, category_slug
+    );
     Ok(())
 }
 
 fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
     let parts: Vec<&str> = path.split('/').collect();
     if parts.len() != 2 {
-        return Err(anyhow!(
-            "Post path must be space/category, got: {}",
-            path
-        ));
+        return Err(anyhow!("Post path must be space/category, got: {}", path));
     }
 
     let space_slug = parts[0];
@@ -356,7 +362,12 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
         .get_dir("themes")
         .map(|d| {
             d.dirs()
-                .filter_map(|sub| sub.path().file_name().and_then(|n| n.to_str()).map(String::from))
+                .filter_map(|sub| {
+                    sub.path()
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(String::from)
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -401,7 +412,9 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
                         theme: theme_name.clone(),
                         file: path.clone(),
                         line: line_no,
-                        kind: FindingKind::RemovedSliceFilter { line_text: line.to_string() },
+                        kind: FindingKind::RemovedSliceFilter {
+                            line_text: line.to_string(),
+                        },
                     });
                 }
                 if let Some(after) = rewrite_numeric_index_access(line) {
@@ -409,7 +422,10 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
                         theme: theme_name.clone(),
                         file: path.clone(),
                         line: line_no,
-                        kind: FindingKind::NumericIndex { before: line.to_string(), after },
+                        kind: FindingKind::NumericIndex {
+                            before: line.to_string(),
+                            after,
+                        },
                     });
                 }
             }
@@ -425,8 +441,10 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
         return Ok(());
     }
 
-    let numeric_count =
-        findings.iter().filter(|f| matches!(f.kind, FindingKind::NumericIndex { .. })).count();
+    let numeric_count = findings
+        .iter()
+        .filter(|f| matches!(f.kind, FindingKind::NumericIndex { .. }))
+        .count();
     let slice_count = findings.len() - numeric_count;
 
     println!(
@@ -447,7 +465,9 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
             FindingKind::RemovedSliceFilter { line_text } => {
                 println!(
                     "  [{}] {}:{}  removed filter `slice` (Tera 2 has no direct replacement)",
-                    f.theme, rel.display(), f.line
+                    f.theme,
+                    rel.display(),
+                    f.line
                 );
                 println!("      {}", line_text.trim());
                 println!(
@@ -465,7 +485,10 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
             Default::default();
         for f in &findings {
             if let FindingKind::NumericIndex { after, .. } = &f.kind {
-                by_file.entry(f.file.clone()).or_default().push((f.line, after.clone()));
+                by_file
+                    .entry(f.file.clone())
+                    .or_default()
+                    .push((f.line, after.clone()));
             }
         }
         for (path, edits) in by_file {
@@ -592,10 +615,8 @@ fn in_quoted_range(ranges: &[(usize, usize)], pos: usize) -> bool {
 /// Tera span or inside a quoted string.
 fn rewrite_numeric_index_access_once(line: &str) -> Option<String> {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*\.(\d+)\b",
-        )
-        .expect("static regex is valid")
+        regex::Regex::new(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*\.(\d+)\b")
+            .expect("static regex is valid")
     });
 
     let mut out = String::with_capacity(line.len());
@@ -662,12 +683,14 @@ fn rewrite_numeric_index_access(line: &str) -> Option<String> {
 /// spans and never inside a quoted string, same as the numeric-index
 /// rewrite — `{{ "a | slice" }}` is a string literal, not a filter chain.
 fn line_uses_slice_filter(line: &str) -> bool {
-    static RE: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"\|\s*slice\b").expect("static regex is valid"));
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\|\s*slice\b").expect("static regex is valid")
+    });
     TERA_SPAN.find_iter(line).any(|span_match| {
         let span = span_match.as_str();
         let quoted = quoted_ranges(span);
-        RE.find_iter(span).any(|m| !in_quoted_range(&quoted, m.start()))
+        RE.find_iter(span)
+            .any(|m| !in_quoted_range(&quoted, m.start()))
     })
 }
 
@@ -708,8 +731,7 @@ fn token_set(project_dir: &Path) -> Result<()> {
         return Err(anyhow!("Token cannot be empty"));
     }
 
-    let hash = sakka_auth::hash_password(&token)
-        .map_err(|e| anyhow!("{e}"))?;
+    let hash = sakka_auth::hash_password(&token).map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
     config.save(project_dir)?;
@@ -729,8 +751,7 @@ fn token_generate(project_dir: &Path) -> Result<()> {
         .map(char::from)
         .collect();
 
-    let hash = sakka_auth::hash_password(&token)
-        .map_err(|e| anyhow!("{e}"))?;
+    let hash = sakka_auth::hash_password(&token).map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
     config.save(project_dir)?;
@@ -757,7 +778,6 @@ fn token_remove(project_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-
 pub fn setup_token(project_dir: &Path, action: SetupTokenAction) -> Result<()> {
     match action {
         SetupTokenAction::Generate => setup_token_generate(project_dir),
@@ -775,8 +795,7 @@ fn setup_token_generate(project_dir: &Path) -> Result<()> {
         .map(char::from)
         .collect();
 
-    let hash = sakka_auth::hash_password(&token)
-        .map_err(|e| anyhow!("{e}"))?;
+    let hash = sakka_auth::hash_password(&token).map_err(|e| anyhow!("{e}"))?;
     config.setup_token_hash = Some(hash);
     config.save(project_dir)?;
 

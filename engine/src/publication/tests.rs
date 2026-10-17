@@ -37,9 +37,25 @@ fn prepared_activation_keeps_recursive_cleanup_outside_the_commit() {
     std::fs::write(build.path().join("index.html"), "three").unwrap();
     let prepared = build.prepare_publication().unwrap();
     let published = prepared.activate().unwrap();
-    assert_eq!(std::fs::read_to_string(Snapshot::open(tmp.path()).unwrap().path().join("index.html")).unwrap(), "three");
-    let trash = tmp.path().join(DIRECTORY).join("trash").join(first.file_name().unwrap());
-    assert!(trash.join("index.html").is_file(), "activation must defer recursive deletion until the database guard is released");
+    assert_eq!(
+        std::fs::read_to_string(
+            Snapshot::open(tmp.path())
+                .unwrap()
+                .path()
+                .join("index.html")
+        )
+        .unwrap(),
+        "three"
+    );
+    let trash = tmp
+        .path()
+        .join(DIRECTORY)
+        .join("trash")
+        .join(first.file_name().unwrap());
+    assert!(
+        trash.join("index.html").is_file(),
+        "activation must defer recursive deletion until the database guard is released"
+    );
     published.cleanup();
     assert!(!trash.exists());
 }

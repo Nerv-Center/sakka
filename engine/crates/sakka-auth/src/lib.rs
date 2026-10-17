@@ -19,16 +19,16 @@ use std::sync::LazyLock;
 /// Authenticated user identity injected by the auth middleware.
 #[derive(Debug, Clone)]
 pub struct AuthUser {
-    pub id:       i64,
+    pub id: i64,
     pub username: String,
-    pub role:     String,
+    pub role: String,
 }
 
 /// Successful authentication response (session token + user info).
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct AuthResponse {
     pub token: String,
-    pub user:  UserInfo,
+    pub user: UserInfo,
 }
 
 /// The MFA-challenge shape an interactive login issues instead of a session
@@ -41,7 +41,7 @@ pub struct AuthResponse {
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct MfaRequiredResponse {
     pub needs_totp: bool,
-    pub mfa_token:  String,
+    pub mfa_token: String,
 }
 
 /// The response shape of every interactive login entry point (password
@@ -60,9 +60,9 @@ pub enum LoginResult {
 /// Public-facing user info (subset of the full DB row).
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct UserInfo {
-    pub id:           i64,
-    pub username:     String,
-    pub role:         String,
+    pub id: i64,
+    pub username: String,
+    pub role: String,
     pub display_name: Option<String>,
     /// Persona-bundle the user lands in after login.
     /// `None` when the user has no admin access (viewer role).
@@ -83,11 +83,11 @@ pub struct UserInfo {
 /// Legacy 5-tier role strings are treated conservatively: `user` covers them.
 pub fn default_bundle_for_role(role: &str) -> Option<String> {
     match role {
-        "admin"                              => Some("admin".to_string()),
-        "user"                               => Some("editor".to_string()),
+        "admin" => Some("admin".to_string()),
+        "user" => Some("editor".to_string()),
         // Legacy role strings from pre-migration data — map conservatively.
-        "editor" | "author" | "moderator"   => Some("editor".to_string()),
-        _                                    => None,
+        "editor" | "author" | "moderator" => Some("editor".to_string()),
+        _ => None,
     }
 }
 
@@ -201,10 +201,7 @@ pub fn require_content_creator(user: &AuthUser) -> Result<(), AuthError> {
 /// routes gated here requires being its owner or a system admin — per-space
 /// roles govern the separate `require_space_write` check, not this one.
 /// (`editor` stopped being a system role in the 5-tier → 2-tier migration.)
-pub fn require_owner_or_admin(
-    user: &AuthUser,
-    author_id: Option<i64>,
-) -> Result<(), AuthError> {
+pub fn require_owner_or_admin(user: &AuthUser, author_id: Option<i64>) -> Result<(), AuthError> {
     if user.role == "admin" {
         return Ok(());
     }
@@ -222,12 +219,19 @@ pub fn require_owner_or_admin(
 pub fn validate_username(username: &str) -> Result<(), AuthError> {
     let len = username.len();
     if len < 3 {
-        return Err(AuthError::Validation("username must be at least 3 characters".into()));
+        return Err(AuthError::Validation(
+            "username must be at least 3 characters".into(),
+        ));
     }
     if len > 64 {
-        return Err(AuthError::Validation("username must be at most 64 characters".into()));
+        return Err(AuthError::Validation(
+            "username must be at most 64 characters".into(),
+        ));
     }
-    if !username.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+    if !username
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
         return Err(AuthError::Validation(
             "username may only contain letters, digits, underscores, and hyphens".into(),
         ));
@@ -238,7 +242,9 @@ pub fn validate_username(username: &str) -> Result<(), AuthError> {
 /// Validate a password length (8–256 chars).
 pub fn validate_password(password: &str) -> Result<(), AuthError> {
     if password.len() < 8 {
-        return Err(AuthError::Validation("password must be at least 8 characters".into()));
+        return Err(AuthError::Validation(
+            "password must be at least 8 characters".into(),
+        ));
     }
     if password.len() > 256 {
         return Err(AuthError::Validation(
@@ -277,8 +283,7 @@ pub fn sha256_hex(input: &str) -> String {
 /// instead — ensuring the response time is indistinguishable from a real
 /// (but wrong) password attempt, preventing user enumeration.
 pub static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
-    hash_password("__sakka_dummy_timing_password__")
-        .expect("argon2 failed to compute dummy hash")
+    hash_password("__sakka_dummy_timing_password__").expect("argon2 failed to compute dummy hash")
 });
 
 /// Hash a password with argon2id using OWASP-recommended parameters
@@ -303,8 +308,12 @@ pub fn hash_password(password: &str) -> Result<String, AuthError> {
 pub fn verify_password(password: &str, hash: &str) -> bool {
     if hash.starts_with("$argon2") {
         use argon2::{Argon2, PasswordHash, PasswordVerifier};
-        let Ok(parsed) = PasswordHash::new(hash) else { return false };
-        Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
+        let Ok(parsed) = PasswordHash::new(hash) else {
+            return false;
+        };
+        Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok()
     } else {
         false
     }
@@ -321,13 +330,26 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
 pub trait IdentityResolver: Send + Sync {
     /// Find the local user_id for an external identity.
     /// Returns `None` if no account is linked.
-    fn resolve(&self, provider: &str, subject: &str) -> impl std::future::Future<Output = Result<Option<i64>, AuthError>> + Send;
+    fn resolve(
+        &self,
+        provider: &str,
+        subject: &str,
+    ) -> impl std::future::Future<Output = Result<Option<i64>, AuthError>> + Send;
 
     /// Link an external identity to an existing local user.
-    fn link(&self, provider: &str, subject: &str, user_id: i64) -> impl std::future::Future<Output = Result<(), AuthError>> + Send;
+    fn link(
+        &self,
+        provider: &str,
+        subject: &str,
+        user_id: i64,
+    ) -> impl std::future::Future<Output = Result<(), AuthError>> + Send;
 
     /// Unlink an external identity from a user (cleanup on user deletion, etc.)
-    fn unlink(&self, provider: &str, user_id: i64) -> impl std::future::Future<Output = Result<(), AuthError>> + Send;
+    fn unlink(
+        &self,
+        provider: &str,
+        user_id: i64,
+    ) -> impl std::future::Future<Output = Result<(), AuthError>> + Send;
 }
 
 // ── Network zone classification ─────────────────────────────────────────
@@ -345,8 +367,8 @@ impl NetworkZone {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Local => "local",
-            Self::Lan   => "lan",
-            Self::Wan   => "wan",
+            Self::Lan => "lan",
+            Self::Wan => "wan",
         }
     }
 }
@@ -407,7 +429,11 @@ mod tests {
     use super::*;
 
     fn user(role: &str) -> AuthUser {
-        AuthUser { id: 1, username: "test".into(), role: role.into() }
+        AuthUser {
+            id: 1,
+            username: "test".into(),
+            role: role.into(),
+        }
     }
 
     #[test]
@@ -430,13 +456,21 @@ mod tests {
 
     #[test]
     fn require_owner_or_admin_user_own_post() {
-        let u = AuthUser { id: 42, username: "a".into(), role: "user".into() };
+        let u = AuthUser {
+            id: 42,
+            username: "a".into(),
+            role: "user".into(),
+        };
         assert!(require_owner_or_admin(&u, Some(42)).is_ok());
     }
 
     #[test]
     fn require_owner_or_admin_user_other_post() {
-        let u = AuthUser { id: 42, username: "a".into(), role: "user".into() };
+        let u = AuthUser {
+            id: 42,
+            username: "a".into(),
+            role: "user".into(),
+        };
         assert!(require_owner_or_admin(&u, Some(99)).is_err());
     }
 
@@ -492,7 +526,10 @@ mod tests {
     #[test]
     fn hash_password_produces_argon2id() {
         let hash = hash_password("testpassword").unwrap();
-        assert!(hash.starts_with("$argon2id$"), "should produce argon2id hash, got: {hash}");
+        assert!(
+            hash.starts_with("$argon2id$"),
+            "should produce argon2id hash, got: {hash}"
+        );
     }
 
     #[test]
@@ -522,7 +559,10 @@ mod tests {
 
     #[test]
     fn dummy_hash_is_argon2() {
-        assert!(DUMMY_HASH.starts_with("$argon2id$"), "DUMMY_HASH should be argon2id");
+        assert!(
+            DUMMY_HASH.starts_with("$argon2id$"),
+            "DUMMY_HASH should be argon2id"
+        );
     }
 
     #[test]

@@ -409,14 +409,33 @@ mod tests {
 
     #[test]
     fn video_params_round_trip() {
-        let p = VideoParams { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 };
+        let p = VideoParams {
+            normalize: true,
+            optimize: true,
+            crf: 23,
+            av1: false,
+            max_height: 0,
+        };
         let j = serde_json::to_string(&p).unwrap();
         assert_eq!(serde_json::from_str::<VideoParams>(&j).unwrap(), p);
         // A video Job carries Some(params); an image Job carries None.
-        let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
-            video: Some(p), blender: None, download_url: "/media-cap/readcap".into(),
-            outputs: vec![JobOutput { format: "mp4".into(), url: "/media-cap/writecap".into() }] };
-        assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
+        let job = Job {
+            id: 1,
+            media_filename: "c.mp4".into(),
+            kind: JobKind::Video,
+            quality: 0,
+            video: Some(p),
+            blender: None,
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![JobOutput {
+                format: "mp4".into(),
+                url: "/media-cap/writecap".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(),
+            job
+        );
     }
 
     #[test]
@@ -470,7 +489,10 @@ mod tests {
             video: None,
             blender: None,
             download_url: "/media-cap/readcap".into(),
-            outputs: vec![JobOutput { format: "avif".into(), url: "/media-cap/writecap".into() }],
+            outputs: vec![JobOutput {
+                format: "avif".into(),
+                url: "/media-cap/writecap".into(),
+            }],
         };
         let v: serde_json::Value = serde_json::to_value(&job).unwrap();
         assert_eq!(v["kind"], "avif");
@@ -486,7 +508,13 @@ mod tests {
     #[test]
     fn job_variants_round_trip_dual_video() {
         // A video job with av1=true must carry two variant URLs.
-        let vp = VideoParams { normalize: true, optimize: true, crf: 28, av1: true, max_height: 0 };
+        let vp = VideoParams {
+            normalize: true,
+            optimize: true,
+            crf: 28,
+            av1: true,
+            max_height: 0,
+        };
         let job = Job {
             id: 42,
             media_filename: "media/clip.mkv".into(),
@@ -496,14 +524,24 @@ mod tests {
             blender: None,
             download_url: "/media-cap/readcap".into(),
             outputs: vec![
-                JobOutput { format: "mp4".into(), url: "/media-cap/cap-mp4".into() },
-                JobOutput { format: "av1".into(), url: "/media-cap/cap-av1".into() },
+                JobOutput {
+                    format: "mp4".into(),
+                    url: "/media-cap/cap-mp4".into(),
+                },
+                JobOutput {
+                    format: "av1".into(),
+                    url: "/media-cap/cap-av1".into(),
+                },
             ],
         };
         let json = serde_json::to_string(&job).unwrap();
         let back: Job = serde_json::from_str(&json).unwrap();
         assert_eq!(back, job);
-        assert_eq!(back.outputs.len(), 2, "dual-encode job must carry two outputs");
+        assert_eq!(
+            back.outputs.len(),
+            2,
+            "dual-encode job must carry two outputs"
+        );
         assert_eq!(back.outputs[0].format, "mp4");
         assert_eq!(back.outputs[1].format, "av1");
     }
@@ -512,7 +550,11 @@ mod tests {
     fn blender_kind_and_params_round_trip() {
         assert_eq!(JobKind::parse("blender"), Some(JobKind::Blender));
         assert_eq!(JobKind::Blender.as_str(), "blender");
-        let p = BlenderParams { frame: 7, format: "png".into(), engine: Some("CYCLES".into()) };
+        let p = BlenderParams {
+            frame: 7,
+            format: "png".into(),
+            engine: Some("CYCLES".into()),
+        };
         let s = serde_json::to_string(&p).unwrap();
         let back: BlenderParams = serde_json::from_str(&s).unwrap();
         assert_eq!(back.frame, 7);

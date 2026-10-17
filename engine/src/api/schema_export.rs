@@ -25,48 +25,56 @@ mod export {
     use crate::api::baitai_admin_handler::{CancelResponse, RetryResponse};
     use crate::api::build_handler::{PreviewResult, TriggerBuildResponse};
     use crate::api::bundles::{BundleInfo, FrozenResponse};
-    use crate::api::lib_handler::{LibModule, LibModuleContent};
-    use crate::api::packages::PackageListResponse;
-    use crate::api::pages_handler::{CreatePageResponse, PageTemplate};
-    use crate::api::pages_handler::editor::catalog::PageEditorCatalog;
-    use sakka_content::page_document::{PageDocument, PageDraft, PageEditorState, ManagedSnippet};
-    use crate::api::preview_handler::StorePreviewResponse;
-    use crate::api::remix_handler::RemixUsage;
-    use crate::api::lsp::LspStatus;
-    use crate::api::oidc::OidcProviderInfo;
-    use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
-    use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::components::{ComponentConfigState, ComponentInfo};
-    use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse, CrawlerObservationStatus};
-    use crate::api::firewall_handler::{AllowlistResponse, BlocklistResponse, ConnectionLogResponse, FirewallStatus};
+    use crate::api::crawlers_handler::{
+        CanaryVerifyResponse, CrawlerObservationStatus, RobotsPreviewResponse,
+    };
+    use crate::api::encoding_handler::{EncodingBatchResponse, EncodingCatalog, EncodingPreset};
+    use crate::api::firewall_handler::{
+        AllowlistResponse, BlocklistResponse, ConnectionLogResponse, FirewallStatus,
+    };
     use crate::api::git_handler::{
         GitConfigResponse, GitStatusResponse, RestoreResponse, SyncResponse, VersionContent,
     };
     use crate::api::git_remotes_handler::{
         GitRemoteInfo, GitRemoteStatus, GitRemoteSyncResponse, RemoteDeleteResponse,
     };
-    use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
+    use crate::api::home_sections::{
+        HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef,
+    };
     use crate::api::honeypot_handler::HoneypotListResponse;
     use crate::api::invitations_handler::{
-        CreateInvitationResponse, InvitationEntry, InvitationListResponse, PublicInvitationResponse,
-        ThemeResponse,
+        CreateInvitationResponse, InvitationEntry, InvitationListResponse,
+        PublicInvitationResponse, ThemeResponse,
     };
     use crate::api::layout::LayoutState;
-    use crate::api::media::{AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry};
+    use crate::api::lib_handler::{LibModule, LibModuleContent};
+    use crate::api::lsp::LspStatus;
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
+    use crate::api::media::{
+        AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry,
+    };
     use crate::api::media_config::MediaConfigResponse;
+    use crate::api::oidc::OidcProviderInfo;
+    use crate::api::packages::PackageListResponse;
+    use crate::api::pages_handler::editor::catalog::PageEditorCatalog;
+    use crate::api::pages_handler::{CreatePageResponse, PageTemplate};
     use crate::api::permissions_handler::{PermissionEntry, SpaceMemberEntry};
     use crate::api::post_contributors_handler::ContributorsResponse;
     use crate::api::post_shares_handler::SharedUser;
     use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
+    use crate::api::preview_handler::StorePreviewResponse;
     use crate::api::profile_handler::UpdateProfileResponse;
+    use crate::api::remix_handler::RemixUsage;
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
     use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
     use crate::api::snippets::SnippetDef;
-    use crate::api::space_customization_policy_handler::{AdminSpaceSummary, SpaceCustomizationPolicy};
+    use crate::api::space_customization_policy_handler::{
+        AdminSpaceSummary, SpaceCustomizationPolicy,
+    };
     use crate::api::space_invite_policy_handler::InvitePolicyResponse;
     use crate::api::space_role_handler::MySpacePermission;
     use crate::api::spaces::SpaceInfo;
@@ -79,12 +87,14 @@ mod export {
         CardPayload, CardStyleInfo, HtmlFragment, OkKeyResponse, SavedCountScope, SavedFlagScope,
         SavedPath, ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
     };
+    use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
     use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
+    use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
     use baitai_types::BaitaiJobsResponse;
-    use crate::api::encoding_handler::{EncodingCatalog, EncodingPreset, EncodingBatchResponse};
     use sakka_auth::{AuthResponse, LoginResult, UserInfo};
+    use sakka_content::page_document::{ManagedSnippet, PageDocument, PageDraft, PageEditorState};
     use sakka_content::render::manifest::ThemeManifest;
     use sakka_db::firewall::{AllowEntry, BlocklistEntry};
     use sakka_db::media_remixes::Remix;
@@ -112,8 +122,18 @@ mod export {
     impl Transform for ClearUntypedAnnotationOnlySchemas {
         fn transform(&mut self, schema: &mut schemars::Schema) {
             const TYPE_KEYWORDS: &[&str] = &[
-                "type", "$ref", "anyOf", "oneOf", "allOf", "not", "enum", "const",
-                "items", "properties", "additionalProperties", "patternProperties",
+                "type",
+                "$ref",
+                "anyOf",
+                "oneOf",
+                "allOf",
+                "not",
+                "enum",
+                "const",
+                "items",
+                "properties",
+                "additionalProperties",
+                "patternProperties",
             ];
             if let Some(obj) = schema.as_object() {
                 if !obj.is_empty() && !TYPE_KEYWORDS.iter().any(|k| obj.contains_key(*k)) {
@@ -151,7 +171,9 @@ mod export {
         schema_with_settings::<T>(schemars::generate::SchemaSettings::default().for_serialize())
     }
 
-    fn schema_with_settings<T: schemars::JsonSchema + ?Sized>(settings: schemars::generate::SchemaSettings) -> schemars::Schema {
+    fn schema_with_settings<T: schemars::JsonSchema + ?Sized>(
+        settings: schemars::generate::SchemaSettings,
+    ) -> schemars::Schema {
         // `ReplaceBoolSchemas` is `#[non_exhaustive]` - built via `default()`
         // + a field write rather than struct-literal syntax, which is
         // blocked for non_exhaustive types outside their defining crate even
@@ -178,8 +200,14 @@ mod export {
             ("passkey_info", schema_for_root::<PasskeyInfo>()),
             ("lsp_status", schema_for_root::<LspStatus>()),
             ("bootstrap_status", schema_for_root::<BootstrapStatus>()),
-            ("totp_status_response", schema_for_root::<TotpStatusResponse>()),
-            ("totp_setup_response", schema_for_root::<TotpSetupResponse>()),
+            (
+                "totp_status_response",
+                schema_for_root::<TotpStatusResponse>(),
+            ),
+            (
+                "totp_setup_response",
+                schema_for_root::<TotpSetupResponse>(),
+            ),
             ("auth_theme", schema_for_root::<AuthTheme>()),
             ("oidc_provider", schema_for_root::<OidcProviderInfo>()),
             ("post_light", schema_for_root::<PostLight>()),
@@ -188,46 +216,97 @@ mod export {
             ("post_info", schema_for_root::<PostInfo>()),
             ("post_entry", schema_for_root::<PostEntry>()),
             ("backlink_ref", schema_for_root::<BacklinkRef>()),
-            ("contributors_response", schema_for_root::<ContributorsResponse>()),
+            (
+                "contributors_response",
+                schema_for_root::<ContributorsResponse>(),
+            ),
             ("category_info", schema_for_root::<CategoryInfo>()),
-            ("category_delete_response", schema_for_root::<CategoryDeleteResponse>()),
+            (
+                "category_delete_response",
+                schema_for_root::<CategoryDeleteResponse>(),
+            ),
             ("trashed_post", schema_for_root::<TrashedPost>()),
             ("tag_info", schema_for_root::<TagInfo>()),
             ("user_entry", schema_for_root::<UserEntry>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
-            ("user_profile_response", schema_for_root::<UserProfileResponse>()),
-            ("update_profile_response", schema_for_root::<UpdateProfileResponse>()),
-            ("my_space_permission", schema_for_root::<MySpacePermission>()),
-            ("admin_space_summary", schema_for_root::<AdminSpaceSummary>()),
-            ("space_customization_policy", schema_for_root::<SpaceCustomizationPolicy>()),
-            ("invite_policy_response", schema_for_root::<InvitePolicyResponse>()),
+            (
+                "user_profile_response",
+                schema_for_root::<UserProfileResponse>(),
+            ),
+            (
+                "update_profile_response",
+                schema_for_root::<UpdateProfileResponse>(),
+            ),
+            (
+                "my_space_permission",
+                schema_for_root::<MySpacePermission>(),
+            ),
+            (
+                "admin_space_summary",
+                schema_for_root::<AdminSpaceSummary>(),
+            ),
+            (
+                "space_customization_policy",
+                schema_for_root::<SpaceCustomizationPolicy>(),
+            ),
+            (
+                "invite_policy_response",
+                schema_for_root::<InvitePolicyResponse>(),
+            ),
             ("permission_entry", schema_for_root::<PermissionEntry>()),
             ("space_member", schema_for_root::<SpaceMemberEntry>()),
             ("shared_user", schema_for_root::<SharedUser>()),
-            ("invitation_list_response", schema_for_root::<InvitationListResponse>()),
+            (
+                "invitation_list_response",
+                schema_for_root::<InvitationListResponse>(),
+            ),
             ("invitation_entry", schema_for_root::<InvitationEntry>()),
-            ("create_invitation_response", schema_for_root::<CreateInvitationResponse>()),
+            (
+                "create_invitation_response",
+                schema_for_root::<CreateInvitationResponse>(),
+            ),
             ("invitation_theme", schema_for_root::<ThemeResponse>()),
-            ("public_invitation", schema_for_root::<PublicInvitationResponse>()),
+            (
+                "public_invitation",
+                schema_for_root::<PublicInvitationResponse>(),
+            ),
             ("deleted_name", schema_for_root::<DeletedName>()),
             ("deleted_flag", schema_for_root::<DeletedFlag>()),
             ("deleted_id", schema_for_root::<DeletedId>()),
             ("ok_response", schema_for_root::<OkResponse>()),
             ("removed_response", schema_for_root::<RemovedResponse>()),
             ("section_type_def", schema_for_root::<SectionTypeDef>()),
-            ("home_sections_response", schema_for_root::<HomeSectionsResponse>()),
+            (
+                "home_sections_response",
+                schema_for_root::<HomeSectionsResponse>(),
+            ),
             ("portal_config", schema_for_root::<PortalConfig>()),
-            ("render_token_response", schema_for_root::<RenderTokenResponse>()),
+            (
+                "render_token_response",
+                schema_for_root::<RenderTokenResponse>(),
+            ),
             ("media_entry", schema_for_root::<MediaEntry>()),
             ("space_media_entry", schema_for_root::<SpaceMediaEntry>()),
             ("admin_media_entry", schema_for_root::<AdminMediaEntry>()),
             ("media_usage", schema_for_root::<MediaUsage>()),
-            ("bulk_delete_response", schema_for_root::<BulkDeleteResponse>()),
-            ("move_media_response", schema_for_root::<MoveMediaResponse>()),
+            (
+                "bulk_delete_response",
+                schema_for_root::<BulkDeleteResponse>(),
+            ),
+            (
+                "move_media_response",
+                schema_for_root::<MoveMediaResponse>(),
+            ),
             ("bulk_move_response", schema_for_root::<BulkMoveResponse>()),
-            ("set_visibility_response", schema_for_root::<SetVisibilityResponse>()),
+            (
+                "set_visibility_response",
+                schema_for_root::<SetVisibilityResponse>(),
+            ),
             ("migrate_response", schema_for_root::<MigrateResponse>()),
-            ("media_config_response", schema_for_root::<MediaConfigResponse>()),
+            (
+                "media_config_response",
+                schema_for_root::<MediaConfigResponse>(),
+            ),
             ("stats_response", schema_for_root::<StatsResponse>()),
             ("theme_info", schema_for_root::<ThemeInfo>()),
             ("theme_file", schema_for_root::<ThemeFile>()),
@@ -239,7 +318,10 @@ mod export {
             ("font_family", schema_for_root::<FontFamily>()),
             ("saved_count_scope", schema_for_root::<SavedCountScope>()),
             ("saved_flag_scope", schema_for_root::<SavedFlagScope>()),
-            ("scoped_value_response", schema_for_root::<ScopedValueResponse>()),
+            (
+                "scoped_value_response",
+                schema_for_root::<ScopedValueResponse>(),
+            ),
             ("saved_path", schema_for_root::<SavedPath>()),
             ("card_style_info", schema_for_root::<CardStyleInfo>()),
             ("card_payload", schema_for_root::<CardPayload>()),
@@ -247,7 +329,10 @@ mod export {
             ("ok_key_response", schema_for_root::<OkKeyResponse>()),
             ("html_fragment", schema_for_root::<HtmlFragment>()),
             ("component_info", schema_for_root::<ComponentInfo>()),
-            ("component_config_state", schema_for_root::<ComponentConfigState>()),
+            (
+                "component_config_state",
+                schema_for_root::<ComponentConfigState>(),
+            ),
             ("layout_state", schema_for_root::<LayoutState>()),
             ("addon_slot", schema_for_root::<AddonSlot>()),
             ("addon_type", schema_for_root::<AddonType>()),
@@ -256,7 +341,10 @@ mod export {
             ("snippet_def", schema_for_root::<SnippetDef>()),
             ("settings_response", schema_for_root::<SettingsResponse>()),
             ("scope_settings", schema_for_root::<ScopeSettings>()),
-            ("patch_settings_response", schema_for_root::<PatchResponse>()),
+            (
+                "patch_settings_response",
+                schema_for_root::<PatchResponse>(),
+            ),
             ("settings_export", schema_for_root::<SettingsExport>()),
             ("import_result", schema_for_root::<ImportResult>()),
             ("firewall_status", schema_for_root::<FirewallStatus>()),
@@ -264,50 +352,143 @@ mod export {
             ("blocklist_entry", schema_for_root::<BlocklistEntry>()),
             ("allowlist_response", schema_for_root::<AllowlistResponse>()),
             ("blocklist_response", schema_for_root::<BlocklistResponse>()),
-            ("connection_log_response", schema_for_root::<ConnectionLogResponse>()),
-            ("honeypot_list_response", schema_for_root::<HoneypotListResponse>()),
-            ("robots_preview_response", schema_for_root::<RobotsPreviewResponse>()),
-            ("crawler_observation_status", schema_for_root::<CrawlerObservationStatus>()),
-            ("crawler_observation", schema_for_root::<sakka_security::crawlers::observation::CrawlerObservation>()),
-            ("canary_verify_response", schema_for_root::<CanaryVerifyResponse>()),
+            (
+                "connection_log_response",
+                schema_for_root::<ConnectionLogResponse>(),
+            ),
+            (
+                "honeypot_list_response",
+                schema_for_root::<HoneypotListResponse>(),
+            ),
+            (
+                "robots_preview_response",
+                schema_for_root::<RobotsPreviewResponse>(),
+            ),
+            (
+                "crawler_observation_status",
+                schema_for_root::<CrawlerObservationStatus>(),
+            ),
+            (
+                "crawler_observation",
+                schema_for_root::<sakka_security::crawlers::observation::CrawlerObservation>(),
+            ),
+            (
+                "canary_verify_response",
+                schema_for_root::<CanaryVerifyResponse>(),
+            ),
             ("audit_entry", schema_for_root::<AuditEntry>()),
             ("git_status", schema_for_root::<GitStatusResponse>()),
-            ("git_config_response", schema_for_root::<GitConfigResponse>()),
+            (
+                "git_config_response",
+                schema_for_root::<GitConfigResponse>(),
+            ),
             ("version_entry", schema_for_root::<VersionEntry>()),
             ("version_content", schema_for_root::<VersionContent>()),
             ("restore_response", schema_for_root::<RestoreResponse>()),
             ("sync_response", schema_for_root::<SyncResponse>()),
             ("git_remote_info", schema_for_root::<GitRemoteInfo>()),
             ("git_remote_status", schema_for_root::<GitRemoteStatus>()),
-            ("git_remote_sync_response", schema_for_root::<GitRemoteSyncResponse>()),
-            ("remote_delete_response", schema_for_root::<RemoteDeleteResponse>()),
+            (
+                "git_remote_sync_response",
+                schema_for_root::<GitRemoteSyncResponse>(),
+            ),
+            (
+                "remote_delete_response",
+                schema_for_root::<RemoteDeleteResponse>(),
+            ),
             ("page_summary", schema_for_root::<PageSummary>()),
             ("page_full", schema_for_root::<Page>()),
             ("page_template", schema_for_root::<PageTemplate>()),
-            ("create_page_response", schema_for_root::<CreatePageResponse>()),
+            (
+                "create_page_response",
+                schema_for_root::<CreatePageResponse>(),
+            ),
             ("page_document", serialized_schema::<PageDocument>()),
             ("page_draft", serialized_schema::<PageDraft>()),
             ("page_editor_state", serialized_schema::<PageEditorState>()),
-            ("publication_operation", serialized_schema::<sakka_content::publication_operation::PublicationOperation>()),
-            ("sidebar_draft", serialized_schema::<sakka_content::sidebar_document::SidebarDraft>()),
-            ("sidebar_editor_state", serialized_schema::<sakka_content::sidebar_document::SidebarEditorState>()),
-            ("sidebar_summary", serialized_schema::<sakka_content::sidebar_document::SidebarSummary>()),
-            ("sidebar_target_choice", serialized_schema::<crate::api::pages_handler::sidebars::SidebarTargetChoice>()),
-            ("sidebar_preview_route", serialized_schema::<crate::api::pages_handler::sidebars::preview::SidebarPreviewRoute>()),
-            ("page_editor_catalog", serialized_schema::<PageEditorCatalog>()),
-            ("space_portal_draft", serialized_schema::<sakka_content::space_portal::SpacePortalDraft>()),
-            ("space_portal_editor_state", serialized_schema::<sakka_content::space_portal::SpacePortalEditorState>()),
-            ("portal_catalog", serialized_schema::<crate::api::space_portals::catalog::PortalCatalog>()),
-            ("space_page_draft",serialized_schema::<sakka_content::space_page::SpacePageDraft>()),
-            ("space_page_editor_state",serialized_schema::<sakka_content::space_page::SpacePageEditorState>()),
-            ("space_page_list",serialized_schema::<sakka_content::space_page::SpacePageList>()),
-            ("navigation_draft",serialized_schema::<sakka_content::navigation::NavigationDraft>()),
-            ("navigation_editor_state",serialized_schema::<sakka_content::navigation::NavigationEditorState>()),
-            ("navigation_catalog",serialized_schema::<crate::api::space_navigation::NavigationCatalog>()),
-            ("destination",serialized_schema::<sakka_content::navigation::Destination>()),
-            ("link_destination",serialized_schema::<sakka_content::navigation::LinkDestination>()),
-            ("destination_page",serialized_schema::<sakka_content::navigation::DestinationPage>()),
-            ("section_destination",serialized_schema::<crate::api::space_navigation::destinations::SectionDestination>()),
+            (
+                "publication_operation",
+                serialized_schema::<sakka_content::publication_operation::PublicationOperation>(),
+            ),
+            (
+                "sidebar_draft",
+                serialized_schema::<sakka_content::sidebar_document::SidebarDraft>(),
+            ),
+            (
+                "sidebar_editor_state",
+                serialized_schema::<sakka_content::sidebar_document::SidebarEditorState>(),
+            ),
+            (
+                "sidebar_summary",
+                serialized_schema::<sakka_content::sidebar_document::SidebarSummary>(),
+            ),
+            (
+                "sidebar_target_choice",
+                serialized_schema::<crate::api::pages_handler::sidebars::SidebarTargetChoice>(),
+            ),
+            (
+                "sidebar_preview_route",
+                serialized_schema::<
+                    crate::api::pages_handler::sidebars::preview::SidebarPreviewRoute,
+                >(),
+            ),
+            (
+                "page_editor_catalog",
+                serialized_schema::<PageEditorCatalog>(),
+            ),
+            (
+                "space_portal_draft",
+                serialized_schema::<sakka_content::space_portal::SpacePortalDraft>(),
+            ),
+            (
+                "space_portal_editor_state",
+                serialized_schema::<sakka_content::space_portal::SpacePortalEditorState>(),
+            ),
+            (
+                "portal_catalog",
+                serialized_schema::<crate::api::space_portals::catalog::PortalCatalog>(),
+            ),
+            (
+                "space_page_draft",
+                serialized_schema::<sakka_content::space_page::SpacePageDraft>(),
+            ),
+            (
+                "space_page_editor_state",
+                serialized_schema::<sakka_content::space_page::SpacePageEditorState>(),
+            ),
+            (
+                "space_page_list",
+                serialized_schema::<sakka_content::space_page::SpacePageList>(),
+            ),
+            (
+                "navigation_draft",
+                serialized_schema::<sakka_content::navigation::NavigationDraft>(),
+            ),
+            (
+                "navigation_editor_state",
+                serialized_schema::<sakka_content::navigation::NavigationEditorState>(),
+            ),
+            (
+                "navigation_catalog",
+                serialized_schema::<crate::api::space_navigation::NavigationCatalog>(),
+            ),
+            (
+                "destination",
+                serialized_schema::<sakka_content::navigation::Destination>(),
+            ),
+            (
+                "link_destination",
+                serialized_schema::<sakka_content::navigation::LinkDestination>(),
+            ),
+            (
+                "destination_page",
+                serialized_schema::<sakka_content::navigation::DestinationPage>(),
+            ),
+            (
+                "section_destination",
+                serialized_schema::<crate::api::space_navigation::destinations::SectionDestination>(
+                ),
+            ),
             ("managed_snippet", serialized_schema::<ManagedSnippet>()),
             ("remix", schema_for_root::<Remix>()),
             ("remix_usage", schema_for_root::<RemixUsage>()),
@@ -315,14 +496,29 @@ mod export {
             ("lib_module_content", schema_for_root::<LibModuleContent>()),
             ("bundle_info", schema_for_root::<BundleInfo>()),
             ("frozen_response", schema_for_root::<FrozenResponse>()),
-            ("package_list_response", schema_for_root::<PackageListResponse>()),
-            ("trigger_build_response", schema_for_root::<TriggerBuildResponse>()),
+            (
+                "package_list_response",
+                schema_for_root::<PackageListResponse>(),
+            ),
+            (
+                "trigger_build_response",
+                schema_for_root::<TriggerBuildResponse>(),
+            ),
             ("preview_result", schema_for_root::<PreviewResult>()),
-            ("store_preview_response", schema_for_root::<StorePreviewResponse>()),
+            (
+                "store_preview_response",
+                schema_for_root::<StorePreviewResponse>(),
+            ),
             ("encoding_catalog", schema_for_root::<EncodingCatalog>()),
             ("encoding_preset", schema_for_root::<EncodingPreset>()),
-            ("encoding_batch_response", schema_for_root::<EncodingBatchResponse>()),
-            ("baitai_jobs_response", schema_for_root::<BaitaiJobsResponse>()),
+            (
+                "encoding_batch_response",
+                schema_for_root::<EncodingBatchResponse>(),
+            ),
+            (
+                "baitai_jobs_response",
+                schema_for_root::<BaitaiJobsResponse>(),
+            ),
             ("retry_response", schema_for_root::<RetryResponse>()),
             ("cancel_response", schema_for_root::<CancelResponse>()),
         ]

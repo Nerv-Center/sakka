@@ -146,10 +146,18 @@ pub struct ThemeRegions {
 
 impl ThemeManifest {
     pub fn menu_slots(&self) -> Result<Vec<crate::navigation::MenuSlot>> {
-        let slots = self.navigation_slots.clone().unwrap_or_else(|| vec![
-            crate::navigation::MenuSlot { id: "header".into(), label: "Header".into() },
-            crate::navigation::MenuSlot { id: "footer".into(), label: "Footer".into() },
-        ]);
+        let slots = self.navigation_slots.clone().unwrap_or_else(|| {
+            vec![
+                crate::navigation::MenuSlot {
+                    id: "header".into(),
+                    label: "Header".into(),
+                },
+                crate::navigation::MenuSlot {
+                    id: "footer".into(),
+                    label: "Footer".into(),
+                },
+            ]
+        });
         crate::navigation::validate_menu_slots(&slots)?;
         Ok(slots)
     }
@@ -161,16 +169,25 @@ impl ThemeManifest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutDefaults {
-    #[serde(default)] pub max_width: Option<i64>,
-    #[serde(default)] pub sticky_nav: Option<bool>,
-    #[serde(default)] pub grid_min_width: Option<i64>,
+    #[serde(default)]
+    pub max_width: Option<i64>,
+    #[serde(default)]
+    pub sticky_nav: Option<bool>,
+    #[serde(default)]
+    pub grid_min_width: Option<i64>,
     /// Zero leaves the grid uncapped; 1–6 sets a responsive upper bound.
-    #[serde(default)] pub grid_max_columns: Option<i64>,
-    #[serde(default)] pub post_follows_page: Option<bool>,
-    #[serde(default)] pub post_width: Option<i64>,
-    #[serde(default)] pub toc: Option<String>,
-    #[serde(default)] pub show_tags: Option<bool>,
-    #[serde(default)] pub show_date: Option<bool>,
+    #[serde(default)]
+    pub grid_max_columns: Option<i64>,
+    #[serde(default)]
+    pub post_follows_page: Option<bool>,
+    #[serde(default)]
+    pub post_width: Option<i64>,
+    #[serde(default)]
+    pub toc: Option<String>,
+    #[serde(default)]
+    pub show_tags: Option<bool>,
+    #[serde(default)]
+    pub show_date: Option<bool>,
 }
 
 /// One editable token: which control the editor renders and its constraints.
@@ -521,7 +538,7 @@ impl ThemeManifest {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => {
                 return Err(anyhow::Error::new(e)
-                    .context(format!("reading theme manifest {}", toml_path.display())))
+                    .context(format!("reading theme manifest {}", toml_path.display())));
             }
         };
         let manifest: ThemeManifest = toml::from_str(&text)
@@ -578,10 +595,7 @@ impl ThemeManifest {
 /// and there is no delta. This is the single source of the base/delta split —
 /// the build-time identity emitter and the serve-time override resolver both
 /// read token layers through here. Reads token files from `themes_dir`.
-pub fn resolve_token_layers(
-    themes_dir: &Path,
-    theme: &str,
-) -> Result<(String, Option<String>)> {
+pub fn resolve_token_layers(themes_dir: &Path, theme: &str) -> Result<(String, Option<String>)> {
     let theme_dir = themes_dir.join(theme);
     let manifest = ThemeManifest::load(&theme_dir)?.unwrap_or_default();
     let own = std::fs::read_to_string(theme_dir.join(manifest.tokens_file()))
@@ -592,9 +606,7 @@ pub fn resolve_token_layers(
             let parent_dir = themes_dir.join(parent);
             let parent_manifest = ThemeManifest::load(&parent_dir)?.unwrap_or_default();
             let base = std::fs::read_to_string(parent_dir.join(parent_manifest.tokens_file()))
-                .with_context(|| {
-                    format!("reading base tokens for parent theme '{parent}'")
-                })?;
+                .with_context(|| format!("reading base tokens for parent theme '{parent}'"))?;
             Ok((base, Some(own)))
         }
         None => Ok((own, None)),

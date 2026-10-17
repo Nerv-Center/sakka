@@ -29,11 +29,16 @@ pub struct ZonePolicy {
     pub mfa: MfaRequirement,
 }
 
-fn default_true() -> bool { true }
+fn default_true() -> bool {
+    true
+}
 
 impl Default for ZonePolicy {
     fn default() -> Self {
-        Self { allowed: true, mfa: MfaRequirement::Optional }
+        Self {
+            allowed: true,
+            mfa: MfaRequirement::Optional,
+        }
     }
 }
 
@@ -52,8 +57,8 @@ impl ZonePolicies {
     pub fn get(&self, zone: NetworkZone) -> &ZonePolicy {
         match zone {
             NetworkZone::Local => &self.local,
-            NetworkZone::Lan   => &self.lan,
-            NetworkZone::Wan   => &self.wan,
+            NetworkZone::Lan => &self.lan,
+            NetworkZone::Wan => &self.wan,
         }
     }
 }
@@ -113,7 +118,9 @@ impl MacConfig {
 }
 
 impl Default for MfaRequirement {
-    fn default() -> Self { Self::Optional }
+    fn default() -> Self {
+        Self::Optional
+    }
 }
 
 #[cfg(test)]
@@ -125,9 +132,18 @@ mod tests {
             roles: HashMap::from([(
                 "admin".to_string(),
                 ZonePolicies {
-                    local: ZonePolicy { allowed: true, mfa: MfaRequirement::Exempt },
-                    lan:   ZonePolicy { allowed: true, mfa: MfaRequirement::Optional },
-                    wan:   ZonePolicy { allowed: true, mfa: MfaRequirement::Required },
+                    local: ZonePolicy {
+                        allowed: true,
+                        mfa: MfaRequirement::Exempt,
+                    },
+                    lan: ZonePolicy {
+                        allowed: true,
+                        mfa: MfaRequirement::Optional,
+                    },
+                    wan: ZonePolicy {
+                        allowed: true,
+                        mfa: MfaRequirement::Required,
+                    },
                 },
             )]),
             users: HashMap::new(),
@@ -176,14 +192,20 @@ mod tests {
             roles: HashMap::from([(
                 "admin".to_string(),
                 ZonePolicies {
-                    wan: ZonePolicy { allowed: true, mfa: MfaRequirement::Required },
+                    wan: ZonePolicy {
+                        allowed: true,
+                        mfa: MfaRequirement::Required,
+                    },
                     ..Default::default()
                 },
             )]),
             users: HashMap::from([(
                 42,
                 ZonePolicies {
-                    wan: ZonePolicy { allowed: true, mfa: MfaRequirement::Exempt },
+                    wan: ZonePolicy {
+                        allowed: true,
+                        mfa: MfaRequirement::Exempt,
+                    },
                     ..Default::default()
                 },
             )]),
@@ -204,13 +226,19 @@ mod tests {
             roles: HashMap::from([(
                 "admin".to_string(),
                 ZonePolicies {
-                    wan: ZonePolicy { allowed: false, mfa: MfaRequirement::Optional },
+                    wan: ZonePolicy {
+                        allowed: false,
+                        mfa: MfaRequirement::Optional,
+                    },
                     ..Default::default()
                 },
             )]),
             users: HashMap::new(),
         };
-        assert_eq!(cfg.evaluate(1, "admin", NetworkZone::Wan), MacDecision::Deny);
+        assert_eq!(
+            cfg.evaluate(1, "admin", NetworkZone::Wan),
+            MacDecision::Deny
+        );
     }
 
     #[test]

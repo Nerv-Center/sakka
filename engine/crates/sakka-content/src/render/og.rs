@@ -108,21 +108,24 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
         ..Default::default()
     };
 
-    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
-        .context("failed to parse og:image SVG")?;
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt).context("failed to parse og:image SVG")?;
 
     let mut pixmap = if let Some(cover_bytes) = params.cover_bytes {
         build_cover_pixmap(cover_bytes)?
     } else {
-        let mut pm = resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT)
-            .context("failed to create pixmap")?;
+        let mut pm =
+            resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create pixmap")?;
         // Fill with background color
         let bg = parse_hex_color(&params.colors.bg);
         pm.fill(resvg::tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
         pm
     };
 
-    resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::default(),
+        &mut pixmap.as_mut(),
+    );
 
     pixmap.encode_png().context("failed to encode og:image PNG")
 }
@@ -150,9 +153,7 @@ fn build_svg(params: &OgParams) -> String {
         } else {
             "image/jpeg"
         };
-        format!(
-            r#"<image href="data:{mime};base64,{b64}" x="48" y="36" width="48" height="48" />"#
-        )
+        format!(r#"<image href="data:{mime};base64,{b64}" x="48" y="36" width="48" height="48" />"#)
     } else {
         String::new()
     };
@@ -174,8 +175,7 @@ fn build_svg(params: &OgParams) -> String {
         .join("\n    ");
 
     // Summary below title
-    let summary_y_start =
-        title_y_start + (title_lines.len() as i32) * title_line_height + 24;
+    let summary_y_start = title_y_start + (title_lines.len() as i32) * title_line_height + 24;
     let summary_line_height = 32;
     let summary_tspans: String = summary_lines
         .iter()
@@ -271,8 +271,8 @@ fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
     let resized = img.resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3);
     let rgba = resized.to_rgba8();
 
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT)
-        .context("failed to create cover pixmap")?;
+    let mut pixmap =
+        resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create cover pixmap")?;
 
     // Copy image pixels
     let src = rgba.as_raw();
@@ -346,15 +346,16 @@ fn wrap_text(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
     // If there are remaining words, add ellipsis to last line
     let total_words_used: usize = lines.iter().map(|l| l.split_whitespace().count()).sum();
     if total_words_used < words.len()
-        && let Some(last) = lines.last_mut() {
-            if last.len() + 1 > max_chars.saturating_sub(1) {
-                // Truncate last line and add ellipsis
-                let truncated: String = last.chars().take(max_chars - 1).collect();
-                *last = format!("{}...", truncated.trim_end());
-            } else {
-                last.push_str("...");
-            }
+        && let Some(last) = lines.last_mut()
+    {
+        if last.len() + 1 > max_chars.saturating_sub(1) {
+            // Truncate last line and add ellipsis
+            let truncated: String = last.chars().take(max_chars - 1).collect();
+            *last = format!("{}...", truncated.trim_end());
+        } else {
+            last.push_str("...");
         }
+    }
 
     lines
 }
@@ -482,7 +483,11 @@ body { color: var(--fg); }
         let text = "word ".repeat(30);
         let lines = wrap_text(text.trim(), 20, 2);
         assert_eq!(lines.len(), 2);
-        assert!(lines[1].ends_with("..."), "last line should end with ellipsis: {:?}", lines[1]);
+        assert!(
+            lines[1].ends_with("..."),
+            "last line should end with ellipsis: {:?}",
+            lines[1]
+        );
     }
 
     #[test]
@@ -493,7 +498,10 @@ body { color: var(--fg); }
 
     #[test]
     fn test_xml_escape() {
-        assert_eq!(xml_escape("<b>Hello & \"world\"</b>"), "&lt;b&gt;Hello &amp; &quot;world&quot;&lt;/b&gt;");
+        assert_eq!(
+            xml_escape("<b>Hello & \"world\"</b>"),
+            "&lt;b&gt;Hello &amp; &quot;world&quot;&lt;/b&gt;"
+        );
     }
 
     #[test]
@@ -539,8 +547,13 @@ body { color: var(--fg); }
             site_title: "Test Blog",
             title: "Karryn's Prison",
             summary: "Community wiki — guides, walkthroughs, character info.",
-            space_name: "", category_name: "", date: "", tags: &[],
-            colors: &colors, icon_png: None, cover_bytes: None,
+            space_name: "",
+            category_name: "",
+            date: "",
+            tags: &[],
+            colors: &colors,
+            icon_png: None,
+            cover_bytes: None,
         };
         let png = generate_og_image(&no_cover).expect("no-cover space card");
         assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
@@ -548,13 +561,21 @@ body { color: var(--fg); }
 
         // With a cover → exercises the cover-composite path (build_cover_pixmap),
         // which had no unit coverage before. A tiny tiny_skia PNG is a valid cover.
-        let cover = resvg::tiny_skia::Pixmap::new(8, 8).unwrap().encode_png().unwrap();
+        let cover = resvg::tiny_skia::Pixmap::new(8, 8)
+            .unwrap()
+            .encode_png()
+            .unwrap();
         let with_cover = OgParams {
             site_title: "Test Blog",
             title: "Karryn's Prison",
             summary: "Community wiki — guides, walkthroughs, character info.",
-            space_name: "", category_name: "", date: "", tags: &[],
-            colors: &colors, icon_png: None, cover_bytes: Some(&cover),
+            space_name: "",
+            category_name: "",
+            date: "",
+            tags: &[],
+            colors: &colors,
+            icon_png: None,
+            cover_bytes: Some(&cover),
         };
         let png = generate_og_image(&with_cover).expect("with-cover space card");
         assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");

@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use axum::extract::State;
 use axum::Json;
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
-use crate::serve::AppState;
 use super::ApiError;
 use super::components::ThemeQuery;
 use super::responses::OkResponse;
+use crate::serve::AppState;
 
 /// Available section types and their field schemas. Shared with the space
 /// section-types catalog (api::spaces) — both editors consume one shape.
@@ -67,20 +67,44 @@ pub struct ShowWhen {
 /// shape the section's band (width, backdrop, scroll pinning), not its content.
 fn layout_fields() -> Vec<FieldDef> {
     vec![
-        FieldDef { name: "bg_color",      label: "Background Color",   field_type: "text",    default: None,
-                   group: Some("Band"), ..Default::default() },
-        FieldDef { name: "full_bleed",     label: "Full-width band",    field_type: "boolean", default: Some(serde_json::json!(false)),
-                   group: Some("Band"),
-                   hint: Some("The section spans the whole viewport instead of the content column."),
-                   ..Default::default() },
-        FieldDef { name: "sticky",         label: "Pin while scrolling", field_type: "boolean", default: Some(serde_json::json!(false)),
-                   group: Some("Band"),
-                   hint: Some("The section stays put while the page scrolls past it."),
-                   ..Default::default() },
-        FieldDef { name: "sticky_height",  label: "Scroll distance",    field_type: "text",    default: Some(serde_json::json!("200vh")),
-                   group: Some("Band"),
-                   show_when: Some(ShowWhen { field: "sticky", eq: serde_json::json!(true) }),
-                   ..Default::default() },
+        FieldDef {
+            name: "bg_color",
+            label: "Background Color",
+            field_type: "text",
+            default: None,
+            group: Some("Band"),
+            ..Default::default()
+        },
+        FieldDef {
+            name: "full_bleed",
+            label: "Full-width band",
+            field_type: "boolean",
+            default: Some(serde_json::json!(false)),
+            group: Some("Band"),
+            hint: Some("The section spans the whole viewport instead of the content column."),
+            ..Default::default()
+        },
+        FieldDef {
+            name: "sticky",
+            label: "Pin while scrolling",
+            field_type: "boolean",
+            default: Some(serde_json::json!(false)),
+            group: Some("Band"),
+            hint: Some("The section stays put while the page scrolls past it."),
+            ..Default::default()
+        },
+        FieldDef {
+            name: "sticky_height",
+            label: "Scroll distance",
+            field_type: "text",
+            default: Some(serde_json::json!("200vh")),
+            group: Some("Band"),
+            show_when: Some(ShowWhen {
+                field: "sticky",
+                eq: serde_json::json!(true),
+            }),
+            ..Default::default()
+        },
     ]
 }
 
@@ -93,30 +117,110 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
             name: "hero",
             label: "Hero",
             fields: vec![
-                FieldDef { name: "hero_style",    label: "Hero style",  field_type: "hero_style",    default: Some(serde_json::json!("focus")), ..Default::default() },
-                FieldDef { name: "decorator",     label: "Decorator",   field_type: "hero_decorator",default: Some(serde_json::json!("rune")),  ..Default::default() },
-                FieldDef { name: "source",        label: "What the hero features", field_type: "select", default: Some(serde_json::json!("spaces")), options: vec!["spaces", "recent"],
-                           group: Some("Content"), ..Default::default() },
-                FieldDef { name: "limit",         label: "Items shown", field_type: "number", default: Some(serde_json::json!(5)),
-                           group: Some("Content"), ..Default::default() },
-                FieldDef { name: "top_bar",       label: "Site nav rides inside the band", field_type: "boolean", default: Some(serde_json::json!(false)),
-                           group: Some("Band"), ..Default::default() },
-                FieldDef { name: "sidebar_bg",    label: "Sidebar backdrop", field_type: "select", default: Some(serde_json::json!("transparent")), options: vec!["transparent", "solid"],
-                           group: Some("Band"), control: Some("segmented"), ..Default::default() },
-                FieldDef { name: "hero_image",    label: "Image",       field_type: "image", default: None,
-                           group: Some("Mascot"), collapsible: true,
-                           hint: Some("A character or emblem pinned to the hero band."),
-                           ..Default::default() },
-                FieldDef { name: "mascot_size",   label: "Size",        field_type: "select", default: Some(serde_json::json!("lg")), options: vec!["sm", "md", "lg", "xl"],
-                           group: Some("Mascot"), collapsible: true, control: Some("segmented"), ..Default::default() },
-                FieldDef { name: "mascot_layer",  label: "Layer",       field_type: "select", default: Some(serde_json::json!("behind")), options: vec!["behind", "front"],
-                           group: Some("Mascot"), collapsible: true, control: Some("segmented"),
-                           hint: Some("Behind: peeks out from under the hero content. In front: overlaps it."),
-                           ..Default::default() },
-                FieldDef { name: "mascot_anchor", label: "Anchor",      field_type: "select", default: Some(serde_json::json!("bottom-right")), options: vec!["bottom-right", "bottom-left", "right", "bottom-center"],
-                           group: Some("Mascot"), collapsible: true, control: Some("segmented"), ..Default::default() },
-                FieldDef { name: "mascot_flip",   label: "Mirror horizontally", field_type: "boolean", default: Some(serde_json::json!(false)),
-                           group: Some("Mascot"), collapsible: true, ..Default::default() },
+                FieldDef {
+                    name: "hero_style",
+                    label: "Hero style",
+                    field_type: "hero_style",
+                    default: Some(serde_json::json!("focus")),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "decorator",
+                    label: "Decorator",
+                    field_type: "hero_decorator",
+                    default: Some(serde_json::json!("rune")),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "source",
+                    label: "What the hero features",
+                    field_type: "select",
+                    default: Some(serde_json::json!("spaces")),
+                    options: vec!["spaces", "recent"],
+                    group: Some("Content"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "limit",
+                    label: "Items shown",
+                    field_type: "number",
+                    default: Some(serde_json::json!(5)),
+                    group: Some("Content"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "top_bar",
+                    label: "Site nav rides inside the band",
+                    field_type: "boolean",
+                    default: Some(serde_json::json!(false)),
+                    group: Some("Band"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "sidebar_bg",
+                    label: "Sidebar backdrop",
+                    field_type: "select",
+                    default: Some(serde_json::json!("transparent")),
+                    options: vec!["transparent", "solid"],
+                    group: Some("Band"),
+                    control: Some("segmented"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "hero_image",
+                    label: "Image",
+                    field_type: "image",
+                    default: None,
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    hint: Some("A character or emblem pinned to the hero band."),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_size",
+                    label: "Size",
+                    field_type: "select",
+                    default: Some(serde_json::json!("lg")),
+                    options: vec!["sm", "md", "lg", "xl"],
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    control: Some("segmented"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_layer",
+                    label: "Layer",
+                    field_type: "select",
+                    default: Some(serde_json::json!("behind")),
+                    options: vec!["behind", "front"],
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    control: Some("segmented"),
+                    hint: Some(
+                        "Behind: peeks out from under the hero content. In front: overlaps it.",
+                    ),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_anchor",
+                    label: "Anchor",
+                    field_type: "select",
+                    default: Some(serde_json::json!("bottom-right")),
+                    options: vec!["bottom-right", "bottom-left", "right", "bottom-center"],
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    control: Some("segmented"),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "mascot_flip",
+                    label: "Mirror horizontally",
+                    field_type: "boolean",
+                    default: Some(serde_json::json!(false)),
+                    group: Some("Mascot"),
+                    collapsible: true,
+                    ..Default::default()
+                },
             ],
         },
         // The merged posts section: one type, a `source` toggle between the
@@ -128,32 +232,118 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
             name: "posts",
             label: "Posts",
             fields: vec![
-                FieldDef { name: "source", label: "Source", field_type: "select", default: Some(serde_json::json!("recent")), options: vec!["recent", "featured"], ..Default::default() },
-                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")), options: vec![], ..Default::default() },
-                FieldDef { name: "title", label: "Section title", field_type: "text", default: None, options: vec![], ..Default::default() },
-                FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)), options: vec![],
-                           show_when: Some(ShowWhen { field: "source", eq: serde_json::json!("recent") }), ..Default::default() },
-                FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None, options: vec![],
-                           show_when: Some(ShowWhen { field: "source", eq: serde_json::json!("recent") }), ..Default::default() },
-                FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])), options: vec![],
-                           show_when: Some(ShowWhen { field: "source", eq: serde_json::json!("featured") }), ..Default::default() },
+                FieldDef {
+                    name: "source",
+                    label: "Source",
+                    field_type: "select",
+                    default: Some(serde_json::json!("recent")),
+                    options: vec!["recent", "featured"],
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "layout",
+                    label: "Layout",
+                    field_type: "preset",
+                    default: Some(serde_json::json!("cards")),
+                    options: vec![],
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "title",
+                    label: "Section title",
+                    field_type: "text",
+                    default: None,
+                    options: vec![],
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "count",
+                    label: "Number of posts",
+                    field_type: "number",
+                    default: Some(serde_json::json!(6)),
+                    options: vec![],
+                    show_when: Some(ShowWhen {
+                        field: "source",
+                        eq: serde_json::json!("recent"),
+                    }),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "space",
+                    label: "Filter by space (slug)",
+                    field_type: "text",
+                    default: None,
+                    options: vec![],
+                    show_when: Some(ShowWhen {
+                        field: "source",
+                        eq: serde_json::json!("recent"),
+                    }),
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "slugs",
+                    label: "Post slugs (space/category/post)",
+                    field_type: "slugs",
+                    default: Some(serde_json::json!([])),
+                    options: vec![],
+                    show_when: Some(ShowWhen {
+                        field: "source",
+                        eq: serde_json::json!("featured"),
+                    }),
+                    ..Default::default()
+                },
             ],
         },
         SectionTypeDef {
             name: "spaces",
             label: "Spaces",
             fields: vec![
-                FieldDef { name: "layout",     label: "Layout",      field_type: "preset",      default: Some(serde_json::json!("cards")),      options: vec![], ..Default::default() },
-                FieldDef { name: "count",      label: "Max spaces to show", field_type: "number", default: Some(serde_json::json!(6)),           options: vec![], ..Default::default() },
-                FieldDef { name: "card_style", label: "Card style",  field_type: "card_style",  default: Some(serde_json::json!("standard")),   options: vec![], ..Default::default() },
+                FieldDef {
+                    name: "layout",
+                    label: "Layout",
+                    field_type: "preset",
+                    default: Some(serde_json::json!("cards")),
+                    options: vec![],
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "count",
+                    label: "Max spaces to show",
+                    field_type: "number",
+                    default: Some(serde_json::json!(6)),
+                    options: vec![],
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "card_style",
+                    label: "Card style",
+                    field_type: "card_style",
+                    default: Some(serde_json::json!("standard")),
+                    options: vec![],
+                    ..Default::default()
+                },
             ],
         },
         SectionTypeDef {
             name: "text",
             label: "Text Block",
             fields: vec![
-                FieldDef { name: "title", label: "Heading", field_type: "text", default: None, options: vec![], ..Default::default() },
-                FieldDef { name: "body",  label: "Content (HTML)", field_type: "textarea", default: None, options: vec![], ..Default::default() },
+                FieldDef {
+                    name: "title",
+                    label: "Heading",
+                    field_type: "text",
+                    default: None,
+                    options: vec![],
+                    ..Default::default()
+                },
+                FieldDef {
+                    name: "body",
+                    label: "Content (HTML)",
+                    field_type: "textarea",
+                    default: None,
+                    options: vec![],
+                    ..Default::default()
+                },
             ],
         },
     ]
@@ -162,7 +352,14 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
 // "recent_posts"/"featured_posts" stay valid forever: existing stored
 // sections and any raw API writer keep working (aliased into "posts" only
 // in the editor's GET response — see `normalize_legacy_posts`).
-const VALID_TYPES: &[&str] = &["hero", "posts", "recent_posts", "featured_posts", "spaces", "text"];
+const VALID_TYPES: &[&str] = &[
+    "hero",
+    "posts",
+    "recent_posts",
+    "featured_posts",
+    "spaces",
+    "text",
+];
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct HomeSectionsResponse {
@@ -275,19 +472,20 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
         return Err(ApiError::bad_request("Maximum 20 sections allowed"));
     }
     for (i, sec) in sections.iter().enumerate() {
-        let sec_type = sec.get("type")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ApiError::bad_request(
-                format!("Section {} is missing 'type' field", i)
-            ))?;
+        let sec_type = sec.get("type").and_then(|v| v.as_str()).ok_or_else(|| {
+            ApiError::bad_request(format!("Section {} is missing 'type' field", i))
+        })?;
         if !VALID_TYPES.contains(&sec_type) {
-            return Err(ApiError::bad_request(
-                format!("Unknown section type '{}' at index {}", sec_type, i)
-            ));
+            return Err(ApiError::bad_request(format!(
+                "Unknown section type '{}' at index {}",
+                sec_type, i
+            )));
         }
         if let Some(bg) = sec.get("bg_color").and_then(|v| v.as_str()) {
             let ok = bg.is_empty()
-                || (bg.starts_with('#') && bg.len() >= 4 && bg.len() <= 9
+                || (bg.starts_with('#')
+                    && bg.len() >= 4
+                    && bg.len() <= 9
                     && bg[1..].chars().all(|c| c.is_ascii_hexdigit()))
                 || bg.chars().all(|c| c.is_ascii_alphabetic());
             if !ok {
@@ -319,22 +517,28 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
         if sec_type == "hero" {
             let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
                 match sec.get(key).and_then(|v| v.as_str()) {
-                    Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(
-                        format!("Section {i}: '{key}' must be one of {allowed:?}")
-                    )),
+                    Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(format!(
+                        "Section {i}: '{key}' must be one of {allowed:?}"
+                    ))),
                     _ => Ok(()),
                 }
             };
             str_enum("source", &["spaces", "recent"])?;
             str_enum("mascot_size", &["sm", "md", "lg", "xl"])?;
             str_enum("mascot_layer", &["behind", "front"])?;
-            str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
+            str_enum(
+                "mascot_anchor",
+                &["bottom-right", "bottom-left", "right", "bottom-center"],
+            )?;
             str_enum("sidebar_bg", &["transparent", "solid"])?;
             if let Some(limit) = sec.get("limit") {
-                let n = limit.as_i64().ok_or_else(|| ApiError::bad_request(
-                    format!("Section {i}: 'limit' must be an integer")))?;
+                let n = limit.as_i64().ok_or_else(|| {
+                    ApiError::bad_request(format!("Section {i}: 'limit' must be an integer"))
+                })?;
                 if !(1..=100).contains(&n) {
-                    return Err(ApiError::bad_request(format!("Section {i}: 'limit' must be between 1 and 100")));
+                    return Err(ApiError::bad_request(format!(
+                        "Section {i}: 'limit' must be between 1 and 100"
+                    )));
                 }
             }
         }
@@ -346,9 +550,9 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
         if sec_type == "posts" {
             let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
                 match sec.get(key).and_then(|v| v.as_str()) {
-                    Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(
-                        format!("Section {i}: '{key}' must be one of {allowed:?}")
-                    )),
+                    Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(format!(
+                        "Section {i}: '{key}' must be one of {allowed:?}"
+                    ))),
                     _ => Ok(()),
                 }
             };
@@ -436,15 +640,22 @@ pub async fn preview_home(
 #[derive(Deserialize)]
 pub struct RenderHome {
     pub sections: Vec<serde_json::Value>,
-    #[serde(default)] pub nav_links: Vec<serde_json::Value>,
-    #[serde(default)] pub header: serde_json::Value,
-    #[serde(default)] pub footer: serde_json::Value,
+    #[serde(default)]
+    pub nav_links: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub header: serde_json::Value,
+    #[serde(default)]
+    pub footer: serde_json::Value,
     #[allow(dead_code)]
-    #[serde(default)] pub theme: String,
-    #[serde(default = "default_mode")] pub mode: String,
+    #[serde(default)]
+    pub theme: String,
+    #[serde(default = "default_mode")]
+    pub mode: String,
 }
 
-fn default_mode() -> String { "light".into() }
+fn default_mode() -> String {
+    "light".into()
+}
 
 /// Short-lived preview token for a rendered homepage.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -471,23 +682,29 @@ pub async fn render_home_endpoint(
     let chrome = PreviewChrome {
         nav_links: serde_json::from_value(serde_json::Value::Array(body.nav_links.clone()))
             .unwrap_or_default(),
-        footer_text: body.footer.get("text")
+        footer_text: body
+            .footer
+            .get("text")
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string(),
-        logo_url: header.get("logo_url")
+        logo_url: header
+            .get("logo_url")
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string(),
-        logo_position: header.get("logo_position")
+        logo_position: header
+            .get("logo_position")
             .and_then(|v| v.as_str())
             .unwrap_or("left")
             .to_string(),
-        logo_size: header.get("logo_size")
+        logo_size: header
+            .get("logo_size")
             .and_then(|v| v.as_str())
             .unwrap_or("medium")
             .to_string(),
-        show_title: header.get("show_title")
+        show_title: header
+            .get("show_title")
             .map(|v| v.as_str() != Some("false"))
             .unwrap_or(true),
     };
@@ -514,7 +731,14 @@ pub async fn render_home_endpoint(
         // endpoints use load_cached for the same reason.
         let theme = graph.config().home_theme().to_string();
         let templates = TemplateEngine::load_cached(&themes_dir, &theme)?;
-        pages::render_home_preview(&templates, &graph, &themes_dir, &sections_json, &chrome, &mode)
+        pages::render_home_preview(
+            &templates,
+            &graph,
+            &themes_dir,
+            &sections_json,
+            &chrome,
+            &mode,
+        )
     })
     .await
     .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
@@ -579,20 +803,37 @@ pub async fn get_portal_config(
 
     let sections = normalize_legacy_posts(read_sections(&state.pool).await);
 
-    let nav_links: Vec<serde_json::Value> = s::get(&state.pool, s::NAV_LINKS).await?
+    let nav_links: Vec<serde_json::Value> = s::get(&state.pool, s::NAV_LINKS)
+        .await?
         .and_then(|j| serde_json::from_str(&j).ok())
         .unwrap_or_default();
 
     let header = PortalHeader {
-        logo_url:      kv(s::get(&state.pool, s::HEADER_LOGO_URL).await?),
-        logo_position: s::get(&state.pool, s::HEADER_LOGO_POSITION).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "left".into()),
-        logo_size:     s::get(&state.pool, s::HEADER_LOGO_SIZE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "medium".into()),
-        show_title:    s::get(&state.pool, s::HEADER_SHOW_TITLE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "true".into()),
+        logo_url: kv(s::get(&state.pool, s::HEADER_LOGO_URL).await?),
+        logo_position: s::get(&state.pool, s::HEADER_LOGO_POSITION)
+            .await?
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "left".into()),
+        logo_size: s::get(&state.pool, s::HEADER_LOGO_SIZE)
+            .await?
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "medium".into()),
+        show_title: s::get(&state.pool, s::HEADER_SHOW_TITLE)
+            .await?
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "true".into()),
     };
 
-    let footer = PortalFooter { text: kv(s::get(&state.pool, s::SITE_FOOTER_TEXT).await?) };
+    let footer = PortalFooter {
+        text: kv(s::get(&state.pool, s::SITE_FOOTER_TEXT).await?),
+    };
 
-    Ok(Json(PortalConfig { sections, nav_links, header, footer }))
+    Ok(Json(PortalConfig {
+        sections,
+        nav_links,
+        header,
+        footer,
+    }))
 }
 
 /// Partial update for portal config — only set provided keys.

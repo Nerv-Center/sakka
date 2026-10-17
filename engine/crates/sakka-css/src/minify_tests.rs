@@ -5,13 +5,21 @@ fn minify_strips_comments_and_whitespace() {
     let r = minify("/* reset */\nbody {\n    margin:  0;\n}\n");
     assert!(!r.css.contains("/*"), "comments stripped: {}", r.css);
     assert!(r.css.contains("body{margin:0"), "minified form: {}", r.css);
-    assert!(r.warnings.is_empty(), "clean css has no warnings: {:?}", r.warnings);
+    assert!(
+        r.warnings.is_empty(),
+        "clean css has no warnings: {:?}",
+        r.warnings
+    );
 }
 
 #[test]
 fn minify_preserves_string_contents() {
     let r = minify(r#"a::after { content: "/* not a comment */"; }"#);
-    assert!(r.css.contains("/* not a comment */"), "string kept verbatim: {}", r.css);
+    assert!(
+        r.css.contains("/* not a comment */"),
+        "string kept verbatim: {}",
+        r.css
+    );
     assert!(!r.css.contains("a::after {"), "still minified: {}", r.css);
 }
 
@@ -36,7 +44,11 @@ fn minify_reports_early_terminated_comment() {
         r.css,
     );
     // Recovery resynchronises after the swallowed rule: later rules survive.
-    assert!(r.css.contains(".after"), "recovery keeps later rules: {}", r.css);
+    assert!(
+        r.css.contains(".after"),
+        "recovery keeps later rules: {}",
+        r.css
+    );
 }
 
 #[test]
@@ -48,9 +60,22 @@ fn minify_preserves_modern_theme_syntax() {
                .b { background: color-mix(in srgb, var(--accent) 16%, transparent); }\n\
                .c { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }";
     let r = minify(css);
-    assert!(r.warnings.is_empty(), "modern syntax parses clean: {:?}", r.warnings);
-    for needle in ["@layer", "@container", "color-mix", "-webkit-backdrop-filter"] {
-        assert!(r.css.contains(needle), "`{needle}` survives minification: {}", r.css);
+    assert!(
+        r.warnings.is_empty(),
+        "modern syntax parses clean: {:?}",
+        r.warnings
+    );
+    for needle in [
+        "@layer",
+        "@container",
+        "color-mix",
+        "-webkit-backdrop-filter",
+    ] {
+        assert!(
+            r.css.contains(needle),
+            "`{needle}` survives minification: {}",
+            r.css
+        );
     }
 }
 

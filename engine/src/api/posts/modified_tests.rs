@@ -7,7 +7,8 @@ fn file_modified_matches_indexed_milliseconds() {
     let path = tmp.path().join("post.typ");
     let file = std::fs::File::create(&path).unwrap();
     let timestamp = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_791_849_600_123);
-    file.set_times(std::fs::FileTimes::new().set_modified(timestamp)).unwrap();
+    file.set_times(std::fs::FileTimes::new().set_modified(timestamp))
+        .unwrap();
     let indexed = sakka_db::posts::file_mtime_ms(&path).unwrap();
     assert_eq!(indexed, 1_791_849_600_123);
     assert_eq!(read_post_mtime(&path), Some(indexed));

@@ -6,17 +6,17 @@ use crate::serve::*;
 /// Computed once at startup from `sakka.toml` and cached for the server lifetime.
 #[derive(Clone)]
 pub struct OidcProviderMeta {
-    pub name:         String,
+    pub name: String,
     pub display_name: String,
-    pub client_id:    String,
+    pub client_id: String,
     pub client_secret: Zeroizing<String>,
-    pub auth_url:     String,
-    pub token_url:    String,
+    pub auth_url: String,
+    pub token_url: String,
     pub userinfo_url: String,
-    pub scopes:       Vec<String>,
+    pub scopes: Vec<String>,
     /// OIDC issuer URL for id_token `iss` validation. Present when loaded
     /// via discovery; absent for manually-configured OAuth2 providers.
-    pub issuer:       Option<String>,
+    pub issuer: Option<String>,
 }
 
 /// State stored per in-flight OIDC authorization request.
@@ -25,9 +25,9 @@ pub struct OidcFlowState {
     /// PKCE code verifier (random bytes, base64url-encoded, no padding).
     pub pkce_verifier: Zeroizing<String>,
     /// Absolute redirect_uri used in the authorization request.
-    pub redirect_uri:  String,
+    pub redirect_uri: String,
     /// Random nonce sent in the auth request, verified in the id_token.
-    pub nonce:         String,
+    pub nonce: String,
 }
 
 /// Cached crawler policy + honeypot blocklist. Refreshed every 60 s by the
@@ -47,10 +47,11 @@ impl CrawlerCache {
         } else {
             CrawlerFlags::from_policy(policy)
         };
-        let honeypot_ips = db::honeypot::blocked_ip_set(pool)
-            .await
-            .unwrap_or_default();
-        CrawlerCache { flags, honeypot_ips }
+        let honeypot_ips = db::honeypot::blocked_ip_set(pool).await.unwrap_or_default();
+        CrawlerCache {
+            flags,
+            honeypot_ips,
+        }
     }
 }
 
@@ -70,7 +71,9 @@ impl SessionCache {
     const TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
     pub fn new() -> Self {
-        Self { entries: tokio::sync::RwLock::new(std::collections::HashMap::new()) }
+        Self {
+            entries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
+        }
     }
 
     /// Look up a session by token hash. Returns `None` if missing or expired.
@@ -86,7 +89,13 @@ impl SessionCache {
     /// Cache a session after a successful DB lookup.
     pub async fn insert(&self, token_hash: String, user: crate::api::auth::AuthUser) {
         let mut map = self.entries.write().await;
-        map.insert(token_hash, CachedSession { user, cached_at: std::time::Instant::now() });
+        map.insert(
+            token_hash,
+            CachedSession {
+                user,
+                cached_at: std::time::Instant::now(),
+            },
+        );
     }
 
     /// Remove a specific session (called on logout).
@@ -96,12 +105,18 @@ impl SessionCache {
 
     /// Remove all cached sessions for a user (called on role change).
     pub async fn invalidate_user(&self, user_id: i64) {
-        self.entries.write().await.retain(|_, e| e.user.id != user_id);
+        self.entries
+            .write()
+            .await
+            .retain(|_, e| e.user.id != user_id);
     }
 
     /// Evict expired entries (called by the periodic cleanup loop).
     pub async fn sweep_expired(&self) {
-        self.entries.write().await.retain(|_, e| e.cached_at.elapsed() <= Self::TTL);
+        self.entries
+            .write()
+            .await
+            .retain(|_, e| e.cached_at.elapsed() <= Self::TTL);
     }
 }
 
@@ -180,37 +195,71 @@ pub struct AppState {
     ///
     /// Map key: sha256(raw_ticket); value: LspTicket (expiry + the space the
     /// ticket authorizes — the WS handler scopes tinymist's root to it).
-    pub lsp_tickets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::lsp::LspTicket>>>,
+    pub lsp_tickets:
+        Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::lsp::LspTicket>>>,
     /// WebAuthn relying-party instance (RP ID + origin derived from `base_url`).
     pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
     /// In-flight passkey registration ceremonies.
     /// Key = random state_id; value = (PasskeyRegistration, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub webauthn_reg_states:  Arc<tokio::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::PasskeyRegistration, std::time::Instant)>>>,
+    pub webauthn_reg_states: Arc<
+        tokio::sync::Mutex<
+            std::collections::HashMap<
+                String,
+                (
+                    webauthn_rs::prelude::PasskeyRegistration,
+                    std::time::Instant,
+                ),
+            >,
+        >,
+    >,
     /// In-flight passkey authentication ceremonies.
     /// Key = random state_id; value = (DiscoverableAuthentication, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub webauthn_auth_states: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::DiscoverableAuthentication, std::time::Instant)>>>,
+    pub webauthn_auth_states: Arc<
+        tokio::sync::Mutex<
+            std::collections::HashMap<
+                String,
+                (
+                    webauthn_rs::prelude::DiscoverableAuthentication,
+                    std::time::Instant,
+                ),
+            >,
+        >,
+    >,
     /// Resolved OIDC provider metadata. Empty when no providers are configured.
     pub oidc_providers: Vec<OidcProviderMeta>,
     /// In-flight OIDC authorization state entries.
     /// Key = `state` parameter; value = (OidcFlowState, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub oidc_states: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>>,
+    pub oidc_states: Arc<
+        tokio::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>,
+    >,
     /// Short-lived exchange codes after OIDC callback.
     /// Key = 64-char code; value = (raw_session_token, user_id, creation Instant).
     /// Single-use: removed on first successful exchange. Evicted after 60 s.
-    pub oidc_exchange_codes: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (Zeroizing<String>, i64, std::time::Instant)>>>,
+    pub oidc_exchange_codes: Arc<
+        tokio::sync::Mutex<
+            std::collections::HashMap<String, (Zeroizing<String>, i64, std::time::Instant)>,
+        >,
+    >,
     /// In-flight MFA verification states after a successful password login for TOTP-enrolled users.
     /// Key = random 48-char token; value = (user_id, creation Instant). TTL: 5 minutes.
     /// The frontend redeems this token alongside a TOTP code to obtain a full session.
-    pub mfa_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>>,
+    pub mfa_pending:
+        Arc<tokio::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>>,
     /// Pending TOTP secrets during the setup wizard (not yet confirmed by the user).
     /// Key = user_id; value = (base32_secret, creation Instant). TTL: 10 minutes.
-    pub totp_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<i64, (Zeroizing<String>, std::time::Instant)>>>,
+    pub totp_pending: Arc<
+        tokio::sync::Mutex<std::collections::HashMap<i64, (Zeroizing<String>, std::time::Instant)>>,
+    >,
     /// Short-lived HTML previews, keyed by sha256(raw_token), with a 60 s TTL.
     /// Entries remain readable until expiry and carry their script policy.
-    pub preview_store: Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::preview_handler::PreviewEntry>>>,
+    pub preview_store: Arc<
+        tokio::sync::Mutex<
+            std::collections::HashMap<String, crate::api::preview_handler::PreviewEntry>,
+        >,
+    >,
     /// IP reputation checker (optional — only active when configured with API keys).
     /// Lock-wrapped so a settings change can swap the checker at runtime
     /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
@@ -220,7 +269,8 @@ pub struct AppState {
     /// tokio dependency), so a caller on the async request path must also
     /// run them via `tokio::task::spawn_blocking`, same as any other
     /// blocking work, rather than calling them inline.
-    pub ip_reputation: Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
+    pub ip_reputation:
+        Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
     /// Serializes the read -> build -> swap sequence in
     /// `settings_scoped.rs::rebuild_ip_reputation` so two concurrent
     /// settings writes that each trigger a hot-apply rebuild can't
@@ -277,7 +327,8 @@ impl AppState {
 
     /// Get the default media backend.
     pub fn default_media_backend(&self) -> &Arc<dyn MediaBackend> {
-        self.media_backends.get(&self.default_backend)
+        self.media_backends
+            .get(&self.default_backend)
             .expect("default media backend must exist")
     }
 }
@@ -299,16 +350,16 @@ impl AppState {
 /// automatically, instead of the field having to be added to ~20 call sites.
 #[cfg(test)]
 pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool) -> AppState {
-    let media_backends = media::create_backends(
-        &sakka_content::config::MediaConfig::default(),
-        project_dir,
-    )
-    .expect("test media backends");
+    let media_backends =
+        media::create_backends(&sakka_content::config::MediaConfig::default(), project_dir)
+            .expect("test media backends");
     let firewall_pool = sakka_db::test_support::firewall_pool().await;
     let output_dir = project_dir.join("public");
     // Bind anything that needs `pool` before the literal moves it.
-    let build_queue = builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());
-    let commit_queue = sakka_git::CommitQueue::spawn(project_dir.to_path_buf(), Duration::from_millis(10));
+    let build_queue =
+        builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());
+    let commit_queue =
+        sakka_git::CommitQueue::spawn(project_dir.to_path_buf(), Duration::from_millis(10));
     let webauthn = {
         let origin = url::Url::parse("http://localhost:8080").expect("test origin");
         Arc::new(
@@ -365,7 +416,9 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
         rebuild_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
-        collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
+        collection_observer: Arc::new(
+            sakka_security::crawlers::observation::CollectionObserver::new(Default::default()),
+        ),
         crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
@@ -380,4 +433,3 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         baitai_events: tokio::sync::broadcast::channel(256).0,
     }
 }
-

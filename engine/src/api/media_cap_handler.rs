@@ -9,14 +9,14 @@
 
 use std::sync::Arc;
 
+use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 
-use sakka_auth::media_cap::{validate_media_cap, CapOp};
+use sakka_auth::media_cap::{CapOp, validate_media_cap};
 
 use super::ApiError;
 use crate::serve::AppState;
@@ -123,17 +123,32 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
-        state.backend(&backend).unwrap()
-            .upload("blog/cat.png", b"PNGBYTES", "image/png").await.unwrap();
+        state
+            .backend(&backend)
+            .unwrap()
+            .upload("blog/cat.png", b"PNGBYTES", "image/png")
+            .await
+            .unwrap();
         let cap = create_media_cap(
-            state.share_secret.as_bytes(), &backend, "blog/cat.png", CapOp::Read, now() + 3600,
+            state.share_secret.as_bytes(),
+            &backend,
+            "blog/cat.png",
+            CapOp::Read,
+            now() + 3600,
         );
         let res = crate::api::router(state)
-            .oneshot(Request::builder().uri(format!("/media-cap/{cap}")).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/media-cap/{cap}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
         assert_eq!(&bytes[..], b"PNGBYTES");
     }
 
@@ -143,18 +158,29 @@ mod tests {
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
         let cap = create_media_cap(
-            state.share_secret.as_bytes(), &backend, "blog/.variants/cat.png.avif", CapOp::Write, now() + 3600,
+            state.share_secret.as_bytes(),
+            &backend,
+            "blog/.variants/cat.png.avif",
+            CapOp::Write,
+            now() + 3600,
         );
         let res = crate::api::router(state.clone())
             .oneshot(
-                Request::builder().method("PUT").uri(format!("/media-cap/{cap}"))
-                    .body(Body::from(b"AVIFBYTES".to_vec())).unwrap(),
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/media-cap/{cap}"))
+                    .body(Body::from(b"AVIFBYTES".to_vec()))
+                    .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::NO_CONTENT);
-        let stored = state.backend(&backend).unwrap()
-            .get("blog/.variants/cat.png.avif").await.unwrap();
+        let stored = state
+            .backend(&backend)
+            .unwrap()
+            .get("blog/.variants/cat.png.avif")
+            .await
+            .unwrap();
         assert_eq!(&stored[..], b"AVIFBYTES");
     }
 
@@ -163,15 +189,28 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
-        let cap = create_media_cap(state.share_secret.as_bytes(), &backend, "x.avif", CapOp::Read, now() + 3600);
+        let cap = create_media_cap(
+            state.share_secret.as_bytes(),
+            &backend,
+            "x.avif",
+            CapOp::Read,
+            now() + 3600,
+        );
         let res = crate::api::router(state)
             .oneshot(
-                Request::builder().method("PUT").uri(format!("/media-cap/{cap}"))
-                    .body(Body::from(vec![1, 2, 3])).unwrap(),
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/media-cap/{cap}"))
+                    .body(Body::from(vec![1, 2, 3]))
+                    .unwrap(),
             )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::FORBIDDEN, "a read cap must not write");
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "a read cap must not write"
+        );
     }
 
     #[tokio::test]
@@ -179,12 +218,27 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
-        let cap = create_media_cap(state.share_secret.as_bytes(), &backend, "x.png", CapOp::Write, now() + 3600);
+        let cap = create_media_cap(
+            state.share_secret.as_bytes(),
+            &backend,
+            "x.png",
+            CapOp::Write,
+            now() + 3600,
+        );
         let res = crate::api::router(state)
-            .oneshot(Request::builder().uri(format!("/media-cap/{cap}")).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/media-cap/{cap}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::FORBIDDEN, "a write cap must not read");
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "a write cap must not read"
+        );
     }
 
     #[tokio::test]
@@ -192,12 +246,27 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
-        let cap = create_media_cap(state.share_secret.as_bytes(), &backend, "blog/cat.png", CapOp::Read, now() - 10);
+        let cap = create_media_cap(
+            state.share_secret.as_bytes(),
+            &backend,
+            "blog/cat.png",
+            CapOp::Read,
+            now() - 10,
+        );
         let res = crate::api::router(state)
-            .oneshot(Request::builder().uri(format!("/media-cap/{cap}")).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/media-cap/{cap}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::FORBIDDEN, "expired cap must be rejected");
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "expired cap must be rejected"
+        );
     }
 
     #[tokio::test]
@@ -205,15 +274,30 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
-        let cap = create_media_cap(state.share_secret.as_bytes(), &backend, "blog/cat.png", CapOp::Read, now() + 3600);
+        let cap = create_media_cap(
+            state.share_secret.as_bytes(),
+            &backend,
+            "blog/cat.png",
+            CapOp::Read,
+            now() + 3600,
+        );
         let mut chars: Vec<char> = cap.chars().collect();
         let mid = chars.len() / 2;
         chars[mid] = if chars[mid] == 'A' { 'B' } else { 'A' };
         let tampered: String = chars.into_iter().collect();
         let res = crate::api::router(state)
-            .oneshot(Request::builder().uri(format!("/media-cap/{tampered}")).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/media-cap/{tampered}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::FORBIDDEN, "tampered cap must be rejected");
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "tampered cap must be rejected"
+        );
     }
 }

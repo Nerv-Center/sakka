@@ -1,19 +1,19 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
 use axum::Extension;
 use axum::Json;
+use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{require_post_read, require_space_read};
 use crate::api::auth::AuthUser;
+use crate::serve::AppState;
 use sakka_content::config::SiteConfig;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use sakka_git as git;
 use sakka_git::AuthMethod;
-use crate::serve::AppState;
 
-use super::{require_owner_or_admin, require_space_write, validate_slug, ApiError};
+use super::{ApiError, require_owner_or_admin, require_space_write, validate_slug};
 
 // --- Response types ---
 
@@ -86,7 +86,9 @@ const HISTORY_DEFAULT_LIMIT: usize = 50;
 const HISTORY_MAX_LIMIT: usize = 200;
 
 fn clamp_history_limit(limit: Option<usize>) -> usize {
-    limit.unwrap_or(HISTORY_DEFAULT_LIMIT).clamp(1, HISTORY_MAX_LIMIT)
+    limit
+        .unwrap_or(HISTORY_DEFAULT_LIMIT)
+        .clamp(1, HISTORY_MAX_LIMIT)
 }
 
 // --- Handlers ---
@@ -156,12 +158,10 @@ pub async fn get_history(
 
     let entries = if let Some(ref cn) = codename {
         let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
-        git::codename_file_history(&state.project_dir, cn, &repo_rel, limit)
-            .unwrap_or_default()
+        git::codename_file_history(&state.project_dir, cn, &repo_rel, limit).unwrap_or_default()
     } else {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
-        git::file_history(&state.project_dir, &rel_path, limit)
-            .unwrap_or_default()
+        git::file_history(&state.project_dir, &rel_path, limit).unwrap_or_default()
     };
 
     Ok(Json(entries))
@@ -191,15 +191,14 @@ pub async fn get_version(
         let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
         let r = git::codename_file_at_version(&state.project_dir, cn, &commit_id, &repo_rel)?
             .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        let e = git::codename_file_history(&state.project_dir, cn, &repo_rel, 100)
-            .unwrap_or_default();
+        let e =
+            git::codename_file_history(&state.project_dir, cn, &repo_rel, 100).unwrap_or_default();
         (r, e)
     } else {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
         let r = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
             .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        let e = git::file_history(&state.project_dir, &rel_path, 100)
-            .unwrap_or_default();
+        let e = git::file_history(&state.project_dir, &rel_path, 100).unwrap_or_default();
         (r, e)
     };
 
@@ -266,8 +265,12 @@ pub async fn restore(
     // mirroring posts::update / delete (the old admin-only shim locked out
     // the post's own authors).
     let author_id = sakka_db::posts::find_author_id(
-        &state.pool, &payload.space, &payload.category, &payload.slug,
-    ).await?;
+        &state.pool,
+        &payload.space,
+        &payload.category,
+        &payload.slug,
+    )
+    .await?;
     require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &payload.space).await?;
 
@@ -290,19 +293,20 @@ pub async fn restore(
     // reflects the restored version immediately — not only after server restart.
     let abs_path = state.project_dir.join(&rel_path);
     if let Ok(raw) = std::fs::read_to_string(&abs_path)
-        && let Ok((fm, _)) = parse_frontmatter(&raw) {
-            let row = sakka_db::posts::row_from_fm(
-                &payload.space,
-                &payload.category,
-                &payload.slug,
-                &fm,
-                &abs_path,
-                None, // preserve original author via ON CONFLICT
-            );
-            if let Err(e) = sakka_db::posts::upsert(&state.pool, &row).await {
-                eprintln!("DB upsert after restore failed: {}", e);
-            }
+        && let Ok((fm, _)) = parse_frontmatter(&raw)
+    {
+        let row = sakka_db::posts::row_from_fm(
+            &payload.space,
+            &payload.category,
+            &payload.slug,
+            &fm,
+            &abs_path,
+            None, // preserve original author via ON CONFLICT
+        );
+        if let Err(e) = sakka_db::posts::upsert(&state.pool, &row).await {
+            eprintln!("DB upsert after restore failed: {}", e);
         }
+    }
 
     // Commit the restore to the correct repo
     let msg = format!("Restore {} to earlier version", payload.slug);
@@ -340,9 +344,15 @@ pub async fn trigger_sync(
     let uid = auth_user.id;
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::GIT_SYNC,
-            Some("git"), None, None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::GIT_SYNC,
+            Some("git"),
+            None,
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(SyncResponse {
@@ -398,11 +408,7 @@ pub async fn update_config(
         };
     }
     if let Some(token) = payload.token {
-        config.git.token = if token.is_empty() {
-            None
-        } else {
-            Some(token)
-        };
+        config.git.token = if token.is_empty() { None } else { Some(token) };
     }
     if let Some(ssh_key_path) = payload.ssh_key_path {
         config.git.ssh_key_path = if ssh_key_path.is_empty() {
@@ -415,9 +421,10 @@ pub async fn update_config(
 
     // If remote URL changed, update the git remote too
     if let Some(ref url) = config.git.remote_url
-        && let Err(e) = git::configure_remote(&state.project_dir, url) {
-            eprintln!("Warning: failed to configure git remote: {}", e);
-        }
+        && let Err(e) = git::configure_remote(&state.project_dir, url)
+    {
+        eprintln!("Warning: failed to configure git remote: {}", e);
+    }
 
     config.save(&state.project_dir)?;
 
@@ -425,9 +432,15 @@ pub async fn update_config(
     let uid = auth_user.id;
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::GIT_CONFIG,
-            Some("git"), Some("config"), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::GIT_CONFIG,
+            Some("git"),
+            Some("config"),
+            None,
+            None,
+        )
+        .await;
     });
 
     Ok(Json(GitConfigResponse {
@@ -730,8 +743,14 @@ mod tests {
             has_token: true,
         };
         let json = serde_json::to_value(&resp).unwrap();
-        assert!(json.get("has_token").is_some(), "must expose has_token boolean");
+        assert!(
+            json.get("has_token").is_some(),
+            "must expose has_token boolean"
+        );
         assert!(json.get("token").is_none(), "must NOT expose raw token");
-        assert!(json.get("ssh_key_path").is_none(), "must NOT expose SSH key path");
+        assert!(
+            json.get("ssh_key_path").is_none(),
+            "must NOT expose SSH key path"
+        );
     }
 }

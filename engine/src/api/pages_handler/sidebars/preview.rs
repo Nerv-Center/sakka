@@ -5,13 +5,17 @@
 use super::*;
 use crate::api::pages_handler::editor;
 use crate::api::{auth::AuthUser, preview_handler::StorePreviewResponse};
+use crate::compiler_process::{
+    CompileError, CompileRequest,
+    sources::load_modules,
+    supervisor::{self, CancelOnDrop, CancelSignal},
+};
 use axum::Extension;
 use sakka_content::{
     compiler::typst_compiler::default_spoiler_labels_json,
     content::graph::ContentGraph,
     render::{pages, templates::TemplateEngine},
 };
-use crate::compiler_process::{CompileError, CompileRequest, sources::load_modules, supervisor::{self, CancelSignal, CancelOnDrop}};
 
 #[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -82,8 +86,14 @@ pub async fn preview(
     let preloaded = editor::preview::context::preload(&state).await?;
     let project = state.project_dir.clone();
     let compiler_permit = if matches!(&body.route, SidebarPreviewRoute::Article { .. }) {
-        Some(supervisor::shared().try_reserve().map_err(crate::api::build_handler::compiler_error)?)
-    } else { None };
+        Some(
+            supervisor::shared()
+                .try_reserve()
+                .map_err(crate::api::build_handler::compiler_error)?,
+        )
+    } else {
+        None
+    };
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
     let (html, sources) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
@@ -189,10 +199,17 @@ pub async fn preview(
                     .map(|name| graph.config().media.backend_base_url(name))
                     .unwrap_or_else(|| graph.config().media.base_url());
                 let source = &graph.content(id).typst_body;
-                let request = CompileRequest { body: source.clone(), modules: load_modules(&project, source.len())?,
-                    spoiler_labels_json: default_spoiler_labels_json(), media_base: media };
+                let request = CompileRequest {
+                    body: source.clone(),
+                    modules: load_modules(&project, source.len())?,
+                    spoiler_labels_json: default_spoiler_labels_json(),
+                    media_base: media,
+                };
                 let compiled = supervisor::shared().compile_reserved(
-                    compiler_permit.ok_or_else(|| anyhow::anyhow!("Missing compiler reservation"))?, request, cancel,
+                    compiler_permit
+                        .ok_or_else(|| anyhow::anyhow!("Missing compiler reservation"))?,
+                    request,
+                    cancel,
                 )?;
                 graph.set_compiled_html(id, compiled);
                 let engine =

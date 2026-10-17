@@ -34,32 +34,32 @@ pub struct SpaceRow {
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
-    sqlx::query_as::<_, SpaceRow>(
-        crate::sq("SELECT slug, name, description, theme, space_type, layout, sections_json,
+    sqlx::query_as::<_, SpaceRow>(crate::sq(
+        "SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
                 card_label, accent_color, card_source, card_animation
-         FROM spaces ORDER BY sort_order, name"),
-    )
+         FROM spaces ORDER BY sort_order, name",
+    ))
     .fetch_all(pool)
     .await
 }
 
 pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
-    sqlx::query_as::<_, SpaceRow>(
-        crate::sq("SELECT slug, name, description, theme, space_type, layout, sections_json,
+    sqlx::query_as::<_, SpaceRow>(crate::sq(
+        "SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
                 card_label, accent_color, card_source, card_animation
-         FROM spaces WHERE slug = $1"),
-    )
+         FROM spaces WHERE slug = $1",
+    ))
     .bind(slug)
     .fetch_optional(pool)
     .await
 }
 
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
-    let mut tx=pool.begin().await?;
+    let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     sqlx::query(
         crate::sq("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
@@ -90,7 +90,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.card_animation)
     .execute(&mut *tx)
     .await?;
-    crate::content_references::ensure(&mut tx,"space","","",&row.slug).await?;
+    crate::content_references::ensure(&mut tx, "space", "", "", &row.slug).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -98,31 +98,51 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let current: Option<String> = sqlx::query_scalar(crate::sq("SELECT space_type FROM spaces WHERE slug=$1"))
-        .bind(slug).fetch_optional(&mut *tx).await?;
-    if current.as_deref().is_some_and(|kind| kind != row.space_type) {
+    let current: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT space_type FROM spaces WHERE slug=$1"))
+            .bind(slug)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if current
+        .as_deref()
+        .is_some_and(|kind| kind != row.space_type)
+    {
         check_portal_owner_change(&mut tx, slug).await?;
-        let published: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM space_portals WHERE space_slug=$1 AND published_json IS NOT NULL"))
-            .bind(slug).fetch_one(&mut *tx).await?;
-        if published > 0 { return Err(sqlx::Error::Protocol("A space with a published Portal must remain a blog".into())); }
+        let published: i64 = sqlx::query_scalar(crate::sq(
+            "SELECT COUNT(*) FROM space_portals WHERE space_slug=$1 AND published_json IS NOT NULL",
+        ))
+        .bind(slug)
+        .fetch_one(&mut *tx)
+        .await?;
+        if published > 0 {
+            return Err(sqlx::Error::Protocol(
+                "A space with a published Portal must remain a blog".into(),
+            ));
+        }
         let owned:i64=sqlx::query_scalar(crate::sq("SELECT (SELECT COUNT(*) FROM space_pages WHERE space_slug=$1)+(SELECT COUNT(*) FROM space_navigation WHERE space_slug=$2)"))
             .bind(slug).bind(slug).fetch_one(&mut *tx).await?;
-        if owned>0 {return Err(sqlx::Error::Protocol("A space with supporting pages or navigation must remain a blog".into()));}
-    }
-    if row.visibility=="private" {
-        if let Some(owner)=crate::content_references::at_address(&mut *tx,"space","","",slug).await? {
-            crate::content_dependencies::guard_delete(&mut tx,&owner.key).await?;
+        if owned > 0 {
+            return Err(sqlx::Error::Protocol(
+                "A space with supporting pages or navigation must remain a blog".into(),
+            ));
         }
     }
-    sqlx::query(
-        crate::sq("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
+    if row.visibility == "private" {
+        if let Some(owner) =
+            crate::content_references::at_address(&mut *tx, "space", "", "", slug).await?
+        {
+            crate::content_dependencies::guard_delete(&mut tx, &owner.key).await?;
+        }
+    }
+    sqlx::query(crate::sq(
+        "UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
             layout = $5, sections_json = $6, cover = $7,
             cover_remix_id = $8, visibility = $9, default_visibility = $10,
             default_license = $11, sort_order = $12, backend_name = $13,
             git_remote = $14, cover_video = $15,
             card_label = $16, accent_color = $17, card_source = $18, card_animation = $19
-         WHERE slug = $20"),
-    )
+         WHERE slug = $20",
+    ))
     .bind(&row.name)
     .bind(&row.description)
     .bind(&row.theme)
@@ -153,14 +173,29 @@ pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     check_portal_owner_change(&mut tx, slug).await?;
-    sqlx::query(crate::sq("DELETE FROM space_permissions WHERE space_slug=$1"))
-        .bind(slug).execute(&mut *tx).await?;
-    if let Some(owner)=crate::content_references::at_address(&mut *tx,"space","","",slug).await? {
-        sqlx::query(crate::sq("DELETE FROM content_dependencies WHERE source_owner=$1"))
-            .bind(&owner.key).execute(&mut *tx).await?;
-        crate::content_dependencies::guard_delete(&mut tx,&owner.key).await?;
-        sqlx::query(crate::sq("UPDATE content_references SET state=2 WHERE key=$1 OR owner_key=$2"))
-            .bind(&owner.key).bind(&owner.key).execute(&mut *tx).await?;
+    sqlx::query(crate::sq(
+        "DELETE FROM space_permissions WHERE space_slug=$1",
+    ))
+    .bind(slug)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(owner) =
+        crate::content_references::at_address(&mut *tx, "space", "", "", slug).await?
+    {
+        sqlx::query(crate::sq(
+            "DELETE FROM content_dependencies WHERE source_owner=$1",
+        ))
+        .bind(&owner.key)
+        .execute(&mut *tx)
+        .await?;
+        crate::content_dependencies::guard_delete(&mut tx, &owner.key).await?;
+        sqlx::query(crate::sq(
+            "UPDATE content_references SET state=2 WHERE key=$1 OR owner_key=$2",
+        ))
+        .bind(&owner.key)
+        .bind(&owner.key)
+        .execute(&mut *tx)
+        .await?;
     }
     sqlx::query(crate::sq("DELETE FROM spaces WHERE slug = $1"))
         .bind(slug)
@@ -174,33 +209,61 @@ pub async fn rename(pool: &Pool, old_slug: &str, new_slug: &str) -> Result<(), s
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     check_portal_owner_change(&mut tx, old_slug).await?;
-    let record=crate::content_references::ensure(&mut tx,"space","","",old_slug).await?;
+    let record = crate::content_references::ensure(&mut tx, "space", "", "", old_slug).await?;
     sqlx::query(crate::sq("UPDATE spaces SET slug = $1 WHERE slug = $2"))
         .bind(new_slug)
         .bind(old_slug)
         .execute(&mut *tx)
         .await?;
-    crate::content_references::rekey(&mut tx,&record.key,"","",new_slug).await?;
-    sqlx::query(crate::sq("UPDATE space_permissions SET space_slug=$1 WHERE space_slug=$2"))
-        .bind(new_slug).bind(old_slug).execute(&mut *tx).await?;
+    crate::content_references::rekey(&mut tx, &record.key, "", "", new_slug).await?;
+    sqlx::query(crate::sq(
+        "UPDATE space_permissions SET space_slug=$1 WHERE space_slug=$2",
+    ))
+    .bind(new_slug)
+    .bind(old_slug)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(crate::sq("UPDATE posts SET space=$1 WHERE space=$2"))
-        .bind(new_slug).bind(old_slug).execute(&mut *tx).await?;
-    sqlx::query(crate::sq("UPDATE post_contributors SET space=$1 WHERE space=$2"))
-        .bind(new_slug).bind(old_slug).execute(&mut *tx).await?;
+        .bind(new_slug)
+        .bind(old_slug)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE post_contributors SET space=$1 WHERE space=$2",
+    ))
+    .bind(new_slug)
+    .bind(old_slug)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn check_portal_owner_change(tx: &mut sqlx::Transaction<'_, crate::Db>, slug: &str) -> Result<(), sqlx::Error> {
+async fn check_portal_owner_change(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    slug: &str,
+) -> Result<(), sqlx::Error> {
     let active: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_portal' AND status IN ('queued','building') AND resource_id=(SELECT id FROM space_portals WHERE space_slug=$1)"))
         .bind(slug).fetch_one(&mut **tx).await?;
-    if active > 0 { return Err(sqlx::Error::Protocol("Wait for Portal publication before changing its owner".into())); }
+    if active > 0 {
+        return Err(sqlx::Error::Protocol(
+            "Wait for Portal publication before changing its owner".into(),
+        ));
+    }
     let active:i64=sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building') AND ((resource_kind='space_page' AND resource_id IN (SELECT id FROM space_pages WHERE space_slug=$1)) OR (resource_kind='space_navigation' AND resource_id IN (SELECT id FROM space_navigation WHERE space_slug=$2)))"))
         .bind(slug).bind(slug).fetch_one(&mut **tx).await?;
-    if active>0 {return Err(sqlx::Error::Protocol("Wait for page or navigation publication before changing its owner".into()));}
+    if active > 0 {
+        return Err(sqlx::Error::Protocol(
+            "Wait for page or navigation publication before changing its owner".into(),
+        ));
+    }
     let referenced:i64=sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM content_dependencies WHERE phase='pending' AND owner_key=(SELECT key FROM content_references WHERE kind='space' AND slug=$1 AND state=0)"))
         .bind(slug).fetch_one(&mut **tx).await?;
-    if referenced>0 {return Err(sqlx::Error::Protocol("A pending publication uses this space".into()));}
+    if referenced > 0 {
+        return Err(sqlx::Error::Protocol(
+            "A pending publication uses this space".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -245,46 +308,115 @@ pub async fn ingest_from_filesystem(
 
     for entry in entries {
         let path = entry.path();
-        if !path.is_dir() { continue; }
+        if !path.is_dir() {
+            continue;
+        }
         let slug = match path.file_name().and_then(|n| n.to_str()) {
             Some(s) if !s.starts_with('.') => s.to_string(),
             _ => continue,
         };
 
         // Skip if space already in DB
-        if exists(pool, &slug).await? { continue; }
+        if exists(pool, &slug).await? {
+            continue;
+        }
 
         // Try to load _space.toml
         let config_path = path.join("_space.toml");
-        let (name, description, theme, space_type, layout, sections_json, cover,
-             visibility, default_visibility, default_license, backend_name) =
-            if config_path.exists() {
-                if let Ok(content) = std::fs::read_to_string(&config_path) {
-                    if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
-                        let t = cfg.as_table().cloned().unwrap_or_default();
-                        let sections_json = t.get("sections").and_then(|v| serde_json::to_string(v).ok());
-                        (
-                            t.get("name").and_then(|v| v.as_str()).unwrap_or(&slug).to_string(),
-                            t.get("description").and_then(|v| v.as_str()).map(String::from),
-                            t.get("theme").and_then(|v| v.as_str()).map(String::from),
-                            t.get("space_type").and_then(|v| v.as_str()).unwrap_or("blog").to_string(),
-                            t.get("layout").and_then(|v| v.as_str()).map(String::from),
-                            sections_json,
-                            t.get("cover").and_then(|v| v.as_str()).map(String::from),
-                            t.get("visibility").and_then(|v| v.as_str()).unwrap_or("public").to_string(),
-                            t.get("default_visibility").and_then(|v| v.as_str()).map(String::from),
-                            t.get("default_license").and_then(|v| v.as_str()).map(String::from),
-                            t.get("backend_name").and_then(|v| v.as_str()).map(String::from),
-                        )
-                    } else {
-                        (slug.clone(), None, None, "blog".into(), None, None, None, "public".into(), None, None, None)
-                    }
+        let (
+            name,
+            description,
+            theme,
+            space_type,
+            layout,
+            sections_json,
+            cover,
+            visibility,
+            default_visibility,
+            default_license,
+            backend_name,
+        ) = if config_path.exists() {
+            if let Ok(content) = std::fs::read_to_string(&config_path) {
+                if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
+                    let t = cfg.as_table().cloned().unwrap_or_default();
+                    let sections_json = t
+                        .get("sections")
+                        .and_then(|v| serde_json::to_string(v).ok());
+                    (
+                        t.get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&slug)
+                            .to_string(),
+                        t.get("description")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                        t.get("theme").and_then(|v| v.as_str()).map(String::from),
+                        t.get("space_type")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("blog")
+                            .to_string(),
+                        t.get("layout").and_then(|v| v.as_str()).map(String::from),
+                        sections_json,
+                        t.get("cover").and_then(|v| v.as_str()).map(String::from),
+                        t.get("visibility")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("public")
+                            .to_string(),
+                        t.get("default_visibility")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                        t.get("default_license")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                        t.get("backend_name")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                    )
                 } else {
-                    (slug.clone(), None, None, "blog".into(), None, None, None, "public".into(), None, None, None)
+                    (
+                        slug.clone(),
+                        None,
+                        None,
+                        "blog".into(),
+                        None,
+                        None,
+                        None,
+                        "public".into(),
+                        None,
+                        None,
+                        None,
+                    )
                 }
             } else {
-                (slug.clone(), None, None, "blog".into(), None, None, None, "public".into(), None, None, None)
-            };
+                (
+                    slug.clone(),
+                    None,
+                    None,
+                    "blog".into(),
+                    None,
+                    None,
+                    None,
+                    "public".into(),
+                    None,
+                    None,
+                    None,
+                )
+            }
+        } else {
+            (
+                slug.clone(),
+                None,
+                None,
+                "blog".into(),
+                None,
+                None,
+                None,
+                "public".into(),
+                None,
+                None,
+                None,
+            )
+        };
 
         let row = SpaceRow {
             slug: slug.clone(),
@@ -318,47 +450,60 @@ pub async fn ingest_from_filesystem(
 
         for sub in sub_entries {
             let sub_path = sub.path();
-            if !sub_path.is_dir() { continue; }
+            if !sub_path.is_dir() {
+                continue;
+            }
             let cat_slug = match sub_path.file_name().and_then(|n| n.to_str()) {
                 Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
                 _ => continue,
             };
 
-            if super::categories::exists(pool, &slug, &cat_slug).await? { continue; }
+            if super::categories::exists(pool, &slug, &cat_slug).await? {
+                continue;
+            }
 
             let cat_config_path = sub_path.join("_category.toml");
-            let (cat_name, cat_desc, cat_icon, cat_color) =
-                if cat_config_path.exists() {
-                    if let Ok(content) = std::fs::read_to_string(&cat_config_path) {
-                        if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
-                            let t = cfg.as_table().cloned().unwrap_or_default();
-                            (
-                                t.get("name").and_then(|v| v.as_str()).unwrap_or(&cat_slug).to_string(),
-                                t.get("description").and_then(|v| v.as_str()).map(String::from),
-                                t.get("icon").and_then(|v| v.as_str())
-                                    .filter(|s| s.contains('.') && s.is_ascii())
-                                    .map(String::from),
-                                t.get("color").and_then(|v| v.as_str()).map(String::from),
-                            )
-                        } else {
-                            (cat_slug.clone(), None, None, None)
-                        }
+            let (cat_name, cat_desc, cat_icon, cat_color) = if cat_config_path.exists() {
+                if let Ok(content) = std::fs::read_to_string(&cat_config_path) {
+                    if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
+                        let t = cfg.as_table().cloned().unwrap_or_default();
+                        (
+                            t.get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(&cat_slug)
+                                .to_string(),
+                            t.get("description")
+                                .and_then(|v| v.as_str())
+                                .map(String::from),
+                            t.get("icon")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| s.contains('.') && s.is_ascii())
+                                .map(String::from),
+                            t.get("color").and_then(|v| v.as_str()).map(String::from),
+                        )
                     } else {
                         (cat_slug.clone(), None, None, None)
                     }
                 } else {
                     (cat_slug.clone(), None, None, None)
-                };
+                }
+            } else {
+                (cat_slug.clone(), None, None, None)
+            };
 
-            super::categories::insert(pool, &super::categories::CategoryRow {
-                space: slug.clone(),
-                slug: cat_slug,
-                name: cat_name,
-                description: cat_desc,
-                icon: cat_icon,
-                color: cat_color,
-                sort_order: 0,
-            }).await?;
+            super::categories::insert(
+                pool,
+                &super::categories::CategoryRow {
+                    space: slug.clone(),
+                    slug: cat_slug,
+                    name: cat_name,
+                    description: cat_desc,
+                    icon: cat_icon,
+                    color: cat_color,
+                    sort_order: 0,
+                },
+            )
+            .await?;
             cats_added += 1;
         }
     }
@@ -434,7 +579,9 @@ mod tests {
         let pool = setup().await;
         let mut z = test_space("z-space", "Zebra");
         z.sort_order = 1;
-        insert(&pool, &test_space("a-space", "Apple")).await.unwrap();
+        insert(&pool, &test_space("a-space", "Apple"))
+            .await
+            .unwrap();
         insert(&pool, &z).await.unwrap();
 
         let all = list(&pool).await.unwrap();
@@ -486,7 +633,9 @@ mod tests {
         space.cover = Some("old-photo.jpg".into());
         insert(&pool, &space).await.unwrap();
 
-        let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg").await.unwrap();
+        let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg")
+            .await
+            .unwrap();
         assert_eq!(changed, 1);
 
         let fetched = get(&pool, "blog").await.unwrap().unwrap();
@@ -500,7 +649,9 @@ mod tests {
         space.cover = Some("other.jpg".into());
         insert(&pool, &space).await.unwrap();
 
-        let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg").await.unwrap();
+        let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg")
+            .await
+            .unwrap();
         assert_eq!(changed, 0);
     }
 
@@ -534,7 +685,8 @@ mod tests {
     async fn sections_json_round_trip() {
         let pool = setup().await;
         let mut space = test_space("blog", "Blog");
-        space.sections_json = Some(r#"[{"type":"post_grid"},{"type":"post_hero","sidebar_count":3}]"#.into());
+        space.sections_json =
+            Some(r#"[{"type":"post_grid"},{"type":"post_hero","sidebar_count":3}]"#.into());
         insert(&pool, &space).await.unwrap();
 
         let fetched = get(&pool, "blog").await.unwrap().unwrap();
@@ -573,7 +725,8 @@ mod tests {
         std::fs::write(
             blog_dir.join("_space.toml"),
             "name = \"My Blog\"\nspace_type = \"blog\"\nvisibility = \"public\"\n",
-        ).unwrap();
+        )
+        .unwrap();
 
         // Create a category directory with _category.toml
         let cat_dir = blog_dir.join("tutorials");
@@ -581,7 +734,8 @@ mod tests {
         std::fs::write(
             cat_dir.join("_category.toml"),
             "name = \"Tutorials\"\nicon = \"tutorials.svg\"\ncolor = \"#6366f1\"\n",
-        ).unwrap();
+        )
+        .unwrap();
 
         let (spaces, cats) = ingest_from_filesystem(&pool, content).await.unwrap();
         assert_eq!(spaces, 1);
@@ -591,7 +745,10 @@ mod tests {
         assert_eq!(space.name, "My Blog");
         assert_eq!(space.space_type, "blog");
 
-        let cat = crate::categories::get(&pool, "blog", "tutorials").await.unwrap().unwrap();
+        let cat = crate::categories::get(&pool, "blog", "tutorials")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(cat.name, "Tutorials");
         assert_eq!(cat.icon.as_deref(), Some("tutorials.svg"));
         assert_eq!(cat.color.as_deref(), Some("#6366f1"));
@@ -643,7 +800,9 @@ mod tests {
     async fn ingest_nonexistent_dir() {
         let pool = setup().await;
         let tmp = tempfile::TempDir::new().unwrap();
-        let (s, c) = ingest_from_filesystem(&pool, &tmp.path().join("nope")).await.unwrap();
+        let (s, c) = ingest_from_filesystem(&pool, &tmp.path().join("nope"))
+            .await
+            .unwrap();
         assert_eq!(s, 0);
         assert_eq!(c, 0);
     }

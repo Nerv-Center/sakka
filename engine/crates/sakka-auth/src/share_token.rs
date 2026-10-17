@@ -60,11 +60,11 @@ pub enum ShareTokenError {
 impl std::fmt::Display for ShareTokenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Decode           => write!(f, "token decode failed"),
-            Self::TooShort         => write!(f, "token too short"),
-            Self::BadSignature     => write!(f, "token signature invalid"),
-            Self::Expired          => write!(f, "token expired"),
-            Self::NonceRevoked     => write!(f, "token nonce revoked"),
+            Self::Decode => write!(f, "token decode failed"),
+            Self::TooShort => write!(f, "token too short"),
+            Self::BadSignature => write!(f, "token signature invalid"),
+            Self::Expired => write!(f, "token expired"),
+            Self::NonceRevoked => write!(f, "token nonce revoked"),
             Self::MalformedPayload => write!(f, "token payload malformed"),
         }
     }
@@ -87,8 +87,7 @@ pub fn create_share_token(
     let payload = format!("{post_path}|{nonce}|{expires_at}");
     let payload_bytes = payload.as_bytes();
 
-    let mut mac = HmacSha256::new_from_slice(server_secret)
-        .expect("HMAC accepts any key length");
+    let mut mac = HmacSha256::new_from_slice(server_secret).expect("HMAC accepts any key length");
     mac.update(payload_bytes);
     let signature = mac.finalize().into_bytes();
 
@@ -139,21 +138,20 @@ pub fn validate_share_token(
     let signature_bytes = &wire[sep_pos + 1..];
 
     // 4. Verify HMAC
-    let mut mac = HmacSha256::new_from_slice(server_secret)
-        .expect("HMAC accepts any key length");
+    let mut mac = HmacSha256::new_from_slice(server_secret).expect("HMAC accepts any key length");
     mac.update(payload_bytes);
     mac.verify_slice(signature_bytes)
         .map_err(|_| ShareTokenError::BadSignature)?;
 
     // 5. Parse payload: "{post_path}|{nonce}|{expires_ts}"
     //    Use rsplitn so post_path may itself contain '|' (future-proofing).
-    let payload_str = std::str::from_utf8(payload_bytes)
-        .map_err(|_| ShareTokenError::MalformedPayload)?;
+    let payload_str =
+        std::str::from_utf8(payload_bytes).map_err(|_| ShareTokenError::MalformedPayload)?;
 
     let mut parts = payload_str.rsplitn(3, '|');
     let expires_str = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
-    let nonce      = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
-    let post_path  = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
+    let nonce = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
+    let post_path = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
 
     let expires_at = expires_str
         .parse::<u64>()
@@ -166,7 +164,7 @@ pub fn validate_share_token(
 
     Ok(SharePayload {
         post_path: post_path.to_owned(),
-        nonce:     nonce.to_owned(),
+        nonce: nonce.to_owned(),
         expires_at,
     })
 }

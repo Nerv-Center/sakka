@@ -25,13 +25,13 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 
 mod assets;
-mod themes;
-mod markup;
 mod content;
-mod snippets;
-mod section_pages;
+mod markup;
 mod owned_pages;
+mod section_pages;
+mod snippets;
 mod tags;
+mod themes;
 
 /// Compile `#media(src)` to the real `<video>`/`<img>` HTML the builder sees.
 fn media_html(src: &str) -> String {
@@ -69,7 +69,10 @@ fn broken_theme_project(tmp: &TempDir) {
     let space_dir = tmp.path().join("content").join("kernel").join("notes");
     fs::create_dir_all(&space_dir).unwrap();
     fs::write(
-        tmp.path().join("content").join("kernel").join("_space.toml"),
+        tmp.path()
+            .join("content")
+            .join("kernel")
+            .join("_space.toml"),
         "name = \"Kernel\"\ntheme = \"broken\"\n",
     )
     .unwrap();
@@ -122,16 +125,12 @@ fn minimal_config() -> SiteConfig {
 
 /// Build a ContentGraph from a temp directory with the given posts.
 /// Each post is (space_slug, category_slug, file_stem, title, body).
-fn graph_with_posts(
-    posts: &[(&str, &str, &str, &str, &str)],
-) -> (TempDir, ContentGraph) {
+fn graph_with_posts(posts: &[(&str, &str, &str, &str, &str)]) -> (TempDir, ContentGraph) {
     let tmp = TempDir::new().unwrap();
     for (space, cat, stem, title, body) in posts {
         let dir = tmp.path().join(space).join(cat);
         fs::create_dir_all(&dir).unwrap();
-        let content = format!(
-            "---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n---\n{body}"
-        );
+        let content = format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n---\n{body}");
         fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
     }
     let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
@@ -140,16 +139,12 @@ fn graph_with_posts(
 
 /// Build a ContentGraph with posts that have distinct dates.
 /// Each post is (space, category, stem, title, date "YYYY-MM-DD").
-fn graph_with_dated_posts(
-    posts: &[(&str, &str, &str, &str, &str)],
-) -> (TempDir, ContentGraph) {
+fn graph_with_dated_posts(posts: &[(&str, &str, &str, &str, &str)]) -> (TempDir, ContentGraph) {
     let tmp = TempDir::new().unwrap();
     for (space, cat, stem, title, date) in posts {
         let dir = tmp.path().join(space).join(cat);
         fs::create_dir_all(&dir).unwrap();
-        let content = format!(
-            "---\ntitle = \"{title}\"\ndate = \"{date}\"\n---\n= {title}"
-        );
+        let content = format!("---\ntitle = \"{title}\"\ndate = \"{date}\"\n---\n= {title}");
         fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
     }
     let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
@@ -160,28 +155,23 @@ fn graph_with_dated_posts(
 
 /// Build a ContentGraph with spaces of specific types.
 /// Each entry is (space_slug, space_type, category_slug, file_stem, title).
-fn graph_with_typed_spaces(
-    entries: &[(&str, &str, &str, &str, &str)],
-) -> (TempDir, ContentGraph) {
+fn graph_with_typed_spaces(entries: &[(&str, &str, &str, &str, &str)]) -> (TempDir, ContentGraph) {
     let tmp = TempDir::new().unwrap();
     for (space, space_type, cat, stem, title) in entries {
         let space_dir = tmp.path().join(space);
         let cat_dir = space_dir.join(cat);
         fs::create_dir_all(&cat_dir).unwrap();
         // Write _space.toml with space_type
-        let space_toml = format!(
-            "name = \"{space}\"\nspace_type = \"{space_type}\"\n"
-        );
+        let space_toml = format!("name = \"{space}\"\nspace_type = \"{space_type}\"\n");
         fs::write(space_dir.join("_space.toml"), &space_toml).unwrap();
         // Write _category.toml
         fs::write(
             cat_dir.join("_category.toml"),
             format!("name = \"{cat}\"\n"),
-        ).unwrap();
+        )
+        .unwrap();
         // Write content file
-        let content = format!(
-            "---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n---\n= {title}"
-        );
+        let content = format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n---\n= {title}");
         fs::write(cat_dir.join(format!("{stem}.typ")), content).unwrap();
     }
     let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
@@ -192,7 +182,11 @@ fn graph_with_typed_spaces(
 //
 // Helper: build a minimal themes/ dir with a single non-inheriting theme
 // containing a tokens.json, write a stub style.css, call inject_theme_identity.
-fn setup_base_only_theme(tmp: &TempDir, tokens_json: &str, initial_css: &str) -> (PathBuf, PathBuf) {
+fn setup_base_only_theme(
+    tmp: &TempDir,
+    tokens_json: &str,
+    initial_css: &str,
+) -> (PathBuf, PathBuf) {
     let themes_dir = tmp.path().join("themes");
     let theme_dir = themes_dir.join("mybase");
     fs::create_dir_all(&theme_dir).unwrap();
@@ -245,5 +239,8 @@ fn generated_fonts_preserve_leading_css_imports() {
     fs::write(tmp.path().join("style.css"), "@layer theme;\n@import url(\"interactions.css\") layer(theme);\n@layer theme { body {color:red} }").unwrap();
     crate::builder::assets::inject_font_faces(tmp.path()).unwrap();
     let css = fs::read_to_string(tmp.path().join("style.css")).unwrap();
-    assert!(css.find("@import").unwrap() < css.find("@font-face").unwrap(), "imports must precede font-face rules");
+    assert!(
+        css.find("@import").unwrap() < css.find("@font-face").unwrap(),
+        "imports must precede font-face rules"
+    );
 }

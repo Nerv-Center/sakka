@@ -1,7 +1,5 @@
 //! Renders a site and runs its build hooks; preserves the synchronous build contract.
 
-use anyhow::Context;
-use anyhow::Result;
 use crate::builder::BuildReport;
 use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
@@ -16,8 +14,14 @@ use crate::builder::markup::rewrite_video_variants;
 use crate::builder::og_images::generate_og_images;
 use crate::cache::BuildCache;
 use crate::cache::multi_hash;
+use crate::compiler_process::{
+    CompileRequest,
+    sources::load_modules,
+    supervisor::{self, CancelSignal},
+};
+use anyhow::Context;
+use anyhow::Result;
 use rayon::prelude::*;
-use crate::compiler_process::{CompileRequest, sources::load_modules, supervisor::{self, CancelSignal}};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::ContentId;
@@ -28,8 +32,8 @@ use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
 use std::path::Path;
-mod portals;
 mod owned_pages;
+mod portals;
 mod routes;
 
 /// Resolve "the default theme" the one way it's meant everywhere in this
@@ -66,21 +70,47 @@ pub(super) fn render_into(
     video_variants: &std::collections::HashMap<String, bool>,
     shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
 ) -> Result<BuildReport> {
-    render_with_portals(project_dir, output_dir, include_drafts, overrides, spoiler_labels_json, home_sections, standalone_pages, canary_secret, minify, preloaded, video_variants, shared_sidebars, None, &[], None).map(|(report,_)|report)
+    render_with_portals(
+        project_dir,
+        output_dir,
+        include_drafts,
+        overrides,
+        spoiler_labels_json,
+        home_sections,
+        standalone_pages,
+        canary_secret,
+        minify,
+        preloaded,
+        video_variants,
+        shared_sidebars,
+        None,
+        &[],
+        None,
+    )
+    .map(|(report, _)| report)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_with_portals(
-    project_dir: &Path, output_dir: &Path, include_drafts: bool,
-    overrides: &sakka_content::config::SiteOverrides, spoiler_labels_json: &str,
-    home_sections: &str, standalone_pages: &[PageData], _canary_secret: Option<&str>,
-    minify: bool, preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
+    project_dir: &Path,
+    output_dir: &Path,
+    include_drafts: bool,
+    overrides: &sakka_content::config::SiteOverrides,
+    spoiler_labels_json: &str,
+    home_sections: &str,
+    standalone_pages: &[PageData],
+    _canary_secret: Option<&str>,
+    minify: bool,
+    preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
     video_variants: &std::collections::HashMap<String, bool>,
     shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
     portals: Option<&[sakka_content::space_portal::PortalSnapshot]>,
     portal_snippets: &[sakka_content::page_document::ManagedSnippet],
     owned: Option<sakka_content::navigation::identity::OwnedSnapshots>,
-) -> Result<(BuildReport,sakka_content::navigation::identity::OwnedSnapshots)> {
+) -> Result<(
+    BuildReport,
+    sakka_content::navigation::identity::OwnedSnapshots,
+)> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
     // Set standalone pages nav entries on config
@@ -97,7 +127,10 @@ pub(super) fn render_with_portals(
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
     let lib_sources = load_modules(project_dir, 0)?;
-    let helper_parts: Vec<&str> = lib_sources.iter().flat_map(|(name, source)| [name.as_str(), source.as_str()]).collect();
+    let helper_parts: Vec<&str> = lib_sources
+        .iter()
+        .flat_map(|(name, source)| [name.as_str(), source.as_str()])
+        .collect();
     let helper_hash = multi_hash(&helper_parts).to_string();
     let per_page = config.per_page();
     let hooks = config.hooks.clone();
@@ -109,8 +142,12 @@ pub(super) fn render_with_portals(
 
     println!("Loading content...");
     let mut graph = ContentGraph::load(&content_dir, config, include_drafts, preloaded)?;
-    if let Some(portals) = portals { graph.set_portals(portals)?; }
-    if let Some(owned) = owned { graph.set_owned_snapshots(owned)?; }
+    if let Some(portals) = portals {
+        graph.set_portals(portals)?;
+    }
+    if let Some(owned) = owned {
+        graph.set_owned_snapshots(owned)?;
+    }
 
     // Resolve per-space media base URLs. Spaces with a configured backend_name
     // use that backend's public_url; others fall back to the site default.
@@ -183,13 +220,30 @@ pub(super) fn render_with_portals(
             for (cid, sid, cache_key, _hash, body) in batch {
                 let media_base = space_media_base.get(sid).unwrap_or(&default_media_base);
                 let modules = &lib_sources;
-                jobs.push(std::thread::Builder::new().name("build-compiler".into()).spawn_scoped(scope, move || {
-                    let request = CompileRequest { body: body.clone(), modules: modules.clone(),
-                        spoiler_labels_json: spoiler_labels_json.to_owned(), media_base: media_base.to_owned() };
-                    (*cid, cache_key.clone(), supervisor::shared().compile(request, CancelSignal::default()))
-                })?);
+                jobs.push(
+                    std::thread::Builder::new()
+                        .name("build-compiler".into())
+                        .spawn_scoped(scope, move || {
+                            let request = CompileRequest {
+                                body: body.clone(),
+                                modules: modules.clone(),
+                                spoiler_labels_json: spoiler_labels_json.to_owned(),
+                                media_base: media_base.to_owned(),
+                            };
+                            (
+                                *cid,
+                                cache_key.clone(),
+                                supervisor::shared().compile(request, CancelSignal::default()),
+                            )
+                        })?,
+                );
             }
-            jobs.into_iter().map(|job| job.join().map_err(|_| anyhow::anyhow!("Build compiler supervisor panicked"))).collect()
+            jobs.into_iter()
+                .map(|job| {
+                    job.join()
+                        .map_err(|_| anyhow::anyhow!("Build compiler supervisor panicked"))
+                })
+                .collect()
         })?;
         results.extend(batch_results);
     }
@@ -221,14 +275,24 @@ pub(super) fn render_with_portals(
     // containing the marker are processed — posts without wikilinks are skipped
     // entirely (avoids cloning their HTML in the parallel pass).
     const WL_MARKER: &str = "__wikilink:";
-    let wl_ids: Vec<_> = graph.all_content().into_iter()
+    let wl_ids: Vec<_> = graph
+        .all_content()
+        .into_iter()
         .filter_map(|(cid, _, _)| {
             let html = graph.content(cid).compiled_html.as_ref()?;
-            if html.contains(WL_MARKER) { Some(cid) } else { None }
+            if html.contains(WL_MARKER) {
+                Some(cid)
+            } else {
+                None
+            }
         })
         .collect();
     if !wl_ids.is_empty() {
-        println!("Resolving wikilinks in {} post{}...", wl_ids.len(), if wl_ids.len() == 1 { "" } else { "s" });
+        println!(
+            "Resolving wikilinks in {} post{}...",
+            wl_ids.len(),
+            if wl_ids.len() == 1 { "" } else { "s" }
+        );
     }
     let wl_resolved: Vec<_> = wl_ids
         .par_iter()
@@ -260,7 +324,11 @@ pub(super) fn render_with_portals(
             .into_iter()
             .filter_map(|(cid, sid, _)| {
                 let html = graph.content(cid).compiled_html.as_ref()?;
-                if html.contains("<video") { Some((cid, sid)) } else { None }
+                if html.contains("<video") {
+                    Some((cid, sid))
+                } else {
+                    None
+                }
             })
             .collect();
         let rewritten: Vec<_> = vid_ids
@@ -279,14 +347,22 @@ pub(super) fn render_with_portals(
 
     println!("Loading templates...");
     let mut page_themes = Vec::new();
-    for page in standalone_pages.iter().filter(|page| page.mode == "sections") {
-        let document: sakka_content::page_document::PageDocument = serde_json::from_str(&page.body)?;
+    for page in standalone_pages
+        .iter()
+        .filter(|page| page.mode == "sections")
+    {
+        let document: sakka_content::page_document::PageDocument =
+            serde_json::from_str(&page.body)?;
         document.validate(&page.slug)?;
-        if let Some(theme) = document.theme { page_themes.push(theme); }
+        if let Some(theme) = document.theme {
+            page_themes.push(theme);
+        }
     }
     let mut theme_names = graph.unique_themes();
     for theme in &page_themes {
-        if !theme_names.contains(&theme.as_str()) { theme_names.push(theme); }
+        if !theme_names.contains(&theme.as_str()) {
+            theme_names.push(theme);
+        }
     }
     let default_theme = resolve_default_theme(project_dir, overrides)?;
     // A non-default theme whose templates fail to parse (or whose directory
@@ -295,16 +371,21 @@ pub(super) fn render_with_portals(
     // to the default theme via `clear_unavailable_themes`.
     let (templates, excluded) =
         TemplateEngine::load_lenient(&themes_dir, &theme_names, &default_theme)?;
-    let templates=templates.with_sidebars(std::sync::Arc::clone(&shared_sidebars))?;
-    let excluded_theme_names: Vec<String> =
-        excluded.iter().map(|(name, _)| name.clone()).collect();
+    let templates = templates.with_sidebars(std::sync::Arc::clone(&shared_sidebars))?;
+    let excluded_theme_names: Vec<String> = excluded.iter().map(|(name, _)| name.clone()).collect();
     graph.clear_unavailable_themes(&excluded_theme_names);
     let theme_exclusions: Vec<ThemeExclusion> = excluded
         .into_iter()
         .map(|(theme, reason)| ThemeExclusion { theme, reason })
         .collect();
 
-    routes::check(&templates,&graph,&themes_dir,standalone_pages,portal_snippets)?;
+    routes::check(
+        &templates,
+        &graph,
+        &themes_dir,
+        standalone_pages,
+        portal_snippets,
+    )?;
 
     // Production callers provide a fresh stage. Keep any files produced by
     // pre-build hooks in that same stage.
@@ -328,7 +409,12 @@ pub(super) fn render_with_portals(
         out
     };
     // Extended variant: also injects a sakka-new meta for "Add…" actions.
-    let bar_new = |html: &str, edit: Option<&str>, admin: Option<&str>, new: Option<&str>, _page_path: &str| -> String {
+    let bar_new = |html: &str,
+                   edit: Option<&str>,
+                   admin: Option<&str>,
+                   new: Option<&str>,
+                   _page_path: &str|
+     -> String {
         let html = finalize_card_videos(html, video_variants);
         let out = crate::page_controls::inject_page_scripts_ext(&html, base_url, edit, admin, new);
         #[cfg(feature = "serve")]
@@ -344,18 +430,24 @@ pub(super) fn render_with_portals(
 
     // Home page
     let home_html = pages::render_home(&templates, &graph, &themes_dir, home_sections)?;
-    std::fs::write(output_dir.join("index.html"), bar(&home_html, None, None, "/"))?;
+    std::fs::write(
+        output_dir.join("index.html"),
+        bar(&home_html, None, None, "/"),
+    )?;
 
     // 404 page
     let not_found_html = pages::render_404(&templates, &graph)?;
-    std::fs::write(output_dir.join("404.html"), bar(&not_found_html, None, None, "/404"))?;
+    std::fs::write(
+        output_dir.join("404.html"),
+        bar(&not_found_html, None, None, "/404"),
+    )?;
 
     // Standalone pages
-    for (slug,scripts) in shared_sidebars.scripts()? {
+    for (slug, scripts) in shared_sidebars.scripts()? {
         if !scripts.is_empty() {
-            let dir=output_dir.join("static/sidebars");
+            let dir = output_dir.join("static/sidebars");
             std::fs::create_dir_all(&dir)?;
-            std::fs::write(dir.join(format!("{slug}.js")),scripts)?;
+            std::fs::write(dir.join(format!("{slug}.js")), scripts)?;
         }
     }
     for p in standalone_pages {
@@ -377,13 +469,28 @@ pub(super) fn render_with_portals(
                         std::fs::write(scripts_dir.join(format!("{slug}.js")), scripts)?;
                     }
                 }
-                let renderer = pages::SectionPageRenderer::new(&templates, &graph, &themes_dir,
-                    &p.title, slug, &document, &p.snippets, graph.config().security.allow_custom_js, false)?;
+                let renderer = pages::SectionPageRenderer::new(
+                    &templates,
+                    &graph,
+                    &themes_dir,
+                    &p.title,
+                    slug,
+                    &document,
+                    &p.snippets,
+                    graph.config().security.allow_custom_js,
+                    false,
+                )?;
                 for page_num in 2..=renderer.page_count() {
                     let html = renderer.render(page_num)?;
-                    let dir = output_dir.join(slug).join("page").join(page_num.to_string());
+                    let dir = output_dir
+                        .join(slug)
+                        .join("page")
+                        .join(page_num.to_string());
                     std::fs::create_dir_all(&dir)?;
-                    std::fs::write(dir.join("index.html"), bar(&html, None, None, &format!("/{slug}/page/{page_num}")))?;
+                    std::fs::write(
+                        dir.join("index.html"),
+                        bar(&html, None, None, &format!("/{slug}/page/{page_num}")),
+                    )?;
                 }
                 renderer.render(1)?
             } else {
@@ -397,20 +504,27 @@ pub(super) fn render_with_portals(
     }
 
     // Directory pages (only rendered when spaces of that type exist)
-    let directory_renderers: &[(&str, fn(&TemplateEngine, &ContentGraph, &Path) -> Result<String>)] = &[
+    let directory_renderers: &[(
+        &str,
+        fn(&TemplateEngine, &ContentGraph, &Path) -> Result<String>,
+    )] = &[
         ("blogs", pages::render_blogs_directory),
         ("wikis", pages::render_wikis_directory),
         ("notes", pages::render_notes_directory),
     ];
     for (kind, render_fn) in directory_renderers {
-        let has_spaces = graph.public_spaces().iter().any(|(_, space)| {
-            type_prefix(&space.config.space_type) == *kind
-        });
+        let has_spaces = graph
+            .public_spaces()
+            .iter()
+            .any(|(_, space)| type_prefix(&space.config.space_type) == *kind);
         if has_spaces {
             let html = render_fn(&templates, &graph, &themes_dir)?;
             let dir = output_dir.join(kind);
             std::fs::create_dir_all(&dir)?;
-            std::fs::write(dir.join("index.html"), bar(&html, None, None, &format!("/{kind}")))?;
+            std::fs::write(
+                dir.join("index.html"),
+                bar(&html, None, None, &format!("/{kind}")),
+            )?;
         }
     }
 
@@ -431,15 +545,28 @@ pub(super) fn render_with_portals(
         let admin = format!("spaces/{}", space_data.slug);
         let space_path = format!("/{}/{}", prefix, space_data.slug);
         if graph.portal(sub_id).is_some() {
-            portals::render(&templates, &graph, &themes_dir, sub_id, portal_snippets, output_dir,
-                |html, path| bar(html, None, Some(&admin), path))?;
+            portals::render(
+                &templates,
+                &graph,
+                &themes_dir,
+                sub_id,
+                portal_snippets,
+                output_dir,
+                |html, path| bar(html, None, Some(&admin), path),
+            )?;
         } else {
-        let index_html = pages::render_space_index(&templates, &graph, &themes_dir, sub_id)?;
-        // Notes spaces get a sakka-new meta so reader.js can show an "Add note" link.
-        let new_note_path = (space_data.config.space_type == "notes")
-            .then(|| format!("write/{}", space_data.slug));
-        let index_out = bar_new(&index_html, None, Some(&admin), new_note_path.as_deref(), &space_path);
-        std::fs::write(space_dir.join("index.html"), index_out)?;
+            let index_html = pages::render_space_index(&templates, &graph, &themes_dir, sub_id)?;
+            // Notes spaces get a sakka-new meta so reader.js can show an "Add note" link.
+            let new_note_path = (space_data.config.space_type == "notes")
+                .then(|| format!("write/{}", space_data.slug));
+            let index_out = bar_new(
+                &index_html,
+                None,
+                Some(&admin),
+                new_note_path.as_deref(),
+                &space_path,
+            );
+            std::fs::write(space_dir.join("index.html"), index_out)?;
         }
 
         // Space RSS feed
@@ -459,7 +586,10 @@ pub(super) fn render_with_portals(
             let cat_path = format!("{}/{}", space_path, cat_data.slug);
             let page1 =
                 pages::render_category_index(&templates, &graph, sub_id, cat_id, 1, per_page)?;
-            std::fs::write(cat_dir.join("index.html"), bar(&page1, None, Some(&admin), &cat_path))?;
+            std::fs::write(
+                cat_dir.join("index.html"),
+                bar(&page1, None, Some(&admin), &cat_path),
+            )?;
 
             // Additional pages
             for page_num in 2..=total_pages {
@@ -470,7 +600,10 @@ pub(super) fn render_with_portals(
                 let page_html = pages::render_category_index(
                     &templates, &graph, sub_id, cat_id, page_num, per_page,
                 )?;
-                std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin), &paged_path))?;
+                std::fs::write(
+                    page_dir.join("index.html"),
+                    bar(&page_html, None, Some(&admin), &paged_path),
+                )?;
             }
 
             // Post pages
@@ -478,10 +611,16 @@ pub(super) fn render_with_portals(
                 let post_dir = cat_dir.join(&content_data.slug);
                 std::fs::create_dir_all(&post_dir)?;
 
-                let edit = format!("{}/{}/{}", space_data.slug, cat_data.slug, content_data.slug);
+                let edit = format!(
+                    "{}/{}/{}",
+                    space_data.slug, cat_data.slug, content_data.slug
+                );
                 let post_path = format!("{}/{}", cat_path, content_data.slug);
                 let post_html = pages::render_post_page(&templates, &graph, content_id)?;
-                std::fs::write(post_dir.join("index.html"), bar(&post_html, Some(&edit), None, &post_path))?;
+                std::fs::write(
+                    post_dir.join("index.html"),
+                    bar(&post_html, Some(&edit), None, &post_path),
+                )?;
             }
         }
 
@@ -503,10 +642,12 @@ pub(super) fn render_with_portals(
 
                 // Page 1 is the main index
                 let tag_path = format!("{}/tags/{}", space_path, segment);
-                let page1 = pages::render_tag_index(
-                    &templates, &graph, sub_id, tag, posts, 1, per_page,
+                let page1 =
+                    pages::render_tag_index(&templates, &graph, sub_id, tag, posts, 1, per_page)?;
+                std::fs::write(
+                    tag_dir.join("index.html"),
+                    bar(&page1, None, Some(&admin), &tag_path),
                 )?;
-                std::fs::write(tag_dir.join("index.html"), bar(&page1, None, Some(&admin), &tag_path))?;
 
                 // Additional pages
                 for page_num in 2..=total_tag_pages {
@@ -517,15 +658,24 @@ pub(super) fn render_with_portals(
                     let page_html = pages::render_tag_index(
                         &templates, &graph, sub_id, tag, posts, page_num, per_page,
                     )?;
-                    std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin), &tag_paged))?;
+                    std::fs::write(
+                        page_dir.join("index.html"),
+                        bar(&page_html, None, Some(&admin), &tag_paged),
+                    )?;
                 }
             }
         }
     }
 
     // Search index
-    owned_pages::render(&templates,&graph,&themes_dir,portal_snippets,output_dir,
-        |html,admin,path|bar(html,None,Some(admin),path))?;
+    owned_pages::render(
+        &templates,
+        &graph,
+        &themes_dir,
+        portal_snippets,
+        output_dir,
+        |html, admin, path| bar(html, None, Some(admin), path),
+    )?;
 
     // Search index
     let search_json = generate_search_index(&graph);
@@ -557,8 +707,11 @@ pub(super) fn render_with_portals(
 
     // Keep root assets and use the same included spaces as rendering.
     // Traversing excluded private spaces would publish their assets.
-    let included_spaces = graph.spaces().into_iter()
-        .map(|(_, space)| space.slug.as_str()).collect();
+    let included_spaces = graph
+        .spaces()
+        .into_iter()
+        .map(|(_, space)| space.slug.as_str())
+        .collect();
     copy_content_assets(&content_dir, output_dir, &included_spaces)?;
 
     println!(
@@ -575,11 +728,21 @@ pub(super) fn render_with_portals(
         }
     }
 
-    Ok((BuildReport { theme_exclusions },graph.public_owned_snapshots()))
+    Ok((
+        BuildReport { theme_exclusions },
+        graph.public_owned_snapshots(),
+    ))
 }
 
-pub(super) fn run_hooks(hooks: &[String], label: &str, project_dir: &Path, output_dir: &Path) -> Result<()> {
-    if hooks.is_empty() { return Ok(()); }
+pub(super) fn run_hooks(
+    hooks: &[String],
+    label: &str,
+    project_dir: &Path,
+    output_dir: &Path,
+) -> Result<()> {
+    if hooks.is_empty() {
+        return Ok(());
+    }
     let output_dir = crate::builder::pipeline::tool_path(output_dir)?;
     for cmd in hooks {
         println!("  [{}] {}", label, cmd);
@@ -600,8 +763,7 @@ pub(super) fn run_hooks(hooks: &[String], label: &str, project_dir: &Path, outpu
             .current_dir(project_dir)
             .env("SAKKA_OUTPUT_DIR", &output_dir)
             .status();
-        let status = status
-            .with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
+        let status = status.with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
         if !status.success() {
             anyhow::bail!("{} hook exited with {}: {}", label, status, cmd);
         }

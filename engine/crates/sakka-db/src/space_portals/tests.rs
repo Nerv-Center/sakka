@@ -1,7 +1,7 @@
 use super::*;
 use sakka_content::{page_document::PageDocument, space_portal::SpacePortalDraft};
 
-use crate::test_support::{pool, cleanup};
+use crate::test_support::{cleanup, pool};
 
 fn draft(css: &str) -> SpacePortalDraft {
     SpacePortalDraft {

@@ -88,13 +88,10 @@ async fn encoding_routes_require_instance_admin() {
 async fn encoding_default_reports_a_deleted_preset_as_conflict() {
     let pool = sakka_db::test_support::pool().await;
 
-    let error = super::encoding_handler::assign_default(
-        &pool,
-        baitai_types::JobKind::Video,
-        Some(404),
-    )
-    .await
-    .unwrap_err();
+    let error =
+        super::encoding_handler::assign_default(&pool, baitai_types::JobKind::Video, Some(404))
+            .await
+            .unwrap_err();
     let response = error.into_response();
 
     assert_eq!(response.status(), StatusCode::CONFLICT);

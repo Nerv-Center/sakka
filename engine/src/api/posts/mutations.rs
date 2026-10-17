@@ -3,7 +3,9 @@ use crate::api::posts::*;
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
-        return Err(ApiError::bad_request("Publication date must be YYYY-MM-DD or an ISO timestamp with a timezone"));
+        return Err(ApiError::bad_request(
+            "Publication date must be YYYY-MM-DD or an ISO timestamp with a timezone",
+        ));
     }
     Ok(())
 }
@@ -50,8 +52,7 @@ pub(super) async fn validate_parent_assignment(
             }
             // 3. Cycle detection — walk would-be parent's ancestry; if the
             //    chain reaches (category, slug), reject. Compare BOTH fields.
-            let chain =
-                sakka_db::posts::walk_ancestors(&state.pool, space, pc, ps).await?;
+            let chain = sakka_db::posts::walk_ancestors(&state.pool, space, pc, ps).await?;
             if chain.iter().any(|(c, s)| c == category && s == slug) {
                 return Err(ApiError::conflict(format!(
                     "Parent assignment would create a cycle through '{}/{}'",
@@ -124,9 +125,13 @@ pub async fn create(
         &slug,
         payload.parent_category.as_deref().filter(|s| !s.is_empty()),
         payload.parent_slug.as_deref().filter(|s| !s.is_empty()),
-    ).await?;
+    )
+    .await?;
 
-    let today = payload.date.clone().unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+    let today = payload
+        .date
+        .clone()
+        .unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
     validate_publication_date(&today)?;
     let tags = payload.tags.unwrap_or_default();
     let draft = payload.draft.unwrap_or(true);
@@ -170,7 +175,7 @@ pub async fn create(
         visibility: payload.visibility.unwrap_or(default_vis),
         sticky: payload.sticky.unwrap_or(false),
         parent_category: payload.parent_category.filter(|s| !s.is_empty()),
-        parent_slug:     payload.parent_slug.filter(|s| !s.is_empty()),
+        parent_slug: payload.parent_slug.filter(|s| !s.is_empty()),
         license: payload.license.filter(|s| !s.is_empty()),
         cover: payload.cover.filter(|s| !s.is_empty()),
     };
@@ -178,11 +183,17 @@ pub async fn create(
     std::fs::write(&path, content)?;
 
     // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
-    let author_id = if auth_user.id != 0 { Some(auth_user.id) } else { None };
+    let author_id = if auth_user.id != 0 {
+        Some(auth_user.id)
+    } else {
+        None
+    };
     if let Err(e) = sakka_db::posts::upsert(
         &state.pool,
         &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
-    ).await {
+    )
+    .await
+    {
         eprintln!("DB upsert after create failed: {}", e);
     }
 
@@ -191,23 +202,40 @@ pub async fn create(
         let host = state.instance_host.as_deref().unwrap_or("");
         let identity = crate::api::local_identity(&auth_user.username, host);
         if let Err(e) = sakka_db::post_contributors::record_edit(
-            &state.pool, &space, &category, &slug,
-            &identity, Some(auth_user.id),
+            &state.pool,
+            &space,
+            &category,
+            &slug,
+            &identity,
+            Some(auth_user.id),
             Some(&auth_user.username),
             chrono::Utc::now().timestamp(),
-        ).await {
+        )
+        .await
+        {
             eprintln!("post_contributors write failed (create): {}", e);
         }
     }
 
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::POST_CREATE,
-        Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
-    ).await;
+        Some("post"),
+        Some(&format!("{}/{}/{}", space, category, slug)),
+        None,
+        None,
+    )
+    .await;
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
-    crate::api::commit_for_space(&state, &space, vec![rel], format!("Create {}/{}/{}", space, category, slug)).await;
+    crate::api::commit_for_space(
+        &state,
+        &space,
+        vec![rel],
+        format!("Create {}/{}/{}", space, category, slug),
+    )
+    .await;
 
     // Rebuild so the post is immediately live (serialized via BuildQueue)
     state.build_queue.build_background();
@@ -270,12 +298,18 @@ pub async fn update(
     }
     if let Some(ref byline) = payload.byline {
         let value = normalize_byline(Some(byline))?;
-        if value != fm.byline { changes.push("byline"); }
+        if value != fm.byline {
+            changes.push("byline");
+        }
         fm.byline = value;
     }
     if let Some(draft) = payload.draft {
         if draft != fm.draft {
-            if draft { changes.push("unpublish") } else { changes.push("publish") };
+            if draft {
+                changes.push("unpublish")
+            } else {
+                changes.push("publish")
+            };
         }
         fm.draft = draft;
     }
@@ -293,9 +327,17 @@ pub async fn update(
         fm.date = date.clone();
     }
     if let Some(ref publish_at) = payload.publish_at {
-        let new_val = if publish_at.is_empty() { None } else { Some(publish_at.clone()) };
+        let new_val = if publish_at.is_empty() {
+            None
+        } else {
+            Some(publish_at.clone())
+        };
         if new_val != fm.publish_at {
-            if new_val.is_some() { changes.push("schedule") } else { changes.push("unschedule") };
+            if new_val.is_some() {
+                changes.push("schedule")
+            } else {
+                changes.push("unschedule")
+            };
         }
         fm.publish_at = new_val;
     }
@@ -307,20 +349,32 @@ pub async fn update(
     }
     if let Some(sticky) = payload.sticky {
         if sticky != fm.sticky {
-            if sticky { changes.push("pin") } else { changes.push("unpin") };
+            if sticky {
+                changes.push("pin")
+            } else {
+                changes.push("unpin")
+            };
         }
         fm.sticky = sticky;
     }
     let mut parent_changed = false;
     if let Some(ref parent_category) = payload.parent_category {
-        let new_val = if parent_category.is_empty() { None } else { Some(parent_category.clone()) };
+        let new_val = if parent_category.is_empty() {
+            None
+        } else {
+            Some(parent_category.clone())
+        };
         if new_val != fm.parent_category {
             parent_changed = true;
         }
         fm.parent_category = new_val;
     }
     if let Some(ref parent_slug) = payload.parent_slug {
-        let new_val = if parent_slug.is_empty() { None } else { Some(parent_slug.clone()) };
+        let new_val = if parent_slug.is_empty() {
+            None
+        } else {
+            Some(parent_slug.clone())
+        };
         if new_val != fm.parent_slug {
             parent_changed = true;
         }
@@ -370,17 +424,26 @@ pub async fn update(
             &new_slug,
             fm.parent_category.as_deref(),
             fm.parent_slug.as_deref(),
-        ).await?;
+        )
+        .await?;
     }
     if let Some(ref license) = payload.license {
-        let new_val = if license.is_empty() { None } else { Some(license.clone()) };
+        let new_val = if license.is_empty() {
+            None
+        } else {
+            Some(license.clone())
+        };
         if new_val != fm.license {
             changes.push("license");
         }
         fm.license = new_val;
     }
     if let Some(ref cover) = payload.cover {
-        let new_val = if cover.is_empty() { None } else { Some(cover.clone()) };
+        let new_val = if cover.is_empty() {
+            None
+        } else {
+            Some(cover.clone())
+        };
         if new_val != fm.cover {
             changes.push("cover");
         }
@@ -389,13 +452,14 @@ pub async fn update(
 
     // Publishing clears stale publish_at — but not if a new schedule was
     // explicitly set in the same request (draft → scheduled transition).
-    if payload.draft == Some(false) && !fm.draft
+    if payload.draft == Some(false)
+        && !fm.draft
         && fm.publish_at.is_some()
-            && changes.contains(&"publish")
-            && !changes.contains(&"schedule")
-        {
-            fm.publish_at = None;
-        }
+        && changes.contains(&"publish")
+        && !changes.contains(&"schedule")
+    {
+        fm.publish_at = None;
+    }
 
     // Use proper TOML serialization (prevents injection)
     let content = serialize_post(&fm, &body)?;
@@ -408,32 +472,61 @@ pub async fn update(
         .join(&space)
         .join(&category);
 
-    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
+    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     if new_slug != slug {
-        let new_path=cat_dir.join(format!("{new_slug}.typ"));
-        if new_path.exists() { return Err(ApiError::conflict("A post already occupies that URL")); }
-        sakka_db::posts::relocate_in(&mut tx,&space,&category,&slug,
-            &sakka_db::posts::row_from_fm(&space,&category,&new_slug,&fm,&path,author_id)).await?;
-        write_new_source(&new_path,content.as_bytes())?;
-        if let Err(error)=std::fs::remove_file(&path) {
-            std::fs::remove_file(&new_path).map_err(|undo| ApiError::internal(format!("Rename failed: {error}; cleanup failed: {undo}")))?;
+        let new_path = cat_dir.join(format!("{new_slug}.typ"));
+        if new_path.exists() {
+            return Err(ApiError::conflict("A post already occupies that URL"));
+        }
+        sakka_db::posts::relocate_in(
+            &mut tx,
+            &space,
+            &category,
+            &slug,
+            &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &path, author_id),
+        )
+        .await?;
+        write_new_source(&new_path, content.as_bytes())?;
+        if let Err(error) = std::fs::remove_file(&path) {
+            std::fs::remove_file(&new_path).map_err(|undo| {
+                ApiError::internal(format!("Rename failed: {error}; cleanup failed: {undo}"))
+            })?;
             return Err(error.into());
         }
-        if let Err(error)=tx.commit().await {
-            write_new_source(&path,raw.as_bytes()).map_err(|undo| ApiError::internal(format!("Rename commit failed: {error}; source restoration failed: {undo:?}")))?;
-            std::fs::remove_file(&new_path).map_err(|undo| ApiError::internal(format!("Rename commit failed: {error}; cleanup failed: {undo}")))?;
+        if let Err(error) = tx.commit().await {
+            write_new_source(&path, raw.as_bytes()).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Rename commit failed: {error}; source restoration failed: {undo:?}"
+                ))
+            })?;
+            std::fs::remove_file(&new_path).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Rename commit failed: {error}; cleanup failed: {undo}"
+                ))
+            })?;
             return Err(error.into());
         }
         changes.push("slug");
     } else {
-        sakka_db::posts::upsert_in(&mut tx,
-            &sakka_db::posts::row_from_fm(&space,&category,&slug,&fm,&path,author_id)).await?;
-        if let Err(error)=std::fs::write(&path,&content) {
-            std::fs::write(&path,&raw).map_err(|undo| ApiError::internal(format!("Save failed: {error}; source restoration failed: {undo}")))?;
+        sakka_db::posts::upsert_in(
+            &mut tx,
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        )
+        .await?;
+        if let Err(error) = std::fs::write(&path, &content) {
+            std::fs::write(&path, &raw).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Save failed: {error}; source restoration failed: {undo}"
+                ))
+            })?;
             return Err(error.into());
         }
-        if let Err(error)=tx.commit().await {
-            std::fs::write(&path,&raw).map_err(|undo| ApiError::internal(format!("Save commit failed: {error}; source restoration failed: {undo}")))?;
+        if let Err(error) = tx.commit().await {
+            std::fs::write(&path, &raw).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Save commit failed: {error}; source restoration failed: {undo}"
+                ))
+            })?;
             return Err(error.into());
         }
     }
@@ -445,11 +538,17 @@ pub async fn update(
         let host = state.instance_host.as_deref().unwrap_or("");
         let identity = crate::api::local_identity(&auth_user.username, host);
         if let Err(e) = sakka_db::post_contributors::record_edit(
-            &state.pool, &space, &category, &new_slug,
-            &identity, Some(auth_user.id),
+            &state.pool,
+            &space,
+            &category,
+            &new_slug,
+            &identity,
+            Some(auth_user.id),
             Some(&auth_user.username),
             chrono::Utc::now().timestamp(),
-        ).await {
+        )
+        .await
+        {
             eprintln!("post_contributors write failed (update): {}", e);
         }
     }
@@ -460,9 +559,10 @@ pub async fn update(
     // author-only, so the explicit read grants are obsolete (and would
     // otherwise silently linger if the post were later unpublished).
     if is_publishing {
-        if let Err(e) = sakka_db::post_shares::remove_all_for_post(
-            &state.pool, &space, &category, &new_slug,
-        ).await {
+        if let Err(e) =
+            sakka_db::post_shares::remove_all_for_post(&state.pool, &space, &category, &new_slug)
+                .await
+        {
             eprintln!("post_shares revoke-on-publish failed: {}", e);
         }
     }
@@ -474,9 +574,15 @@ pub async fn update(
     };
     let audit_id = format!("{}/{}/{}", space, category, new_slug);
     let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-        audit_action, Some("post"), Some(&audit_id), None, None,
-    ).await;
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
+        audit_action,
+        Some("post"),
+        Some(&audit_id),
+        None,
+        None,
+    )
+    .await;
 
     // Helper: append user note as commit body if present
     let append_note = |subject: String| -> String {
@@ -512,22 +618,30 @@ pub async fn update(
 }
 
 fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {
-    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else { return Ok(None) };
+    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
     if value.chars().count() > 200 || value.chars().any(char::is_control) {
-        return Err(ApiError::bad_request("Byline must be at most 200 characters on one line"));
+        return Err(ApiError::bad_request(
+            "Byline must be at most 200 characters on one line",
+        ));
     }
     Ok(Some(value.to_owned()))
 }
 
-
 /// Create only a new path; failed writes never replace an existing post.
 pub(crate) fn write_new_source(path: &std::path::Path, bytes: &[u8]) -> Result<(), ApiError> {
     use std::io::Write;
-    let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
-    let result=file.write_all(bytes).and_then(|_|file.sync_all());
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let result = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
-    if let Err(error)=result {
-        std::fs::remove_file(path).map_err(|undo|ApiError::internal(format!("Write failed: {error}; cleanup failed: {undo}")))?;
+    if let Err(error) = result {
+        std::fs::remove_file(path).map_err(|undo| {
+            ApiError::internal(format!("Write failed: {error}; cleanup failed: {undo}"))
+        })?;
         return Err(error.into());
     }
     Ok(())

@@ -138,7 +138,12 @@ pub(super) fn make_posts(n: usize) -> Vec<PostView> {
 fn allocate_cards_gets_all_posts() {
     use crate::content::space::expand_preset;
     let sections = expand_preset("cards");
-    let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default(), &Default::default());
+    let views = allocate_posts_to_sections(
+        &sections,
+        make_posts(10),
+        &Default::default(),
+        &Default::default(),
+    );
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].section_type, "posts");
     assert_eq!(views[0].posts.len(), 10);
@@ -148,7 +153,12 @@ fn allocate_cards_gets_all_posts() {
 fn allocate_magazine_splits_hero_and_grid() {
     use crate::content::space::expand_preset;
     let sections = expand_preset("magazine");
-    let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default(), &Default::default());
+    let views = allocate_posts_to_sections(
+        &sections,
+        make_posts(10),
+        &Default::default(),
+        &Default::default(),
+    );
     assert_eq!(views.len(), 2);
     assert_eq!(views[0].section_type, "posts"); // hero style, limit 4
     assert_eq!(views[0].posts.len(), 4);
@@ -160,7 +170,12 @@ fn allocate_magazine_splits_hero_and_grid() {
 fn allocate_broadsheet_three_sections() {
     use crate::content::space::expand_preset;
     let sections = expand_preset("broadsheet");
-    let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default(), &Default::default());
+    let views = allocate_posts_to_sections(
+        &sections,
+        make_posts(12),
+        &Default::default(),
+        &Default::default(),
+    );
     assert_eq!(views.len(), 3);
     assert_eq!(views[0].section_type, "masthead");
     assert_eq!(views[0].posts.len(), 0);
@@ -174,7 +189,12 @@ fn allocate_broadsheet_three_sections() {
 fn allocate_fewer_posts_than_demand() {
     use crate::content::space::expand_preset;
     let sections = expand_preset("magazine");
-    let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default(), &Default::default());
+    let views = allocate_posts_to_sections(
+        &sections,
+        make_posts(2),
+        &Default::default(),
+        &Default::default(),
+    );
     // Hero wants 4 but only 2 available
     assert_eq!(views[0].posts.len(), 2);
     // Grid gets nothing
@@ -185,7 +205,12 @@ fn allocate_fewer_posts_than_demand() {
 fn allocate_empty_posts() {
     use crate::content::space::expand_preset;
     let sections = expand_preset("broadsheet");
-    let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default(), &Default::default());
+    let views = allocate_posts_to_sections(
+        &sections,
+        Vec::new(),
+        &Default::default(),
+        &Default::default(),
+    );
     assert_eq!(views[0].posts.len(), 0);
     assert_eq!(views[1].posts.len(), 0);
     assert_eq!(views[2].posts.len(), 0);
@@ -196,7 +221,8 @@ fn allocate_preserves_post_order() {
     use crate::content::space::expand_preset;
     let sections = expand_preset("magazine");
     let posts = make_posts(8);
-    let views = allocate_posts_to_sections(&sections, posts, &Default::default(), &Default::default());
+    let views =
+        allocate_posts_to_sections(&sections, posts, &Default::default(), &Default::default());
     // Hero gets first 4, grid gets next 4
     assert_eq!(views[0].posts[0].title, "Post 0");
     assert_eq!(views[0].posts[3].title, "Post 3");
@@ -238,10 +264,7 @@ fn group_notes_by_month_groups_correctly() {
 
 #[test]
 fn group_notes_by_month_single_group() {
-    let notes = vec![
-        make_note("A", "2026-03-15"),
-        make_note("B", "2026-03-01"),
-    ];
+    let notes = vec![make_note("A", "2026-03-15"), make_note("B", "2026-03-01")];
     let groups = group_notes_by_month(notes);
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].notes.len(), 2);
@@ -319,10 +342,14 @@ fn regression_image_block_escapes_attributes() {
     assert!(html.contains("&quot;"), "quotes must be entity-escaped");
     // The attribute value must be fully enclosed in quotes — no unquoted onload
     // after the src attribute. Count quote pairs to verify structure.
-    assert!(html.contains(r#"src="/media/photo&quot;onload=alert(1).jpg""#),
-        "src must contain escaped quote, not a real attribute break");
-    assert!(html.contains(r#"alt="desc&quot;onclick=alert(2)""#),
-        "alt must contain escaped quote");
+    assert!(
+        html.contains(r#"src="/media/photo&quot;onload=alert(1).jpg""#),
+        "src must contain escaped quote, not a real attribute break"
+    );
+    assert!(
+        html.contains(r#"alt="desc&quot;onclick=alert(2)""#),
+        "alt must contain escaped quote"
+    );
 }
 
 // Regression: render_block_links uses escape_attr for href, not ammonia.
@@ -336,10 +363,14 @@ fn regression_links_block_escapes_href() {
     render_block_links(&mut html, &block);
     // The " in the URL must be escaped so the href attribute doesn't break.
     // The escaped href value should be fully contained within quotes.
-    assert!(html.contains("&quot;"), "quotes must be entity-escaped in href");
-    assert!(html.contains(
-        r#"href="https://evil.com&quot; onclick=&quot;alert(1)"#
-    ), "href must contain escaped quotes, not break into a real onclick attribute");
+    assert!(
+        html.contains("&quot;"),
+        "quotes must be entity-escaped in href"
+    );
+    assert!(
+        html.contains(r#"href="https://evil.com&quot; onclick=&quot;alert(1)"#),
+        "href must contain escaped quotes, not break into a real onclick attribute"
+    );
 }
 
 #[test]
@@ -358,7 +389,9 @@ fn space_view_serializes_theme() {
         theme: "terminal".into(),
         card_label: String::new(),
         accent_color: String::new(),
-        card_visual: CardVisual::Og { src: "/b/kernel/og-image.png".into() },
+        card_visual: CardVisual::Og {
+            src: "/b/kernel/og-image.png".into(),
+        },
     };
     let json = serde_json::to_value(&view).unwrap();
     assert_eq!(json["theme"], "terminal");
@@ -478,10 +511,31 @@ fn featured_from_post_maps_fields() {
 #[test]
 fn card_visual_image_picks_a_displayable_src() {
     use crate::content::space::CardVisual;
-    assert_eq!(card_visual_image(&CardVisual::Cover { src: "/media/c.jpg".into() }), "/media/c.jpg");
-    assert_eq!(card_visual_image(&CardVisual::Og { src: "/b/x/og-image.png".into() }), "/b/x/og-image.png");
-    assert_eq!(card_visual_image(&CardVisual::Video { src: "/media/v.mp4".into(), poster: "/media/p.jpg".into() }), "/media/p.jpg");
-    assert_eq!(card_visual_image(&CardVisual::Animation { anim: "drift".into() }), "");
+    assert_eq!(
+        card_visual_image(&CardVisual::Cover {
+            src: "/media/c.jpg".into()
+        }),
+        "/media/c.jpg"
+    );
+    assert_eq!(
+        card_visual_image(&CardVisual::Og {
+            src: "/b/x/og-image.png".into()
+        }),
+        "/b/x/og-image.png"
+    );
+    assert_eq!(
+        card_visual_image(&CardVisual::Video {
+            src: "/media/v.mp4".into(),
+            poster: "/media/p.jpg".into()
+        }),
+        "/media/p.jpg"
+    );
+    assert_eq!(
+        card_visual_image(&CardVisual::Animation {
+            anim: "drift".into()
+        }),
+        ""
+    );
     assert_eq!(card_visual_image(&CardVisual::None), "");
 }
 
@@ -502,15 +556,17 @@ fn featured_from_space_maps_fields_and_blanks_date() {
         theme: String::new(),
         card_label: String::new(),
         accent_color: String::new(),
-        card_visual: CardVisual::Cover { src: "/media/travel.jpg".into() },
+        card_visual: CardVisual::Cover {
+            src: "/media/travel.jpg".into(),
+        },
     };
     let f = featured_from_space(&s);
     assert_eq!(f.title, "Travel");
     assert_eq!(f.summary, "wanderings");
     assert_eq!(f.cover, "/media/travel.jpg");
-    assert_eq!(f.kicker, "Blog");        // capitalized space_type
-    assert_eq!(f.link, "/b/travel/");    // base_path + trailing slash
-    assert_eq!(f.date, "");              // spaces have no date
+    assert_eq!(f.kicker, "Blog"); // capitalized space_type
+    assert_eq!(f.link, "/b/travel/"); // base_path + trailing slash
+    assert_eq!(f.date, ""); // spaces have no date
 }
 
 #[test]
@@ -530,7 +586,11 @@ fn home_hero_feed_recent_excludes_private_posts_and_posts_in_hidden_blogs() {
     let spaces_list = build_spaces_list(&graph);
     let feed = home_hero_feed(&graph, &all_posts, &spaces_list, "recent", 10);
     let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
-    assert_eq!(titles, vec!["live-post"], "only the public post in the public blog may surface");
+    assert_eq!(
+        titles,
+        vec!["live-post"],
+        "only the public post in the public blog may surface"
+    );
 }
 
 #[test]
@@ -539,6 +599,9 @@ fn home_hero_feed_respects_limit_and_unknown_source_is_empty() {
     let all_posts = all_public_posts(&graph);
     let spaces_list = build_spaces_list(&graph);
     assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "spaces", 0).is_empty());
-    assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "picked", 10).is_empty(), "picked is not a home source");
+    assert!(
+        home_hero_feed(&graph, &all_posts, &spaces_list, "picked", 10).is_empty(),
+        "picked is not a home source"
+    );
     assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "bogus", 10).is_empty());
 }
