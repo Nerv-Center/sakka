@@ -92,6 +92,7 @@ landlock           = { workspace = true }
 libc               = "0.2.186"
 
 [dev-dependencies]
+tokio            = { workspace = true, features = ["test-util"] }
 sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
 proptest         = { workspace = true }
 tower            = { workspace = true }

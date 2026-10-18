@@ -31,8 +31,15 @@ async fn assert_first_poll_pending<F: Future>(mut future: Pin<&mut F>) {
 async fn cancelled_and_expired_pool_waiters_preserve_transaction_and_close_wakeup() {
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
-        .acquire_timeout(Duration::from_millis(100))
         .test_before_acquire(false)
+        // Exercise a cold connection that takes longer than the old 100 ms
+        // waiter deadline, without relying on host load to reproduce it.
+        .after_connect(|_, _| {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                Ok(())
+            })
+        })
         .connect("sqlite::memory:")
         .await
         .expect("create single-connection pool");
@@ -51,9 +58,19 @@ async fn cancelled_and_expired_pool_waiters_preserve_transaction_and_close_wakeu
     assert_first_poll_pending(cancelled.as_mut()).await;
     drop(cancelled);
 
-    let expired = pool
-        .acquire()
-        .await
+    // Expire only the blocked waiter using this runtime's test clock. Keep
+    // real time for SQLite I/O so slow startup cannot consume its deadline.
+    tokio::time::pause();
+    let mut expiring = Box::pin(pool.acquire());
+    assert_first_poll_pending(expiring.as_mut()).await;
+    let expired = tokio::time::timeout(
+        pool.options().get_acquire_timeout() + Duration::from_secs(1),
+        expiring,
+    )
+    .await;
+    tokio::time::resume();
+    let expired = expired
+        .expect("pool waiter did not enforce its deadline")
         .expect_err("held connection must time out");
     assert!(matches!(expired, sqlx::Error::PoolTimedOut));
 
