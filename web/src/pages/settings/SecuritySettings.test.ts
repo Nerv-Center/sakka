@@ -57,6 +57,7 @@ async function expandAdmin(wrapper: ReturnType<typeof mount>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.spyOn(console, 'warn')
   vi.mocked(client.listUsers).mockResolvedValue([{ id: 42, username: 'test-user', role: 'user' }] as never)
   vi.mocked(client.getSettings).mockResolvedValue({
     config: {}, themes: [], runtime_settings: { 'security.mac_config': JSON.stringify(persisted) },
@@ -68,6 +69,8 @@ afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
   wrappers = []
   document.body.innerHTML = ''
+  try { expect(console.warn).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks() }
 })
 
 describe('SecuritySettings — whole-policy commits', () => {

@@ -60,6 +60,7 @@ function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.spyOn(console, 'warn')
   vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus())
   vi.mocked(client.getSettings).mockResolvedValue({
     config: {} as never, themes: [],
@@ -77,6 +78,8 @@ function makeRouter() {
       { path: '/admin/firewall', component: FirewallPage, meta: { fwTab: 'dashboard' } },
       { path: '/admin/firewall/rules', component: FirewallPage, meta: { fwTab: 'rules' } },
       { path: '/admin/firewall/automated', component: FirewallPage, meta: { fwTab: 'automated' } },
+      { path: '/admin/logs', component: { template: '<div />' } },
+      { path: '/admin/settings/integrations', component: { template: '<div />' } },
     ],
   })
 }
@@ -100,6 +103,8 @@ async function mountPage(startPath: string) {
 afterEach(() => {
   for (const wrapper of mountedWrappers) wrapper.unmount()
   mountedWrappers = []
+  try { expect(console.warn).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks() }
 })
 
 describe('FirewallPage — shell', () => {

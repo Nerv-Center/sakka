@@ -87,7 +87,14 @@ describe('locale precompilation', () => {
     expect(i18n.global.t('linked')).toBe('LINKED')
     expect(i18n.global.t('literal')).toBe('admin@example.com {ok}')
     i18n.global.locale.value = 'fr'
-    expect(i18n.global.t('named', { name: 'Ada' })).toBe('Hello Ada')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(i18n.global.t('named', { name: 'Ada' })).toBe('Hello Ada')
+      expect(warn.mock.calls).toEqual([
+        ["[intlify] Not found 'named' key in 'fr' locale messages."],
+        ["[intlify] Fall back to translate 'named' key with 'en' locale."],
+      ])
+    } finally { warn.mockRestore() }
   })
 
   it('preserves every real English locale key as a compiled message', () => {
@@ -104,7 +111,7 @@ describe('locale precompilation', () => {
       }
     }
     visit(source, compiled)
-    expect(leaves).toBe(2857)
+    expect(leaves).toBe(2861)
   })
 
   it.each(['invalid @literal', '<script>alert(1)</script>'])('rejects unsafe or invalid messages: %s', message => {

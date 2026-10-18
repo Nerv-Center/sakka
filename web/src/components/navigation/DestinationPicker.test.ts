@@ -8,6 +8,18 @@ vi.mock('@/api/space-navigation', () => ({ searchDestinations: vi.fn() }))
 beforeEach(() => { vi.useFakeTimers(); vi.mocked(searchDestinations).mockResolvedValue({ items: [{ title: 'Characters', target: { kind: 'page', scope: { kind: 'this_space' }, key: 'page-key' }, published: false, public_url: null }], next_cursor: null }) })
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 const render = () => mount(DestinationPicker, { props: { space: 'news' }, global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true } } })
+it('labels the return to spaces after selecting another space without translation warnings', async () => {
+  vi.mocked(searchDestinations).mockResolvedValue({ items: [{ title: 'Other space', target: { kind: 'portal', scope: { kind: 'space', key: 'other' } }, published: true, public_url: '/blogs/other/' }], next_cursor: null })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const wrapper = render()
+  try {
+    await wrapper.findAll('button').find(button => button.text() === 'Another space')!.trigger('click')
+    await vi.advanceTimersByTimeAsync(160); await flushPromises()
+    await wrapper.get('[data-destination="0"]').trigger('click')
+    expect(wrapper.get('.other-space button').text()).toBe('Spaces')
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('[intlify]'))).toEqual([])
+  } finally { wrapper.unmount(); warn.mockRestore() }
+})
 it('selects a typed draft destination without converting it to a URL', async () => {
   const wrapper = render()
   try {

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { config, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, getMediaConfig, patchInstanceSettings } from '@/api/client'
@@ -7,6 +7,7 @@ import NumberStepper from '@/components/ui/NumberStepper.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import MediaSettings from './MediaSettings.vue'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+config.global.stubs.RouterLink = RouterLinkStub
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] },
   getMediaConfig: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
@@ -17,10 +18,16 @@ const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false }],
 const ENCODING = { presets: [{ id: 7, name: 'Web video', revision: 1, recipe: { version: 1, kind: 'video', quality: 80, video: { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 }, blender: null }, created_at: 1, updated_at: 1 }], templates: [], defaults: {}, limits: { image_quality_min: 1, image_quality_max: 100, video_crf_min: 0, video_crf_max: 51, video_max_height: 8192, blender_max_frame: 10000, batch_max_files: 25 }, input_extensions: { avif: ['jpg'], jxl: ['jpg'], video: ['mp4'], blender: ['blend'] } }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.spyOn(console, 'warn')
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
   vi.mocked(getMediaConfig).mockResolvedValue(MEDIA as never)
   vi.mocked(getEncodingCatalog).mockResolvedValue(ENCODING as never)
   vi.mocked(patchInstanceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
+})
+afterEach(() => {
+  try {
+    expect(vi.mocked(console.warn).mock.calls.filter(([message]) => /Failed to resolve component: router-?link/i.test(String(message)))).toEqual([])
+  } finally { vi.restoreAllMocks() }
 })
 describe('MediaSettings', () => {
   it('renders all conversion rows and keeps backend actions', async () => {

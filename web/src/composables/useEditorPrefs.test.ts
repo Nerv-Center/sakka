@@ -120,17 +120,24 @@ describe('useEditorPrefs — set() persistence', () => {
   })
 
   it('rolls back the reactive and local value when persistence fails', async () => {
-    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
-    const prefs = useEditorPrefs()
-    await prefs.load()
-    const saved = prefs.setFontSize(20)
-    const rejection = expect(saved).rejects.toThrow('offline')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchUserSettingsMock.mockRejectedValueOnce(failure)
+      const prefs = useEditorPrefs()
+      await prefs.load()
+      const saved = prefs.setFontSize(20)
+      const rejection = expect(saved).rejects.toThrow('offline')
 
-    expect(prefs.fontSize.value).toBe(20)
-    await vi.advanceTimersByTimeAsync(500)
-    await rejection
-    expect(prefs.fontSize.value).toBe(13)
-    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBeNull()
+      expect(prefs.fontSize.value).toBe(20)
+      await vi.advanceTimersByTimeAsync(500)
+      await rejection
+      expect(prefs.fontSize.value).toBe(13)
+      expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBeNull()
+      expect(log.mock.calls).toEqual([["Failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('does not let a superseded failure roll back the newer local value', async () => {
@@ -148,39 +155,53 @@ describe('useEditorPrefs — set() persistence', () => {
   })
 
   it('rolls a failed same-key batch back to the last confirmed value', async () => {
-    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
-    const prefs = useEditorPrefs()
-    await prefs.load()
-    const first = prefs.setFontSize(18)
-    const second = prefs.setFontSize(20)
-    const firstResult = expect(first).rejects.toThrow('offline')
-    const secondResult = expect(second).rejects.toThrow('offline')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchUserSettingsMock.mockRejectedValueOnce(failure)
+      const prefs = useEditorPrefs()
+      await prefs.load()
+      const first = prefs.setFontSize(18)
+      const second = prefs.setFontSize(20)
+      const firstResult = expect(first).rejects.toThrow('offline')
+      const secondResult = expect(second).rejects.toThrow('offline')
 
-    await vi.advanceTimersByTimeAsync(500)
-    await firstResult
-    await secondResult
-    expect(prefs.fontSize.value).toBe(13)
-    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBeNull()
+      await vi.advanceTimersByTimeAsync(500)
+      await firstResult
+      await secondResult
+      expect(prefs.fontSize.value).toBe(13)
+      expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBeNull()
+      expect(log.mock.calls).toEqual([["Failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('advances the confirmed baseline when an older batch succeeds before a newer batch fails', async () => {
-    let resolveFirst!: (value: { values: Record<string, unknown>; restart_required: string[] }) => void
-    patchUserSettingsMock
-      .mockReturnValueOnce(new Promise(r => { resolveFirst = r }))
-      .mockRejectedValueOnce(new Error('second failed'))
-    const prefs = useEditorPrefs()
-    await prefs.load()
-    const first = prefs.setFontSize(18)
-    await vi.advanceTimersByTimeAsync(500)
-    const second = prefs.setFontSize(20)
-    const secondResult = expect(second).rejects.toThrow('second failed')
-    await vi.advanceTimersByTimeAsync(500)
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('second failed')
+    try {
+      let resolveFirst!: (value: { values: Record<string, unknown>; restart_required: string[] }) => void
+      patchUserSettingsMock
+        .mockReturnValueOnce(new Promise(r => { resolveFirst = r }))
+        .mockRejectedValueOnce(failure)
+      const prefs = useEditorPrefs()
+      await prefs.load()
+      const first = prefs.setFontSize(18)
+      await vi.advanceTimersByTimeAsync(500)
+      const second = prefs.setFontSize(20)
+      const secondResult = expect(second).rejects.toThrow('second failed')
+      await vi.advanceTimersByTimeAsync(500)
 
-    resolveFirst({ values: {}, restart_required: [] })
-    await first
-    await secondResult
-    expect(prefs.fontSize.value).toBe(18)
-    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('18')
+      resolveFirst({ values: {}, restart_required: [] })
+      await first
+      await secondResult
+      expect(prefs.fontSize.value).toBe(18)
+      expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('18')
+      expect(log.mock.calls).toEqual([["Failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('notifies onChange subscribers synchronously', () => {

@@ -117,11 +117,17 @@ describe('useAdminTheme', () => {
   })
 
   it('setSeed rejects invalid hex without crashing', () => {
-    mockMatchMedia(false)
-    const { setSeed, seed } = useAdminTheme()
-    setSeed('not-a-hex')
-    // Should keep previous seed value (or default)
-    expect(seed.value).not.toBe('not-a-hex')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      mockMatchMedia(false)
+      const { setSeed, seed } = useAdminTheme()
+      setSeed('not-a-hex')
+      // Should keep previous seed value (or default)
+      expect(seed.value).not.toBe('not-a-hex')
+      expect(log.mock.calls).toEqual([["[useAdminTheme] invalid hex \"not-a-hex\", ignoring"]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('resetToDefaults clears overrides and restores DEFAULT_SEED + auto', () => {
@@ -198,32 +204,46 @@ describe('useAdminTheme — backend persistence', () => {
   })
 
   it('rolls back an immediate theme change when its PATCH fails', async () => {
-    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
-    const { mode, setMode } = useAdminTheme()
-    const saved = setMode('dark')
-    const rejection = expect(saved).rejects.toThrow('offline')
-    expect(mode.value).toBe('dark')
-    expect(document.documentElement.getAttribute('data-admin-theme')).toBe('dark')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchUserSettingsMock.mockRejectedValueOnce(failure)
+      const { mode, setMode } = useAdminTheme()
+      const saved = setMode('dark')
+      const rejection = expect(saved).rejects.toThrow('offline')
+      expect(mode.value).toBe('dark')
+      expect(document.documentElement.getAttribute('data-admin-theme')).toBe('dark')
 
-    await vi.advanceTimersByTimeAsync(500)
-    await rejection
-    expect(mode.value).toBe('auto')
-    expect(localStorage.getItem('admin-theme-mode')).toBe('auto')
+      await vi.advanceTimersByTimeAsync(500)
+      await rejection
+      expect(mode.value).toBe('auto')
+      expect(localStorage.getItem('admin-theme-mode')).toBe('auto')
+      expect(log.mock.calls).toEqual([["[useAdminTheme] failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('rolls a failed rapid same-key batch back to the confirmed theme', async () => {
-    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
-    const { mode, setMode } = useAdminTheme()
-    const first = setMode('dark')
-    const second = setMode('light')
-    const firstResult = expect(first).rejects.toThrow('offline')
-    const secondResult = expect(second).rejects.toThrow('offline')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchUserSettingsMock.mockRejectedValueOnce(failure)
+      const { mode, setMode } = useAdminTheme()
+      const first = setMode('dark')
+      const second = setMode('light')
+      const firstResult = expect(first).rejects.toThrow('offline')
+      const secondResult = expect(second).rejects.toThrow('offline')
 
-    await vi.advanceTimersByTimeAsync(500)
-    await firstResult
-    await secondResult
-    expect(mode.value).toBe('auto')
-    expect(localStorage.getItem('admin-theme-mode')).toBe('auto')
+      await vi.advanceTimersByTimeAsync(500)
+      await firstResult
+      await secondResult
+      expect(mode.value).toBe('auto')
+      expect(localStorage.getItem('admin-theme-mode')).toBe('auto')
+      expect(log.mock.calls).toEqual([["[useAdminTheme] failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('syncAdminThemeFromApi applies remote values to state + localStorage', async () => {

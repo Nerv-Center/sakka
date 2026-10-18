@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises, config, type Stubs } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, config, RouterLinkStub, type Stubs } from '@vue/test-utils'
 import { type Component } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
@@ -73,7 +73,7 @@ function anchorsFor(sectionId: string): string[] {
 }
 
 function mountSection(component: Component, stubs: Stubs = {}) {
-  return { wrapper: mount(component, { global: { stubs } }) }
+  return { wrapper: mount(component, { global: { stubs: { RouterLink: RouterLinkStub, ...stubs } } }) }
 }
 
 function expectAnchors(wrapper: ReturnType<typeof mountSection>['wrapper'], sectionId: string, componentName: string) {
@@ -86,7 +86,13 @@ function expectAnchors(wrapper: ReturnType<typeof mountSection>['wrapper'], sect
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.spyOn(console, 'warn')
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: {}, secrets_set: {} })
+})
+afterEach(() => {
+  try {
+    expect(vi.mocked(console.warn).mock.calls.filter(([message]) => /Failed to resolve component: router-?link/i.test(String(message)))).toEqual([])
+  } finally { vi.restoreAllMocks() }
 })
 
 describe('settings section anchors (pins every search-index entry to a real DOM element)', () => {

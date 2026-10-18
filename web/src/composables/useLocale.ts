@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { SiteConfig } from '@/api/types'
 
 // Module-level reactive state — shared across all callers
 const locale = ref<string | null>(null)
@@ -80,6 +81,12 @@ export function formatDateForLocale(dateStr: string, locale: string | null, styl
 }
 
 export function useLocale() {
+  /** Apply date preferences from an already loaded, public-safe site config. */
+  function setSiteConfig(config: Pick<SiteConfig, 'locale' | 'date_format'>) {
+    setLocale(config.locale ?? null)
+    setDateFormat(config.date_format ?? null)
+  }
+
   function setLocale(l: string | null) {
     locale.value = l || null
   }
@@ -118,5 +125,5 @@ export function useLocale() {
     return date.toLocaleDateString(effectiveLocale())
   }
 
-  return { locale, dateFormat, setLocale, setDateFormat, t, formatDate, formatRelative }
+  return { locale, dateFormat, setLocale, setDateFormat, setSiteConfig, t, formatDate, formatRelative }
 }

@@ -41,7 +41,7 @@ import { useEditorCommands } from './useEditorCommands'
 /** Owns the post editor's document state and lifecycle. */
 export function usePostEditor() {
   const { t } = useI18n()
-  const { formatRelative } = useLocale()
+  const { formatRelative, setSiteConfig } = useLocale()
 
   // --- Editor state (shared with blocks) ---
   const es = useEditorState()
@@ -724,6 +724,7 @@ export function usePostEditor() {
     }
     const settings = await settingsPromise
     if (!active) return
+    if (settings) setSiteConfig(settings.config)
     // Surface site config to the editor state so license resolution can walk
     // the post -> space -> site chain (used by PublishConfirmModal + LicenseBlock).
     es.siteConfig.value = settings?.config ?? null

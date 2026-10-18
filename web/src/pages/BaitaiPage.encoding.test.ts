@@ -6,6 +6,12 @@ import { nextTick, ref } from 'vue'
 import en from '@/i18n/locales/en.json'
 import BaitaiPage from './BaitaiPage.vue'
 
+beforeEach(() => vi.spyOn(console, 'warn'))
+afterEach(() => {
+  try { expect(console.warn).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks() }
+})
+
 vi.stubGlobal('localStorage', {
   getItem: vi.fn().mockReturnValue(null),
   setItem: vi.fn(),
@@ -32,7 +38,10 @@ vi.mock('@/api/client', () => ({
 }))
 
 async function render(query = '') {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/baitai', component: BaitaiPage }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/admin/baitai', component: BaitaiPage },
+    { path: '/admin/media', component: { template: '<div />' } },
+  ] })
   await router.push(`/admin/baitai${query}`)
   await router.isReady()
   config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } }), router]

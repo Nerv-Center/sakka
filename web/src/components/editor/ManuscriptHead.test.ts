@@ -1,8 +1,16 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import ManuscriptHead from './ManuscriptHead.vue'
+import { useLocale } from '@/composables/useLocale'
+import { getSettings } from '@/api/client'
+
+beforeEach(() => vi.spyOn(console, 'warn'))
+afterEach(() => {
+  try { expect(console.warn).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); useLocale().setLocale(null); useLocale().setDateFormat(null) }
+})
 
 // Create a test instance of i18n
 const i18n = createI18n({
@@ -30,6 +38,30 @@ function makeProps(overrides: Partial<InstanceType<typeof ManuscriptHead>['$prop
 }
 
 describe('ManuscriptHead — shell', () => {
+  it('uses saved date preferences from the ordinary editor settings response on a cold load', async () => {
+    const settings = {
+      config: { title: 'Site', base_url: 'https://example.test', locale: 'en-GB', date_format: 'numeric', editor: {}, allow_custom_js: false, show_license_badge: false, show_license_footer: false },
+      themes: [], runtime_settings: {},
+    }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(settings), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    useLocale().setSiteConfig((await getSettings()).config)
+    await w.vm.$nextTick()
+    expect(w.get('[data-testid="head-dateline"]').text()).toContain('15/05/2026')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/api/settings', expect.objectContaining({ credentials: 'include' }))
+  })
+  it('keeps malformed publication dates visible without inventing a formatted date', () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ publishedAt: 'not-a-date' }), global: { plugins: [i18n] } })
+    expect(w.get('[data-testid="head-dateline"]').text()).toContain('not-a-date')
+  })
+  it('formats the publication date with the app locale and selected date style', () => {
+    useLocale().setLocale('en-GB')
+    useLocale().setDateFormat('numeric')
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    expect(w.get('[data-testid="head-dateline"]').text()).toContain('15/05/2026')
+  })
   it('renders #N kicker when postId is set', () => {
     // Breadcrumb (space/category) moved to TopBar; kicker carries only the post's #N identifier.
     const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })

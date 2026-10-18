@@ -59,12 +59,24 @@ describe('InvitationListResponseSchema wiring', () => {
   })
 
   it('listInvitations rejects when the envelope shape drifts (missing counts)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true, status: 200,
-      // Simulate a backend that dropped the counts field
-      json: async () => ({ invitations: [] }),
-      headers: new Headers(),
-    } as Response)))
-    await expect(listInvitations()).rejects.toThrow()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => ({
+        ok: true, status: 200,
+        // Simulate a backend that dropped the counts field
+        json: async () => ({ invitations: [] }),
+        headers: new Headers(),
+      } as Response)))
+      await expect(listInvitations()).rejects.toThrow()
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(log.mock.calls[0]![0]).toBe('[api] /admin/invitations response failed validation — backend shape drift?')
+      const issues = log.mock.calls[0]![1] as { path: string; message: string }[]
+      expect(issues.map(({ path, message }) => ({ path, message }))).toEqual([
+        { path: '/counts', message: 'Expected required property' },
+        { path: '/counts', message: 'Expected object' },
+      ])
+    } finally {
+      log.mockRestore()
+    }
   })
 })

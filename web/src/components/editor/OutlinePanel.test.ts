@@ -1,10 +1,15 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import OutlinePanel from './OutlinePanel.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+beforeEach(() => vi.spyOn(console, 'warn'))
+afterEach(() => {
+  try { expect(console.warn).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks() }
+})
 
 function makeWrapper(body: string, cursorLine = 1) {
   return mount(OutlinePanel, {

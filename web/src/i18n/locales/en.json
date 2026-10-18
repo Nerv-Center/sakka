@@ -206,6 +206,8 @@
     },
     "outlinePanel": {
       "title": "Outline",
+      "collapse": "Collapse",
+      "expand": "Expand",
       "empty": "Add a heading (= for H1) to see the outline.",
       "emptyTitle": "No headings yet",
       "emptyHintBefore": "Start a line with",
@@ -1174,6 +1176,7 @@
         "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later."
       },
       "postsSectionBody": {
+        "allPosts": "All",
         "modeGroupLabel": "Posts source",
         "modeRecentLabel": "Recent",
         "modeRecentDesc": "Newest posts flow in on their own. Publish something — it appears.",
@@ -1723,6 +1726,7 @@
     "railFoot": "{n} sections · from the settings manifest",
     "row": {
       "saved": "Saved",
+      "saving": "Saving…",
       "undo": "Undo",
       "retry": "Retry",
       "notSaved": "Not saved: {message}",

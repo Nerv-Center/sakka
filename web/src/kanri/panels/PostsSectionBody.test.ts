@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { mount, config } from '@vue/test-utils'
 import en from '@/i18n/locales/en.json'
@@ -46,6 +46,15 @@ function lastEmitted(w: ReturnType<typeof mountBody>): SpaceSection {
 }
 
 describe('PostsSectionBody', () => {
+  it('labels an unlimited post count without translation warnings', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const w = mountBody({ type: 'posts', source: 'recent' }, { allowAll: true })
+    try {
+      expect(w.get('[data-testid="posts-count-input"]').attributes('placeholder')).toBe('All')
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('[intlify]'))).toEqual([])
+    } finally { w.unmount(); warn.mockRestore() }
+  })
+
   it('mode switch writes source and swaps the rendered body', async () => {
     const w = mountBody({ type: 'posts', source: 'recent' })
     expect(w.find('[data-testid="posts-recent-body"]').exists()).toBe(true)

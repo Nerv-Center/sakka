@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useLocale } from '@/composables/useLocale'
 
 const props = defineProps<{
   postId: number | null
@@ -23,7 +24,8 @@ const emit = defineEmits<{
   delete: []
 }>()
 
-const { t, d, n } = useI18n()
+const { t, n } = useI18n()
+const { formatDate } = useLocale()
 
 // Kicker shows the post's #N identifier when available. The space/category
 // breadcrumb that used to live here moved to the TopBar (single source of truth).
@@ -31,7 +33,8 @@ const kickerText = computed(() => (props.postId != null ? `#${props.postId}` : '
 
 const formattedDate = computed(() => {
   if (!props.publishedAt) return ''
-  try { return d(new Date(props.publishedAt), 'short').toUpperCase() } catch { return props.publishedAt }
+  if (Number.isNaN(new Date(props.publishedAt).getTime())) return props.publishedAt
+  try { return formatDate(props.publishedAt).toUpperCase() } catch { return props.publishedAt }
 })
 
 const formattedWordCount = computed(() => {

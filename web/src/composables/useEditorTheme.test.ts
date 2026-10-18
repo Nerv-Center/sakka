@@ -110,31 +110,45 @@ describe('useEditorTheme — backend persistence', () => {
   })
 
   it('returns the backend promise and rolls back a failed override', async () => {
-    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
-    const { override, setOverride } = useEditorTheme()
-    const saved = setOverride('dark')
-    const rejection = expect(saved).rejects.toThrow('offline')
-    expect(override.value).toBe('dark')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchUserSettingsMock.mockRejectedValueOnce(failure)
+      const { override, setOverride } = useEditorTheme()
+      const saved = setOverride('dark')
+      const rejection = expect(saved).rejects.toThrow('offline')
+      expect(override.value).toBe('dark')
 
-    await vi.advanceTimersByTimeAsync(500)
-    await rejection
-    expect(override.value).toBe('auto')
-    expect(localStorage.getItem('editor-theme-override')).toBe('auto')
+      await vi.advanceTimersByTimeAsync(500)
+      await rejection
+      expect(override.value).toBe('auto')
+      expect(localStorage.getItem('editor-theme-override')).toBe('auto')
+      expect(log.mock.calls).toEqual([["[useEditorTheme] failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('rolls a failed rapid same-key batch back to the confirmed override', async () => {
-    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
-    const { override, setOverride } = useEditorTheme()
-    const first = setOverride('dark')
-    const second = setOverride('light')
-    const firstResult = expect(first).rejects.toThrow('offline')
-    const secondResult = expect(second).rejects.toThrow('offline')
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchUserSettingsMock.mockRejectedValueOnce(failure)
+      const { override, setOverride } = useEditorTheme()
+      const first = setOverride('dark')
+      const second = setOverride('light')
+      const firstResult = expect(first).rejects.toThrow('offline')
+      const secondResult = expect(second).rejects.toThrow('offline')
 
-    await vi.advanceTimersByTimeAsync(500)
-    await firstResult
-    await secondResult
-    expect(override.value).toBe('auto')
-    expect(localStorage.getItem('editor-theme-override')).toBe('auto')
+      await vi.advanceTimersByTimeAsync(500)
+      await firstResult
+      await secondResult
+      expect(override.value).toBe('auto')
+      expect(localStorage.getItem('editor-theme-override')).toBe('auto')
+      expect(log.mock.calls).toEqual([["[useEditorTheme] failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('syncEditorThemeFromApi applies a remote override to state + localStorage', async () => {

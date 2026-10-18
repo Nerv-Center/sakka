@@ -275,17 +275,24 @@ describe('useNotesEditor', () => {
   })
 
   it('createNewNoteInline catches errors and returns null', async () => {
-    const { createPost } = await import('@/api/client')
-    vi.mocked(createPost).mockRejectedValue(new Error('network error'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failure = new Error('network error')
+    try {
+      const { createPost } = await import('@/api/client')
+      vi.mocked(createPost).mockRejectedValue(failure)
 
-    state.allSpaces.value = [mkSpace('n', 'notes')]
-    state.selectedSpace.value = 'n'
-    const selectedSpace = state.selectedSpace
-    const selectedCategory = ref('docs')
+      state.allSpaces.value = [mkSpace('n', 'notes')]
+      state.selectedSpace.value = 'n'
+      const selectedSpace = state.selectedSpace
+      const selectedCategory = ref('docs')
 
-    const { createNewNoteInline } = useNotesEditor({ selectedSpace, selectedCategory })
-    const result = await createNewNoteInline('bad-note')
-    expect(result).toBeNull()
+      const { createNewNoteInline } = useNotesEditor({ selectedSpace, selectedCategory })
+      const result = await createNewNoteInline('bad-note')
+      expect(result).toBeNull()
+      expect(log.mock.calls).toEqual([["[notes] inline create failed:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   // ── onMetaRailNavigate ────────────────────────────────────────────────────

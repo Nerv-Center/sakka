@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, resolve } from 'node:path'
 import stylelint from 'stylelint'
@@ -22,6 +23,17 @@ async function rules(code: string) {
 }
 
 describe('CSS lint compatibility', () => {
+  it('uses the unmodified upstream archive without running its contributor installer', async () => {
+    const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+    const archive = 'vendor/stylelint-e84551ceb60a293edc4532d1c7c4baaf17983542.tgz'
+    // A git-hosted URL invokes prepare (and an unlocked nested npm install).
+    // A local archive uses the ordinary package installation path instead.
+    expect(manifest.devDependencies.stylelint).toBe(`file:${archive}`)
+    expect(manifest.pnpm.onlyBuiltDependencies.some((name: string) => name.startsWith('stylelint'))).toBe(false)
+    const digest = createHash('sha512').update(await readFile(archive)).digest('base64')
+    expect(digest).toBe('iYB2SPAOcwDDFw/zNsk7/CQu8yr4dlz9a3exhz5j7/eWf64uRWGrN86ffE5GzEehgSD/lR9jyHeHQ+Cw/Au4ng==')
+  })
+
   it('allows four declarations and flags five on one line', async () => {
     expect(await rules('.card { color: red; margin: 0; padding: 0; display: block; }')).toEqual([])
     expect((await rules('.card { color: red; margin: 0; padding: 0; display: block; border: 0; }'))

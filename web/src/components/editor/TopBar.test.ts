@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+beforeEach(() => vi.spyOn(console, 'warn'))
+afterEach(() => {
+  try { expect(console.warn).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks() }
+})
 
 // listReadablePosts + listSpaces are called by useCommandPalette.open() — mock
 // so the test doesn't try a real fetch.
@@ -21,7 +28,8 @@ const i18n = createI18n({
   messages: { en },
 })
 
-const globalPlugins = { plugins: [i18n] }
+const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+const globalPlugins = { plugins: [i18n, router] }
 
 function mkSpace(slug: string, space_type: string, name: string = slug): SpaceInfo {
   return {

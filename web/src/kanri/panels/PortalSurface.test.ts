@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo } from '@/api/types'
@@ -17,16 +17,21 @@ const draft = () => ({ document: { version: 2, theme: null, space: null, css: ''
     band: { full_bleed: false, background_color: '', background_image: '', sticky: false, sticky_height: '' } }] } })
 const state = () => ({ space: 'news', public_url: '/blogs/news/', revision: 0, published_revision: null, publication: null, draft: draft() })
 beforeEach(() => {
+  vi.spyOn(console, 'warn')
   api.getPortalEditor.mockResolvedValue(state())
   api.getPortalCatalog.mockResolvedValue({ types: [], spaces: [{ slug: 'news', name: 'News' }], posts: [], themes: [], styles: {}, snippets: [], allow_custom_js: false, theme: 'vanilla-base', name: 'News' })
   api.savePortalDraft.mockImplementation(async (_space, value, revision) => ({ ...state(), draft: value, revision: revision + 1 }))
   api.publishPortal.mockResolvedValue({ id: 'operation', status: 'succeeded', revision: 1 })
   api.previewPortal.mockResolvedValue({ token: 'portal-preview' })
 })
-afterEach(() => vi.clearAllMocks())
+afterEach(() => {
+  try {
+    expect(vi.mocked(console.warn).mock.calls.filter(([message]) => /Failed to resolve component: router-?link/i.test(String(message)))).toEqual([])
+  } finally { vi.restoreAllMocks(); vi.clearAllMocks() }
+})
 async function render(scope = space, canCustomize = true) {
   const wrapper = mount(PortalSurface, { props: { scope, canCustomize }, global: {
-    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { SectionFields: true, BaseModal: true },
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { SectionFields: true, BaseModal: true, RouterLink: RouterLinkStub },
   } })
   await flushPromises()
   return wrapper

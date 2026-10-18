@@ -139,15 +139,22 @@ describe('QuickSettingsPopover', () => {
   })
 
   it('rolls back and surfaces a real quick-setting save failure', async () => {
-    patchMock.mockRejectedValueOnce(new Error('offline'))
-    const w = await mountPopover()
-    await w.findAll('[role="switch"]')[0]!.trigger('click')
-    await vi.advanceTimersByTimeAsync(500)
-    await flushPromises()
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('offline')
+    try {
+      patchMock.mockRejectedValueOnce(failure)
+      const w = await mountPopover()
+      await w.findAll('[role="switch"]')[0]!.trigger('click')
+      await vi.advanceTimersByTimeAsync(500)
+      await flushPromises()
 
-    expect(w.get('[role="alert"]').text()).toContain('offline')
-    expect(w.findAll('[role="switch"]')[0]!.attributes('aria-checked')).toBe('false')
-    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP)).toBeNull()
+      expect(w.get('[role="alert"]').text()).toContain('offline')
+      expect(w.findAll('[role="switch"]')[0]!.attributes('aria-checked')).toBe('false')
+      expect(localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP)).toBeNull()
+      expect(log.mock.calls).toEqual([["Failed to save preference:", failure]])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('consumes expected supersession during rapid discrete edits', async () => {
