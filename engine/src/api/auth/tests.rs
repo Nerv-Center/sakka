@@ -1413,14 +1413,7 @@ async fn security_logout_clears_cookie() {
     );
 }
 
-/// Login backoff max delay must be >= 300s to limit brute-force velocity.
-#[test]
-fn security_backoff_max_delay_is_sufficient() {
-    assert!(
-        crate::serve::BACKOFF_MAX_DELAY_SECS >= 300,
-        "backoff max delay must be at least 300s"
-    );
-}
+mod backoff;
 
 mod proptests {
     use super::*;
