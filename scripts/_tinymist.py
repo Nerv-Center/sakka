@@ -40,7 +40,7 @@ def extract_source(archive: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
     with tarfile.open(archive) as source:
-        members = []
+        members: list[tarfile.TarInfo] = []
         total = 0
         for member in source:
             total += member.size

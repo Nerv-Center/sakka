@@ -33,17 +33,28 @@ class ContainerPackagingTests(unittest.TestCase):
             subprocess.run(
                 [engine, "save", "-o", str(archive), image], check=True, capture_output=True,
             )
-            binaries = []
+            binaries: list[tuple[str, bytes]] = []
             with tarfile.open(archive) as saved:
-                manifest = json.load(saved.extractfile("manifest.json"))
+                manifest_stream = saved.extractfile("manifest.json")
+                if manifest_stream is None:
+                    self.fail("Image manifest is not a regular file")
+                with manifest_stream:
+                    manifest = json.load(manifest_stream)
                 self.assertEqual(len(manifest), 1)
                 for layer in manifest[0]["Layers"]:
-                    with tarfile.open(fileobj=saved.extractfile(layer), mode="r|*") as contents:
+                    layer_stream = saved.extractfile(layer)
+                    if layer_stream is None:
+                        self.fail(f"Image layer is not a regular file: {layer}")
+                    with layer_stream, tarfile.open(fileobj=layer_stream, mode="r|*") as contents:
                         for member in contents:
                             name = member.name.removeprefix("./").lstrip("/")
                             if Path(name).name == "sakka" or Path(name).name.startswith("sakka-linux-"):
                                 self.assertTrue(member.isfile(), f"Unexpected binary entry: {name}")
-                                header = contents.extractfile(member).read(20)
+                                binary_stream = contents.extractfile(member)
+                                if binary_stream is None:
+                                    self.fail(f"Application binary has no regular-file data: {name}")
+                                with binary_stream:
+                                    header = binary_stream.read(20)
                                 binaries.append((name, header))
             self.assertEqual([name for name, _ in binaries], ["usr/local/bin/sakka"])
             header = binaries[0][1]
@@ -80,7 +91,8 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0
     def test_requested_media_installation_failure_fails_the_build(self):
         containerfile = (ROOT / "Containerfile").read_text()
         match = re.search(r'RUN if \[ "\$MEDIA_TOOLS".*?\n    fi', containerfile, re.S)
-        self.assertIsNotNone(match)
+        if match is None:
+            self.fail("Media installation command is missing from Containerfile")
         command = match.group().removeprefix("RUN ").replace("\\\n", "\n")
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)

@@ -125,9 +125,9 @@ class TestTestsRunner(unittest.TestCase):
         # false-green on Linux without running a single test. Whenever
         # shell=True is used the command must be a single string, which
         # behaves correctly on both Windows (pnpm.cmd) and POSIX.
-        calls: list[tuple] = []
+        calls: list[tuple[object, dict[str, object]]] = []
 
-        def record(cmd, **kwargs):
+        def record(cmd: object, **kwargs: object) -> mock.Mock:
             calls.append((cmd, kwargs))
             return mock.Mock(returncode=0)
 

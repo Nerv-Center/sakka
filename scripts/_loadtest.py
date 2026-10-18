@@ -30,7 +30,10 @@ import shutil
 import subprocess
 import sys
 import urllib.request
-from typing import NamedTuple
+from typing import NamedTuple, TypeAlias
+
+# The standard JSON decoder produces only these recursive value shapes.
+JSONValue: TypeAlias = "dict[str, JSONValue] | list[JSONValue] | str | int | float | bool | None"
 
 # A representative Typst document for the preview tier: heading, list, table,
 # and math — enough to exercise a real compile rather than a trivial one.
@@ -86,7 +89,7 @@ def discover_reader_url(base: str) -> str | None:
     if status != 200:
         return None
     try:
-        idx = json.loads(body.decode())
+        idx: JSONValue = json.loads(body.decode())
     except (json.JSONDecodeError, UnicodeDecodeError):
         return None
     if isinstance(idx, list):
@@ -133,7 +136,7 @@ def build_scenarios(base: str, reader_url: str | None) -> list[Scenario]:
     return scenarios
 
 
-def run_oha(extra: list[str], duration: int, connections: int) -> dict[str, object] | None:
+def run_oha(extra: list[str], duration: int, connections: int) -> dict[str, JSONValue] | None:
     """Run oha with JSON output; return the parsed result (or None on failure)."""
     cmd = [
         "oha",
@@ -151,13 +154,13 @@ def run_oha(extra: list[str], duration: int, connections: int) -> dict[str, obje
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     try:
-        parsed = json.loads(out.stdout)
+        parsed: JSONValue = json.loads(out.stdout)
     except json.JSONDecodeError:
         return None
     return parsed if isinstance(parsed, dict) else None
 
 
-def _num(d: dict[str, object], *keys: str) -> float:
+def _num(d: dict[str, JSONValue], *keys: str) -> float:
     """First key present in d, coerced to float; 0.0 if none/non-numeric."""
     for k in keys:
         v = d.get(k)
@@ -166,7 +169,7 @@ def _num(d: dict[str, object], *keys: str) -> float:
     return 0.0
 
 
-def metrics(result: dict[str, object]) -> Metrics:
+def metrics(result: dict[str, JSONValue]) -> Metrics:
     """Pull the headline numbers out of oha's JSON, tolerant of key drift."""
     summary = result.get("summary")
     summary = summary if isinstance(summary, dict) else {}
