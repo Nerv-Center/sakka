@@ -12,11 +12,16 @@
 # the repo had a split-version cog config — they predate this commit.
 # ────────────────────────────────────────────────────────────────────────────
 
-# Global pre-bump: sync both version sources, verify builds, run audits.
+# Cocogitto 7's incremental writer repeats previous prereleases. Generate the
+# new section with an explicit range while keeping Cocogitto's commit formatter.
+disable_changelog = true
+
+# Global pre-bump: update release notes, sync versions, verify builds, run audits.
 # Mirrors the audit-deps + test-engine + test-web steps in .woodpecker.yml
 # so a broken-CI release tag never gets created. If any hook fails, cog
 # aborts — no broken version tag.
 pre_bump_hooks = [
+    "python scripts/_changelog.py {{version}}",
     # Sync the workspace + web/package.json versions so the artifacts
     # CI rebuilds against the new version.
     "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
