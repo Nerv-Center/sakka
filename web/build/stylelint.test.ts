@@ -62,5 +62,7 @@ describe('CSS lint compatibility', () => {
     const pattern = '{'.repeat(4900) + 'a,b' + '}'.repeat(4900)
     await expect(stylelint.lint({ cwd, files: pattern, allowEmptyInput: true, configFile }))
       .resolves.toMatchObject({ errored: false })
-  })
+    // This exercises stack safety, not a five-second performance budget on a
+    // shared CI runner. Keep the adversarial input and a bounded deadline.
+  }, 30_000)
 })
