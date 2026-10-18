@@ -5522,6 +5522,7 @@ version = "1.0.0-rc.18"
 dependencies = [
  "anyhow",
  "async-trait",
+ "criterion",
  "image",
  "landlock",
  "libc",

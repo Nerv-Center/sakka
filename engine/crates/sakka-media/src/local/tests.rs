@@ -3,6 +3,8 @@
 use super::*;
 use tempfile::TempDir;
 
+mod create_only;
+
 fn setup() -> (TempDir, LocalBackend) {
     let tmp = TempDir::new().unwrap();
     let backend = LocalBackend::new(tmp.path());
@@ -197,11 +199,17 @@ async fn delete_removes_file() {
 }
 
 #[tokio::test]
-async fn delete_nonexistent_returns_error() {
+async fn delete_nonexistent_is_idempotent() {
     let (_tmp, backend) = setup();
 
-    let result = backend.delete("nope.txt").await;
-    assert!(result.is_err());
+    backend.delete("nope.txt").await.unwrap();
+}
+
+#[tokio::test]
+async fn delete_directory_is_not_reported_as_confirmed_cleanup() {
+    let (tmp, backend) = setup();
+    std::fs::create_dir_all(tmp.path().join("media/directory.png")).unwrap();
+    assert!(backend.delete("directory.png").await.is_err());
 }
 
 #[tokio::test]
@@ -673,7 +681,7 @@ async fn enforce_variant_budget_evicts_oldest_until_under_low_water() {
 
     // An ORIGINAL upload sharing the store — must never be deleted.
     backend
-        .upload("blog/photo.png", &vec![0u8; 100], "image/png")
+        .upload("blog/photo.png", &[0u8; 100], "image/png")
         .await
         .unwrap();
 
@@ -688,7 +696,7 @@ async fn enforce_variant_budget_evicts_oldest_until_under_low_water() {
     ];
     for (rel, _) in &variants {
         backend
-            .upload(rel, &vec![0u8; 100], "image/webp")
+            .upload(rel, &[0u8; 100], "image/webp")
             .await
             .unwrap();
     }
@@ -755,7 +763,7 @@ async fn enforce_variant_budget_zero_is_unlimited_no_eviction() {
     let (tmp, backend) = setup();
 
     backend
-        .upload("blog/photo.png", &vec![0u8; 100], "image/png")
+        .upload("blog/photo.png", &[0u8; 100], "image/png")
         .await
         .unwrap();
     let variants = [
@@ -765,7 +773,7 @@ async fn enforce_variant_budget_zero_is_unlimited_no_eviction() {
     ];
     for (rel, _) in &variants {
         backend
-            .upload(rel, &vec![0u8; 100], "image/webp")
+            .upload(rel, &[0u8; 100], "image/webp")
             .await
             .unwrap();
     }

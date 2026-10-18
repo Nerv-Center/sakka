@@ -1,5 +1,6 @@
 pub mod convert;
 pub mod local;
+pub mod local_identity;
 #[cfg(feature = "s3")]
 pub mod s3;
 
@@ -56,6 +57,29 @@ pub struct MediaEntry {
     pub url: String,
 }
 
+/// Failure of a create-only upload, including whether bytes may have committed.
+#[derive(Debug)]
+pub enum UploadNewError {
+    /// An object already occupied the destination; this request wrote nothing.
+    Conflict,
+    /// The backend rejected the request before publishing bytes.
+    Rejected(anyhow::Error),
+    /// Storage may have committed bytes before communication failed.
+    Unknown(anyhow::Error),
+}
+
+impl std::fmt::Display for UploadNewError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Conflict => formatter.write_str("file already exists"),
+            Self::Rejected(error) => write!(formatter, "upload rejected: {error}"),
+            Self::Unknown(error) => write!(formatter, "upload outcome is unknown: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for UploadNewError {}
+
 /// Outcome of a variant-cache eviction pass (see
 /// [`MediaBackend::enforce_variant_budget`]). All fields are zero when nothing
 /// was scanned or evicted, which is also the value returned by the default
@@ -80,8 +104,28 @@ pub enum OutputAccess {
 
 #[async_trait]
 pub trait MediaBackend: Send + Sync {
+    /// Filesystem directory owned by this backend, if it serves local files.
+    /// Remote backends return None so a local replica cannot inherit their
+    /// current metadata or visibility merely by sharing the same filename.
+    fn local_directory(&self) -> Option<&Path> {
+        None
+    }
+
     /// Upload a file, returning the created entry.
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry>;
+
+    /// Publish an original only if its destination does not already exist.
+    /// Backends without atomic conditional writes reject this operation.
+    async fn upload_new(
+        &self,
+        _filename: &str,
+        _data: &[u8],
+        _content_type: &str,
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        Err(UploadNewError::Rejected(anyhow::anyhow!(
+            "create-only uploads are unsupported by this backend"
+        )))
+    }
 
     /// Read a file's raw bytes by filename.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
@@ -93,7 +137,9 @@ pub trait MediaBackend: Send + Sync {
         anyhow::bail!("streaming output is unsupported by this backend")
     }
 
-    /// Delete a file by filename.
+    /// Delete a file by filename. An absent object is a successful no-op so
+    /// retries and optional derivative cleanup are safe. Other failures must
+    /// propagate; callers retain filename authority until cleanup is confirmed.
     async fn delete(&self, filename: &str) -> Result<()>;
 
     /// List all media entries.

@@ -7,7 +7,8 @@ use s3::creds::Credentials;
 use sakka_content::config::{BackendConfig, MediaConfig};
 
 use super::{
-    MediaBackend, MediaEntry, OutputAccess, is_meta_path, is_scoped_path, is_variant_path,
+    MediaBackend, MediaEntry, OutputAccess, UploadNewError, is_meta_path, is_scoped_path,
+    is_variant_path,
 };
 
 #[derive(Debug)]
@@ -106,6 +107,11 @@ impl MediaBackend for S3Backend {
             .get_object(filename)
             .await
             .with_context(|| format!("Failed to get {} from S3", filename))?;
+        anyhow::ensure!(
+            (200..300).contains(&response.status_code()),
+            "S3 read returned HTTP {}",
+            response.status_code()
+        );
 
         Ok(response.to_vec())
     }
@@ -122,10 +128,16 @@ impl MediaBackend for S3Backend {
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry> {
         let safe_name = safe_object_key(filename)?;
 
-        self.bucket
+        let response = self
+            .bucket
             .put_object_with_content_type(&safe_name, data, content_type)
             .await
             .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
+        anyhow::ensure!(
+            (200..300).contains(&response.status_code()),
+            "S3 write returned HTTP {}",
+            response.status_code()
+        );
 
         let url = format!("{}/{}", self.public_url, safe_name);
 
@@ -134,6 +146,41 @@ impl MediaBackend for S3Backend {
             name: safe_name,
             size: data.len() as u64,
         })
+    }
+
+    async fn upload_new(
+        &self,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        let safe_name = safe_object_key(filename).map_err(UploadNewError::Rejected)?;
+        // Clone the handle so the condition cannot leak into normal variant
+        // writes or any concurrently issued operation on this backend.
+        let mut bucket = self.bucket.clone();
+        bucket.add_header("If-None-Match", "*");
+        let response = bucket
+            .put_object_with_content_type(&safe_name, data, content_type)
+            .await;
+        let status = match response {
+            Ok(response) => response.status_code(),
+            Err(s3::error::S3Error::HttpFailWithBody(status, _)) => status,
+            Err(error) => return Err(UploadNewError::Unknown(error.into())),
+        };
+        match status {
+            200..=299 => Ok(MediaEntry {
+                url: format!("{}/{}", self.public_url, safe_name),
+                name: safe_name,
+                size: data.len() as u64,
+            }),
+            409 | 412 => Err(UploadNewError::Conflict),
+            400..=499 => Err(UploadNewError::Rejected(anyhow::anyhow!(
+                "S3 returned HTTP {status}"
+            ))),
+            _ => Err(UploadNewError::Unknown(anyhow::anyhow!(
+                "S3 returned HTTP {status}"
+            ))),
+        }
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
@@ -150,10 +197,16 @@ impl MediaBackend for S3Backend {
             anyhow::bail!("Invalid filename: '{}'", filename);
         }
 
-        self.bucket
+        let response = self
+            .bucket
             .delete_object(filename)
             .await
             .with_context(|| format!("Failed to delete {} from S3", filename))?;
+        anyhow::ensure!(
+            (200..300).contains(&response.status_code()) || response.status_code() == 404,
+            "S3 delete returned HTTP {}",
+            response.status_code()
+        );
 
         Ok(())
     }
@@ -179,7 +232,7 @@ impl MediaBackend for S3Backend {
                     continue;
                 }
 
-                let size = object.size as u64;
+                let size = object.size;
                 let url = format!("{}/{}", self.public_url, name);
 
                 entries.push(MediaEntry {
@@ -218,24 +271,9 @@ impl MediaBackend for S3Backend {
             _ => "application/octet-stream",
         };
 
-        // Upload to new location
-        self.bucket
-            .put_object_with_content_type(to, &data, content_type)
-            .await
-            .with_context(|| format!("Failed to copy {} to {} in S3", from, to))?;
-
-        // Delete the original
-        self.bucket
-            .delete_object(from)
-            .await
-            .with_context(|| format!("Failed to delete {} from S3 after rename", from))?;
-
-        let url = format!("{}/{}", self.public_url, to);
-        Ok(MediaEntry {
-            url,
-            name: to.to_string(),
-            size: data.len() as u64,
-        })
+        let entry = self.upload_new(to, &data, content_type).await?;
+        self.delete(from).await?;
+        Ok(entry)
     }
 
     /// Sign `filename` under the same object key `upload` would have stored
@@ -263,6 +301,9 @@ impl MediaBackend for S3Backend {
         }
     }
 }
+
+#[cfg(test)]
+mod create_tests;
 
 #[cfg(test)]
 mod tests {

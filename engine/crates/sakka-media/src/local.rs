@@ -1,4 +1,8 @@
+//! Filesystem media storage with serialized async mutation workers.
+//! Stores originals, variants and a best-effort checksum manifest; callers authorize access.
+
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -7,8 +11,8 @@ use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
 use super::{
-    MediaBackend, MediaEntry, OutputAccess, VariantEvictionReport, is_meta_path, is_scoped_path,
-    is_variant_path,
+    MediaBackend, MediaEntry, OutputAccess, UploadNewError, VariantEvictionReport, is_meta_path,
+    is_scoped_path, is_variant_path,
 };
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
@@ -67,14 +71,19 @@ fn collect_variant_files(dir: &Path, prefix: &str, out: &mut Vec<VariantFileInfo
     }
 }
 
+#[derive(Clone)]
 pub struct LocalBackend {
     media_dir: PathBuf,
+    // Admit before owning source bytes. Serialize all async storage mutations
+    // so their manifest read/modify/write operations cannot lose updates.
+    write_semaphore: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl LocalBackend {
     pub fn new(project_dir: &Path) -> Self {
         Self {
             media_dir: project_dir.join("media"),
+            write_semaphore: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
         }
     }
 
@@ -174,11 +183,173 @@ impl LocalBackend {
         hash.iter().map(|b| format!("{b:02x}")).collect()
     }
 
+    fn upload_new_blocking(
+        &self,
+        filename: &str,
+        data: &[u8],
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        let safe_name =
+            if is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename) {
+                filename.to_string()
+            } else {
+                let name = filename.replace(['/', '\\'], "_");
+                if name.is_empty() || name.starts_with('.') {
+                    return Err(UploadNewError::Rejected(anyhow::anyhow!(
+                        "Invalid filename: '{}'",
+                        filename
+                    )));
+                }
+                name
+            };
+
+        crate::local_identity::validate_blocking(&self.media_dir, &safe_name)
+            .map_err(UploadNewError::Rejected)?;
+
+        std::fs::create_dir_all(&self.media_dir)
+            .context("Failed to create media directory")
+            .map_err(UploadNewError::Rejected)?;
+
+        let dest = self.media_dir.join(&safe_name);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create directory {}", parent.display()))
+                .map_err(UploadNewError::Rejected)?;
+        }
+
+        // Publication refuses existing destinations atomically on every OS.
+        crate::local_identity::validate_blocking(&self.media_dir, &safe_name)
+            .map_err(UploadNewError::Rejected)?;
+        let mut temporary = tempfile::Builder::new()
+            .prefix(".tmp-")
+            .tempfile_in(&self.media_dir)
+            .map_err(|error| UploadNewError::Rejected(error.into()))?;
+        temporary
+            .write_all(data)
+            .map_err(|error| UploadNewError::Rejected(error.into()))?;
+        let _published = temporary.persist_noclobber(&dest).map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                UploadNewError::Conflict
+            } else {
+                UploadNewError::Rejected(error.error.into())
+            }
+        })?;
+
+        let hash = Self::sha256_hex(data);
+        let mut manifest = self.load_manifest();
+        manifest.files.insert(safe_name.clone(), hash);
+        if let Err(error) = self.save_manifest(&manifest) {
+            eprintln!("media manifest update failed for {safe_name}: {error}");
+        }
+
+        Ok(MediaEntry {
+            url: format!("/media/{}", safe_name),
+            name: safe_name,
+            size: data.len() as u64,
+        })
+    }
+
+    fn delete_blocking(&self, filename: &str) -> Result<()> {
+        crate::local_identity::validate_blocking(&self.media_dir, filename)?;
+        let is_structured =
+            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
+        if !is_structured
+            && (filename.is_empty()
+                || filename.starts_with('.')
+                || filename.contains('/')
+                || filename.contains('\\')
+                || filename.contains('\0')
+                || filename == "..")
+        {
+            anyhow::bail!("Invalid filename: '{}'", filename);
+        }
+
+        let path = self.media_dir.join(filename);
+
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                return Err(error).with_context(|| format!("Failed to delete {}", path.display()));
+            }
+        }
+
+        // Update manifest
+        let mut manifest = self.load_manifest();
+        manifest.files.remove(filename);
+        self.save_manifest(&manifest)?;
+
+        Ok(())
+    }
+
+    fn rename_blocking(&self, from: &str, to: &str) -> Result<MediaEntry> {
+        crate::local_identity::validate_blocking(&self.media_dir, from)?;
+        crate::local_identity::validate_blocking(&self.media_dir, to)?;
+        // Validate source path
+        let from_valid = is_meta_path(from)
+            || is_scoped_path(from)
+            || (!from.is_empty()
+                && !from.starts_with('.')
+                && !from.contains('/')
+                && !from.contains('\\')
+                && !from.contains('\0')
+                && from != "..");
+        if !from_valid {
+            anyhow::bail!("Invalid source filename: '{}'", from);
+        }
+
+        // Validate destination path
+        let to_valid = is_meta_path(to)
+            || is_scoped_path(to)
+            || (!to.is_empty()
+                && !to.starts_with('.')
+                && !to.contains('/')
+                && !to.contains('\\')
+                && !to.contains('\0')
+                && to != "..");
+        if !to_valid {
+            anyhow::bail!("Invalid destination filename: '{}'", to);
+        }
+
+        let src = self.media_dir.join(from);
+        if !src.exists() || !src.is_file() {
+            anyhow::bail!("Source file not found: {}", from);
+        }
+
+        let dest = self.media_dir.join(to);
+        if dest.exists() {
+            anyhow::bail!("Destination already exists: '{}'", to);
+        }
+
+        // Create parent directory for destination
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create directory {}", parent.display()))?;
+        }
+
+        crate::local_identity::validate_blocking(&self.media_dir, to)?;
+        std::fs::rename(&src, &dest)
+            .with_context(|| format!("Failed to rename {} to {}", src.display(), dest.display()))?;
+
+        // Update manifest
+        let mut manifest = self.load_manifest();
+        if let Some(hash) = manifest.files.remove(from) {
+            manifest.files.insert(to.to_string(), hash);
+        }
+        self.save_manifest(&manifest)?;
+
+        let size = dest.metadata().map(|m| m.len()).unwrap_or(0);
+        Ok(MediaEntry {
+            url: format!("/media/{}", to),
+            name: to.to_string(),
+            size,
+        })
+    }
+
     /// Synchronous core of variant-cache eviction. See
     /// [`MediaBackend::enforce_variant_budget`] for semantics. Kept as a
-    /// blocking inherent method (matching the other `LocalBackend` fs ops,
-    /// which call `std::fs` directly) so unit tests can drive it without a
-    /// tokio runtime.
+    /// blocking inherent method so synchronous maintenance and tests can run
+    /// without a Tokio runtime. Direct callers must serialize it with other
+    /// storage mutations; the async trait method acquires the shared gate.
     pub fn enforce_variant_budget_blocking(&self, max_bytes: u64) -> Result<VariantEvictionReport> {
         // 0 == unlimited: never evict. Keeps existing installs (no ceiling set)
         // behaving exactly as before — they never suddenly start deleting.
@@ -262,7 +433,12 @@ impl LocalBackend {
 
 #[async_trait]
 impl MediaBackend for LocalBackend {
+    fn local_directory(&self) -> Option<&Path> {
+        Some(&self.media_dir)
+    }
+
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
+        crate::local_identity::validate(self, filename).await?;
         let is_structured =
             is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
@@ -285,6 +461,7 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn output_access(&self, filename: &str, _expiry_secs: u32) -> Result<OutputAccess> {
+        crate::local_identity::validate(self, filename).await?;
         anyhow::ensure!(is_variant_path(filename), "not an encoded variant");
         let root = tokio::fs::canonicalize(&self.media_dir).await?;
         let path = tokio::fs::canonicalize(self.media_dir.join(filename)).await?;
@@ -297,82 +474,45 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn upload(&self, filename: &str, data: &[u8], _content_type: &str) -> Result<MediaEntry> {
-        let safe_name =
-            if is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename) {
-                filename.to_string()
-            } else {
-                let name = filename.replace(['/', '\\'], "_");
-                if name.is_empty() || name.starts_with('.') {
-                    anyhow::bail!("Invalid filename: '{}'", filename);
-                }
-                name
-            };
+        self.upload_new(filename, data, _content_type)
+            .await
+            .map_err(Into::into)
+    }
 
-        std::fs::create_dir_all(&self.media_dir).context("Failed to create media directory")?;
-
-        let dest = self.media_dir.join(&safe_name);
-        // Create parent directories for meta paths (e.g. _meta/categories/)
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create directory {}", parent.display()))?;
-        }
-        if dest.exists() {
-            anyhow::bail!(
-                "File already exists: '{}'. Delete it first or use a different name.",
-                safe_name
-            );
-        }
-
-        // Atomic write: temp file then rename
-        let tmp_name = format!(".tmp-{}", rand::random::<u64>());
-        let tmp_path = self.media_dir.join(&tmp_name);
-        std::fs::write(&tmp_path, data)
-            .with_context(|| format!("Failed to write temp file {}", tmp_path.display()))?;
-        std::fs::rename(&tmp_path, &dest)
-            .with_context(|| format!("Failed to rename temp file to {}", dest.display()))?;
-
-        // Update manifest
-        let hash = Self::sha256_hex(data);
-        let mut manifest = self.load_manifest();
-        manifest.files.insert(safe_name.clone(), hash);
-        self.save_manifest(&manifest)?;
-
-        Ok(MediaEntry {
-            url: format!("/media/{}", safe_name),
-            name: safe_name,
-            size: data.len() as u64,
+    async fn upload_new(
+        &self,
+        filename: &str,
+        data: &[u8],
+        _content_type: &str,
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        let permit = self
+            .write_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|error| UploadNewError::Rejected(error.into()))?;
+        let backend = self.clone();
+        let filename = filename.to_owned();
+        let data = data.to_vec();
+        tokio::task::spawn_blocking(move || {
+            // Cancellation cannot release admission while owned bytes or
+            // synchronous filesystem work remain in the blocking pool.
+            let _permit = permit;
+            backend.upload_new_blocking(&filename, &data)
         })
+        .await
+        .map_err(|error| UploadNewError::Unknown(error.into()))?
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        let is_structured =
-            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
-        if !is_structured
-            && (filename.is_empty()
-                || filename.starts_with('.')
-                || filename.contains('/')
-                || filename.contains('\\')
-                || filename.contains('\0')
-                || filename == "..")
-        {
-            anyhow::bail!("Invalid filename: '{}'", filename);
-        }
-
-        let path = self.media_dir.join(filename);
-
-        if !path.exists() || !path.is_file() {
-            anyhow::bail!("File not found: {}", filename);
-        }
-
-        std::fs::remove_file(&path)
-            .with_context(|| format!("Failed to delete {}", path.display()))?;
-
-        // Update manifest
-        let mut manifest = self.load_manifest();
-        manifest.files.remove(filename);
-        self.save_manifest(&manifest)?;
-
-        Ok(())
+        let permit = self.write_semaphore.clone().acquire_owned().await?;
+        let backend = self.clone();
+        let filename = filename.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            backend.delete_blocking(&filename)
+        })
+        .await?
     }
 
     async fn list(&self) -> Result<Vec<MediaEntry>> {
@@ -389,73 +529,32 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry> {
-        // Validate source path
-        let from_valid = is_meta_path(from)
-            || is_scoped_path(from)
-            || (!from.is_empty()
-                && !from.starts_with('.')
-                && !from.contains('/')
-                && !from.contains('\\')
-                && !from.contains('\0')
-                && from != "..");
-        if !from_valid {
-            anyhow::bail!("Invalid source filename: '{}'", from);
-        }
-
-        // Validate destination path
-        let to_valid = is_meta_path(to)
-            || is_scoped_path(to)
-            || (!to.is_empty()
-                && !to.starts_with('.')
-                && !to.contains('/')
-                && !to.contains('\\')
-                && !to.contains('\0')
-                && to != "..");
-        if !to_valid {
-            anyhow::bail!("Invalid destination filename: '{}'", to);
-        }
-
-        let src = self.media_dir.join(from);
-        if !src.exists() || !src.is_file() {
-            anyhow::bail!("Source file not found: {}", from);
-        }
-
-        let dest = self.media_dir.join(to);
-        if dest.exists() {
-            anyhow::bail!("Destination already exists: '{}'", to);
-        }
-
-        // Create parent directory for destination
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create directory {}", parent.display()))?;
-        }
-
-        std::fs::rename(&src, &dest)
-            .with_context(|| format!("Failed to rename {} to {}", src.display(), dest.display()))?;
-
-        // Update manifest
-        let mut manifest = self.load_manifest();
-        if let Some(hash) = manifest.files.remove(from) {
-            manifest.files.insert(to.to_string(), hash);
-        }
-        self.save_manifest(&manifest)?;
-
-        let size = dest.metadata().map(|m| m.len()).unwrap_or(0);
-        Ok(MediaEntry {
-            url: format!("/media/{}", to),
-            name: to.to_string(),
-            size,
+        let permit = self.write_semaphore.clone().acquire_owned().await?;
+        let backend = self.clone();
+        let from = from.to_owned();
+        let to = to.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            backend.rename_blocking(&from, &to)
         })
+        .await?
     }
 
     async fn enforce_variant_budget(&self, max_bytes: u64) -> Result<VariantEvictionReport> {
-        // Delegates to the blocking core. Runs from the periodic cleanup task,
-        // not a request path; matches the direct-`std::fs` style of the other
-        // methods here.
-        self.enforce_variant_budget_blocking(max_bytes)
+        let permit = self.write_semaphore.clone().acquire_owned().await?;
+        let backend = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            backend.enforce_variant_budget_blocking(max_bytes)
+        })
+        .await?
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod identity_tests;
+#[cfg(test)]
+mod upload_tests;
