@@ -56,6 +56,7 @@ mod tests {
             "light-dark(white, black)",
             "color(display-p3 1 0 0)",
             "rgb(calc(1 + 2) 0 0)",
+            "alpha(from red / 50%)",
             "",
         ] {
             assert_eq!(parse_srgba(value), None, "{value}");

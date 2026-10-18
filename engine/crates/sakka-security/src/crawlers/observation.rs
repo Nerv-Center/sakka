@@ -705,8 +705,10 @@ mod tests {
         let o = observer();
         let now = Instant::now();
         let old = read(&o, "192.0.2.1", "browser", None, "/one", now);
-        let mut config = ObservationConfig::default();
-        config.mode = ObservationMode::Off;
+        let config = ObservationConfig {
+            mode: ObservationMode::Off,
+            ..ObservationConfig::default()
+        };
         o.configure(config);
         assert!(
             o.begin(

@@ -24,8 +24,8 @@ async fn video_job_round_trip() {
         max_height: 0,
     };
     let params_json = serde_json::to_string(&params).unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "media/clip.mkv",
         Some("media"),
         &state.default_backend,
@@ -144,8 +144,8 @@ async fn video_job_av1_dual_variant_round_trip() {
         max_height: 0,
     };
     let params_json = serde_json::to_string(&params).unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "media/film.mkv",
         Some("media"),
         &state.default_backend,
@@ -276,8 +276,8 @@ async fn next_job_variants_per_kind() {
 
     // avif → ["avif"]
     backend.upload("img.png", b"x", "image/png").await.unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "img.png",
         None,
         &state.default_backend,
@@ -323,8 +323,8 @@ async fn next_job_variants_per_kind() {
         max_height: 0,
     })
     .unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "v.mkv",
         None,
         &state.default_backend,
@@ -370,8 +370,8 @@ async fn next_job_variants_per_kind() {
         max_height: 0,
     })
     .unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "a.mkv",
         None,
         &state.default_backend,
@@ -410,8 +410,8 @@ async fn next_job_variants_per_kind() {
         .await
         .unwrap();
     let bp = r#"{"frame":1,"format":"png","engine":null}"#;
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "s.blend",
         None,
         &state.default_backend,
@@ -444,4 +444,3 @@ async fn next_job_variants_per_kind() {
         "blender png job must have variants=[png]"
     );
 }
-

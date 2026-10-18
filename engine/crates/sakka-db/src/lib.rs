@@ -146,6 +146,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
 
         sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
         content_references::backfill(&pool).await?;
+        posts::backfill_date_order(&pool).await?;
 
         Ok(pool)
     }
@@ -172,6 +173,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
 
         sqlx::migrate!("./migrations-pg").run(&pool).await?;
         content_references::backfill(&pool).await?;
+        posts::backfill_date_order(&pool).await?;
 
         Ok(pool)
     }
@@ -190,6 +192,7 @@ pub async fn init_in_memory() -> Result<Pool> {
 
     sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
     content_references::backfill(&pool).await?;
+    posts::backfill_date_order(&pool).await?;
 
     Ok(pool)
 }

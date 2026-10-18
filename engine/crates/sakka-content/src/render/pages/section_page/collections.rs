@@ -9,16 +9,16 @@ pub(super) fn public_posts(graph: &ContentGraph, owner: owner::Owner<'_>) -> Vec
     let mut posts = all_public_posts(graph);
     // An unlisted space has a public URL, but its posts must not enter another
     // owner's global feeds. Its own Portal may show its public articles.
-    if let Some(id) = owner.space() {
-        if graph.space(id).config.is_unlisted() {
-            posts.extend(
-                graph
-                    .categories_of(id)
-                    .iter()
-                    .flat_map(|(id, _)| graph.contents_of(*id))
-                    .filter_map(|(id, data)| articles::public_navigation_entry(data).then_some(id)),
-            );
-        }
+    if let Some(id) = owner.space()
+        && graph.space(id).config.is_unlisted()
+    {
+        posts.extend(
+            graph
+                .categories_of(id)
+                .iter()
+                .flat_map(|(id, _)| graph.contents_of(*id))
+                .filter_map(|(id, data)| articles::public_navigation_entry(data).then_some(id)),
+        );
     }
     posts.sort_by_cached_key(|id| {
         (

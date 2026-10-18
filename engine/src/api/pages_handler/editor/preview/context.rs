@@ -62,12 +62,12 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
                     if let Ok(overrides) = serde_json::from_str::<BTreeMap<String, String>>(json) {
                         structure.extend(overrides);
                     }
-                } else if scope == "component" && key == "cards" {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
-                        if let Some(style) = v.get("image_style").and_then(|s| s.as_str()) {
-                            card = Some(style.into());
-                        }
-                    }
+                } else if scope == "component"
+                    && key == "cards"
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+                    && let Some(style) = v.get("image_style").and_then(|s| s.as_str())
+                {
+                    card = Some(style.into());
                 }
             }
             if !structure.is_empty() {

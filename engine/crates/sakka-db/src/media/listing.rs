@@ -1,0 +1,75 @@
+//! Apply media scope and visibility before pagination on either database.
+//! Administrative listings retain pending rows so failed uploads can be removed.
+
+use crate::{
+    Pool,
+    media::{MediaRow, MediaRowWithUser},
+};
+use anyhow::Result;
+
+/// List one exact space's readable media, excluding unfinished storage writes.
+pub async fn list_in_space(
+    pool: &Pool,
+    space: &str,
+    include_private: bool,
+    limit: i64,
+) -> Result<Vec<MediaRow>> {
+    let prefix = format!("{space}/");
+    let pattern = format!(
+        "{}%",
+        prefix
+            .replace('!', "!!")
+            .replace('%', "!%")
+            .replace('_', "!_")
+    );
+    Ok(sqlx::query_as::<_, MediaRow>(crate::sq(
+        "SELECT * FROM media m
+         WHERE filename LIKE $1 ESCAPE '!'
+           AND substr(filename, 1, length($2)) = $3
+           AND ($4 = TRUE OR is_private = FALSE)
+           AND NOT EXISTS (SELECT 1 FROM media_uploads u
+             WHERE u.filename = m.filename AND u.verified = FALSE)
+         ORDER BY uploaded_at DESC, filename ASC LIMIT $5",
+    ))
+    .bind(pattern)
+    .bind(&prefix)
+    .bind(&prefix)
+    .bind(include_private)
+    .bind(limit.clamp(1, 500))
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Apply all administrative filters before selecting a stable page.
+pub async fn list_filtered(
+    pool: &Pool,
+    uploader: Option<i64>,
+    space: Option<&str>,
+    backend: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<MediaRowWithUser>> {
+    let prefix = space.map(|space| format!("{space}/")).unwrap_or_default();
+    Ok(sqlx::query_as::<_, MediaRowWithUser>(crate::sq(
+        "SELECT m.*, COALESCE(u.display_name, u.username) AS uploaded_by_name
+         FROM media m LEFT JOIN users u ON u.id = m.uploaded_by
+         WHERE ($1 = TRUE OR m.uploaded_by = $2)
+           AND ($3 = TRUE OR m.backend = $4)
+           AND ($5 = TRUE OR ($6 = TRUE AND m.filename NOT LIKE '%/%')
+             OR ($7 = TRUE AND substr(m.filename, 1, length($8)) = $9))
+         ORDER BY m.uploaded_at DESC, m.filename ASC LIMIT $10 OFFSET $11",
+    ))
+    .bind(uploader.is_none())
+    .bind(uploader.unwrap_or_default())
+    .bind(backend.is_none())
+    .bind(backend.unwrap_or_default())
+    .bind(space.is_none())
+    .bind(space == Some("shared"))
+    .bind(space.is_some_and(|space| space != "shared"))
+    .bind(&prefix)
+    .bind(&prefix)
+    .bind(limit.clamp(1, 500))
+    .bind(offset.max(0))
+    .fetch_all(pool)
+    .await?)
+}

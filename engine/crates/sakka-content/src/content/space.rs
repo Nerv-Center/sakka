@@ -334,17 +334,17 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
                     .ok_or_else(|| format!("Section {i}: '{key}' must be an integer")),
             }
         };
-        if let Some(limit) = int_prop("limit")? {
-            if !(1..=100).contains(&limit) {
-                return Err(format!("Section {i}: 'limit' must be between 1 and 100"));
-            }
+        if let Some(limit) = int_prop("limit")?
+            && !(1..=100).contains(&limit)
+        {
+            return Err(format!("Section {i}: 'limit' must be between 1 and 100"));
         }
-        if let Some(sidebar) = int_prop("sidebar_count")? {
-            if !(0..=10).contains(&sidebar) {
-                return Err(format!(
-                    "Section {i}: 'sidebar_count' must be between 0 and 10"
-                ));
-            }
+        if let Some(sidebar) = int_prop("sidebar_count")?
+            && !(0..=10).contains(&sidebar)
+        {
+            return Err(format!(
+                "Section {i}: 'sidebar_count' must be between 0 and 10"
+            ));
         }
         // String-enum props (hero). Absent passes; present must be in-set. Unknown
         // keys still pass (templates ignore them; rejecting breaks forward compat).

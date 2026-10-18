@@ -105,7 +105,7 @@ async fn test_create_rejects_invalid_role() {
     )
     .await
     .err()
-    .expect("should be rejected");
+    .unwrap_or_else(|| panic!("should be rejected"));
 
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 }
@@ -132,7 +132,7 @@ async fn test_create_rejects_invalid_theme() {
     )
     .await
     .err()
-    .expect("should be rejected");
+    .unwrap_or_else(|| panic!("should be rejected"));
 
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 }
@@ -229,7 +229,7 @@ async fn test_revoke_nonexistent_returns_404() {
     let err = revoke(State(state), Path("nonexistent_hash".into()))
         .await
         .err()
-        .expect("should be rejected");
+        .unwrap_or_else(|| panic!("should be rejected"));
 
     assert_eq!(err.0, StatusCode::NOT_FOUND);
 }
@@ -256,7 +256,7 @@ async fn test_create_rejects_scope_without_value() {
     )
     .await
     .err()
-    .expect("should be rejected");
+    .unwrap_or_else(|| panic!("should be rejected"));
 
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 }
@@ -283,7 +283,7 @@ async fn test_create_rejects_identity_type_without_value() {
     )
     .await
     .err()
-    .expect("should be rejected");
+    .unwrap_or_else(|| panic!("should be rejected"));
 
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
 }
@@ -355,7 +355,7 @@ async fn space_create_rejects_system_role() {
         )
         .await
         .err()
-        .expect("system role must be rejected");
+        .unwrap_or_else(|| panic!("system role must be rejected"));
         assert_eq!(
             err.0,
             StatusCode::FORBIDDEN,
@@ -389,7 +389,7 @@ async fn space_create_rejects_role_above_default_ceiling() {
     )
     .await
     .err()
-    .expect("space-admin role above editor ceiling must be rejected");
+    .unwrap_or_else(|| panic!("space-admin role above editor ceiling must be rejected"));
     assert_eq!(err.0, StatusCode::FORBIDDEN);
 }
 
@@ -708,7 +708,7 @@ async fn space_revoke_refuses_cross_space_invite() {
     )
     .await
     .err()
-    .expect("must refuse cross-space revoke");
+    .unwrap_or_else(|| panic!("must refuse cross-space revoke"));
     assert_eq!(
         err.0,
         StatusCode::NOT_FOUND,

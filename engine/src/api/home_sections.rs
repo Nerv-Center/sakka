@@ -401,11 +401,11 @@ fn normalize_legacy_posts(sections: Vec<serde_json::Value>) -> Vec<serde_json::V
                 Some("featured_posts") => Some("featured"),
                 _ => None,
             };
-            if let Some(source) = legacy_source {
-                if let Some(obj) = sec.as_object_mut() {
-                    obj.insert("type".to_string(), serde_json::json!("posts"));
-                    obj.insert("source".to_string(), serde_json::json!(source));
-                }
+            if let Some(source) = legacy_source
+                && let Some(obj) = sec.as_object_mut()
+            {
+                obj.insert("type".to_string(), serde_json::json!("posts"));
+                obj.insert("source".to_string(), serde_json::json!(source));
             }
             sec
         })
@@ -494,12 +494,13 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
                 )));
             }
         }
-        if let Some(sh) = sec.get("sticky_height").and_then(|v| v.as_str()) {
-            if !sh.is_empty() && !is_valid_css_length(sh) {
-                return Err(ApiError::bad_request(format!(
-                    "Section {i}: 'sticky_height' must be a CSS length like '200vh', '640px', or '50%'"
-                )));
-            }
+        if let Some(sh) = sec.get("sticky_height").and_then(|v| v.as_str())
+            && !sh.is_empty()
+            && !is_valid_css_length(sh)
+        {
+            return Err(ApiError::bad_request(format!(
+                "Section {i}: 'sticky_height' must be a CSS length like '200vh', '640px', or '50%'"
+            )));
         }
         // `bg_image` is not currently populated from this JSON by the renderer
         // (sakka_content::render::pages hardcodes it to None), but home.html's
@@ -507,12 +508,12 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
         // `background-image:url('/media/{{ section.bg_image }}')` — the same
         // raw-into-style sink as bg_color/sticky_height. Validate it now, at
         // the write boundary, so it can't ship unguarded the day it's wired up.
-        if let Some(bg_image) = sec.get("bg_image").and_then(|v| v.as_str()) {
-            if bg_image.contains([';', ':', '\'', '"', '(', ')']) {
-                return Err(ApiError::bad_request(format!(
-                    "Section {i}: 'bg_image' must not contain ';', ':', quotes, or parentheses"
-                )));
-            }
+        if let Some(bg_image) = sec.get("bg_image").and_then(|v| v.as_str())
+            && bg_image.contains([';', ':', '\'', '"', '(', ')'])
+        {
+            return Err(ApiError::bad_request(format!(
+                "Section {i}: 'bg_image' must not contain ';', ':', quotes, or parentheses"
+            )));
         }
         if sec_type == "hero" {
             let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
@@ -872,27 +873,27 @@ pub async fn update_portal_config(
         if let Some(url) = header.get("logo_url").and_then(|v| v.as_str()) {
             s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;
         }
-        if let Some(pos) = header.get("logo_position").and_then(|v| v.as_str()) {
-            if matches!(pos, "left" | "right" | "") {
-                s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
-            }
+        if let Some(pos) = header.get("logo_position").and_then(|v| v.as_str())
+            && matches!(pos, "left" | "right" | "")
+        {
+            s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
         }
-        if let Some(size) = header.get("logo_size").and_then(|v| v.as_str()) {
-            if matches!(size, "small" | "medium" | "large" | "") {
-                s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
-            }
+        if let Some(size) = header.get("logo_size").and_then(|v| v.as_str())
+            && matches!(size, "small" | "medium" | "large" | "")
+        {
+            s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
         }
-        if let Some(st) = header.get("show_title").and_then(|v| v.as_str()) {
-            if matches!(st, "true" | "false") {
-                s::set(&state.pool, s::HEADER_SHOW_TITLE, st).await?;
-            }
+        if let Some(st) = header.get("show_title").and_then(|v| v.as_str())
+            && matches!(st, "true" | "false")
+        {
+            s::set(&state.pool, s::HEADER_SHOW_TITLE, st).await?;
         }
     }
 
-    if let Some(footer) = body.footer {
-        if let Some(text) = footer.get("text").and_then(|v| v.as_str()) {
-            s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
-        }
+    if let Some(footer) = body.footer
+        && let Some(text) = footer.get("text").and_then(|v| v.as_str())
+    {
+        s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
     }
 
     state.build_queue.build_background();

@@ -131,15 +131,15 @@ pub(super) async fn validate_draft(
     previous: Option<&PageDraft>,
 ) -> Result<(), ApiError> {
     draft.validate(slug).map_err(ApiError::bad_request)?;
-    if let Some(theme) = &draft.document.theme {
-        if !state.project_dir.join("themes").join(theme).is_dir() {
-            return Err(ApiError::bad_request("Theme not found"));
-        }
+    if let Some(theme) = &draft.document.theme
+        && !state.project_dir.join("themes").join(theme).is_dir()
+    {
+        return Err(ApiError::bad_request("Theme not found"));
     }
-    if let Some(space) = &draft.document.space {
-        if !sakka_db::spaces::exists(&state.pool, space).await? {
-            return Err(ApiError::bad_request("Space not found"));
-        }
+    if let Some(space) = &draft.document.space
+        && !sakka_db::spaces::exists(&state.pool, space).await?
+    {
+        return Err(ApiError::bad_request("Space not found"));
     }
     let config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
     if !config.security.allow_custom_js {

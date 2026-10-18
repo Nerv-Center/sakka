@@ -154,10 +154,10 @@ pub async fn create(
         )));
     }
 
-    if let Some(ref icon) = payload.icon {
-        if !icon.is_empty() {
-            validate_media_filename(icon)?;
-        }
+    if let Some(ref icon) = payload.icon
+        && !icon.is_empty()
+    {
+        validate_media_filename(icon)?;
     }
     if let Some(ref color) = payload.color {
         validate_category_color(color)?;

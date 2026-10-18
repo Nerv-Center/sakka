@@ -12,8 +12,8 @@ async fn claim_download_complete_round_trip() {
         .await
         .unwrap();
     // Enqueue an AVIF job for it.
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "blog/photo.png",
         Some("blog"),
         &state.default_backend,
@@ -144,6 +144,9 @@ async fn next_job_relays_submit_time_refs() {
         is_private: false,
         probe_json: None,
     };
+    sakka_db::media::upsert(&state.pool, &media_row)
+        .await
+        .unwrap();
     let id = crate::api::baitai_submit::submit(
         &state,
         &media_row,
@@ -205,8 +208,8 @@ async fn put_variant_rejects_mismatched_format() {
         .upload("a.png", b"x", "image/png")
         .await
         .unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "a.png",
         None,
         &state.default_backend,
@@ -258,8 +261,8 @@ async fn put_variant_rejects_mismatched_format() {
 async fn claimed_job_rejects_traversal_media_filename() {
     let tmp = TempDir::new().unwrap();
     let (state, raw) = state_with_baitai_token(tmp.path()).await;
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "../../etc/evil.png",
         None,
         &state.default_backend,
@@ -271,17 +274,16 @@ async fn claimed_job_rejects_traversal_media_filename() {
     .unwrap();
     let app = crate::api::router(state.clone());
     let auth = format!("Bearer {raw}");
-    // Claim it — the claim itself never touches the filename as a path.
-    let _ = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/v1/baitai/jobs/next")
-                .header("authorization", &auth)
-                .body(Body::empty())
-                .unwrap(),
-        )
+    // Seed an already-processing corrupt row to exercise byte-plane path
+    // validation independently of dispatch's rejection of unbound jobs.
+    let token =
+        sakka_db::api_tokens::find_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
+            .await
+            .unwrap()
+            .unwrap();
+    sakka_db::baitai_jobs::claim_next(&state.pool, token.id, 600, &[])
         .await
+        .unwrap()
         .unwrap();
     let id = sakka_db::baitai_jobs::list_recent(&state.pool, 1)
         .await
@@ -337,8 +339,8 @@ async fn put_variant_is_idempotent_on_retry() {
         .upload("blog/photo.png", b"PNGDATA", "image/png")
         .await
         .unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "blog/photo.png",
         Some("blog"),
         &state.default_backend,
@@ -422,4 +424,3 @@ async fn put_variant_is_idempotent_on_retry() {
         "retry must overwrite with latest data"
     );
 }
-

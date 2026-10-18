@@ -1,6 +1,22 @@
 use super::Pool;
 use anyhow::Result;
 
+/// Enrol a new authenticator without replacing an existing second factor.
+/// Returns false when another setup has already enrolled this account.
+pub async fn enroll_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<bool> {
+    let now = chrono::Utc::now().timestamp();
+    let result = sqlx::query(crate::sq(
+        "INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
+         ON CONFLICT(user_id) DO NOTHING",
+    ))
+    .bind(user_id)
+    .bind(secret)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Retrieve the base32-encoded TOTP secret for a user, if enrolled.
 pub async fn get_secret(pool: &Pool, user_id: i64) -> Result<Option<String>> {
     let row: Option<(String,)> =

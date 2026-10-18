@@ -32,9 +32,10 @@ use std::convert::Infallible;
 use std::sync::{Arc, RwLock};
 
 use lightningcss::error::{Error as LcssError, ParserError};
-use lightningcss::properties::Property;
+use lightningcss::properties::custom::TokenList;
 use lightningcss::properties::effects::{Filter, FilterList};
 use lightningcss::properties::position::Position;
+use lightningcss::properties::{Property, PropertyId};
 use lightningcss::rules::keyframes::KeyframesName;
 use lightningcss::rules::{CssRule, CssRuleList};
 use lightningcss::selector::{Combinator, Component, Selector};
@@ -44,6 +45,8 @@ use lightningcss::values::image::Image;
 use lightningcss::values::url::Url;
 use lightningcss::visit_types;
 use lightningcss::visitor::{Visit, VisitTypes, Visitor};
+
+mod references;
 
 /// Why a finding was raised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +132,7 @@ impl ScanResult {
 /// `error_recovery` stays at its default (`false`) so that malformed CSS is a
 /// hard parse error rather than being silently recovered — we never want to
 /// serve CSS we could not fully understand.
-fn parser_options<'a>() -> ParserOptions<'a, 'a> {
+fn parser_options<'a>() -> ParserOptions<'a> {
     ParserOptions::default()
 }
 
@@ -233,6 +236,7 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
     // so the traversal itself never fails.
     let mut security = SecurityVisitor {
         findings: Vec::new(),
+        svg_urls: false,
     };
     let _ = stylesheet.visit(&mut security);
     if security
@@ -304,10 +308,7 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
 /// Refinement: the wrapped body keeps CSS-nesting syntax (resolved by every
 /// 2023+ browser). Not done yet: flattening to plain `<scope> <selector>` for
 /// maximum reach (a `minify`-with-targets pass).
-fn scope_stylesheet(
-    stylesheet: &mut StyleSheet<'_, '_>,
-    ctx: &ScanContext,
-) -> Result<String, String> {
+fn scope_stylesheet(stylesheet: &mut StyleSheet<'_>, ctx: &ScanContext) -> Result<String, String> {
     // Namespace @keyframes (and the animation-name references to them) so two
     // addons can't collide on a shared name like `blink`.
     namespace_keyframes(stylesheet, ctx);
@@ -346,19 +347,19 @@ fn scope_stylesheet(
 /// (or an addon and its theme) can't collide on a shared name. References to
 /// keyframes the addon does *not* define (e.g. a theme animation) are left
 /// untouched.
-fn namespace_keyframes(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) {
+fn namespace_keyframes(stylesheet: &mut StyleSheet<'_>, ctx: &ScanContext) {
     let prefix = format!("{}-", ctx.addon_id);
 
     // Rename the definitions directly (the ident-form names) and remember the
     // originals so we can rewrite references to exactly those.
     let mut original_names: std::collections::HashSet<String> = Default::default();
     for rule in &mut stylesheet.rules.0 {
-        if let CssRule::Keyframes(kf) = rule {
-            if let KeyframesName::Ident(ident) = &mut kf.name {
-                let original = ident.0.as_ref().to_string();
-                ident.0 = format!("{prefix}{original}").into();
-                original_names.insert(original);
-            }
+        if let CssRule::Keyframes(kf) = rule
+            && let KeyframesName::Ident(ident) = &mut kf.name
+        {
+            let original = ident.0.as_ref().to_string();
+            ident.0 = format!("{prefix}{original}").into();
+            original_names.insert(original);
         }
     }
     if original_names.is_empty() {
@@ -415,6 +416,41 @@ fn serialize_rules(rules: Vec<CssRule<'_>>) -> Result<String, String> {
 /// accumulate in `self`.
 struct SecurityVisitor {
     findings: Vec<Finding>,
+    svg_urls: bool,
+}
+
+/// Validate static SVG styling, permitting only fragment and raster-data URLs.
+/// Styles are parsed as CSS; escaped URL tokens follow the same checks.
+pub fn validate_svg_styles(css: &str) -> bool {
+    let Ok(mut sheet) = StyleSheet::parse(css, ParserOptions::default()) else {
+        return false;
+    };
+    let mut visitor = SecurityVisitor {
+        findings: Vec::new(),
+        svg_urls: true,
+    };
+    let _ = sheet.visit(&mut visitor);
+    visitor.findings.is_empty()
+}
+
+/// Whether an SVG reference stays inside the document or embeds a raster image.
+pub fn is_static_svg_reference(raw: &str) -> bool {
+    if raw.chars().any(|ch| ch == '\\' || ch.is_ascii_control()) {
+        return false;
+    }
+    let value = raw.trim();
+    if value.starts_with('#') {
+        return true;
+    }
+    let lower = value.to_ascii_lowercase();
+    [
+        "data:image/png;base64,",
+        "data:image/jpeg;base64,",
+        "data:image/gif;base64,",
+        "data:image/webp;base64,",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
 }
 
 impl<'i> Visitor<'i> for SecurityVisitor {
@@ -424,7 +460,7 @@ impl<'i> Visitor<'i> for SecurityVisitor {
         // IMAGES is required so `visit_image` fires: lightningcss marks the
         // `image-set()` option image `#[skip_type]`, so without a manual walk the
         // derived visitor never reaches a url() nested inside `image-set()`.
-        visit_types!(RULES | URLS | PROPERTIES | IMAGES)
+        visit_types!(RULES | URLS | PROPERTIES | IMAGES | TOKENS)
     }
 
     fn visit_rule(&mut self, rule: &mut CssRule<'i>) -> Result<(), Self::Error> {
@@ -458,14 +494,24 @@ impl<'i> Visitor<'i> for SecurityVisitor {
     }
 
     fn visit_property(&mut self, property: &mut Property<'i>) -> Result<(), Self::Error> {
-        if let Property::Position(pos) = property {
-            if matches!(pos, Position::Fixed | Position::Sticky(_)) {
-                self.findings.push(Finding::reject(
-                    "fixed-position",
-                    "position: fixed / sticky is not allowed; it escapes the slot's visual \
-                     bounds and enables full-page clickjacking overlays",
-                ));
-            }
+        if let Property::Unparsed(unparsed) = property
+            && matches!(&unparsed.property_id, PropertyId::Position)
+        {
+            // Computed position depends on inherited/cascaded variables outside
+            // this stylesheet. Only explicit values can establish containment.
+            self.findings.push(Finding::reject(
+                "fixed-position",
+                "Use static, relative or absolute for position.",
+            ));
+        }
+        if let Property::Position(pos) = property
+            && matches!(pos, Position::Fixed | Position::Sticky(_))
+        {
+            self.findings.push(Finding::reject(
+                "fixed-position",
+                "position: fixed / sticky is not allowed; it escapes the slot's visual \
+                 bounds and enables full-page clickjacking overlays",
+            ));
         }
         // MUST descend: urls live inside properties, and skipping visit_children
         // here would blind `visit_url` to e.g. `background: url(...)`.
@@ -474,10 +520,24 @@ impl<'i> Visitor<'i> for SecurityVisitor {
 
     fn visit_url(&mut self, url: &mut Url<'i>) -> Result<(), Self::Error> {
         let target = url.url.as_ref();
-        if is_external_url(target) {
+        if if self.svg_urls {
+            !is_static_svg_reference(target)
+        } else {
+            is_external_url(target)
+        } {
             self.findings.push(Finding::reject(
                 "external-url",
                 format!("external url() is not allowed: `{target}`"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn visit_token_list(&mut self, tokens: &mut TokenList<'i>) -> Result<(), Self::Error> {
+        if !references::safe(tokens, self.svg_urls) {
+            self.findings.push(Finding::reject(
+                "external-url",
+                "Image resources require literal, allowed URLs.",
             ));
         }
         Ok(())
@@ -515,6 +575,12 @@ impl<'i> Visitor<'i> for SecurityVisitor {
 /// external origin). Failing closed here — rather than trying to enumerate the
 /// dangerous schemes — is what keeps novel/obscure schemes from slipping past.
 fn is_external_url(raw: &str) -> bool {
+    // Browsers normalize backslashes to slashes in HTTP URLs and discard
+    // embedded ASCII tabs/newlines. Reject these before trimming/classifying,
+    // so a CSS escape cannot turn an apparently local path into a host/scheme.
+    if raw.chars().any(|ch| ch == '\\' || ch.is_ascii_control()) {
+        return true;
+    }
     let u = raw.trim();
     // Empty (resolves to the current document) — same-origin.
     if u.is_empty() {
@@ -552,7 +618,7 @@ fn is_external_url(raw: &str) -> bool {
 /// container, matching elements OUTSIDE the slot (other cards, page chrome).
 /// Only top-level style rules are inspected; a nested `& ~ .x` resolves `&`
 /// relative to an element already inside the slot, so its siblings stay in-slot.
-fn check_sibling_escape(stylesheet: &StyleSheet<'_, '_>) -> Option<Finding> {
+fn check_sibling_escape(stylesheet: &StyleSheet<'_>) -> Option<Finding> {
     // A style rule reachable from the sheet root through only conditional group
     // rules (`@media`/`@supports`/`@container`/`@layer`) has its `&` bound to the
     // slot container, so a leading-`&` sibling combinator there escapes exactly
@@ -566,6 +632,7 @@ fn check_sibling_escape(stylesheet: &StyleSheet<'_, '_>) -> Option<Finding> {
             CssRule::Supports(r) => rules_escape(&r.rules.0),
             CssRule::Container(r) => rules_escape(&r.rules.0),
             CssRule::LayerBlock(r) => rules_escape(&r.rules.0),
+            CssRule::StartingStyle(r) => rules_escape(&r.rules.0),
             _ => false,
         })
     }

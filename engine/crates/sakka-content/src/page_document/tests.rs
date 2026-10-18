@@ -154,8 +154,10 @@ fn rejects_duplicate_target_ids_and_unknown_types() {
 
 #[test]
 fn rejects_css_escape_even_when_disabled() {
-    let mut doc = PageDocument::default();
-    doc.css = "& + body {color:red}".into();
+    let mut doc = PageDocument {
+        css: "& + body {color:red}".into(),
+        ..PageDocument::default()
+    };
     assert!(doc.validate("game").is_err());
     doc.css = "& { color: red }".into();
     assert!(doc.validate("game").is_ok());
@@ -174,8 +176,10 @@ fn rejects_javascript_urls_and_unsafe_names() {
             document(serde_json::json!({"id":"hero","name":"Hero","type":"hero","cta_url":url}));
         assert!(doc.validate("game").is_err(), "{url}");
     }
-    let mut doc = PageDocument::default();
-    doc.theme = Some("../other".into());
+    let doc = PageDocument {
+        theme: Some("../other".into()),
+        ..PageDocument::default()
+    };
     assert!(doc.validate("game").is_err());
 }
 
@@ -202,8 +206,10 @@ fn snippet_placement_defaults_to_site() {
 
 #[test]
 fn enforces_version_document_css_and_authored_list_limits() {
-    let mut doc = PageDocument::default();
-    doc.version = 99;
+    let mut doc = PageDocument {
+        version: 99,
+        ..PageDocument::default()
+    };
     assert!(doc.validate("game").is_err());
     doc.version = 2;
     doc.css = " ".repeat(64 * 1024 + 1);

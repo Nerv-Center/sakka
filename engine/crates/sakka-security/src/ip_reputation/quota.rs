@@ -99,7 +99,7 @@ impl CallBudget {
         let allowed = self.bucket.check_at((), now);
         // `swap` rather than load-then-store: two threads arriving at the
         // same edge must produce one log line, not two.
-        if self.exhausted.swap(!allowed, Ordering::AcqRel) != !allowed {
+        if self.exhausted.swap(!allowed, Ordering::AcqRel) == allowed {
             if allowed {
                 tracing::info!(provider, "reputation provider back inside its call budget");
             } else {

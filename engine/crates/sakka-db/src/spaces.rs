@@ -127,12 +127,11 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
             ));
         }
     }
-    if row.visibility == "private" {
-        if let Some(owner) =
+    if row.visibility == "private"
+        && let Some(owner) =
             crate::content_references::at_address(&mut *tx, "space", "", "", slug).await?
-        {
-            crate::content_dependencies::guard_delete(&mut tx, &owner.key).await?;
-        }
+    {
+        crate::content_dependencies::guard_delete(&mut tx, &owner.key).await?;
     }
     sqlx::query(crate::sq(
         "UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,

@@ -20,10 +20,7 @@ async fn put_instance_secret_sets_value_and_masks_it_in_response() {
     .await
     .unwrap();
 
-    assert_eq!(
-        resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"],
-        true
-    );
+    assert!(resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"]);
     assert!(
         resp.0.values.get("security.abuseipdb_key").is_none(),
         "the secret value must never appear in `values`"
@@ -55,10 +52,7 @@ async fn delete_instance_secret_clears_value_and_kv_row() {
     .await
     .unwrap();
 
-    assert_eq!(
-        resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"],
-        false
-    );
+    assert!(!resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"]);
     assert!(
         sakka_db::settings::get(&state.pool, "security.abuseipdb_key")
             .await
@@ -317,4 +311,3 @@ async fn delete_instance_secret_audits_the_write() {
         "DELETE must record which key was cleared, for incident attribution"
     );
 }
-

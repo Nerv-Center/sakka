@@ -1,5 +1,8 @@
 use super::super::ApiError;
 
+#[cfg(test)]
+mod svg_tests;
+
 /// Maximum upload size per file: 50 MB
 pub const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
 
@@ -75,130 +78,11 @@ pub fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError>
     Ok(())
 }
 
-/// Reject SVG files that contain potentially dangerous content (XSS vectors).
-/// Rather than trying to sanitize (which is error-prone with XML), we reject
-/// uploads that contain any scripting constructs.
+mod svg;
+
+/// Validate a static SVG using parsed XML attributes and CSS URL tokens.
 pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
-    let content = std::str::from_utf8(data).map_err(|_| {
-        ApiError::bad_request(format!("SVG file '{}' contains invalid UTF-8", filename))
-    })?;
-
-    let lower = content.to_lowercase();
-
-    // Reject <script> elements
-    if lower.contains("<script") {
-        return Err(ApiError::bad_request(format!(
-            "SVG file '{}' contains <script> elements which are not allowed",
-            filename
-        )));
-    }
-
-    // Reject event handler attributes (on*)
-    for attr in &[
-        "onload",
-        "onerror",
-        "onclick",
-        "onmouseover",
-        "onmouseout",
-        "onmouseenter",
-        "onmouseleave",
-        "onmousedown",
-        "onmouseup",
-        "onfocus",
-        "onblur",
-        "onresize",
-        "onscroll",
-        "onsubmit",
-        "onkeydown",
-        "onkeyup",
-        "onkeypress",
-        "onchange",
-        "oninput",
-        "onanimationend",
-        "onanimationstart",
-        "ontouchstart",
-        "ontouchend",
-    ] {
-        if lower.contains(&format!("{}=", attr)) || lower.contains(&format!("{} =", attr)) {
-            return Err(ApiError::bad_request(format!(
-                "SVG file '{}' contains '{}' event handler which is not allowed",
-                filename, attr
-            )));
-        }
-    }
-
-    // Reject <foreignObject> — can embed arbitrary HTML
-    if lower.contains("<foreignobject") {
-        return Err(ApiError::bad_request(format!(
-            "SVG file '{}' contains <foreignObject> elements which are not allowed",
-            filename
-        )));
-    }
-
-    // Reject javascript: URLs in href/xlink:href attributes
-    if lower.contains("javascript:") {
-        return Err(ApiError::bad_request(format!(
-            "SVG file '{}' contains javascript: URLs which are not allowed",
-            filename
-        )));
-    }
-
-    // Reject XML character references — prevents entity-encoded bypasses
-    // of all the above checks (e.g. &#x69; to smuggle "script" past the
-    // <script> check).
-    if lower.contains("&#") {
-        return Err(ApiError::bad_request(format!(
-            "SVG file '{}' contains XML character references which are not allowed",
-            filename
-        )));
-    }
-
-    // Reject CDATA sections — can hide arbitrary content from text checks
-    if lower.contains("<![cdata[") {
-        return Err(ApiError::bad_request(format!(
-            "SVG file '{}' contains CDATA sections which are not allowed",
-            filename
-        )));
-    }
-
-    // Reject dangerous SVG animation/embedding elements
-    for tag in &["<animate", "<set ", "<set>", "<embed", "<object", "<iframe"] {
-        if lower.contains(tag) {
-            return Err(ApiError::bad_request(format!(
-                "SVG file '{}' contains '{}' element which is not allowed",
-                filename,
-                tag.trim()
-            )));
-        }
-    }
-
-    // Reject data: URLs except safe raster image types. Note:
-    // data:image/svg+xml is NOT safe (recursive SVG can carry scripts).
-    if lower.contains("data:") {
-        let safe_data = [
-            "data:image/png",
-            "data:image/jpeg",
-            "data:image/gif",
-            "data:image/webp",
-        ];
-        if !safe_data.iter().any(|s| lower.contains(s)) {
-            return Err(ApiError::bad_request(format!(
-                "SVG file '{}' contains data: URLs which are not allowed \
-                 (only PNG/JPEG/GIF/WebP data URIs permitted)",
-                filename
-            )));
-        }
-    }
-
-    // Reject <use> with external references (data exfiltration)
-    if lower.contains("<use") && (lower.contains("href=\"http") || lower.contains("href='http")) {
-        return Err(ApiError::bad_request(format!(
-            "SVG file '{}' contains <use> with external references which are not allowed",
-            filename
-        )));
-    }
-
-    Ok(())
+    svg::validate(data, filename)
 }
 
 /// Sanitize a media filename: strip path components, reject dangerous patterns,

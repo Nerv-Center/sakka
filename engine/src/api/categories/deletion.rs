@@ -177,10 +177,10 @@ fn rollback(
     moves: &[(PathBuf, PathBuf)],
 ) -> std::io::Result<()> {
     std::fs::create_dir_all(source)?;
-    if let Some(bytes) = bytes {
-        if !config.exists() {
-            std::fs::write(config, bytes)?;
-        }
+    if let Some(bytes) = bytes
+        && !config.exists()
+    {
+        std::fs::write(config, bytes)?;
     }
     for (old, new) in moves.iter().rev() {
         std::fs::rename(new, old)?;

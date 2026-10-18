@@ -9,5 +9,5 @@ fn effective_burst_inflates_only_under_dev_mode() {
     // loopback bucket) isn't throttled on write-heavy flows.
     assert_eq!(effective_burst(true, 60), DEV_MODE_BURST);
     assert_eq!(effective_burst(true, 600), DEV_MODE_BURST);
-    assert!(DEV_MODE_BURST > 60);
+    assert!(effective_burst(true, 60) > 60);
 }

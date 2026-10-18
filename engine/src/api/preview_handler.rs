@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn scoped_editor_bridge_receives_nonce_without_authorizing_custom_code() {
         let html = sakka_content::render::pages::document_editor_preview(
-            "<html><body><script>custom()</script></body></html>".into(),
+            "<html><body><script>custom()</script></body></html>",
             false,
             "sidebar-news",
         );

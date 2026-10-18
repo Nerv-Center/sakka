@@ -360,13 +360,21 @@ async fn finish_verified_passkey_login(
                 {
                     let mut map = state.mfa_pending.lock().await;
                     let now = Instant::now();
-                    map.retain(|_, (_, ts)| {
-                        now.duration_since(*ts) < std::time::Duration::from_secs(300)
+                    map.retain(|_, challenge| {
+                        now.duration_since(challenge.created_at)
+                            < std::time::Duration::from_secs(300)
                     });
                     if map.len() >= 200 {
                         return Err(ApiError::too_many_requests());
                     }
-                    map.insert(mfa_token.clone(), (user.id, now));
+                    map.insert(
+                        mfa_token.clone(),
+                        crate::serve::MfaChallenge {
+                            user_id: user.id,
+                            credential_hash: zeroize::Zeroizing::new(user.password_hash.clone()),
+                            created_at: now,
+                        },
+                    );
                 }
                 return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {
                     needs_totp: true,

@@ -22,7 +22,14 @@ async fn scalability_auth_state_maps_have_no_size_limit() {
     {
         let mut map = state.mfa_pending.lock().await;
         for i in 0..500 {
-            map.insert(format!("token_{i}"), (i, std::time::Instant::now()));
+            map.insert(
+                format!("token_{i}"),
+                crate::serve::MfaChallenge {
+                    user_id: i,
+                    credential_hash: zeroize::Zeroizing::new("unused".into()),
+                    created_at: std::time::Instant::now(),
+                },
+            );
         }
         assert_eq!(
             map.len(),
@@ -90,4 +97,3 @@ async fn scalability_session_auth_hits_db_every_request() {
         "deleted session must be immediately invisible — no cache"
     );
 }
-

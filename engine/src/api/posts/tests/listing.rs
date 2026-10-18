@@ -188,7 +188,7 @@ async fn backlinks_404_for_nonexistent_post() {
 
     let err = result
         .err()
-        .expect("should return an error for missing post");
+        .unwrap_or_else(|| panic!("should return an error for missing post"));
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 
@@ -491,7 +491,9 @@ async fn list_lightweight_404_for_unknown_space() {
     )
     .await;
 
-    let err = result.err().expect("unknown space should return an error");
+    let err = result
+        .err()
+        .unwrap_or_else(|| panic!("unknown space should return an error"));
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 

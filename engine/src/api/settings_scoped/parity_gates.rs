@@ -365,7 +365,7 @@ async fn secrets_never_appear_in_any_read_surface() {
     let runtime_dump = serde_json::to_string(&resp.0.runtime_settings).unwrap();
     for def in &secret_defs {
         assert!(
-            resp.0.runtime_settings.get(def.key).is_none(),
+            !resp.0.runtime_settings.contains_key(def.key),
             "'{}' leaked into get_settings' runtime_settings",
             def.key
         );
@@ -407,17 +407,17 @@ async fn secrets_never_appear_in_export() {
         .unwrap();
     for def in &secret_defs {
         assert!(
-            export.0.settings.get(def.key).is_none(),
+            !export.0.settings.contains_key(def.key),
             "'{}' leaked into export_settings.settings",
             def.key
         );
         assert!(
-            export.0.infra.get(def.key).is_none(),
+            !export.0.infra.contains_key(def.key),
             "'{}' leaked into export_settings.infra",
             def.key
         );
         assert!(
-            export.0.extra.get(def.key).is_none(),
+            !export.0.extra.contains_key(def.key),
             "'{}' leaked into export_settings.extra",
             def.key
         );

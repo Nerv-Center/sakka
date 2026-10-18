@@ -113,7 +113,7 @@ async fn periodic_eviction_prunes_stale_keys() {
         evict_limiter(&maintenance_config);
     }));
     tokio::time::timeout(Duration::from_secs(1), async {
-        while config.limiter().len() > 0 {
+        while !config.limiter().is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })

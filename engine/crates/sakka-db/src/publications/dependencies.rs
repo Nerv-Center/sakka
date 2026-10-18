@@ -142,10 +142,10 @@ pub(super) async fn capture(conn: &mut refs::Connection, op: &Operation) -> Resu
                             .unwrap_or_default()
                     }
                 };
-                if let SidebarTarget::Page { slug } = target {
-                    if contextual(&destinations) {
-                        guard_pending_page_owner(conn, slug, &owner).await?;
-                    }
+                if let SidebarTarget::Page { slug } = target
+                    && contextual(&destinations)
+                {
+                    guard_pending_page_owner(conn, slug, &owner).await?;
                 }
                 links::capture_for_owner(
                     conn,

@@ -85,10 +85,11 @@ pub async fn rekey(
     category: &str,
     slug: &str,
 ) -> Result<(), sqlx::Error> {
-    if let Some(record) = find(&mut *conn, key).await? {
-        if record.kind != "space" && record.owner_key != owner {
-            crate::content_dependencies::guard_move(&mut *conn, key, owner).await?;
-        }
+    if let Some(record) = find(&mut *conn, key).await?
+        && record.kind != "space"
+        && record.owner_key != owner
+    {
+        crate::content_dependencies::guard_move(&mut *conn, key, owner).await?;
     }
     let result = sqlx::query(sq(
         "UPDATE content_references SET owner_key=$1, category=$2, slug=$3 WHERE key=$4 AND state=0",

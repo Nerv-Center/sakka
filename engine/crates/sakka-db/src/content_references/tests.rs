@@ -42,8 +42,8 @@ async fn rekey_preserves_identity_and_replacement_gets_a_new_one() {
         .unwrap()
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
-    rekey(&mut *tx, &old.key, "", "", "renamed").await.unwrap();
-    let replacement = ensure(&mut *tx, "space", "", "", "game").await.unwrap();
+    rekey(&mut tx, &old.key, "", "", "renamed").await.unwrap();
+    let replacement = ensure(&mut tx, "space", "", "", "game").await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         find(&pool, &old.key).await.unwrap().unwrap().slug,
@@ -60,10 +60,10 @@ async fn tombstoned_key_is_not_reassigned_to_new_content() {
         .unwrap()
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
-    set_state(&mut *tx, &original.key, ReferenceState::Deleted)
+    set_state(&mut tx, &original.key, ReferenceState::Deleted)
         .await
         .unwrap();
-    let replacement = ensure(&mut *tx, "space", "", "", "game").await.unwrap();
+    let replacement = ensure(&mut tx, "space", "", "", "game").await.unwrap();
     tx.commit().await.unwrap();
     assert_ne!(original.key, replacement.key);
     assert_eq!(find(&pool, &original.key).await.unwrap().unwrap().state, 2);
@@ -78,7 +78,7 @@ async fn failed_address_change_rolls_back_identity() {
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
     assert!(
-        rekey(&mut *tx, &original.key, "", "", "other")
+        rekey(&mut tx, &original.key, "", "", "other")
             .await
             .is_err()
     );

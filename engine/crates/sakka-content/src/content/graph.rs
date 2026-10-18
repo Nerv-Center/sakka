@@ -466,10 +466,10 @@ impl ContentGraph {
 
         let key = format!("{}\0{}", content_dir.display(), include_drafts);
         let sig = content_signature(&content_dir, project_dir);
-        if let Some(c) = GRAPH_CACHE.lock().unwrap().get(&key) {
-            if c.signature == sig {
-                return Ok(Arc::clone(&c.graph));
-            }
+        if let Some(c) = GRAPH_CACHE.lock().unwrap().get(&key)
+            && c.signature == sig
+        {
+            return Ok(Arc::clone(&c.graph));
         }
         let graph = Arc::new(Self::load(&content_dir, config, include_drafts, None)?);
         GRAPH_CACHE.lock().unwrap().insert(

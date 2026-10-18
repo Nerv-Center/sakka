@@ -22,11 +22,12 @@ ignore = [
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via serde_yaml in Typst/Hayagriva; production compilation is isolated with bounded resources, while upstream parser replacement remains outstanding; review by 2027-01-15" },
     # quick-xml 0.38.4 DoS pair (fixed only in quick-xml >=0.41): pulled by
     # citationberg (Typst/hayagriva) and rust-s3/aws-creds, all at latest release
-    # and still pinning ^0.38. DoS-only, and in sakka these parse only trusted
-    # XML (S3 responses; sandboxed Typst CSL), so the trigger is unreachable.
+    # and still pinning ^0.38. Author-supplied CSL bytes reach the parser inside
+    # the resource-limited compiler; confinement bounds impact, not reachability.
+    # S3 XML comes from the configured storage endpoint.
     # Revisit when rust-s3/citationberg adopt quick-xml 0.41.
-    { id = "RUSTSEC-2026-0194", reason = "quick-xml quadratic-attr DoS; via citationberg/rust-s3, no upstream fix on ^0.38, trusted-XML-only in sakka" },
-    { id = "RUSTSEC-2026-0195", reason = "quick-xml namespace-alloc DoS; via citationberg/rust-s3, no upstream fix on ^0.38, trusted-XML-only in sakka" },
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml quadratic-attr DoS; via citationberg/rust-s3, no upstream fix on ^0.38; untrusted CSL is compiler-confined, S3 responses depend on the configured endpoint" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml namespace-alloc DoS; via citationberg/rust-s3, no upstream fix on ^0.38; untrusted CSL is compiler-confined, S3 responses depend on the configured endpoint" },
     # Font-shaping crates via Typst/resvg — unmaintained (author moved to
     # harfrust), which Typst has not adopted yet. No vulnerability, no replacement.
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained via Typst/resvg, no replacement adopted upstream" },

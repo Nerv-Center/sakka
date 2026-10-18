@@ -42,17 +42,17 @@ async fn export_v2_excludes_all_secret_keys_and_includes_infra() {
 
     for def in &secret_defs {
         assert!(
-            export.settings.get(def.key).is_none(),
+            !export.settings.contains_key(def.key),
             "'{}' leaked into export.settings",
             def.key
         );
         assert!(
-            export.infra.get(def.key).is_none(),
+            !export.infra.contains_key(def.key),
             "'{}' leaked into export.infra",
             def.key
         );
         assert!(
-            export.extra.get(def.key).is_none(),
+            !export.extra.contains_key(def.key),
             "'{}' leaked into export.extra",
             def.key
         );

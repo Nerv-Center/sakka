@@ -2,6 +2,7 @@
 
 mod listing;
 pub mod move_ops;
+mod operations;
 mod upload;
 pub mod validation;
 
@@ -13,7 +14,6 @@ use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_page;
@@ -355,12 +355,8 @@ async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> 
     }
 }
 
-/// Persist a freshly-uploaded media row to the DB.
-///
-/// Wraps `sakka_db::media::upsert` so production and tests share the same
-/// row-insertion path. Tests can construct a `MediaRow` (with `is_private`
-/// already derived) and feed it through here; the upload handler does the
-/// same after sanitization + backend upload.
+/// Insert fixture metadata after deriving the upload's initial privacy.
+#[cfg(test)]
 async fn insert_uploaded_media_row(
     pool: &sakka_db::Pool,
     row: &sakka_db::media::MediaRow,
@@ -369,10 +365,7 @@ async fn insert_uploaded_media_row(
 }
 
 pub use move_ops::{bulk_move, migrate, move_file};
-use validation::{
-    MAX_FILE_SIZE, has_allowed_extension, sanitize_filename, validate_magic_bytes,
-    validate_svg_safe,
-};
+use validation::{MAX_FILE_SIZE, has_allowed_extension, sanitize_filename};
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
@@ -383,8 +376,15 @@ pub async fn delete(
     // uploads. Files not in the DB (legacy) have uploaded_by = None, which
     // require_owner_or_admin treats as admin-only.
     let db_row = sakka_db::media::find(&state.pool, &filename).await?;
-    let uploaded_by = db_row.as_ref().and_then(|row| row.uploaded_by);
+    let uploaded_by = match db_row.as_ref().and_then(|row| row.uploaded_by) {
+        Some(owner) => Some(owner),
+        None => sakka_db::media::uploads::owner(&state.pool, &filename).await?,
+    };
     require_owner_or_admin(&auth_user, uploaded_by)?;
+    let mut claim =
+        operations::claim(&state, &auth_user, std::slice::from_ref(&filename), true).await?;
+    // Re-read after claiming: the earlier row was only an authorization hint.
+    let db_row = sakka_db::media::find(&state.pool, &filename).await?;
 
     // Determine which backend holds this file
     let backend_name = db_row
@@ -397,18 +397,13 @@ pub async fn delete(
 
     media_backend.delete(&filename).await?;
 
-    // Clean up optimized variants if they exist
-    for path in media::convert::image_variant_paths(&filename).all() {
-        let _ = media_backend.delete(path).await;
-    }
-    // Clean up video thumbnail if it exists
-    let _ = media_backend
-        .delete(&media::convert::video::thumbnail_path(&filename))
-        .await;
+    operations::delete_variants(media_backend.as_ref(), &filename).await?;
 
-    if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
-        eprintln!("DB media delete failed: {}", e);
-    }
+    let mut tx = claim.transaction().await?;
+    sakka_db::media::delete(&mut *tx, &filename).await?;
+    claim.release(&mut tx, true).await?;
+    tx.commit().await?;
+    claim.committed();
 
     let _ = sakka_db::audit::log(
         &state.pool,
@@ -445,17 +440,25 @@ pub async fn bulk_delete(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
 
-    // Resolve every file's backend in one query instead of a `find` per file.
-    // Lenient on read error (empty map → default backend), matching the prior
-    // per-file `.ok().flatten()` best-effort behaviour.
-    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
-        .await
-        .unwrap_or_default();
-
+    // Read each backend only after claiming its filename, so a stale batch
+    // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
+        let mut claim =
+            match operations::claim(&state, &auth_user, std::slice::from_ref(filename), true).await
+            {
+                Ok(claim) => claim,
+                Err(error) => {
+                    failed.push(BulkDeleteFailure {
+                        filename: filename.clone(),
+                        error: error.1,
+                    });
+                    continue;
+                }
+            };
+        let current = sakka_db::media::find(&state.pool, filename).await?;
         // Look up which backend holds this file
-        let backend_name = rows
-            .get(filename)
+        let backend_name = current
+            .as_ref()
             .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let Some(media_backend) = state.backend(&backend_name) else {
@@ -467,13 +470,31 @@ pub async fn bulk_delete(
         };
         match media_backend.delete(filename).await {
             Ok(_) => {
-                // Clean up optimized variants
-                for path in media::convert::image_variant_paths(filename).all() {
-                    let _ = media_backend.delete(path).await;
+                if let Err(error) =
+                    operations::delete_variants(media_backend.as_ref(), filename).await
+                {
+                    failed.push(BulkDeleteFailure {
+                        filename: filename.clone(),
+                        error: format!("variant cleanup failed: {error}"),
+                    });
+                    continue;
                 }
-                if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
-                    eprintln!("DB media delete failed for {}: {}", filename, e);
+                let result: anyhow::Result<()> = async {
+                    let mut tx = claim.transaction().await?;
+                    sakka_db::media::delete(&mut *tx, filename).await?;
+                    claim.release(&mut tx, true).await?;
+                    tx.commit().await?;
+                    Ok(())
                 }
+                .await;
+                if let Err(error) = result {
+                    failed.push(BulkDeleteFailure {
+                        filename: filename.clone(),
+                        error: error.to_string(),
+                    });
+                    continue;
+                }
+                claim.committed();
                 let _ = sakka_db::audit::log(
                     &state.pool,
                     Some(auth_user.id).filter(|&id| id != 0),
@@ -717,9 +738,26 @@ pub async fn set_visibility(
         ));
     }
 
-    sakka_db::media::set_visibility(&state.pool, &path, payload.is_private)
-        .await
-        .map_err(|e| ApiError::internal(format!("DB error: {e}")))?;
+    let scoped_authority = media::scoped_prefix(&path).is_some();
+    let mut claim = operations::claim_with_authority(
+        &state,
+        &auth_user,
+        std::slice::from_ref(&path),
+        false,
+        scoped_authority,
+    )
+    .await?;
+    if !payload.is_private && claim.retained() {
+        claim.finish().await?;
+        return Err(ApiError::conflict(
+            "file has an uncertain storage history; use another filename to make it public",
+        ));
+    }
+    let mut tx = claim.transaction().await?;
+    sakka_db::media::set_visibility(&mut *tx, &path, payload.is_private).await?;
+    claim.release(&mut tx, true).await?;
+    tx.commit().await?;
+    claim.committed();
 
     Ok(Json(SetVisibilityResponse {
         is_private: payload.is_private,
@@ -733,7 +771,7 @@ mod tests;
 use listing::apply_presigned_url;
 #[cfg(all(test, feature = "s3"))]
 use listing::resolve_media_url;
-pub use listing::{
-    AdminMediaEntry, AdminMediaQuery, SpaceMediaEntry, list, list_admin, list_for_space,
-};
+#[cfg(test)]
+pub use listing::{AdminMediaEntry, AdminMediaQuery, SpaceMediaEntry};
+pub use listing::{list, list_admin, list_for_space};
 pub use upload::upload;

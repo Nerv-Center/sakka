@@ -305,12 +305,11 @@ fn blender_resource_grants_for(bin: &std::path::Path) -> Option<Vec<std::path::P
     if let Some(d) = bin.parent() {
         bin_dirs.push(d.to_path_buf());
     }
-    if let Ok(real) = std::fs::canonicalize(bin) {
-        if let Some(d) = real.parent() {
-            if !bin_dirs.iter().any(|b| b == d) {
-                bin_dirs.push(d.to_path_buf());
-            }
-        }
+    if let Ok(real) = std::fs::canonicalize(bin)
+        && let Some(d) = real.parent()
+        && !bin_dirs.iter().any(|b| b == d)
+    {
+        bin_dirs.push(d.to_path_buf());
     }
     for bin_dir in bin_dirs {
         // Portable layout: version dir alongside the binary.

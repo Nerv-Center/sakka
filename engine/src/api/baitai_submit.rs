@@ -116,19 +116,37 @@ pub(crate) fn derive_outputs(
 pub(crate) fn mint_job_refs(
     secret: &[u8],
     base: &str,
-    backend: &str,
-    media_filename: &str,
+    media: &sakka_db::media::MediaRow,
+    source_version: &str,
     kind: JobKind,
     params_json: Option<&str>,
     ttl_secs: i64,
 ) -> (String, Vec<JobOutput>) {
+    let backend = media.backend.as_str();
+    let media_filename = media.filename.as_str();
     let expiry = (chrono::Utc::now().timestamp() + ttl_secs).max(0) as u64;
-    let read_cap = create_media_cap(secret, backend, media_filename, CapOp::Read, expiry);
+    let read_cap = create_media_cap(
+        secret,
+        backend,
+        media_filename,
+        CapOp::Read,
+        expiry,
+        media_filename,
+        source_version,
+    );
     let download_url = format!("{base}/media-cap/{read_cap}");
     let outputs = derive_outputs(kind, media_filename, params_json)
         .into_iter()
         .map(|(format, path)| {
-            let write_cap = create_media_cap(secret, backend, &path, CapOp::Write, expiry);
+            let write_cap = create_media_cap(
+                secret,
+                backend,
+                &path,
+                CapOp::Write,
+                expiry,
+                media_filename,
+                source_version,
+            );
             JobOutput {
                 format,
                 url: format!("{base}/media-cap/{write_cap}"),
@@ -177,6 +195,7 @@ pub async fn submit(
     if derive_outputs(kind, media_filename, params_json).is_empty() {
         anyhow::bail!("invalid encoding output specification");
     }
+    let source_version = current_source_version(state, media_row).await?;
 
     // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
     // worker can reach Sakka's media-cap endpoint across hosts) and submit the
@@ -191,8 +210,8 @@ pub async fn submit(
         let (download_url, outputs) = mint_job_refs(
             state.share_secret.as_bytes(),
             &base,
-            backend,
-            media_filename,
+            media_row,
+            &source_version,
             kind,
             params_json,
             SUBMIT_CAP_TTL_SECS,
@@ -210,12 +229,11 @@ pub async fn submit(
         return crate::api::baitai_client::submit(hub_url, submit_key, spec).await;
     }
 
-    // Default: in-tree queue + relative caps (current behavior, unchanged).
     let (download_url, outputs) = mint_job_refs(
         state.share_secret.as_bytes(),
         "",
-        backend,
-        media_filename,
+        media_row,
+        &source_version,
         kind,
         params_json,
         SUBMIT_CAP_TTL_SECS,
@@ -235,6 +253,38 @@ pub async fn submit(
         outputs_json.as_deref(),
     )
     .await
+}
+
+pub(crate) async fn current_source_version(
+    state: &AppState,
+    media_row: &sakka_db::media::MediaRow,
+) -> anyhow::Result<String> {
+    let media_filename = media_row.filename.as_str();
+    let source_version = sakka_db::media::versions::ensure(&state.pool, media_filename).await?;
+    let current = sakka_db::media::find(&state.pool, media_filename)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("media is no longer indexed"))?;
+    anyhow::ensure!(
+        current.backend == media_row.backend
+            && current.sha256 == media_row.sha256
+            && current.uploaded_by == media_row.uploaded_by
+            && current.uploaded_at == media_row.uploaded_at
+            && current.is_private == media_row.is_private,
+        "media changed before job submission"
+    );
+    anyhow::ensure!(
+        !sakka_db::media::uploads::read_blocked(&state.pool, media_filename).await?,
+        "media storage outcome is not verified"
+    );
+    anyhow::ensure!(
+        sakka_db::media::versions::get(&state.pool, media_filename)
+            .await?
+            .as_deref()
+            == Some(source_version.as_str()),
+        "media changed before job submission"
+    );
+
+    Ok(source_version)
 }
 
 #[cfg(test)]
@@ -295,12 +345,23 @@ mod tests {
     #[test]
     fn mint_job_refs_applies_the_base_prefix() {
         let secret = b"test-secret-bytes-for-mint-refs!";
+        let media = sakka_db::media::MediaRow {
+            filename: "blog/cat.png".into(),
+            content_type: "image/png".into(),
+            size: 0,
+            sha256: String::new(),
+            uploaded_at: 0,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        };
         // In-tree: empty base → relative caps.
         let (dl, outs) = mint_job_refs(
             secret,
             "",
-            "local",
-            "blog/cat.png",
+            &media,
+            "source-version",
             JobKind::Avif,
             None,
             3600,
@@ -314,8 +375,8 @@ mod tests {
         let (dl, outs) = mint_job_refs(
             secret,
             "https://sakka.example/api",
-            "local",
-            "blog/cat.png",
+            &media,
+            "source-version",
             JobKind::Avif,
             None,
             3600,
@@ -381,6 +442,9 @@ mod hub_cutover_tests {
             is_private: false,
             probe_json: None,
         };
+        sakka_db::media::upsert(&state.pool, &media_row)
+            .await
+            .unwrap();
         let job_id = submit(
             &state,
             &media_row,

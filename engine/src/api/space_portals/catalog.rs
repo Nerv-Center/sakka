@@ -43,10 +43,10 @@ pub(crate) async fn catalog(
         vec![]
     };
     let mut preloaded = context::preload(&state).await?;
-    if let Some(owner) = preloaded.spaces.get_mut(&space) {
-        if owner.visibility == "private" {
-            owner.visibility = "unlisted".into();
-        }
+    if let Some(owner) = preloaded.spaces.get_mut(&space)
+        && owner.visibility == "private"
+    {
+        owner.visibility = "unlisted".into();
     }
     let project = state.project_dir.clone();
     let mut types = shared::section_types();

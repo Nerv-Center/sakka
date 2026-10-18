@@ -223,11 +223,11 @@ fn connect_and_read(url: &str, admin_key: &str, tx: &broadcast::Sender<BaitaiEve
         if read_capped_line(&mut reader, &mut line, MAX_SSE_LINE)? == 0 {
             return Ok(()); // EOF — clean stream end
         }
-        if let Ok(s) = std::str::from_utf8(&line) {
-            if let Some(ev) = parse_sse_data_line(s.trim_end()) {
-                // No subscribers (no admin watching) is fine — the event is dropped.
-                let _ = tx.send(ev);
-            }
+        if let Ok(s) = std::str::from_utf8(&line)
+            && let Some(ev) = parse_sse_data_line(s.trim_end())
+        {
+            // No subscribers (no admin watching) is fine — the event is dropped.
+            let _ = tx.send(ev);
         }
     }
 }
@@ -276,6 +276,36 @@ pub fn spawn_admin_event_relay(
         .name("baitai-sse-relay".into())
         .spawn(move || relay_admin_events(&hub_url, &admin_key, tx))
         .expect("spawn baitai-sse-relay thread");
+}
+
+/// Retry with newly minted capabilities while the hub preserves the immutable
+/// recipe snapshot. The separate endpoint prevents an older hub from silently
+/// ignoring fresh refs and reporting a successful but unusable retry.
+pub async fn retry_with_refs(
+    hub_url: &str,
+    admin_key: &str,
+    id: i64,
+    refs: baitai_types::RetryJobRefs,
+) -> Result<bool> {
+    let hub_url = hub_url.to_string();
+    let admin_key = admin_key.to_string();
+    tokio::task::spawn_blocking(move || -> Result<bool> {
+        let url = format!(
+            "{}/admin/jobs/{id}/retry-with-refs",
+            hub_url.trim_end_matches('/')
+        );
+        let response: RetryResp = request_agent()
+            .post(&url)
+            .header("authorization", &format!("Bearer {admin_key}"))
+            .send_json(&refs)
+            .context("retry with refreshed refs failed; the hub must support retry-with-refs")?
+            .body_mut()
+            .read_json()
+            .context("invalid retry response from hub")?;
+        Ok(response.retried)
+    })
+    .await
+    .context("hub retry task panicked")?
 }
 
 #[cfg(test)]
@@ -514,34 +544,4 @@ mod tests {
         assert_eq!(ev.job_id, 7);
         assert_eq!(ev.progress, 33);
     }
-}
-
-/// Retry with newly minted capabilities while the hub preserves the immutable
-/// recipe snapshot. The separate endpoint prevents an older hub from silently
-/// ignoring fresh refs and reporting a successful but unusable retry.
-pub async fn retry_with_refs(
-    hub_url: &str,
-    admin_key: &str,
-    id: i64,
-    refs: baitai_types::RetryJobRefs,
-) -> Result<bool> {
-    let hub_url = hub_url.to_string();
-    let admin_key = admin_key.to_string();
-    tokio::task::spawn_blocking(move || -> Result<bool> {
-        let url = format!(
-            "{}/admin/jobs/{id}/retry-with-refs",
-            hub_url.trim_end_matches('/')
-        );
-        let response: RetryResp = request_agent()
-            .post(&url)
-            .header("authorization", &format!("Bearer {admin_key}"))
-            .send_json(&refs)
-            .context("retry with refreshed refs failed; the hub must support retry-with-refs")?
-            .body_mut()
-            .read_json()
-            .context("invalid retry response from hub")?;
-        Ok(response.retried)
-    })
-    .await
-    .context("hub retry task panicked")?
 }

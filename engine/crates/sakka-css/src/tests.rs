@@ -1,5 +1,7 @@
 use super::*;
 
+mod containment;
+
 fn ctx() -> ScanContext {
     ScanContext {
         scope_selector: ".sakka-slot-card".into(),
@@ -720,7 +722,7 @@ fn image_set_external_url_is_rejected() {
             .unwrap_or_default()
             .to_ascii_lowercase();
         assert!(
-            !(emitted.contains("://") && !emitted.contains("data:")),
+            !emitted.contains("://") || emitted.contains("data:"),
             "[{name}] external url leaked to output: {:?}",
             r.scoped_css,
         );
@@ -908,4 +910,73 @@ fn ident_named_keyframes_still_namespaced() {
         css.matches("spin").count() == css.matches("test-addon-spin").count(),
         "every `spin` (definition + reference) must be namespaced: {css}",
     );
+}
+
+#[test]
+fn position_try_declarations_keep_security_checks() {
+    for (css, expected_rule) in [
+        (
+            "@position-try --fallback { position: fixed; }",
+            "fixed-position",
+        ),
+        (
+            "@position-try --fallback { background: url(https://example.invalid/leak); }",
+            "external-url",
+        ),
+        (
+            "@position-try --fallback { background: image-set(\"https://example.invalid/leak\" 1x); }",
+            "external-url",
+        ),
+    ] {
+        let result = scan(css, &ctx());
+        assert!(result.rejected, "must reject {css}: {:?}", result.findings);
+        assert!(
+            reject_rules(&result).contains(&expected_rule),
+            "must trigger {expected_rule} for {css}: {:?}",
+            result.findings
+        );
+        assert!(result.scoped_css.is_none());
+    }
+}
+
+#[test]
+fn text_pseudo_elements_preserve_selector_containment() {
+    for pseudo in ["::highlight(mark)", "::search-text"] {
+        let escaped = scan(&format!("& ~ .outside{pseudo} {{ color: red }}"), &ctx());
+        assert!(escaped.rejected, "{pseudo}: {:?}", escaped.findings);
+        assert!(escaped.scoped_css.is_none());
+
+        let contained = scan(&format!(".inside{pseudo} {{ color: red }}"), &ctx());
+        assert!(!contained.rejected, "{pseudo}: {:?}", contained.findings);
+        let css = contained.scoped_css.unwrap();
+        assert!(css.contains(&ctx().scope_selector), "{css}");
+        assert!(css.contains(pseudo), "{css}");
+    }
+}
+
+#[test]
+fn rejects_backslash_urls_that_browsers_resolve_to_external_hosts() {
+    // CSS decodes each escaped backslash to one literal backslash. HTTP(S)
+    // URL parsing treats that backslash as a slash, turning these into //host.
+    for target in [r"/\\attacker.test/pixel", r"\\\\attacker.test/pixel"] {
+        let css = format!(r#".x {{ background-image: url("{target}"); }}"#);
+        let result = scan(&css, &ctx());
+        assert!(result.rejected, "must reject {css}: {:?}", result.findings);
+        assert!(reject_rules(&result).contains(&"external-url"));
+        assert!(result.scoped_css.is_none());
+    }
+}
+
+#[test]
+fn preserves_ordinary_site_relative_image_urls() {
+    for target in [
+        "/media/photo.png",
+        "assets/photo.png",
+        "../assets/photo.png",
+    ] {
+        let css = format!(r#".x {{ background-image: url("{target}"); }}"#);
+        let result = scan(&css, &ctx());
+        assert!(!result.rejected, "{css}: {:?}", result.findings);
+        assert!(result.scoped_css.unwrap().contains(target));
+    }
 }

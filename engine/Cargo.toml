@@ -59,6 +59,7 @@ subtle             = "2"
 
 # Serve-only binary deps
 axum               = { workspace = true, features = ["multipart", "ws"], optional = true }
+http-body-util     = { workspace = true, optional = true }
 tokio              = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "process", "io-util", "sync", "signal"], optional = true }
 tokio-stream       = { workspace = true, optional = true }
 notify             = { version = "8", optional = true }
@@ -68,6 +69,7 @@ tracing            = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 rust-embed         = { version = "8", optional = true }
 mime_guess         = { workspace = true, optional = true }
+roxmltree          = { version = "0.21.1", optional = true }
 webauthn-rs        = { workspace = true, optional = true }
 uuid               = { workspace = true, optional = true }
 bs58               = { workspace = true, optional = true }
@@ -92,6 +94,7 @@ landlock           = { workspace = true }
 libc               = "0.2.186"
 
 [dev-dependencies]
+async-trait      = "0.1"
 tokio            = { workspace = true, features = ["test-util"] }
 sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
 proptest         = { workspace = true }
@@ -116,6 +119,7 @@ serve = [
     "dep:sakka-media",
     "dep:baitai-types",
     "dep:axum",
+    "dep:http-body-util",
     "dep:tokio",
     "dep:tokio-stream",
     "dep:notify",
@@ -123,6 +127,7 @@ serve = [
     "dep:tower-http",
     "dep:rust-embed",
     "dep:mime_guess",
+    "dep:roxmltree",
     "dep:tracing-subscriber",
     "dep:webauthn-rs",
     "dep:uuid",

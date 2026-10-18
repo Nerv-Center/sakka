@@ -35,10 +35,10 @@ pub async fn set_config(
 }
 
 async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
-    if let Some(t) = query_theme {
-        if !t.is_empty() {
-            return t.to_string();
-        }
+    if let Some(t) = query_theme
+        && !t.is_empty()
+    {
+        return t.to_string();
     }
     sakka_db::theme_assignments::get_default(pool)
         .await

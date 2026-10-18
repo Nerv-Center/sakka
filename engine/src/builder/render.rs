@@ -186,6 +186,22 @@ pub(super) fn render_with_portals(
         })
         .collect();
 
+    // Retain the complete input graph, including cache hits. Deleted or
+    // renamed routes must not accumulate compiled HTML and social-card hashes.
+    let live_posts: std::collections::HashSet<&str> =
+        work.iter().map(|(_, _, key, _)| key.as_str()).collect();
+    let live_spaces: std::collections::HashSet<String> = graph
+        .spaces()
+        .iter()
+        .map(|(_, space)| format!("{}/{}", type_prefix(&space.config.space_type), space.slug))
+        .collect();
+    cache
+        .posts
+        .retain(|key, _| live_posts.contains(key.as_str()));
+    cache
+        .og_hashes
+        .retain(|key, _| live_posts.contains(key.as_str()) || live_spaces.contains(key.as_str()));
+
     // Phase 1: resolve cache hits serially (fast HashMap lookups).
     let mut to_compile = Vec::new();
     let mut cached_hits = 0;

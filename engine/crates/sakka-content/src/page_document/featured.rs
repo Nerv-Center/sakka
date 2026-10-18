@@ -21,11 +21,11 @@ pub struct SectionBand {
 impl SectionBand {
     pub(super) fn validate(&self) -> Result<()> {
         let color = &self.background_color;
-        if !color.is_empty()
-            && !(color.chars().all(|c| c.is_ascii_alphabetic())
-                || (color.starts_with('#')
-                    && [4, 5, 7, 9].contains(&color.len())
-                    && color[1..].chars().all(|c| c.is_ascii_hexdigit())))
+        if !(color.is_empty()
+            || color.chars().all(|c| c.is_ascii_alphabetic())
+            || (color.starts_with('#')
+                && [4, 5, 7, 9].contains(&color.len())
+                && color[1..].chars().all(|c| c.is_ascii_hexdigit())))
         {
             bail!("Invalid section background color");
         }

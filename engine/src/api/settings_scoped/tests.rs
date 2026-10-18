@@ -26,10 +26,7 @@ async fn instance_read_masks_secrets_and_types_values() {
         .unwrap();
     let s = read_scope(&state, ScopeRef::Instance, true).await.unwrap();
     assert!(s.values.get("security.abuseipdb_key").is_none());
-    assert_eq!(
-        s.secrets_set.as_ref().unwrap()["security.abuseipdb_key"],
-        true
-    );
+    assert!(s.secrets_set.as_ref().unwrap()["security.abuseipdb_key"]);
     assert_eq!(s.values["site.posts_per_page"], serde_json::json!(12));
 }
 

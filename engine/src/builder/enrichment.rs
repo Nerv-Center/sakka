@@ -197,12 +197,12 @@ pub(super) async fn build_in_generation(
         None
     };
     // Custom nav links — instance data (settings), not theme data.
-    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await? {
-        if !json.is_empty() && json != "[]" {
-            if let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
-                overrides.nav_links = Some(links);
-            }
-        }
+    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await?
+        && !json.is_empty()
+        && json != "[]"
+        && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json)
+    {
+        overrides.nav_links = Some(links);
     }
 
     // Standalone pages
@@ -664,10 +664,10 @@ pub(super) async fn resolve_structure_by_theme(
     let mut theme_names = Vec::new();
     for entry in std::fs::read_dir(&themes_dir)? {
         let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            if let Ok(name) = entry.file_name().into_string() {
-                theme_names.push(name);
-            }
+        if entry.file_type()?.is_dir()
+            && let Ok(name) = entry.file_name().into_string()
+        {
+            theme_names.push(name);
         }
     }
 

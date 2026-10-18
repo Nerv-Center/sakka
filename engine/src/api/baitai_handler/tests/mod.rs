@@ -4,15 +4,60 @@ use axum::http::Request;
 use tempfile::TempDir;
 use tower::ServiceExt; // oneshot
 
+async fn enqueue_bound(
+    state: &Arc<AppState>,
+    filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params: Option<&str>,
+) -> anyhow::Result<i64> {
+    let Some(parsed) = JobKind::parse(kind).filter(|_| !is_unsafe_media_filename(filename)) else {
+        return sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            filename,
+            space,
+            backend,
+            kind,
+            quality,
+            params,
+        )
+        .await;
+    };
+    let row = if let Some(row) = sakka_db::media::find(&state.pool, filename).await? {
+        row
+    } else {
+        use sha2::Digest;
+        let bytes = state.backend(backend).unwrap().get(filename).await?;
+        let row = sakka_db::media::MediaRow {
+            filename: filename.into(),
+            content_type: "application/octet-stream".into(),
+            size: bytes.len() as i64,
+            sha256: sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: backend.into(),
+            is_private: false,
+            probe_json: None,
+        };
+        sakka_db::media::upsert(&state.pool, &row).await?;
+        row
+    };
+    crate::api::baitai_submit::submit(state, &row, space, parsed, quality, params, None, None).await
+}
+
 async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, String) {
     let pool = sakka_db::test_support::pool().await;
     let state = Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await);
     // Owner user + a baitai-scoped token.
     let hash = crate::api::auth_core::hash_password("password12345").unwrap();
-    let uid =
-        sakka_db::users::create(&pool, "encoder-owner", &hash, sakka_db::users::Role::Admin)
-            .await
-            .unwrap();
+    let uid = sakka_db::users::create(&pool, "encoder-owner", &hash, sakka_db::users::Role::Admin)
+        .await
+        .unwrap();
     let raw = "baitai-secret-token";
     let token_hash = crate::api::auth::sha256_hex(raw);
     sakka_db::api_tokens::create(&pool, uid, "encoder", &token_hash, "baitai", None)
@@ -21,9 +66,8 @@ async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, Strin
     (state, raw.to_string())
 }
 
-
 mod authorization;
+mod blender;
+mod diagnostics;
 mod image;
 mod video;
-mod diagnostics;
-mod blender;

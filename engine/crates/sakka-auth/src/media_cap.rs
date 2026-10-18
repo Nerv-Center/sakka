@@ -1,10 +1,9 @@
 //! HMAC-signed stateless media capability tokens (presigned-URL style).
 //!
 //! A capability authorizes exactly ONE operation (read or write) on ONE
-//! `backend`/`media_path`, until `expires_at`. It is signed with the server
-//! secret via HMAC-SHA256, so no database row is needed to validate it — the
-//! server recomputes the HMAC. The path lives INSIDE the signed payload, so the
-//! holder cannot redirect the operation to a different path (no traversal).
+//! `backend`/`media_path`, for one canonical source revision until `expires_at`.
+//! HMAC-SHA256 authenticates the payload; callers must also check the durable
+//! source revision before accessing storage. Old unbound tokens are rejected.
 //!
 //! Mirrors [`super::share_token`] (same wire shape + crypto), specialised for
 //! the baitai byte plane: a worker, holding no Sakka login, fetches a job's
@@ -13,12 +12,11 @@
 //! ## Wire format
 //!
 //! ```text
-//! payload = "{media_path}|{backend}|{op}|{expires_at}"   (op = "r" | "w")
+//! payload = JSON [2, source_filename, source_version, media_path, backend, op, expires_at]
 //! wire    = payload_bytes ++ 0x7C ++ hmac_sha256_32_bytes
 //! token   = base58(wire)
 //! ```
-//! `media_path` is placed first so it may itself contain `|` (absorbed by the
-//! `rsplitn` remainder during validation).
+//! JSON preserves arbitrary UTF-8 filenames without delimiter ambiguity.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -54,6 +52,10 @@ impl CapOp {
 /// Decoded, verified contents of a media capability.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaCapPayload {
+    /// Canonical original whose lifetime authorized this operation.
+    pub source_filename: String,
+    /// Durable source revision, checked against the database by the byte plane.
+    pub source_version: String,
     /// Storage backend name (must exist in the server's configured backends).
     pub backend: String,
     /// The exact media path this cap authorizes (no other path is reachable).
@@ -101,17 +103,26 @@ pub fn create_media_cap(
     media_path: &str,
     op: CapOp,
     expires_at: u64,
+    source_filename: &str,
+    source_version: &str,
 ) -> String {
-    // media_path FIRST so it may contain '|' (absorbed by rsplitn on validate).
-    let payload = format!("{media_path}|{backend}|{}|{expires_at}", op.as_str());
-    let payload_bytes = payload.as_bytes();
+    let payload_bytes = serde_json::to_vec(&(
+        2u8,
+        source_filename,
+        source_version,
+        media_path,
+        backend,
+        op.as_str(),
+        expires_at,
+    ))
+    .expect("media capability fields serialize");
 
     let mut mac = HmacSha256::new_from_slice(secret).expect("HMAC accepts any key length");
-    mac.update(payload_bytes);
+    mac.update(&payload_bytes);
     let signature = mac.finalize().into_bytes();
 
     let mut wire = Vec::with_capacity(payload_bytes.len() + 1 + 32);
-    wire.extend_from_slice(payload_bytes);
+    wire.extend_from_slice(&payload_bytes);
     wire.push(b'|');
     wire.extend_from_slice(&signature);
 
@@ -145,29 +156,28 @@ pub fn validate_media_cap(
     mac.verify_slice(signature_bytes)
         .map_err(|_| MediaCapError::BadSignature)?;
 
-    let payload_str =
-        std::str::from_utf8(payload_bytes).map_err(|_| MediaCapError::MalformedPayload)?;
-
-    // "{media_path}|{backend}|{op}|{expires_at}" — rsplitn(4) so media_path may
-    // contain '|' (it lands in the leftmost remainder).
-    let mut parts = payload_str.rsplitn(4, '|');
-    let expires_str = parts.next().ok_or(MediaCapError::MalformedPayload)?;
-    let op_str = parts.next().ok_or(MediaCapError::MalformedPayload)?;
-    let backend = parts.next().ok_or(MediaCapError::MalformedPayload)?;
-    let media_path = parts.next().ok_or(MediaCapError::MalformedPayload)?;
-
-    let op = CapOp::parse(op_str).ok_or(MediaCapError::MalformedPayload)?;
-    let expires_at = expires_str
-        .parse::<u64>()
-        .map_err(|_| MediaCapError::MalformedPayload)?;
+    let (wire_version, source_filename, source_version, media_path, backend, operation, expires_at):
+        (u8, String, String, String, String, String, u64) =
+        serde_json::from_slice(payload_bytes).map_err(|_| MediaCapError::MalformedPayload)?;
+    if wire_version != 2
+        || source_filename.is_empty()
+        || source_version.is_empty()
+        || media_path.is_empty()
+        || backend.is_empty()
+    {
+        return Err(MediaCapError::MalformedPayload);
+    }
+    let op = CapOp::parse(&operation).ok_or(MediaCapError::MalformedPayload)?;
 
     if now > expires_at {
         return Err(MediaCapError::Expired);
     }
 
     Ok(MediaCapPayload {
-        backend: backend.to_owned(),
-        media_path: media_path.to_owned(),
+        source_filename,
+        source_version,
+        backend,
+        media_path,
         op,
         expires_at,
     })
@@ -177,18 +187,39 @@ pub fn validate_media_cap(
 mod tests {
     use super::*;
 
+    fn bound_cap(secret: &[u8], backend: &str, path: &str, op: CapOp, expiry: u64) -> String {
+        create_media_cap(secret, backend, path, op, expiry, path, "source-revision")
+    }
+
     const SECRET: &[u8] = b"test-server-secret-32bytes!!1234";
 
     #[test]
+    fn unbound_legacy_capability_is_rejected() {
+        let payload = b"photo.png|local|r|9999";
+        let mut mac = HmacSha256::new_from_slice(SECRET).unwrap();
+        mac.update(payload);
+        let mut wire = payload.to_vec();
+        wire.push(b'|');
+        wire.extend_from_slice(&mac.finalize().into_bytes());
+        let token = bs58::encode(wire).into_string();
+        assert_eq!(
+            validate_media_cap(SECRET, &token, 1000),
+            Err(MediaCapError::MalformedPayload)
+        );
+    }
+
+    #[test]
     fn roundtrip_read_and_write_preserve_fields() {
-        let r = create_media_cap(SECRET, "local", "blog/cat.png", CapOp::Read, 9999);
+        let r = bound_cap(SECRET, "local", "blog/cat.png", CapOp::Read, 9999);
         let p = validate_media_cap(SECRET, &r, 1000).unwrap();
         assert_eq!(p.backend, "local");
         assert_eq!(p.media_path, "blog/cat.png");
         assert_eq!(p.op, CapOp::Read);
         assert_eq!(p.expires_at, 9999);
+        assert_eq!(p.source_filename, "blog/cat.png");
+        assert_eq!(p.source_version, "source-revision");
 
-        let w = create_media_cap(
+        let w = bound_cap(
             SECRET,
             "s3",
             "blog/.variants/cat.png.avif",
@@ -202,7 +233,7 @@ mod tests {
 
     #[test]
     fn expired_is_rejected() {
-        let t = create_media_cap(SECRET, "local", "a.png", CapOp::Read, 1000);
+        let t = bound_cap(SECRET, "local", "a.png", CapOp::Read, 1000);
         assert_eq!(
             validate_media_cap(SECRET, &t, 2000).unwrap_err(),
             MediaCapError::Expired
@@ -213,7 +244,7 @@ mod tests {
 
     #[test]
     fn wrong_secret_is_rejected() {
-        let t = create_media_cap(SECRET, "local", "a.png", CapOp::Read, 9999);
+        let t = bound_cap(SECRET, "local", "a.png", CapOp::Read, 9999);
         let other = b"different-secret-32bytes!!!!!!!!";
         assert_eq!(
             validate_media_cap(other, &t, 1000).unwrap_err(),
@@ -223,7 +254,7 @@ mod tests {
 
     #[test]
     fn tampered_token_is_rejected() {
-        let t = create_media_cap(SECRET, "local", "a.png", CapOp::Write, 9999);
+        let t = bound_cap(SECRET, "local", "a.png", CapOp::Write, 9999);
         let mut chars: Vec<char> = t.chars().collect();
         let mid = chars.len() / 2;
         chars[mid] = if chars[mid] == 'A' { 'B' } else { 'A' };
@@ -233,7 +264,7 @@ mod tests {
 
     #[test]
     fn media_path_with_pipe_survives() {
-        let t = create_media_cap(SECRET, "local", "weird|name.png", CapOp::Read, 9999);
+        let t = bound_cap(SECRET, "local", "weird|name.png", CapOp::Read, 9999);
         let p = validate_media_cap(SECRET, &t, 1000).unwrap();
         assert_eq!(p.media_path, "weird|name.png");
         assert_eq!(p.backend, "local");
@@ -249,8 +280,8 @@ mod tests {
 
     #[test]
     fn different_paths_produce_different_caps() {
-        let a = create_media_cap(SECRET, "local", "a.png", CapOp::Read, 9999);
-        let b = create_media_cap(SECRET, "local", "b.png", CapOp::Read, 9999);
+        let a = bound_cap(SECRET, "local", "a.png", CapOp::Read, 9999);
+        let b = bound_cap(SECRET, "local", "b.png", CapOp::Read, 9999);
         assert_ne!(a, b);
     }
 }

@@ -1,0 +1,384 @@
+//! Filename claims preserve authority through collisions and remote uncertainty.
+
+use super::*;
+
+async fn owner(pool: &Pool, name: &str) -> i64 {
+    crate::users::create(pool, name, "*", crate::users::Role::User)
+        .await
+        .unwrap()
+}
+
+fn media_row(owner: i64) -> MediaRow {
+    MediaRow {
+        filename: "original.pdf".into(),
+        content_type: "application/pdf".into(),
+        size: 8,
+        sha256: "matching-original".into(),
+        uploaded_at: 1,
+        uploaded_by: Some(owner),
+        backend: "local".into(),
+        is_private: false,
+        probe_json: None,
+    }
+}
+
+#[cfg(not(feature = "postgres"))]
+#[tokio::test]
+async fn token_cleanup_uses_an_index_as_retained_filenames_grow() {
+    let pool = crate::test_support::pool().await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN UPDATE media_uploads SET verified = TRUE WHERE token = ?",
+    )
+    .bind("operation-token")
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|row| row.3.contains("idx_media_uploads_token")),
+        "{plan:?}"
+    );
+}
+
+#[tokio::test]
+async fn two_reservations_cannot_claim_the_same_filename_on_different_backends() {
+    let pool = crate::test_support::pool().await;
+    let first = owner(&pool, "first").await;
+    let second = owner(&pool, "second").await;
+    let first_row = media_row(first);
+    let mut second_row = media_row(second);
+    second_row.backend = "other".into();
+    let (first_result, second_result) = tokio::join!(
+        reserve(&pool, &first_row, Some(first), false),
+        reserve(&pool, &second_row, Some(second), false),
+    );
+    let mut winners = Vec::new();
+    for result in [first_result, second_result] {
+        if let Some((claim, previous)) = result.unwrap() {
+            winners.push((claim, previous));
+        }
+    }
+    assert_eq!(winners.len(), 1);
+    assert!(read_blocked(&pool, &first_row.filename).await.unwrap());
+    let (claim, previous) = winners.pop().unwrap();
+    reject(claim, previous.as_ref(), &first_row.filename)
+        .await
+        .unwrap();
+    assert!(
+        crate::media::find(&pool, &first_row.filename)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!read_blocked(&pool, &first_row.filename).await.unwrap());
+}
+
+#[tokio::test]
+async fn uncertain_uploads_stay_hidden_and_recover_through_owner_delete_and_retry() {
+    let pool = crate::test_support::pool().await;
+    let uploader = owner(&pool, "uploader").await;
+    let outsider = owner(&pool, "outsider").await;
+    let row = media_row(uploader);
+    let (old_claim, _) = reserve(&pool, &row, Some(uploader), false)
+        .await
+        .unwrap()
+        .unwrap();
+    old_claim.uncertain().await.unwrap();
+    assert!(
+        read_blocked(&pool, &row.filename).await.unwrap(),
+        "provisional public metadata cannot expose uncertain bytes"
+    );
+    assert!(
+        reserve(&pool, &media_row(outsider), Some(outsider), false)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let mut deletion = acquire(
+        &pool,
+        std::slice::from_ref(&row.filename),
+        Some(uploader),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut tx = deletion.transaction().await.unwrap();
+    crate::media::delete(&mut *tx, &row.filename).await.unwrap();
+    deletion.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    deletion.committed();
+    assert!(
+        read_blocked(&pool, &row.filename).await.unwrap(),
+        "late remote bytes remain protected after deletion"
+    );
+
+    let (retry, previous) = reserve(&pool, &row, Some(uploader), false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(previous.is_none());
+    let published = publish(retry, &row).await.unwrap();
+    assert!(
+        published.is_private,
+        "uncertain prior bytes cannot inherit new public metadata"
+    );
+    assert_eq!(published.uploaded_by, Some(uploader));
+    assert!(!read_blocked(&pool, &row.filename).await.unwrap());
+    let stored = crate::media::find(&pool, &row.filename)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.is_private, published.is_private);
+}
+
+#[tokio::test]
+async fn recovery_supersedes_old_publication_without_reopening_filename_authority() {
+    let pool = crate::test_support::pool().await;
+    let uploader = owner(&pool, "uploader").await;
+    let row = media_row(uploader);
+    let (old, _) = reserve(&pool, &row, Some(uploader), false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        acquire(
+            &pool,
+            std::slice::from_ref(&row.filename),
+            Some(uploader),
+            false,
+            true,
+            false
+        )
+        .await
+        .unwrap()
+        .is_none(),
+        "an ordinary delete cannot supersede a locally active upload"
+    );
+    // Model a durable claim whose owning process is gone; a remote request
+    // may still finish, but no local task is actively managing this token.
+    active_tokens().lock().unwrap().remove(&old.token);
+    let recovery = acquire(
+        &pool,
+        std::slice::from_ref(&row.filename),
+        Some(uploader),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        publish(old, &row).await.is_err(),
+        "superseded completion cannot finalize current metadata"
+    );
+    assert!(read_blocked(&pool, &row.filename).await.unwrap());
+    recovery.uncertain().await.unwrap();
+    assert!(read_blocked(&pool, &row.filename).await.unwrap());
+}
+
+#[tokio::test]
+async fn completed_normal_delete_allows_a_new_public_owner() {
+    let pool = crate::test_support::pool().await;
+    let first = owner(&pool, "first").await;
+    let second = owner(&pool, "second").await;
+    let original = media_row(first);
+    let (claim, _) = reserve(&pool, &original, Some(first), false)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, claim) = publish_held(claim, &original).await.unwrap();
+    assert!(
+        !read_blocked(&pool, &original.filename).await.unwrap(),
+        "verified original is readable during its follow-up"
+    );
+    assert!(
+        acquire(
+            &pool,
+            std::slice::from_ref(&original.filename),
+            Some(first),
+            false,
+            true,
+            false
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    claim.finish().await.unwrap();
+    let mut delete = acquire(
+        &pool,
+        std::slice::from_ref(&original.filename),
+        Some(first),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut tx = delete.transaction().await.unwrap();
+    crate::media::delete(&mut *tx, &original.filename)
+        .await
+        .unwrap();
+    delete.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    delete.committed();
+    let replacement = media_row(second);
+    let (claim, _) = reserve(&pool, &replacement, Some(second), false)
+        .await
+        .unwrap()
+        .unwrap();
+    let published = publish(claim, &replacement).await.unwrap();
+    assert!(
+        !published.is_private,
+        "known completed deletion must not force future uploads private"
+    );
+    assert_eq!(published.uploaded_by, Some(second));
+}
+
+#[tokio::test]
+async fn confirmed_copy_preserves_current_public_row_but_retains_deleted_name() {
+    let pool = crate::test_support::pool().await;
+    let uploader = owner(&pool, "uploader").await;
+    let original = media_row(uploader);
+    crate::media::upsert(&pool, &original).await.unwrap();
+    let mut copy = acquire(
+        &pool,
+        std::slice::from_ref(&original.filename),
+        Some(uploader),
+        false,
+        false,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut tx = copy.transaction().await.unwrap();
+    copy.retain_replica(&mut tx).await.unwrap();
+    copy.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    copy.committed();
+    assert!(!read_blocked(&pool, &original.filename).await.unwrap());
+    assert!(
+        !crate::media::find(&pool, &original.filename)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_private
+    );
+
+    let mut deletion = acquire(
+        &pool,
+        std::slice::from_ref(&original.filename),
+        Some(uploader),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut tx = deletion.transaction().await.unwrap();
+    crate::media::delete(&mut *tx, &original.filename)
+        .await
+        .unwrap();
+    deletion.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    deletion.committed();
+    assert!(read_blocked(&pool, &original.filename).await.unwrap());
+    let (retry, _) = reserve(&pool, &original, Some(uploader), false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(publish(retry, &original).await.unwrap().is_private);
+}
+
+#[tokio::test]
+async fn ordinary_mutation_hides_previously_verified_retained_authority_until_completion() {
+    let pool = crate::test_support::pool().await;
+    let uploader = owner(&pool, "retained-owner").await;
+    let row = media_row(uploader);
+    crate::media::upsert(&pool, &row).await.unwrap();
+    let mut copy = acquire(
+        &pool,
+        std::slice::from_ref(&row.filename),
+        Some(uploader),
+        false,
+        false,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut tx = copy.transaction().await.unwrap();
+    copy.retain_replica(&mut tx).await.unwrap();
+    copy.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    copy.committed();
+    assert!(!read_blocked(&pool, &row.filename).await.unwrap());
+    let mutation = acquire(
+        &pool,
+        std::slice::from_ref(&row.filename),
+        Some(uploader),
+        false,
+        false,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        read_blocked(&pool, &row.filename).await.unwrap(),
+        "the new revision must not authorize old public metadata during a mutation"
+    );
+    mutation.finish().await.unwrap();
+    assert!(!read_blocked(&pool, &row.filename).await.unwrap());
+}
+
+#[tokio::test]
+async fn rejected_retry_preserves_previous_metadata_and_blocks_visibility_changes() {
+    let pool = crate::test_support::pool().await;
+    let uploader = owner(&pool, "uploader").await;
+    let mut old = media_row(uploader);
+    old.is_private = true;
+    let (claim, _) = reserve(&pool, &old, Some(uploader), false)
+        .await
+        .unwrap()
+        .unwrap();
+    claim.uncertain().await.unwrap();
+    assert!(
+        acquire(
+            &pool,
+            &[old.filename.clone()],
+            Some(uploader),
+            true,
+            false,
+            false
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let mut retry = old.clone();
+    retry.sha256 = "different-new-body".into();
+    retry.is_private = false;
+    let (claim, previous) = reserve(&pool, &retry, Some(uploader), false)
+        .await
+        .unwrap()
+        .unwrap();
+    reject(claim, previous.as_ref(), &retry.filename)
+        .await
+        .unwrap();
+    let stored = crate::media::find(&pool, &old.filename)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.sha256, old.sha256);
+    assert!(stored.is_private);
+    assert!(read_blocked(&pool, &old.filename).await.unwrap());
+}

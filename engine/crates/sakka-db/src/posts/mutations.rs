@@ -303,8 +303,8 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
             chrono::DateTime::parse_from_rfc3339(date)
                 .map_or(true, |date| date > chrono::Utc::now())
         });
-    if row.draft || row.visibility == "private" || scheduled {
-        if let Some(reference) = references::owned(
+    if (row.draft || row.visibility == "private" || scheduled)
+        && let Some(reference) = references::owned(
             &mut *conn,
             "post",
             &row.space,
@@ -313,9 +313,8 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
             ReferenceState::Active,
         )
         .await?
-        {
-            crate::content_dependencies::guard_delete(conn, &reference.key).await?;
-        }
+    {
+        crate::content_dependencies::guard_delete(conn, &reference.key).await?;
     }
     // Use ON CONFLICT DO UPDATE (not INSERT OR REPLACE) so that the AFTER UPDATE
     // trigger fires on existing rows, keeping the FTS5 index in sync.
@@ -325,14 +324,18 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     //
     // author_id is included in INSERT but intentionally excluded from the
     // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
+    let (date_sort_seconds, date_sort_nanos) = sakka_content::publication_date::sort_key(&row.date);
     sqlx::query(
         crate::sq("INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
-          visibility, publish_at, content_type, parent_category, parent_slug, tags, file_mtime, author_id, license, cover)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+          visibility, publish_at, content_type, parent_category, parent_slug, tags, file_mtime, author_id, license, cover,
+          date_sort_seconds, date_sort_nanos)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
          ON CONFLICT(space, category, slug) DO UPDATE SET
            title           = excluded.title,
            date            = excluded.date,
+           date_sort_seconds = excluded.date_sort_seconds,
+           date_sort_nanos = excluded.date_sort_nanos,
            summary         = excluded.summary,
            draft           = excluded.draft,
            sticky          = excluded.sticky,
@@ -364,6 +367,8 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     .bind(row.author_id)
     .bind(&row.license)
     .bind(&row.cover)
+    .bind(date_sort_seconds)
+    .bind(date_sort_nanos as i32)
     .execute(&mut *conn)
     .await?;
 

@@ -146,10 +146,11 @@ fn blender_spec_grants_resources_ro_cache_rw_and_no_gpu_dev() {
         .find(|(k, _)| k == "XDG_CACHE_HOME")
         .expect("XDG_CACHE_HOME must be forced to the per-job cache dir");
     assert_eq!(std::path::Path::new(&xdg.1), cache.as_path());
-    let home =
-        spec.env_set.iter().find(|(k, _)| k == "HOME").expect(
-            "HOME must be forced to a granted writable dir (no real $HOME in the jail)",
-        );
+    let home = spec
+        .env_set
+        .iter()
+        .find(|(k, _)| k == "HOME")
+        .expect("HOME must be forced to a granted writable dir (no real $HOME in the jail)");
     assert_eq!(std::path::Path::new(&home.1), cache.as_path());
 }
 
@@ -253,8 +254,7 @@ fn discovers_system_share_blender_layout() {
     let versioned = tmp.path().join("share").join("blender").join("3.6");
     std::fs::create_dir_all(versioned.join("scripts")).unwrap();
 
-    let grants =
-        blender_resource_grants_for(&bin).expect("system share layout must be discovered");
+    let grants = blender_resource_grants_for(&bin).expect("system share layout must be discovered");
     assert!(
         grants.contains(&versioned),
         "the share/blender version dir must be granted: {grants:?}"

@@ -263,11 +263,7 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         let is_absolute = raw_name.starts_with('/')
             || raw_name.starts_with('\\')
             || raw_name.as_bytes().get(1) == Some(&b':'); // drive prefix, e.g. C:\
-        if is_absolute
-            || raw_name
-                .split(|c| c == '/' || c == '\\')
-                .any(|seg| seg == "..")
-        {
+        if is_absolute || raw_name.split(['/', '\\']).any(|seg| seg == "..") {
             return Err(ImportError::BadArchive(format!(
                 "Archive entry has an absolute or traversal path: '{raw_name}'"
             )));
@@ -382,10 +378,9 @@ fn list_top_level_templates(theme_dir: &Path) -> Vec<String> {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.ends_with(".html"))
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
             {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    templates.push(name.to_string());
-                }
+                templates.push(name.to_string());
             }
         }
     }

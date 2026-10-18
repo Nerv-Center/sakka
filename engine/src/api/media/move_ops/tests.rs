@@ -1,4 +1,204 @@
+//! Storage moves preserve metadata and clear old derivatives before name reuse.
+
 use super::*;
+
+struct UncertainDerivativeBackend;
+
+#[async_trait::async_trait]
+impl sakka_media::MediaBackend for UncertainDerivativeBackend {
+    async fn upload(&self, _: &str, _: &[u8], _: &str) -> anyhow::Result<MediaEntry> {
+        anyhow::bail!("lost response after derivative publication")
+    }
+
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        _: &str,
+    ) -> Result<MediaEntry, sakka_media::UploadNewError> {
+        if name != "private.png" {
+            return Err(sakka_media::UploadNewError::Unknown(anyhow::anyhow!(
+                "lost response after derivative publication"
+            )));
+        }
+        Ok(MediaEntry {
+            name: name.into(),
+            size: data.len() as u64,
+            url: format!("/media/{name}"),
+        })
+    }
+
+    async fn get(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        unreachable!()
+    }
+    async fn delete(&self, _: &str) -> anyhow::Result<()> {
+        unreachable!()
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        unreachable!()
+    }
+    async fn rename(&self, _: &str, _: &str) -> anyhow::Result<MediaEntry> {
+        unreachable!()
+    }
+}
+
+#[tokio::test]
+async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let admin = sakka_db::users::create(&pool, "admin", "*", sakka_db::users::Role::Admin)
+        .await
+        .unwrap();
+    let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    state
+        .media_backends
+        .insert("destination".into(), Arc::new(UncertainDerivativeBackend));
+    let data = b"private source bytes";
+    let source = state.default_media_backend();
+    source
+        .upload("private.png", data, "image/png")
+        .await
+        .unwrap();
+    let variants = sakka_media::convert::image_variant_paths("private.png");
+    source
+        .upload(variants.all()[0], b"old private derivative", "image/webp")
+        .await
+        .unwrap();
+    let row = sakka_db::media::MediaRow {
+        filename: "private.png".into(),
+        content_type: "image/png".into(),
+        size: data.len() as i64,
+        sha256: Sha256::digest(data)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        uploaded_at: 1,
+        uploaded_by: Some(admin),
+        backend: "local".into(),
+        is_private: true,
+        probe_json: None,
+    };
+    sakka_db::media::upsert(&pool, &row).await.unwrap();
+    let response = migrate(
+        State(Arc::new(state)),
+        Extension(AuthUser {
+            id: admin,
+            username: "admin".into(),
+            role: "admin".into(),
+        }),
+        Json(MigrateRequest {
+            source: "local".into(),
+            destination: "destination".into(),
+            filenames: vec![row.filename.clone()],
+            delete_source: true,
+            dry_run: false,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(
+        response.migrated, 0,
+        "an ambiguous derivative write is not a successful migration"
+    );
+    assert_eq!(response.failed.len(), 1);
+    assert_eq!(
+        sakka_db::media::find(&pool, &row.filename)
+            .await
+            .unwrap()
+            .unwrap()
+            .backend,
+        "local"
+    );
+    assert!(
+        sakka_db::media::uploads::read_blocked(&pool, &row.filename)
+            .await
+            .unwrap()
+    );
+    assert!(
+        tmp.path().join("media/private.png").exists(),
+        "source cleanup must wait for confirmed destination writes"
+    );
+}
+
+#[tokio::test]
+async fn moving_private_original_removes_derivatives_before_releasing_old_name() {
+    for bulk in [false, true] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let admin = sakka_db::users::create(&pool, "admin", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+        let backend = state.default_media_backend();
+        backend
+            .upload("private.png", b"private original", "image/png")
+            .await
+            .unwrap();
+        let derivative = sakka_media::convert::image_variant_paths("private.png").webp;
+        backend
+            .upload(&derivative, b"old private derivative", "image/webp")
+            .await
+            .unwrap();
+        sakka_db::media::upsert(
+            &pool,
+            &sakka_db::media::MediaRow {
+                filename: "private.png".into(),
+                content_type: "image/png".into(),
+                size: 16,
+                sha256: "old private original".into(),
+                uploaded_at: 1,
+                uploaded_by: Some(admin),
+                backend: "local".into(),
+                is_private: true,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let user = AuthUser {
+            id: admin,
+            username: "admin".into(),
+            role: "admin".into(),
+        };
+        if bulk {
+            let result = bulk_move(
+                State(state.clone()),
+                Extension(user),
+                Json(BulkMoveRequest {
+                    filenames: vec!["private.png".into()],
+                    target_space: "destination".into(),
+                }),
+            )
+            .await
+            .unwrap()
+            .0;
+            assert_eq!(result.moved.len(), 1);
+            assert!(result.failed.is_empty());
+        } else {
+            let _ = move_file(
+                State(state.clone()),
+                Extension(user),
+                Json(MoveMediaRequest {
+                    from: "private.png".into(),
+                    to: "destination/private.png".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        assert!(
+            sakka_db::media::find(&pool, "private.png")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            backend.get(&derivative).await.is_err(),
+            "bulk={bulk}: the released filename must not negotiate an old private derivative after public reuse"
+        );
+    }
+}
 
 /// Helper: write a _space.toml in content/<space>/
 fn write_space_toml(project_dir: &std::path::Path, space: &str, content: &str) {

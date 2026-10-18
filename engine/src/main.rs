@@ -10,6 +10,8 @@ mod font_metadata;
 mod http2_regression;
 #[cfg(feature = "serve")]
 mod layout_cascade;
+#[cfg(feature = "serve")]
+mod maintenance;
 mod page_controls;
 mod publication;
 

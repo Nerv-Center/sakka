@@ -4,6 +4,11 @@ use std::path::Path;
 use super::{Pool, q};
 use anyhow::Result;
 
+mod listing;
+pub mod uploads;
+pub mod versions;
+pub use listing::{list_filtered, list_in_space};
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct MediaRow {
     pub filename: String,
@@ -86,26 +91,34 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
 
 /// Toggle the `is_private` flag for a media file by canonical filename.
 /// Affects zero rows if the file doesn't exist (no error).
-pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Result<()> {
+pub async fn set_visibility(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    filename: &str,
+    is_private: bool,
+) -> Result<()> {
     sqlx::query(crate::sq(
         "UPDATE media SET is_private = $1 WHERE filename = $2",
     ))
     .bind(is_private)
     .bind(filename)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
 
 /// Set the `probe_json` column for a media file identified by canonical filename.
 /// Affects zero rows if the file does not exist (no error).
-pub async fn set_probe_json(pool: &Pool, filename: &str, probe_json: &str) -> Result<()> {
+pub async fn set_probe_json(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    filename: &str,
+    probe_json: &str,
+) -> Result<()> {
     sqlx::query(crate::sq(
         "UPDATE media SET probe_json = $1 WHERE filename = $2",
     ))
     .bind(probe_json)
     .bind(filename)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
@@ -139,8 +152,9 @@ pub async fn list_by_uploader(
 }
 
 /// Media row enriched with the uploader's display name (LEFT JOIN on users).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct MediaRowWithUser {
+    #[sqlx(flatten)]
     pub row: MediaRow,
     pub uploaded_by_name: Option<String>,
 }

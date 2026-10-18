@@ -138,14 +138,14 @@ pub async fn list_in_space(
 /// per-space [`list_in_space`]: where that scopes to one space, this aggregates
 /// the same per-post RBAC over every readable space.
 ///
-/// Access model (mirrors `list_in_space`, applied per space):
+/// Access model (mirrors `list_in_space`, applied before SQL pagination):
 ///   1. Readable spaces = public spaces ∪ spaces where the caller holds a role.
 ///      Unlisted/private spaces are URL-only and only appear to a member, exactly
 ///      as in the `/spaces` directory (see [`crate::api::spaces::list`]).
 ///      System-admin status grants no bypass.
-///   2. Within each readable space, `readable_post_keys_in_space` keeps
-///      non-restricted posts plus the caller's own drafts/shares and drops
-///      everyone else's drafts/private posts.
+///   2. The query keeps non-restricted posts plus the caller's own drafts/shares
+///      and drops everyone else's drafts/private posts before applying the
+///      global date order and requested page.
 pub async fn list_readable(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -153,63 +153,8 @@ pub async fn list_readable(
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    // Readable spaces for this caller: public ∪ spaces where they hold a role.
-    // Mirrors the /spaces directory: unlisted/private are URL-only and only
-    // appear to a member.
-    let spaces = sakka_db::spaces::list(&state.pool).await?;
-    let user_perms = sakka_db::permissions::list_for_user(&state.pool, auth_user.id)
-        .await
-        .unwrap_or_default();
-    let user_spaces: std::collections::HashSet<String> =
-        user_perms.into_iter().map(|p| p.space_slug).collect();
-    let readable_spaces: Vec<String> = spaces
-        .into_iter()
-        .filter(|s| s.visibility == "public" || user_spaces.contains(&s.slug))
-        .map(|s| s.slug)
-        .collect();
-
-    // Aggregate readable posts per space using the SAME per-post RBAC as the
-    // per-space management list: readable_post_keys_in_space keeps non-restricted
-    // posts + the caller's own drafts/shares, and drops everyone else's drafts.
-    let mut all: Vec<PostEntry> = Vec::new();
-    for space_slug in &readable_spaces {
-        let rows = sakka_db::posts::list_in_space(&state.pool, space_slug, 500, 0).await?;
-        let candidates: Vec<(String, String, String, bool)> = rows
-            .iter()
-            .map(|r| {
-                (
-                    r.category.clone(),
-                    r.slug.clone(),
-                    r.visibility.clone(),
-                    r.draft,
-                )
-            })
-            .collect();
-        let readable =
-            readable_post_keys_in_space(&state, Some(&auth_user), space_slug, &candidates).await?;
-        for r in rows {
-            if readable.contains(&(r.category.clone(), r.slug.clone())) {
-                all.push(PostEntry::from(r));
-            }
-        }
-    }
-
-    // Per-space queries are already date-sorted, but the cross-space merge needs
-    // a global re-sort before paging.
-    //
-    // v1 perf caveat: this fetches up to 500 rows per readable space and then
-    // pages in memory — fine at the current scale. A single cross-space query
-    // (one SELECT spanning all readable spaces, paged in SQL) is the future
-    // optimisation if the space/post count grows.
-    all.sort_by_cached_key(|post| {
-        std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.info.date))
-    });
-    let paged: Vec<PostEntry> = all
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
-        .collect();
-    Ok(Json(paged))
+    let rows = sakka_db::posts::list_readable(&state.pool, auth_user.id, limit, offset).await?;
+    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
 pub async fn list(
@@ -450,23 +395,32 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
     let token_hash = auth::sha256_hex(&token);
 
     // Fast path: session cache (zero DB queries on hit)
-    if let Some(user) = state.session_cache.get(&token_hash).await {
+    let (cached_user, generation) = state.session_cache.get_with_generation(&token_hash).await;
+    if let Some(user) = cached_user {
         return Some(user);
     }
 
     // Slow path: session token → DB lookup → cache
-    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, &token).await
-        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
+    if let Ok(Some(session)) = sakka_db::sessions::find_active_for_user(&state.pool, &token).await
+        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, session.user_id).await
     {
         let auth_user = AuthUser {
             id: user.id,
             username: user.username,
             role: user.role,
         };
-        state
+        if !state
             .session_cache
-            .insert(token_hash, auth_user.clone())
-            .await;
+            .insert_session_if_current(
+                token_hash,
+                auth_user.clone(),
+                generation,
+                session.expires_at,
+            )
+            .await
+        {
+            return None;
+        }
         return Some(auth_user);
     }
 
@@ -818,15 +772,15 @@ fn file_mtime_or_date_fallback(
         .join(category)
         .join(format!("{slug}.typ"));
 
-    if let Ok(meta) = std::fs::metadata(&path) {
-        if let Ok(modified) = meta.modified() {
-            let secs = modified
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-            if secs > 0 {
-                return secs;
-            }
+    if let Ok(meta) = std::fs::metadata(&path)
+        && let Ok(modified) = meta.modified()
+    {
+        let secs = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        if secs > 0 {
+            return secs;
         }
     }
 

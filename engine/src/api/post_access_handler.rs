@@ -102,7 +102,7 @@ pub async fn list_access(
         rows.into_iter()
             .filter(|(_, _, mask)| {
                 mask.as_ref()
-                    .map_or(false, |m| sakka_auth::bitfield::has_bit(m, idx))
+                    .is_some_and(|m| sakka_auth::bitfield::has_bit(m, idx))
             })
             .map(|(id, username, _)| AccessListEntry {
                 user_id: id,

@@ -170,14 +170,20 @@ pub async fn count_admins(pool: &Pool) -> Result<i64> {
 
 pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
+    let mut tx = pool.begin().await?;
     sqlx::query(crate::sq(
         "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
     ))
     .bind(role.as_str())
     .bind(now)
     .bind(id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -189,35 +195,62 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Update the password hash for a user by username.
+/// Replace a password by username and revoke sessions in one transaction.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
 pub async fn update_password(pool: &Pool, username: &str, new_hash: &str) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
-    let rows = sqlx::query(crate::sq(
-        "UPDATE users SET password_hash = $1, updated_at = $2 WHERE username = $3",
-    ))
-    .bind(new_hash)
-    .bind(now)
-    .bind(username)
-    .execute(pool)
-    .await?;
-    Ok(rows.rows_affected() > 0)
+    let Some(user) = find_by_username(pool, username).await? else {
+        return Ok(false);
+    };
+    replace_password(pool, user.id, None, new_hash).await
 }
 
-/// Update the password hash for a user by id.
+/// Replace a user's password and revoke existing sessions in one transaction.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
 pub async fn update_password_by_id(pool: &Pool, id: i64, new_hash: &str) -> Result<bool> {
+    replace_password(pool, id, None, new_hash).await
+}
+
+/// Replace a verified password only if another credential change has not won.
+/// A stale verification never replaces the new password or revokes its sessions.
+pub async fn update_password_if_current(
+    pool: &Pool,
+    id: i64,
+    expected_hash: &str,
+    new_hash: &str,
+) -> Result<bool> {
+    replace_password(pool, id, Some(expected_hash), new_hash).await
+}
+
+async fn replace_password(
+    pool: &Pool,
+    id: i64,
+    expected_hash: Option<&str>,
+    new_hash: &str,
+) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
+    let mut tx = pool.begin().await?;
     let rows = sqlx::query(crate::sq(
-        "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3",
+        "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3
+         AND (password_hash = $4 OR $5 = FALSE)",
     ))
     .bind(new_hash)
     .bind(now)
     .bind(id)
-    .execute(pool)
+    .bind(expected_hash.unwrap_or(""))
+    .bind(expected_hash.is_some())
+    .execute(&mut *tx)
     .await?;
+    if rows.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(rows.rows_affected() > 0)
 }
 
@@ -370,6 +403,69 @@ mod tests {
 
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.role, "admin");
+    }
+
+    #[tokio::test]
+    async fn credential_role_change_revokes_existing_sessions() {
+        let pool = test_database().await;
+        let id = make_user(&pool, "promoted-session").await;
+        crate::sessions::create(&pool, "before-promotion", id, 3600)
+            .await
+            .unwrap();
+        update_role(&pool, id, Role::Admin).await.unwrap();
+        assert_eq!(
+            crate::sessions::find_for_user(&pool, "before-promotion")
+                .await
+                .unwrap(),
+            None,
+            "a pre-promotion session must not acquire admin privileges without fresh policy admission"
+        );
+    }
+
+    #[tokio::test]
+    async fn credential_role_change_rolls_back_if_session_revocation_fails() {
+        let pool = test_database().await;
+        let id = make_user(&pool, "role-rollback").await;
+        crate::sessions::create(&pool, "role-rollback-token", id, 3600)
+            .await
+            .unwrap();
+        crate::test_support::reject_write(&pool, "sessions", "DELETE").await;
+        let result = update_role(&pool, id, Role::Admin).await;
+        let user = find_by_id(&pool, id).await.unwrap().unwrap();
+        assert_eq!(
+            user.role, "user",
+            "role changed despite failed session revocation"
+        );
+        assert!(result.is_err());
+        assert_eq!(
+            crate::sessions::find_for_user(&pool, "role-rollback-token")
+                .await
+                .unwrap(),
+            Some(id)
+        );
+    }
+
+    #[tokio::test]
+    async fn credential_username_password_rolls_back_if_session_revocation_fails() {
+        let pool = test_database().await;
+        let id = make_user(&pool, "username-rollback").await;
+        crate::sessions::create(&pool, "username-rollback-token", id, 3600)
+            .await
+            .unwrap();
+        crate::test_support::reject_write(&pool, "sessions", "DELETE").await;
+        let result = update_password(&pool, "username-rollback", "new-credential-hash").await;
+        let user = find_by_id(&pool, id).await.unwrap().unwrap();
+        assert_eq!(
+            user.password_hash, "$2b$hash",
+            "password changed despite failed session revocation"
+        );
+        assert!(result.is_err());
+        assert_eq!(
+            crate::sessions::find_for_user(&pool, "username-rollback-token")
+                .await
+                .unwrap(),
+            Some(id)
+        );
     }
 
     #[tokio::test]

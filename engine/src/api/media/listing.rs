@@ -9,9 +9,8 @@ use crate::api::media::*;
 /// space/uploader check used by the `/media/{path}` serving endpoint).
 ///
 /// Items present on the filesystem but absent from the DB (e.g. theme
-/// scaffolding assets, files restored out-of-band) are treated as public
-/// and included — matching the historical behaviour and how the serving
-/// endpoint resolves the same files.
+/// scaffolding assets, files restored out-of-band) inherit their space's
+/// privacy. Unscoped files and public-space files remain public.
 ///
 /// Prior bug: this endpoint was on the public sub-router and returned
 /// every filesystem entry to anonymous callers, leaking private filenames.
@@ -19,7 +18,9 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
-    let entries = state.default_media_backend().list().await?;
+    let mut entries = state.default_media_backend().list().await?;
+    let blocked = sakka_db::media::uploads::blocked_names(&state.pool).await?;
+    entries.retain(|entry| !blocked.contains(&entry.name));
 
     // Bulk-load every private row so the filter is one DB query, not N.
     let private_rows = sakka_db::media::list_private(&state.pool).await?;
@@ -29,57 +30,57 @@ pub async fn list(
             .map(|r| (r.filename.clone(), r))
             .collect();
 
-    // Pre-resolve the visibility decision for each distinct space referenced
-    // by a private entry. The serving endpoint's `can_view_private_media`
-    // does two DB lookups per call (space + permission); memoizing per
-    // space turns O(private-entries) DB queries into O(distinct-private-spaces).
-    let mut space_visible: std::collections::HashMap<String, bool> =
+    // Resolve scope privacy and private-file access once per distinct space,
+    // including files without indexed metadata.
+    let mut space_visible: std::collections::HashMap<String, (bool, bool)> =
         std::collections::HashMap::new();
     for entry in &entries {
-        if !private_by_name.contains_key(&entry.name) {
-            continue;
-        }
         let Some(slug) = media::scoped_prefix(&entry.name) else {
             continue;
         };
         if space_visible.contains_key(slug) {
             continue;
         }
-        let allowed = match sakka_db::spaces::get(&state.pool, slug)
-            .await
-            .ok()
-            .flatten()
-        {
-            Some(s) if s.visibility == "private" => {
+        let decision = match sakka_db::spaces::get(&state.pool, slug).await? {
+            Some(s) if s.visibility == "private" => (
+                true,
                 sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, slug)
-                    .await
-                    .unwrap_or(false)
-            }
-            Some(_) => {
+                    .await?,
+            ),
+            Some(_) => (
+                false,
                 sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, slug)
-                    .await
-                    .unwrap_or(false)
-            }
-            None => false,
+                    .await?,
+            ),
+            None => (false, false),
         };
-        space_visible.insert(slug.to_string(), allowed);
+        space_visible.insert(slug.to_string(), decision);
     }
 
     let mut visible = Vec::with_capacity(entries.len());
     for mut entry in entries {
-        match private_by_name.get(&entry.name) {
-            Some(row) => {
-                let allowed = match media::scoped_prefix(&entry.name) {
-                    Some(slug) => space_visible.get(slug).copied().unwrap_or(false),
-                    None => row.uploaded_by == Some(auth_user.id),
-                };
-                if allowed {
-                    apply_presigned_url(&mut entry, state.default_media_backend()).await;
-                    visible.push(entry);
-                }
-            }
-            None => visible.push(entry),
+        let (scope_private, scope_allowed) = media::scoped_prefix(&entry.name)
+            .and_then(|slug| space_visible.get(slug))
+            .copied()
+            .unwrap_or((false, false));
+        if scope_private && !scope_allowed {
+            continue;
         }
+        let mut effective_private = scope_private;
+        if let Some(row) = private_by_name.get(&entry.name) {
+            let allowed = match media::scoped_prefix(&entry.name) {
+                Some(_) => scope_allowed,
+                None => row.uploaded_by == Some(auth_user.id),
+            };
+            if !allowed {
+                continue;
+            }
+            effective_private = true;
+        }
+        if effective_private {
+            apply_presigned_url(&mut entry, state.default_media_backend()).await;
+        }
+        visible.push(entry);
     }
     Ok(Json(visible))
 }
@@ -115,8 +116,8 @@ const PRESIGNED_URL_EXPIRY_SECS: u32 = 3600;
 /// bucket URL, for S3) rather than from `backend_base_url`. Callers must
 /// only invoke this after confirming the entry is authorized for the caller
 /// (private-visibility filter already passed), matching `resolve_media_url`'s
-/// contract. A no-op for the local backend and on any signing failure, both
-/// of which surface as `presigned_url` returning `None`.
+/// contract. Local storage and signing failures fall back to the application's
+/// gated media route; an unsigned object-store URL is never retained.
 pub(super) async fn apply_presigned_url(
     entry: &mut MediaEntry,
     backend: &Arc<dyn sakka_media::MediaBackend>,
@@ -204,88 +205,44 @@ pub async fn list_admin(
 
     let config = SiteConfig::load(&state.project_dir)?;
 
-    let entries: Vec<AdminMediaEntry> = match query.uploader {
-        Some(uid) => {
-            // Filtered by uploader — use the simple query, no username join needed.
-            let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for r in rows {
-                let url =
-                    resolve_media_url(&state, &config.media, &r.backend, &r.filename, r.is_private)
-                        .await;
-                out.push(AdminMediaEntry {
-                    url,
-                    backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.backend),
-                    backend: r.backend,
-                    filename: r.filename,
-                    content_type: r.content_type,
-                    size: r.size,
-                    sha256: r.sha256,
-                    uploaded_at: r.uploaded_at,
-                    uploaded_by: r.uploaded_by,
-                    uploaded_by_name: None,
-                    is_private: r.is_private,
-                });
-            }
-            out
-        }
-        None => {
-            let rows = sakka_db::media::list_with_usernames(&state.pool, limit, offset).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for r in rows {
-                let url = resolve_media_url(
-                    &state,
-                    &config.media,
-                    &r.row.backend,
-                    &r.row.filename,
-                    r.row.is_private,
-                )
-                .await;
-                out.push(AdminMediaEntry {
-                    url,
-                    backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
-                    backend: r.row.backend,
-                    filename: r.row.filename,
-                    content_type: r.row.content_type,
-                    size: r.row.size,
-                    sha256: r.row.sha256,
-                    uploaded_at: r.row.uploaded_at,
-                    uploaded_by: r.row.uploaded_by,
-                    uploaded_by_name: r.uploaded_by_name,
-                    is_private: r.row.is_private,
-                });
-            }
-            out
-        }
-    };
-
-    // Apply space filter if requested
-    let entries = if let Some(ref space) = query.space {
-        let prefix = format!("{}/", space);
-        if space == "shared" {
-            entries
-                .into_iter()
-                .filter(|e| !e.filename.contains('/'))
-                .collect()
+    let rows = sakka_db::media::list_filtered(
+        &state.pool,
+        query.uploader,
+        query.space.as_deref(),
+        query.backend.as_deref(),
+        limit,
+        offset,
+    )
+    .await?;
+    let blocked = sakka_db::media::uploads::blocked_names(&state.pool).await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let r = row.row;
+        // Keep failed uploads available for administrative removal without
+        // issuing a direct object-store URL for bytes that remain unverified.
+        let url = if blocked.contains(&r.filename) {
+            format!("/media/{}", r.filename)
         } else {
-            entries
-                .into_iter()
-                .filter(|e| e.filename.starts_with(&prefix))
-                .collect()
-        }
-    } else {
-        entries
-    };
-
-    // Apply backend filter if requested
-    let entries = if let Some(ref backend) = query.backend {
-        entries
-            .into_iter()
-            .filter(|e| e.backend == *backend)
-            .collect()
-    } else {
-        entries
-    };
+            resolve_media_url(&state, &config.media, &r.backend, &r.filename, r.is_private).await
+        };
+        entries.push(AdminMediaEntry {
+            url,
+            backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.backend),
+            backend: r.backend,
+            filename: r.filename,
+            content_type: r.content_type,
+            size: r.size,
+            sha256: r.sha256,
+            uploaded_at: r.uploaded_at,
+            uploaded_by: r.uploaded_by,
+            uploaded_by_name: if query.uploader.is_some() {
+                None
+            } else {
+                row.uploaded_by_name
+            },
+            is_private: r.is_private,
+        });
+    }
 
     Ok(Json(entries))
 }
@@ -329,50 +286,41 @@ pub async fn list_for_space(
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
     let config = SiteConfig::load(&state.project_dir)?;
-    let prefix = format!("{}/", space);
 
     // One decision covers every row: all listed rows share this space.
-    let can_see_private = match sakka_db::spaces::get(&state.pool, &space)
-        .await
-        .ok()
-        .flatten()
-    {
-        Some(s) if s.visibility == "private" => {
-            sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, &space)
-                .await
-                .unwrap_or(false)
-        }
-        Some(_) => {
-            sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &space)
-                .await
-                .unwrap_or(false)
-        }
-        None => false,
+    let scoped_space = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .ok_or_else(|| ApiError::not_found("space not found"))?;
+    let scope_private = scoped_space.visibility == "private";
+    let can_see_private = if scope_private {
+        sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, &space).await?
+    } else {
+        sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &space).await?
     };
+    if scope_private && !can_see_private {
+        return Err(ApiError::not_found("space not found"));
+    }
 
-    let rows = sakka_db::media::list_with_usernames(&state.pool, 500, 0).await?;
-    let filtered: Vec<_> = rows
-        .into_iter()
-        .filter(|r| r.row.filename.starts_with(&prefix))
-        .filter(|r| can_see_private || !r.row.is_private)
-        .collect();
+    let filtered =
+        sakka_db::media::list_in_space(&state.pool, &space, can_see_private, 500).await?;
 
     let mut entries = Vec::with_capacity(filtered.len());
     for r in filtered {
+        let effective_private = r.is_private || scope_private;
         let url = resolve_media_url(
             &state,
             &config.media,
-            &r.row.backend,
-            &r.row.filename,
-            r.row.is_private,
+            &r.backend,
+            &r.filename,
+            effective_private,
         )
         .await;
         entries.push(SpaceMediaEntry {
             url,
-            filename: r.row.filename,
-            size: r.row.size,
-            content_type: r.row.content_type,
-            is_private: r.row.is_private,
+            filename: r.filename,
+            size: r.size,
+            content_type: r.content_type,
+            is_private: effective_private,
         });
     }
 

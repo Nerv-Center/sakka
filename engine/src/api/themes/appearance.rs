@@ -182,10 +182,10 @@ fn backdrop_height_is_valid(height: &str) -> bool {
     if int_part.len() > 4 || !is_digits(int_part) {
         return false;
     }
-    if let Some(frac) = frac_part {
-        if !is_digits(frac) {
-            return false;
-        }
+    if let Some(frac) = frac_part
+        && !is_digits(frac)
+    {
+        return false;
     }
 
     let is_zero =
@@ -228,7 +228,7 @@ async fn load_scope_value(
     scope: &str,
     key: &str,
 ) -> anyhow::Result<Option<Value>> {
-    Ok(sakka_db::theme_configs::get(pool, theme, scope, key).await?)
+    sakka_db::theme_configs::get(pool, theme, scope, key).await
 }
 
 fn manifest_default(themes_dir: &Path, theme: &str, key: &str) -> Option<Value> {
@@ -251,10 +251,10 @@ pub(crate) async fn resolve_appearance(
     scope: &str,
     key: &str,
 ) -> anyhow::Result<Value> {
-    if scope != "default" {
-        if let Some(v) = load_scope_value(pool, theme, scope, key).await? {
-            return Ok(v);
-        }
+    if scope != "default"
+        && let Some(v) = load_scope_value(pool, theme, scope, key).await?
+    {
+        return Ok(v);
     }
     if let Some(v) = load_scope_value(pool, theme, "default", key).await? {
         return Ok(v);

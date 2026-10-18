@@ -204,12 +204,13 @@ pub struct PostMeta<'a> {
 /// Rules (per the locked RBAC model):
 /// - `visibility = "public"` or `"unlisted"`, `draft = false`
 ///   → readable by anyone who can access the space (no extra check here;
-///     `require_space_read` has already been called by the handler).
+///   `require_space_read` has already been called by the handler).
 /// - `draft = true` or `visibility = "private"`
 ///   → readable only when:
 ///     1. `auth_user.id == post.author_id`, OR
 ///     2. A `post_shares` row exists for `(space, category, slug, user_id)`.
-///   System admin role does NOT bypass this rule.
+///
+/// System admin role does NOT bypass this rule.
 ///
 /// Returns `Ok(false)` for access denied (caller should skip/exclude the
 /// post). The handler never returns 403/404 from this function — the model
@@ -233,10 +234,10 @@ pub async fn can_read_post(
     };
 
     // Author check.
-    if let Some(author_id) = post.author_id {
-        if author_id == user.id {
-            return Ok(true);
-        }
+    if let Some(author_id) = post.author_id
+        && author_id == user.id
+    {
+        return Ok(true);
     }
 
     // post_shares check.

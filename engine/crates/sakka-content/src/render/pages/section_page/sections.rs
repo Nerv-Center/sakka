@@ -238,10 +238,10 @@ impl Sections<'_> {
                     _ => authored_sections().render("section.html", self.ctx)?,
                 }
             };
-            if let PageSectionProps::Spaces { title, .. } = &section.props {
-                if !title.is_empty() {
-                    body = format!("<h2>{}</h2>{body}", escape_attr(title));
-                }
+            if let PageSectionProps::Spaces { title, .. } = &section.props
+                && !title.is_empty()
+            {
+                body = format!("<h2>{}</h2>{body}", escape_attr(title));
             }
             if let Some(navigation) = navigation {
                 self.ctx.insert("pagination", &navigation);

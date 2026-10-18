@@ -89,8 +89,16 @@ pub(super) async fn serve_media(
 
     let media_dir = state.project_dir.join("media");
 
-    // Sanitize: reject path traversal
-    if path.contains("..") || path.contains('\0') {
+    // URL paths use forward slashes only, on every host. Windows separators,
+    // drive prefixes and filesystem aliases must not create different database
+    // keys for the same bytes.
+    if path.contains('\\')
+        || path.contains(':')
+        || path.contains('\0')
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
         return StatusCode::BAD_REQUEST.into_response();
     }
 
@@ -102,16 +110,26 @@ pub(super) async fn serve_media(
         return StatusCode::NOT_FOUND.into_response();
     }
 
-    let file_path = media_dir.join(&path);
-
-    // Resolve symlinks and verify the result stays inside media_dir.
-    // canonicalize() fails if the file doesn't exist — only check when it does.
-    if let (Ok(canonical), Ok(canonical_media)) =
-        (file_path.canonicalize(), media_dir.canonicalize())
+    let (Ok(file_path), Ok(canonical_media)) = tokio::join!(
+        fs::canonicalize(media_dir.join(&path)),
+        fs::canonicalize(&media_dir),
+    ) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(relative) = file_path.strip_prefix(&canonical_media) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(relative) = relative.to_str() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // Canonical disk spelling also resolves Windows case and short-name
+    // aliases before the case-sensitive ownership lookup.
+    let path = relative.replace('\\', "/");
+    if path
+        .split('/')
+        .any(|part| part.eq_ignore_ascii_case(".variants"))
     {
-        if !canonical.starts_with(&canonical_media) {
-            return StatusCode::BAD_REQUEST.into_response();
-        }
+        return StatusCode::NOT_FOUND.into_response();
     }
 
     // Privacy gate: resolve variant paths back to their canonical original,
@@ -120,9 +138,71 @@ pub(super) async fn serve_media(
     // is_private_response is set when the gate passes for a private file so
     // that the response carries Cache-Control: private, no-store.
     let mut is_private_response = false;
+    if let Some(scope) = media::scoped_prefix(&path) {
+        let space = match sakka_db::spaces::get(&state.pool, scope).await {
+            Ok(space) => space,
+            Err(error) => {
+                tracing::error!(%error, "could not verify media space privacy");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        };
+        if space.is_some_and(|space| space.visibility == "private") {
+            let Some(user) = crate::api::posts::try_extract_auth(&state, req.headers()).await
+            else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            match sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, scope).await {
+                Ok(true) => is_private_response = true,
+                Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+                Err(error) => {
+                    tracing::error!(%error, "could not verify media space membership");
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+            }
+        }
+    }
     let candidates = media::canonical_filename_for_variant(&path);
+    let mut version_names = candidates.clone();
+    if !version_names.contains(&path) {
+        version_names.push(path.clone());
+    }
+    let mut versions = Vec::new();
+    for candidate in &version_names {
+        match sakka_db::media::versions::get(&state.pool, candidate).await {
+            Ok(version) => versions.push((candidate.clone(), version)),
+            Err(error) => {
+                tracing::error!(%error, "could not verify media version");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        }
+    }
     for candidate in &candidates {
-        if let Ok(Some(row)) = sakka_db::media::find(&state.pool, candidate).await {
+        match sakka_db::media::uploads::read_blocked(&state.pool, candidate).await {
+            Ok(false) => {}
+            Ok(true) => return StatusCode::NOT_FOUND.into_response(),
+            Err(error) => {
+                tracing::error!(%error, "could not verify media operation authority");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        }
+        let row = match sakka_db::media::find(&state.pool, candidate).await {
+            Ok(row) => row,
+            Err(error) => {
+                tracing::error!(%error, "could not verify media privacy");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        };
+        if let Some(row) = row {
+            // Only this backend's actual storage root can authorize local
+            // bytes. A retained replica must not inherit another copy's
+            // current visibility after migration or filename reuse.
+            if state
+                .backend(&row.backend)
+                .and_then(|backend| backend.local_directory())
+                != Some(media_dir.as_path())
+            {
+                return StatusCode::NOT_FOUND.into_response();
+            }
             if row.is_private {
                 let auth_user = crate::api::posts::try_extract_auth(&state, req.headers()).await;
                 if !can_view_private_media(&state, auth_user.as_ref(), candidate, &row).await {
@@ -133,6 +213,16 @@ pub(super) async fn serve_media(
             }
             break; // found the canonical row; gate passed
         }
+    }
+
+    // Deterministic request-local boundary for mutation/read regression tests.
+    #[cfg(test)]
+    if let Some((reached, release)) = req
+        .extensions()
+        .get::<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>()
+    {
+        reached.notify_one();
+        release.notified().await;
     }
 
     // Parse Accept header for content negotiation
@@ -158,6 +248,9 @@ pub(super) async fn serve_media(
             if accept.contains(accept_mime) {
                 let full_path = media_dir.join(variant_path);
                 if let Ok(data) = fs::read(&full_path).await {
+                    if !media_read_unchanged(&state.pool, &versions).await {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
                     let mut res = data.into_response();
                     res.headers_mut()
                         .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
@@ -178,6 +271,9 @@ pub(super) async fn serve_media(
     // Serve original file
     match fs::read(&file_path).await {
         Ok(data) => {
+            if !media_read_unchanged(&state.pool, &versions).await {
+                return StatusCode::NOT_FOUND.into_response();
+            }
             let content_type = mime_guess::from_path(&file_path)
                 .first_or_octet_stream()
                 .to_string();
@@ -199,6 +295,23 @@ pub(super) async fn serve_media(
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+async fn media_read_unchanged(
+    pool: &sakka_db::Pool,
+    versions: &[(String, Option<String>)],
+) -> bool {
+    for (filename, expected) in versions {
+        match sakka_db::media::versions::get(pool, filename).await {
+            Ok(current) if &current == expected => {}
+            Ok(_) => return false,
+            Err(error) => {
+                tracing::error!(%error, "could not recheck media version");
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Check whether `auth_user` can fetch a private media file.

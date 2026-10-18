@@ -135,10 +135,11 @@ mod export {
                 "additionalProperties",
                 "patternProperties",
             ];
-            if let Some(obj) = schema.as_object() {
-                if !obj.is_empty() && !TYPE_KEYWORDS.iter().any(|k| obj.contains_key(*k)) {
-                    *schema = schemars::json_schema!({});
-                }
+            if let Some(obj) = schema.as_object()
+                && !obj.is_empty()
+                && !TYPE_KEYWORDS.iter().any(|k| obj.contains_key(*k))
+            {
+                *schema = schemars::json_schema!({});
             }
             schemars::transform::transform_subschemas(self, schema);
         }

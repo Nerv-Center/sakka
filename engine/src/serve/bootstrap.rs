@@ -36,6 +36,7 @@ pub fn run(
     bind: &str,
     watch: bool,
 ) -> Result<()> {
+    let _serving_lease = crate::maintenance::serving(&project_dir)?;
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
     // Defaults to INFO when RUST_LOG is unset.
@@ -481,6 +482,7 @@ pub fn run(
             session_cache: Arc::new(SessionCache::new()),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
+            upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             baitai_api_limiter: TokenBucket::new(

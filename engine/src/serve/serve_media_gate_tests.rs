@@ -3,11 +3,161 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use tempfile::TempDir;
 
+mod read_boundary;
+mod scoped_legacy;
+
 fn anon_request() -> axum::http::Request<axum::body::Body> {
     axum::http::Request::builder()
         .uri("/")
         .body(axum::body::Body::empty())
         .unwrap()
+}
+
+#[tokio::test]
+async fn copy_only_migration_delete_does_not_expose_old_local_private_bytes() {
+    use crate::api::media::move_ops::MigrateRequest;
+    use crate::api::media::{delete, migrate};
+    use tower::ServiceExt;
+    let temporary = TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let id = sakka_db::users::create(&pool, "operator", "*", sakka_db::users::Role::Admin)
+        .await
+        .unwrap();
+    let mut application = test_app_state(temporary.path(), pool.clone()).await;
+    application.media_backends.insert(
+        "archive".into(),
+        std::sync::Arc::new(sakka_media::local::LocalBackend::new(
+            &temporary.path().join("archive"),
+        )),
+    );
+    let state = std::sync::Arc::new(application);
+    let source = b"%PDF-1.4 private original";
+    state
+        .default_media_backend()
+        .upload_new("private.pdf", source, "application/pdf")
+        .await
+        .unwrap();
+    use sha2::Digest;
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: "private.pdf".into(),
+            content_type: "application/pdf".into(),
+            size: source.len() as i64,
+            sha256: sha2::Sha256::digest(source)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            uploaded_at: 1,
+            uploaded_by: Some(id),
+            backend: "local".into(),
+            is_private: true,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let user = crate::api::auth::AuthUser {
+        id,
+        username: "operator".into(),
+        role: "admin".into(),
+    };
+    let axum::Json(result) = migrate(
+        axum::extract::State(state.clone()),
+        axum::Extension(user.clone()),
+        axum::Json(MigrateRequest {
+            source: "local".into(),
+            destination: "archive".into(),
+            filenames: vec!["private.pdf".into()],
+            delete_source: false,
+            dry_run: false,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.migrated, 1);
+    let axum::Json(deleted) = delete(
+        axum::extract::State(state.clone()),
+        axum::Extension(user),
+        axum::extract::Path("private.pdf".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(deleted.deleted, "private.pdf");
+    assert!(
+        temporary.path().join("media/private.pdf").exists(),
+        "copy-only migration retains source bytes"
+    );
+    let app = axum::Router::new()
+        .route("/media/{*path}", axum::routing::get(serve_media))
+        .with_state(state);
+    let response = app
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/media/private.pdf")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::NOT_FOUND,
+        "old private source bytes must not fall through to legacy-public serving after indexed-copy deletion"
+    );
+}
+
+#[tokio::test]
+async fn local_endpoint_does_not_serve_bytes_owned_by_another_backend() {
+    use tower::ServiceExt;
+    let temporary = TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let mut application = test_app_state(temporary.path(), pool.clone()).await;
+    application.media_backends.insert(
+        "archive".into(),
+        std::sync::Arc::new(sakka_media::local::LocalBackend::new(
+            &temporary.path().join("archive"),
+        )),
+    );
+    let state = std::sync::Arc::new(application);
+    state
+        .default_media_backend()
+        .upload_new("shared.pdf", b"old private local bytes", "application/pdf")
+        .await
+        .unwrap();
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: "shared.pdf".into(),
+            content_type: "application/pdf".into(),
+            size: 6,
+            sha256: "new-public-object".into(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "archive".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let app = axum::Router::new()
+        .route("/media/{*path}", axum::routing::get(serve_media))
+        .with_state(state);
+    let response = app
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/media/shared.pdf")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::NOT_FOUND,
+        "metadata for another storage root must not authorize stale local bytes"
+    );
 }
 
 #[tokio::test]

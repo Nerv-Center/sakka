@@ -110,13 +110,13 @@ pub async fn verify(
     Json(body): Json<VerifyRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     // --- Look up and consume the MFA token (single-use) ---
-    let user_id = {
+    let challenge = {
         let mut map = state.mfa_pending.lock().await;
         let cutoff = Instant::now()
             .checked_sub(std::time::Duration::from_secs(300))
             .unwrap_or(Instant::now());
         match map.remove(&body.mfa_token) {
-            Some((uid, ts)) if ts > cutoff => uid,
+            Some(challenge) if challenge.created_at > cutoff => challenge,
             Some(_) => {
                 return Err(ApiError(
                     StatusCode::UNAUTHORIZED,
@@ -131,6 +131,17 @@ pub async fn verify(
             }
         }
     };
+    let user_id = challenge.user_id;
+
+    let user = sakka_db::users::find_by_id(&state.pool, user_id)
+        .await?
+        .filter(|user| user.password_hash == challenge.credential_hash.as_str())
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credentials changed; sign in again.".into(),
+            )
+        })?;
 
     // --- Retrieve TOTP secret for this user ---
     let secret = sakka_db::totp::get_secret(&state.pool, user_id)
@@ -170,15 +181,8 @@ pub async fn verify(
         used.insert(key, Instant::now());
     }
 
-    // --- Issue session ---
-    let user = sakka_db::users::find_by_id(&state.pool, user_id)
-        .await?
-        .ok_or_else(|| {
-            ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "User not found".to_string(),
-            )
-        })?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("mfa", &user.username).await;
 
     // --- MAC zone check (re-evaluate in case policy changed since login) ---
     let mac_config = sakka_db::mac::load_config(&state.pool)
@@ -193,7 +197,21 @@ pub async fn verify(
     }
 
     let token = generate_token();
-    sakka_db::sessions::create(&state.pool, &token, user_id, SESSION_TTL_SECS).await?;
+    if !sakka_db::sessions::create_if_credentials_current(
+        &state.pool,
+        &token,
+        user_id,
+        &challenge.credential_hash,
+        &user.role,
+        SESSION_TTL_SECS,
+    )
+    .await?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credentials changed; sign in again.".into(),
+        ));
+    }
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
@@ -227,6 +245,12 @@ pub async fn setup_start(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<TotpSetupResponse>, ApiError> {
+    if sakka_db::totp::has_totp(&state.pool, auth_user.id).await? {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "an authenticator is already enrolled".into(),
+        ));
+    }
     // Generate a 20-byte (160-bit) secret — same size as Google Authenticator expects
     let mut secret_bytes = [0u8; 20];
     rand::rng().fill(&mut secret_bytes);
@@ -321,7 +345,12 @@ pub async fn setup_confirm(
     }
 
     // --- Persist enrolment ---
-    sakka_db::totp::set_secret(&state.pool, auth_user.id, &secret).await?;
+    if !sakka_db::totp::enroll_secret(&state.pool, auth_user.id, &secret).await? {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "an authenticator is already enrolled".into(),
+        ));
+    }
 
     Ok(StatusCode::OK)
 }
@@ -436,11 +465,14 @@ mod tests {
         let past = Instant::now()
             .checked_sub(Duration::from_secs(400))
             .unwrap_or(Instant::now());
-        state
-            .mfa_pending
-            .lock()
-            .await
-            .insert("expired_token".to_string(), (42, past));
+        state.mfa_pending.lock().await.insert(
+            "expired_token".to_string(),
+            crate::serve::MfaChallenge {
+                user_id: 42,
+                credential_hash: zeroize::Zeroizing::new("expired".into()),
+                created_at: past,
+            },
+        );
 
         let err = verify(
             State(state),
@@ -525,6 +557,103 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn setup_confirm_enrolls_a_first_authenticator() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        let Json(setup) = setup_start(State(state.clone()), Extension(make_auth_user(uid)))
+            .await
+            .unwrap();
+        let code = totp_from_base32(&setup.secret)
+            .unwrap()
+            .generate_current()
+            .unwrap();
+        let result = setup_confirm(
+            State(state.clone()),
+            Extension(make_auth_user(uid)),
+            Json(ConfirmRequest { code }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, StatusCode::OK);
+        assert_eq!(
+            sakka_db::totp::get_secret(&state.pool, uid)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(setup.secret.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn setup_start_cannot_replace_an_enrolled_authenticator() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        let original = "JBSWY3DPEHPK3PXP";
+        sakka_db::totp::set_secret(&state.pool, uid, original)
+            .await
+            .unwrap();
+
+        // A stolen session must not suffice to replace an enrolled second
+        // factor with a secret controlled by the session holder.
+        let result = setup_start(State(state.clone()), Extension(make_auth_user(uid))).await;
+        assert!(
+            matches!(
+                result,
+                Err(ApiError(StatusCode::FORBIDDEN | StatusCode::CONFLICT, _))
+            ),
+            "an enrolled account must reject a fresh setup without reauthentication"
+        );
+        assert_eq!(
+            sakka_db::totp::get_secret(&state.pool, uid)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(original)
+        );
+    }
+
+    #[tokio::test]
+    async fn setup_confirm_cannot_overwrite_an_enrollment_created_after_start() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        let Json(setup) = setup_start(State(state.clone()), Extension(make_auth_user(uid)))
+            .await
+            .unwrap();
+        let original = "JBSWY3DPEHPK3PXP";
+        sakka_db::totp::set_secret(&state.pool, uid, original)
+            .await
+            .unwrap();
+        let code = totp_from_base32(&setup.secret)
+            .unwrap()
+            .generate_current()
+            .unwrap();
+
+        let result = setup_confirm(
+            State(state.clone()),
+            Extension(make_auth_user(uid)),
+            Json(ConfirmRequest { code }),
+        )
+        .await;
+        assert!(
+            matches!(
+                result,
+                Err(ApiError(StatusCode::FORBIDDEN | StatusCode::CONFLICT, _))
+            ),
+            "a pending setup must not overwrite an already-enrolled factor"
+        );
+        assert_eq!(
+            sakka_db::totp::get_secret(&state.pool, uid)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(original)
+        );
     }
 
     #[tokio::test]

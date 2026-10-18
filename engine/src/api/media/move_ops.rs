@@ -181,6 +181,21 @@ pub async fn move_file(
         ));
     }
 
+    let mut claim = super::operations::claim(
+        &state,
+        &auth_user,
+        &[body.from.clone(), body.to.clone()],
+        false,
+    )
+    .await?;
+    if sakka_db::media::find(&state.pool, &body.to)
+        .await?
+        .is_some()
+    {
+        claim.finish().await?;
+        return Err(ApiError::conflict("destination media already exists"));
+    }
+
     // Look up which backend holds this file
     let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
     let backend_name = db_row
@@ -192,13 +207,16 @@ pub async fn move_file(
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     let entry = media_backend.rename(&body.from, &body.to).await?;
+    // No old derivative may become public if the source name is reused.
+    super::operations::delete_variants(media_backend.as_ref(), &body.from).await?;
 
     // Update the DB: delete old row, insert new one with same metadata
     if let Some(old_row) = db_row {
         let probe = old_row.probe_json.clone();
-        sakka_db::media::delete(&state.pool, &body.from).await?;
+        let mut tx = claim.transaction().await?;
+        sakka_db::media::delete(&mut *tx, &body.from).await?;
         sakka_db::media::upsert(
-            &state.pool,
+            &mut *tx,
             &sakka_db::media::MediaRow {
                 filename: body.to.clone(),
                 content_type: old_row.content_type,
@@ -207,16 +225,19 @@ pub async fn move_file(
                 uploaded_at: old_row.uploaded_at,
                 uploaded_by: old_row.uploaded_by,
                 backend: old_row.backend,
-                is_private: old_row.is_private,
+                is_private: old_row.is_private || claim.retained(),
                 probe_json: None,
             },
         )
         .await?;
-        // Carry probe_json to the destination: upsert deliberately omits this
-        // column (to avoid clobbering it on re-upload), so we set it explicitly.
         if let Some(probe) = probe {
-            sakka_db::media::set_probe_json(&state.pool, &body.to, &probe).await?;
+            sakka_db::media::set_probe_json(&mut *tx, &body.to, &probe).await?;
         }
+        claim.release(&mut tx, true).await?;
+        tx.commit().await?;
+        claim.committed();
+    } else {
+        claim.finish().await?;
     }
 
     // Update references in content files (covers, inline helpers, etc.)
@@ -247,6 +268,7 @@ pub async fn move_file(
 /// Moves multiple files to a target space prefix. Requires admin role.
 pub async fn bulk_move(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<Json<BulkMoveResponse>, ApiError> {
     if body.filenames.is_empty() {
@@ -278,14 +300,10 @@ pub async fn bulk_move(
     // loop so they commit in a single transaction rather than holding a write
     // lock across the slow filesystem/object-store rename I/O.
     let mut db_moves: Vec<(String, sakka_db::media::MediaRow)> = Vec::new();
+    let mut claims = Vec::new();
 
-    // Resolve every file's current row in one query instead of a `find` per
-    // file.  Lenient on read error (empty map → default backend), matching the
-    // prior per-file `.ok().flatten()` best-effort behaviour.
-    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
-        .await
-        .unwrap_or_default();
-
+    // Read each row after claiming its name so backend selection cannot use a
+    // stale snapshot from before another storage operation completed.
     for filename in &body.filenames {
         // Extract just the base filename (strip any existing space prefix)
         let base_name = filename.rsplit('/').next().unwrap_or(filename);
@@ -305,8 +323,37 @@ pub async fn bulk_move(
             continue;
         }
 
+        let claim = match super::operations::claim(
+            &state,
+            &auth_user,
+            &[filename.clone(), new_name.clone()],
+            false,
+        )
+        .await
+        {
+            Ok(claim) => claim,
+            Err(error) => {
+                failed.push(BulkDeleteFailure {
+                    filename: filename.clone(),
+                    error: error.1,
+                });
+                continue;
+            }
+        };
+        if sakka_db::media::find(&state.pool, &new_name)
+            .await?
+            .is_some()
+        {
+            claim.finish().await?;
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: "destination media already exists".into(),
+            });
+            continue;
+        }
+
         // Look up which backend holds this file
-        let db_row = rows.get(filename).cloned();
+        let db_row = sakka_db::media::find(&state.pool, filename).await?;
         let backend_name = db_row
             .as_ref()
             .map(|r| r.backend.clone())
@@ -321,6 +368,15 @@ pub async fn bulk_move(
 
         match media_backend.rename(filename, &new_name).await {
             Ok(_entry) => {
+                if let Err(error) =
+                    super::operations::delete_variants(media_backend.as_ref(), filename).await
+                {
+                    failed.push(BulkDeleteFailure {
+                        filename: filename.clone(),
+                        error: format!("variant cleanup failed: {error}"),
+                    });
+                    continue;
+                }
                 // Defer the DB row migration to the single post-loop transaction.
                 if let Some(old_row) = db_row {
                     db_moves.push((
@@ -333,7 +389,7 @@ pub async fn bulk_move(
                             uploaded_at: old_row.uploaded_at,
                             uploaded_by: old_row.uploaded_by,
                             backend: old_row.backend,
-                            is_private: old_row.is_private,
+                            is_private: old_row.is_private || claim.retained(),
                             probe_json: old_row.probe_json,
                         },
                     ));
@@ -342,6 +398,7 @@ pub async fn bulk_move(
                     from: filename.clone(),
                     to: new_name,
                 });
+                claims.push(claim);
             }
             Err(e) => {
                 failed.push(BulkDeleteFailure {
@@ -360,7 +417,26 @@ pub async fn bulk_move(
     // rather than letting the divergence pass silently.
     let mut db_sync_error = None;
     if !db_moves.is_empty() {
-        if let Err(e) = sakka_db::media::move_rows(&state.pool, &db_moves).await {
+        let result: anyhow::Result<()> = async {
+            let mut tx = state.pool.begin().await?;
+            for claim in &claims {
+                claim.verify(&mut tx).await?;
+            }
+            for (old, row) in &db_moves {
+                sakka_db::media::delete(&mut *tx, old).await?;
+                sakka_db::media::upsert(&mut *tx, row).await?;
+                if let Some(probe) = &row.probe_json {
+                    sakka_db::media::set_probe_json(&mut *tx, &row.filename, probe).await?;
+                }
+            }
+            for claim in &claims {
+                claim.release(&mut tx, true).await?;
+            }
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = result {
             // `{:#}` walks the full anyhow context chain (stage + filename).
             let detail = format!("{e:#}");
             tracing::error!(
@@ -376,21 +452,14 @@ pub async fn bulk_move(
                 db_moves.len(),
             ));
         } else {
-            // Carry probe_json to each destination row.  upsert() deliberately
-            // omits this column (to avoid clobbering it on re-upload), so we
-            // apply it as a follow-up UPDATE for every moved file that had it.
-            for (_, new_row) in &db_moves {
-                if let Some(probe) = &new_row.probe_json {
-                    if let Err(e) =
-                        sakka_db::media::set_probe_json(&state.pool, &new_row.filename, probe).await
-                    {
-                        tracing::warn!(
-                            filename = %new_row.filename,
-                            "bulk move: failed to carry probe_json to destination: {e}"
-                        );
-                    }
-                }
+            for claim in &mut claims {
+                claim.committed();
             }
+        }
+    }
+    if db_moves.is_empty() {
+        for claim in claims {
+            claim.finish().await?;
         }
     }
 
@@ -504,6 +573,42 @@ pub async fn migrate(
     let mut failed = Vec::new();
 
     for row in &files {
+        if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
+            .await
+            .is_err()
+        {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: "invalid local media filename".into(),
+            });
+            continue;
+        }
+        let mut claim = match super::operations::claim(
+            &state,
+            &auth_user,
+            std::slice::from_ref(&row.filename),
+            false,
+        )
+        .await
+        {
+            Ok(claim) => claim,
+            Err(error) => {
+                failed.push(BulkDeleteFailure {
+                    filename: row.filename.clone(),
+                    error: error.1,
+                });
+                continue;
+            }
+        };
+        let Some(current) = sakka_db::media::find(&state.pool, &row.filename).await? else {
+            claim.finish().await?;
+            continue;
+        };
+        if current.backend != body.source {
+            claim.finish().await?;
+            continue;
+        }
+        let row = &current;
         // Read from source
         let data = match src.get(&row.filename).await {
             Ok(d) => d,
@@ -530,7 +635,10 @@ pub async fn migrate(
         }
 
         // Write to destination
-        if let Err(e) = dst.upload(&row.filename, &data, &row.content_type).await {
+        if let Err(e) = dst
+            .upload_new(&row.filename, &data, &row.content_type)
+            .await
+        {
             failed.push(BulkDeleteFailure {
                 filename: row.filename.clone(),
                 error: format!("upload failed: {e}"),
@@ -538,77 +646,78 @@ pub async fn migrate(
             continue;
         }
 
-        // Migrate image variants (WebP/AVIF/JXL) if they exist on source
-        if sakka_media::convert::is_image_convertible(&row.filename) {
-            for path in sakka_media::convert::image_variant_paths(&row.filename).all() {
-                if let Ok(vdata) = src.get(path).await {
-                    let ct = mime_guess::from_path(path)
-                        .first_or_octet_stream()
-                        .to_string();
-                    let _ = dst.upload(path, &vdata, &ct).await;
-                    if body.delete_source {
-                        let _ = src.delete(path).await;
-                    }
-                }
-            }
+        if let Err(error) =
+            super::operations::copy_variants(src.as_ref(), dst.as_ref(), &row.filename).await
+        {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: format!("variant copy failed: {error}"),
+            });
+            continue;
         }
-        // Migrate video thumbnail if it exists
-        if sakka_media::convert::is_video_convertible(&row.filename) {
-            let thumb = sakka_media::convert::video::thumbnail_path(&row.filename);
-            if let Ok(tdata) = src.get(&thumb).await {
-                let _ = dst.upload(&thumb, &tdata, "image/jpeg").await;
-                if body.delete_source {
-                    let _ = src.delete(&thumb).await;
-                }
+
+        // Finish every storage effect while the filename remains claimed.
+        if body.delete_source {
+            if let Err(error) =
+                super::operations::delete_variants(src.as_ref(), &row.filename).await
+            {
+                failed.push(BulkDeleteFailure {
+                    filename: row.filename.clone(),
+                    error: format!("source variant cleanup failed: {error}"),
+                });
+                continue;
+            }
+            if let Err(error) = src.delete(&row.filename).await {
+                failed.push(BulkDeleteFailure {
+                    filename: row.filename.clone(),
+                    error: format!("source delete failed: {error}"),
+                });
+                continue;
             }
         }
 
         // Update DB to point to new backend
-        if let Err(e) = sakka_db::media::upsert(
-            &state.pool,
-            &sakka_db::media::MediaRow {
-                filename: row.filename.clone(),
-                content_type: row.content_type.clone(),
-                size: row.size,
-                sha256: row.sha256.clone(),
-                uploaded_at: row.uploaded_at,
-                uploaded_by: row.uploaded_by,
-                backend: body.destination.clone(),
-                is_private: row.is_private,
-                probe_json: None,
-            },
-        )
-        .await
-        {
-            // Uploaded but DB update failed — try to clean up
-            let _ = dst.delete(&row.filename).await;
+        let metadata_result: anyhow::Result<()> = async {
+            let mut tx = claim.transaction().await?;
+            sakka_db::media::upsert(
+                &mut *tx,
+                &sakka_db::media::MediaRow {
+                    filename: row.filename.clone(),
+                    content_type: row.content_type.clone(),
+                    size: row.size,
+                    sha256: row.sha256.clone(),
+                    uploaded_at: row.uploaded_at,
+                    uploaded_by: row.uploaded_by,
+                    backend: body.destination.clone(),
+                    is_private: row.is_private,
+                    probe_json: None,
+                },
+            )
+            .await?;
+            if claim.retained() {
+                sakka_db::media::set_visibility(&mut *tx, &row.filename, true).await?;
+            }
+            if let Some(probe) = &row.probe_json {
+                sakka_db::media::set_probe_json(&mut *tx, &row.filename, probe).await?;
+            }
+            if !body.delete_source {
+                claim.retain_replica(&mut tx).await?;
+            }
+            claim.release(&mut tx, true).await?;
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = metadata_result {
+            // Keep both bytes and authority: a superseding recovery or a
+            // failed commit must not trigger an unguarded destructive rollback.
             failed.push(BulkDeleteFailure {
                 filename: row.filename.clone(),
                 error: format!("DB update failed: {e}"),
             });
             continue;
         }
-        // Carry probe_json to the migrated row.  upsert() deliberately omits
-        // this column (to avoid clobbering it on re-upload), so we restore it
-        // as a follow-up UPDATE when the source row had it.
-        if let Some(probe) = &row.probe_json {
-            if let Err(e) = sakka_db::media::set_probe_json(&state.pool, &row.filename, probe).await
-            {
-                tracing::warn!(
-                    filename = %row.filename,
-                    "migrate: failed to carry probe_json to destination: {e}"
-                );
-            }
-        }
-
-        // Delete from source if requested
-        if body.delete_source
-            && let Err(e) = src.delete(&row.filename).await
-        {
-            // File is migrated and DB updated — source delete is best-effort
-            eprintln!("migrate: source delete failed for {}: {e}", row.filename);
-        }
-
+        claim.committed();
         migrated += 1;
     }
 

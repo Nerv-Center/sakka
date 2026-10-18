@@ -37,7 +37,11 @@ pub struct PostRow {
     pub cover: Option<String>,
 }
 
+mod date_order;
 mod mutations;
+pub(crate) use date_order::backfill as backfill_date_order;
+#[cfg(test)]
+mod date_order_tests;
 #[cfg(feature = "postgres")]
 mod postgres_row;
 pub(crate) use mutations::rename_category_in;
@@ -78,6 +82,39 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
     .await?;
 
     Ok(rows)
+}
+
+/// Page the authenticated management feed after applying space and post access.
+/// Private and unlisted spaces require membership; restricted posts require
+/// authorship or an explicit share. System roles grant no additional access.
+pub async fn list_readable(
+    pool: &Pool,
+    user_id: i64,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<PostRow>> {
+    Ok(sqlx::query_as::<_, PostRow>(crate::sq(
+        "SELECT p.* FROM posts p JOIN spaces s ON s.slug = p.space
+         WHERE (s.visibility = 'public' OR EXISTS (
+             SELECT 1 FROM space_permissions permission
+             WHERE permission.user_id = $1 AND permission.space_slug = p.space
+         )) AND ((p.draft = FALSE AND p.visibility != 'private')
+             OR p.author_id = $2 OR EXISTS (
+                 SELECT 1 FROM post_shares share
+                 WHERE share.user_id = $3 AND share.space_slug = p.space
+                   AND share.category_slug = p.category AND share.post_slug = p.slug
+             ))
+         ORDER BY p.date_sort_seconds DESC NULLS LAST, p.date_sort_nanos DESC,
+                  p.space, p.category, p.slug
+         LIMIT $4 OFFSET $5",
+    ))
+    .bind(user_id)
+    .bind(user_id)
+    .bind(user_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?)
 }
 
 /// List every post in a single space — drafts and private posts included —

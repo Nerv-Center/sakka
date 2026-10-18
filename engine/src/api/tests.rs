@@ -1,5 +1,9 @@
 use super::*;
 
+mod media_pagination;
+mod upload_ownership;
+mod worker_versions;
+
 // ── firewall loopback bypass ─────────────────────────────────
 
 #[test]
@@ -303,7 +307,7 @@ fn regression_post_create_rejects_viewer() {
 // Regression: fix(engine) RBAC — media upload must reject viewers
 #[test]
 fn regression_media_upload_rejects_viewer() {
-    let src = include_str!("media/mod.rs");
+    let src = include_str!("media/upload.rs");
     let up = src
         .find("pub async fn upload")
         .expect("upload handler must exist");
@@ -721,27 +725,59 @@ fn security_cookie_token_no_header() {
 
 // ── M4 regression: password reset must invalidate sessions ───
 
-/// The CLI `reset_password` must delete the user's sessions. This is a
-/// source-grep of the CLI path only; the HTTP change/reset handlers are
-/// covered by real behavioral tests in `password_handler::tests`
-/// (`change_password_revokes_all_db_sessions` /
-/// `reset_password_revokes_all_target_db_sessions`) — a source-grep can't
-/// catch the cache-only-no-op bug that a behavioral test does.
-#[test]
-fn regression_cli_reset_password_invalidates_sessions() {
-    let src = include_str!("../commands/server.rs");
-    let fn_start = src
-        .find("fn reset_password")
-        .expect("reset_password must exist");
-    // Scope to the function body (up to the next top-level fn)
-    let fn_end = src[fn_start + 1..]
-        .find("\nfn ")
-        .or_else(|| src[fn_start + 1..].find("\npub fn "))
-        .map_or(src.len(), |p| p + fn_start + 1);
-    let body = &src[fn_start..fn_end];
+/// The username-based replacement shared by emergency CLI reset revokes every
+/// target session and preserves other accounts' sessions.
+#[tokio::test]
+async fn regression_cli_reset_password_invalidates_sessions() {
+    let pool = sakka_db::test_support::pool().await;
+    let target = sakka_db::users::create(
+        &pool,
+        "cli-reset-target",
+        "old-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let other = sakka_db::users::create(
+        &pool,
+        "cli-reset-other",
+        "other-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    for (token, owner) in [
+        ("target-first", target),
+        ("target-second", target),
+        ("other-session", other),
+    ] {
+        sakka_db::sessions::create(&pool, token, owner, 3600)
+            .await
+            .unwrap();
+    }
     assert!(
-        body.contains("delete_for_user"),
-        "reset_password must call sessions::delete_for_user to invalidate existing sessions"
+        sakka_db::users::update_password(&pool, "cli-reset-target", "new-hash")
+            .await
+            .unwrap()
+    );
+    let user = sakka_db::users::find_by_id(&pool, target)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.password_hash, "new-hash");
+    for token in ["target-first", "target-second"] {
+        assert_eq!(
+            sakka_db::sessions::find_for_user(&pool, token)
+                .await
+                .unwrap(),
+            None
+        );
+    }
+    assert_eq!(
+        sakka_db::sessions::find_for_user(&pool, "other-session")
+            .await
+            .unwrap(),
+        Some(other)
     );
 }
 

@@ -99,24 +99,24 @@ fn check_sections(sections: &[Section]) -> Result<(), ApiError> {
 /// Per-space card identity validation. Empty strings are clears (caller maps
 /// them to NULL), so only non-empty values are checked.
 fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), ApiError> {
-    if let Some(l) = label {
-        if l.chars().count() > 40 {
-            return Err(ApiError::bad_request(
-                "card_label must be 40 characters or fewer",
-            ));
-        }
+    if let Some(l) = label
+        && l.chars().count() > 40
+    {
+        return Err(ApiError::bad_request(
+            "card_label must be 40 characters or fewer",
+        ));
     }
-    if let Some(a) = accent {
-        if !a.is_empty() {
-            let ok = a
-                .strip_prefix('#')
-                .filter(|h| h.len() == 3 || h.len() == 6)
-                .map_or(false, |h| h.chars().all(|c| c.is_ascii_hexdigit()));
-            if !ok {
-                return Err(ApiError::bad_request(
-                    "accent_color must be a hex color like #21bc6b",
-                ));
-            }
+    if let Some(a) = accent
+        && !a.is_empty()
+    {
+        let ok = a
+            .strip_prefix('#')
+            .filter(|h| h.len() == 3 || h.len() == 6)
+            .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
+        if !ok {
+            return Err(ApiError::bad_request(
+                "accent_color must be a hex color like #21bc6b",
+            ));
         }
     }
     Ok(())
@@ -129,19 +129,21 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
 /// only gate, and the doc "one of CARD_SOURCES" stays true.
 fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<(), ApiError> {
     use sakka_content::content::space::{CARD_ANIMATIONS, CARD_SOURCES};
-    if let Some(s) = source {
-        if !s.is_empty() && !CARD_SOURCES.contains(&s) {
-            return Err(ApiError::bad_request(
-                "card_source must be one of: auto, og, video, animation",
-            ));
-        }
+    if let Some(s) = source
+        && !s.is_empty()
+        && !CARD_SOURCES.contains(&s)
+    {
+        return Err(ApiError::bad_request(
+            "card_source must be one of: auto, og, video, animation",
+        ));
     }
-    if let Some(a) = animation {
-        if !a.is_empty() && !CARD_ANIMATIONS.contains(&a) {
-            return Err(ApiError::bad_request(
-                "card_animation is not a known animation",
-            ));
-        }
+    if let Some(a) = animation
+        && !a.is_empty()
+        && !CARD_ANIMATIONS.contains(&a)
+    {
+        return Err(ApiError::bad_request(
+            "card_animation is not a known animation",
+        ));
     }
     Ok(())
 }
@@ -158,12 +160,7 @@ pub async fn list(
     // URL-only and appear only to a user who holds a per-space role in them
     // (so a member still sees "their" spaces, but neither kind is discoverable
     // to an outsider).
-    let rows = if auth_user.is_none() {
-        rows.into_iter()
-            .filter(|r| r.visibility == "public")
-            .collect::<Vec<_>>()
-    } else {
-        let user = auth_user.as_ref().unwrap();
+    let rows = if let Some(user) = &auth_user {
         // Collect this user's per-space roles in one query.
         let user_perms = sakka_db::permissions::list_for_user(&state.pool, user.id)
             .await
@@ -172,6 +169,10 @@ pub async fn list(
             user_perms.into_iter().map(|p| p.space_slug).collect();
         rows.into_iter()
             .filter(|r| r.visibility == "public" || user_spaces.contains(&r.slug))
+            .collect::<Vec<_>>()
+    } else {
+        rows.into_iter()
+            .filter(|r| r.visibility == "public")
             .collect::<Vec<_>>()
     };
 
@@ -276,22 +277,22 @@ pub async fn create(
         payload.card_animation.as_deref(),
     )?;
 
-    if let Some(ref cover) = payload.cover {
-        if !cover.is_empty() {
-            validate_media_filename(cover)?;
-        }
+    if let Some(ref cover) = payload.cover
+        && !cover.is_empty()
+    {
+        validate_media_filename(cover)?;
     }
-    if let Some(ref cover_video) = payload.cover_video {
-        if !cover_video.is_empty() {
-            validate_media_filename(cover_video)?;
-        }
+    if let Some(ref cover_video) = payload.cover_video
+        && !cover_video.is_empty()
+    {
+        validate_media_filename(cover_video)?;
     }
 
     // Write theme to theme_assignments (single source of truth), not the row.
-    if let Some(ref theme) = payload.theme {
-        if !theme.is_empty() {
-            sakka_db::theme_assignments::set(&state.pool, &format!("space.{slug}"), theme).await?;
-        }
+    if let Some(ref theme) = payload.theme
+        && !theme.is_empty()
+    {
+        sakka_db::theme_assignments::set(&state.pool, &format!("space.{slug}"), theme).await?;
     }
 
     let row = SpaceRow {
@@ -526,21 +527,21 @@ pub async fn update(
             }
             row.git_remote = Some(gr);
         }
-        if row.git_remote != old_codename {
-            if let Some(ref codename) = row.git_remote {
-                let project_dir = state.project_dir.clone();
-                let cn = codename.clone();
-                let sp = space.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
-                        eprintln!(
-                            "Warning: initial mirror for space '{}' to '{}' failed: {}",
-                            sp, cn, e
-                        );
-                    }
-                })
-                .await;
-            }
+        if row.git_remote != old_codename
+            && let Some(ref codename) = row.git_remote
+        {
+            let project_dir = state.project_dir.clone();
+            let cn = codename.clone();
+            let sp = space.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
+                    eprintln!(
+                        "Warning: initial mirror for space '{}' to '{}' failed: {}",
+                        sp, cn, e
+                    );
+                }
+            })
+            .await;
         }
     }
 

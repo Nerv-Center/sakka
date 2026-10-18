@@ -1,3 +1,5 @@
+//! Stores hashed session tokens and checks their authoritative expiry times.
+
 use super::Pool;
 use anyhow::Result;
 use sakka_auth::sha256_hex;
@@ -22,14 +24,68 @@ pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Re
     Ok(())
 }
 
+/// Issue a session only while the verified credential and evaluated role remain current.
+/// The user-row lock serializes admission with password replacement and session
+/// revocation on both databases, including PostgreSQL's snapshot visibility.
+pub async fn create_if_credentials_current(
+    pool: &Pool,
+    token: &str,
+    user_id: i64,
+    password_hash: &str,
+    role: &str,
+    ttl_secs: i64,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let matched = sqlx::query(crate::sq(
+        "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
+    ))
+    .bind(user_id)
+    .bind(password_hash)
+    .bind(role)
+    .execute(&mut *tx)
+    .await?;
+    if matched.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(crate::sq(
+        "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1,$2,$3,$4)",
+    ))
+    .bind(sha256_hex(token))
+    .bind(now)
+    .bind(now + ttl_secs)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.
 pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
+    Ok(find_active_for_user(pool, token)
+        .await?
+        .map(|session| session.user_id))
+}
+
+/// A valid user-bound session and its database expiration time.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ActiveSession {
+    /// The authenticated user's ID.
+    pub user_id: i64,
+    /// Expiration as a Unix timestamp in seconds.
+    pub expires_at: i64,
+}
+
+/// Return identity and expiry together so caches cannot extend session lifetime.
+pub async fn find_active_for_user(pool: &Pool, token: &str) -> Result<Option<ActiveSession>> {
     let hash = sha256_hex(token);
     let now = chrono::Utc::now().timestamp();
 
-    let row: Option<(i64,)> = sqlx::query_as(crate::sq(
-        "SELECT user_id FROM sessions
+    let row: Option<(i64, i64)> = sqlx::query_as(crate::sq(
+        "SELECT user_id, expires_at FROM sessions
          WHERE token = $1 AND expires_at > $2 AND user_id IS NOT NULL",
     ))
     .bind(&hash)
@@ -37,7 +93,10 @@ pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|(uid,)| uid))
+    Ok(row.map(|(user_id, expires_at)| ActiveSession {
+        user_id,
+        expires_at,
+    }))
 }
 
 /// Delete a specific session by raw token (for logout).

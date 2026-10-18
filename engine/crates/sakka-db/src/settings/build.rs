@@ -54,10 +54,10 @@ pub(super) fn new_canary_secret() -> String {
 }
 
 pub async fn canary_secret(pool: &Pool) -> Result<String> {
-    if let Some(secret) = s::get(pool, s::CANARY_SECRET).await? {
-        if !secret.is_empty() {
-            return Ok(secret);
-        }
+    if let Some(secret) = s::get(pool, s::CANARY_SECRET).await?
+        && !secret.is_empty()
+    {
+        return Ok(secret);
     }
     let secret = new_canary_secret();
     s::set(pool, s::CANARY_SECRET, &secret).await?;

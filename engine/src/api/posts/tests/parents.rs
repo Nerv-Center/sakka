@@ -59,7 +59,7 @@ async fn parent_category_only_is_rejected() {
             .await;
     let err = result
         .err()
-        .expect("mixed parent fields should be rejected");
+        .unwrap_or_else(|| panic!("mixed parent fields should be rejected"));
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -72,7 +72,7 @@ async fn parent_slug_only_is_rejected() {
         validate_parent_assignment(&state, "docs", "general", "my-page", None, Some("intro")).await;
     let err = result
         .err()
-        .expect("mixed parent fields should be rejected");
+        .unwrap_or_else(|| panic!("mixed parent fields should be rejected"));
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -90,7 +90,9 @@ async fn self_reference_is_rejected() {
         Some("my-page"),
     )
     .await;
-    let err = result.err().expect("self-reference should be rejected");
+    let err = result
+        .err()
+        .unwrap_or_else(|| panic!("self-reference should be rejected"));
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
@@ -107,7 +109,7 @@ async fn same_slug_different_category_is_not_self_ref() {
             .await;
     let err = result
         .err()
-        .expect("missing parent should produce an error");
+        .unwrap_or_else(|| panic!("missing parent should produce an error"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::NOT_FOUND,
@@ -130,7 +132,9 @@ async fn missing_parent_file_is_not_found() {
         Some("intro"),
     )
     .await;
-    let err = result.err().expect("absent parent should produce 404");
+    let err = result
+        .err()
+        .unwrap_or_else(|| panic!("absent parent should produce 404"));
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 
@@ -318,7 +322,7 @@ async fn cycle_check_fires_when_slug_exists_in_db() {
     .await;
     let err = result
         .err()
-        .expect("cycle through existing DB row must be rejected");
+        .unwrap_or_else(|| panic!("cycle through existing DB row must be rejected"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::CONFLICT,
@@ -367,7 +371,9 @@ async fn cycle_check_fires_cross_category_when_slug_exists_in_db() {
         Some("intro"),
     )
     .await;
-    let err = result.err().expect("cross-category cycle must be rejected");
+    let err = result
+        .err()
+        .unwrap_or_else(|| panic!("cross-category cycle must be rejected"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::CONFLICT,
@@ -486,7 +492,7 @@ async fn update_validates_parent_change() {
 
     let err = result
         .err()
-        .expect("pointing at nonexistent parent must be rejected");
+        .unwrap_or_else(|| panic!("pointing at nonexistent parent must be rejected"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::NOT_FOUND,
@@ -554,7 +560,9 @@ async fn update_rejects_cycle_when_reparenting() {
     )
     .await;
 
-    let err = result.err().expect("cycle reparenting must be rejected");
+    let err = result
+        .err()
+        .unwrap_or_else(|| panic!("cycle reparenting must be rejected"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::CONFLICT,
@@ -683,7 +691,7 @@ async fn update_self_reference_rejected() {
 
     let err = result
         .err()
-        .expect("self-reference via update must be rejected");
+        .unwrap_or_else(|| panic!("self-reference via update must be rejected"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::BAD_REQUEST,
@@ -746,7 +754,7 @@ async fn update_self_reference_via_simultaneous_rename_rejected() {
 
     let err = result
         .err()
-        .expect("rename-to-self + parent-to-new-self must be rejected");
+        .unwrap_or_else(|| panic!("rename-to-self + parent-to-new-self must be rejected"));
     assert_eq!(
         err.0,
         axum::http::StatusCode::BAD_REQUEST,

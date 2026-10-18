@@ -121,10 +121,12 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
 /// audit entry in one transaction prevents an exhausted invitation from
 /// creating a user during concurrent registration. Any later write failure
 /// rolls the claim back as well, so an invitation is never consumed without a
-/// corresponding account.
+/// corresponding account. The role must still match the caller's preflight
+/// policy check, so a concurrent role change cannot bypass signup restrictions.
 pub async fn claim_and_create_user(
     pool: &Pool,
     token_hash: &str,
+    expected_role: &str,
     username: &str,
     password_hash: &str,
     force_admin: bool,
@@ -148,11 +150,13 @@ pub async fn claim_and_create_user(
          WHERE token_hash = $2
            AND use_count < max_uses
            AND expires_at > $3
+           AND role = $4
          RETURNING *",
     ))
     .bind(now)
     .bind(token_hash)
     .bind(now)
+    .bind(expected_role)
     .fetch_optional(&mut *tx)
     .await?;
 

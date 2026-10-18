@@ -53,12 +53,12 @@ pub fn render_blocks(blocks_json: &str) -> String {
 
 fn render_block_text(out: &mut String, block: &serde_json::Value) {
     out.push_str("<section class=\"page-block page-block--text\">");
-    if let Some(heading) = block["heading"].as_str() {
-        if !heading.is_empty() {
-            out.push_str("<h2>");
-            out.push_str(&ammonia::clean(heading));
-            out.push_str("</h2>");
-        }
+    if let Some(heading) = block["heading"].as_str()
+        && !heading.is_empty()
+    {
+        out.push_str("<h2>");
+        out.push_str(&ammonia::clean(heading));
+        out.push_str("</h2>");
     }
     if let Some(body) = block["body"].as_str() {
         // Sanitize HTML body (same as post content).
@@ -150,12 +150,12 @@ fn render_block_spacer(out: &mut String, block: &serde_json::Value) {
 }
 
 fn render_block_embed(out: &mut String, block: &serde_json::Value) {
-    if let Some(html) = block["html"].as_str() {
-        if !html.is_empty() {
-            // Embed HTML is trusted (admin-only authoring).
-            out.push_str("<div class=\"page-block page-block--embed\">");
-            out.push_str(html);
-            out.push_str("</div>");
-        }
+    if let Some(html) = block["html"].as_str()
+        && !html.is_empty()
+    {
+        // Embed HTML is trusted (admin-only authoring).
+        out.push_str("<div class=\"page-block page-block--embed\">");
+        out.push_str(html);
+        out.push_str("</div>");
     }
 }

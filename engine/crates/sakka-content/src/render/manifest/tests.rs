@@ -69,7 +69,8 @@ fn card_allowlists_are_mirrored_in_typescript() {
     ] {
         assert_eq!(serde_str(serde_json::to_value(s).unwrap()), source(s));
     }
-    for e in [CardEffect::Goo] {
+    {
+        let e = CardEffect::Goo;
         assert_eq!(serde_str(serde_json::to_value(e).unwrap()), effect(e));
     }
     // PostSource is mirrored in client.ts as POST_SOURCES (section authoring).
@@ -137,7 +138,7 @@ fn manifest_parses_component_defaults() {
     assert_eq!(m.components["cards"]["depth"], "flat");
     assert_eq!(m.components["cards"]["borders"], "none");
     assert_eq!(m.components["shape"]["preset"], "sharp");
-    assert!(m.components.get("buttons").is_none());
+    assert!(!m.components.contains_key("buttons"));
 }
 
 #[test]
@@ -576,11 +577,11 @@ fn scaffold_editable_tokens_are_consumed_by_css() {
                 let p = e.path();
                 if p.is_dir() {
                     stack.push(p);
-                } else if p.extension().and_then(|x| x.to_str()) == Some("css") {
-                    if let Ok(s) = std::fs::read_to_string(&p) {
-                        out.push_str(&s);
-                        out.push('\n');
-                    }
+                } else if p.extension().and_then(|x| x.to_str()) == Some("css")
+                    && let Ok(s) = std::fs::read_to_string(&p)
+                {
+                    out.push_str(&s);
+                    out.push('\n');
                 }
             }
         }

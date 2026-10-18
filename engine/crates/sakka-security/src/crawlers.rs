@@ -162,12 +162,15 @@ pub fn verify_canary(text: &str, secret: &str, page_path: &str) -> bool {
 ///
 /// Stored in the `settings` table as `crawler.policy`.
 /// Default: `Standard` (allow search indexing and publish advisory AI opt-outs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CrawlerPolicy {
     /// No restrictions. All bots welcome.
     Open,
     /// Publish advisory AI opt-outs in robots.txt and response headers. Allow search engines.
+    #[default]
     Standard,
     /// Add known-AI User-Agent blocking, honeypot detection, and a JavaScript check.
     Restrictive,
@@ -197,12 +200,6 @@ impl CrawlerPolicy {
             Self::Lockdown => "lockdown",
             Self::Custom => "custom",
         }
-    }
-}
-
-impl Default for CrawlerPolicy {
-    fn default() -> Self {
-        Self::Standard
     }
 }
 

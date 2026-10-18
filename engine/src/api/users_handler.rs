@@ -109,10 +109,13 @@ pub async fn update_role(
         }
     }
 
-    sakka_db::users::update_role(&state.pool, id, role).await?;
-    // Invalidate all cached sessions for this user so the stale role
-    // doesn't persist until TTL expiry.
-    state.session_cache.invalidate_user(id).await;
+    let pool = state.pool.clone();
+    state
+        .session_cache
+        .revoke_user_after(id, async move {
+            sakka_db::users::update_role(&pool, id, role).await
+        })
+        .await?;
 
     let detail = format!("role changed to {}", payload.role);
     let _ = sakka_db::audit::log(
@@ -160,7 +163,11 @@ pub async fn delete(
         }
     }
 
-    sakka_db::users::delete(&state.pool, id).await?;
+    let pool = state.pool.clone();
+    state
+        .session_cache
+        .revoke_user_after(id, async move { sakka_db::users::delete(&pool, id).await })
+        .await?;
     // Cascade: remove any space-level permissions for the deleted user.
     let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
 
@@ -247,7 +254,7 @@ mod tests {
         )
         .await
         .err()
-        .expect("should be rejected");
+        .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -276,7 +283,7 @@ mod tests {
         )
         .await
         .err()
-        .expect("should be rejected");
+        .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -321,6 +328,280 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deleting_a_user_rejects_their_warm_cached_admin_session() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let mut app_state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        app_state.api_token_hash = Some("configured-global-token".into());
+        let state = Arc::new(app_state);
+        let operator =
+            sakka_db::users::create(&pool, "operator", "*", sakka_db::users::Role::Admin)
+                .await
+                .unwrap();
+        let target =
+            sakka_db::users::create(&pool, "deleted-admin", "*", sakka_db::users::Role::Admin)
+                .await
+                .unwrap();
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &token, target, 3600)
+            .await
+            .unwrap();
+        let app = crate::api::router(state.clone());
+        let request = || {
+            Request::builder()
+                .uri("/admin/users")
+                .header("authorization", format!("Bearer {token}"))
+                .header("user-agent", "Mozilla/5.0")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        assert_eq!(
+            app.clone().oneshot(request()).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert!(
+            state
+                .session_cache
+                .get(&sakka_auth::sha256_hex(&token))
+                .await
+                .is_some()
+        );
+        let Json(deleted) = delete(
+            State(state.clone()),
+            Extension(admin_user(operator)),
+            Path(target),
+        )
+        .await
+        .unwrap();
+        assert_eq!(deleted.deleted, target);
+
+        let response = app.oneshot(request()).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "deleting an account must revoke its cached admin identity immediately"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lookup_started_before_revocation_cannot_recache_the_stale_identity() {
+        let cache = crate::serve::SessionCache::new();
+        let hash = sakka_auth::sha256_hex("revoked-session");
+        let (cached, generation) = cache.get_with_generation(&hash).await;
+        assert!(cached.is_none());
+
+        // The DB lookup has completed, but its caller has not inserted the
+        // loaded identity yet. Revocation must prevent this old result from
+        // becoming visible to future requests, even if insertion arrives late.
+        let loaded_before_revocation = admin_user(42);
+        cache.invalidate_user(42).await;
+        assert!(
+            !cache
+                .insert_if_current(hash.clone(), loaded_before_revocation, generation)
+                .await,
+            "the caller must reject an identity invalidated during its DB lookup"
+        );
+
+        assert!(
+            cache.get(&hash).await.is_none(),
+            "revocation must reject delayed insertion of an identity read before it"
+        );
+        let (_, current_generation) = cache.get_with_generation(&hash).await;
+        let fresh_identity = AuthUser {
+            id: 42,
+            username: "demoted".into(),
+            role: "user".into(),
+        };
+        assert!(
+            cache
+                .insert_if_current(hash.clone(), fresh_identity, current_generation)
+                .await
+        );
+        assert_eq!(cache.get(&hash).await.unwrap().role, "user");
+    }
+
+    #[tokio::test]
+    async fn logout_rejects_a_session_lookup_started_before_invalidation() {
+        let cache = crate::serve::SessionCache::new();
+        let hash = sakka_auth::sha256_hex("logged-out-session");
+        let (_, generation) = cache.get_with_generation(&hash).await;
+        cache.invalidate(&hash).await;
+        assert!(
+            !cache
+                .insert_if_current(hash.clone(), admin_user(42), generation)
+                .await
+        );
+        assert!(cache.get(&hash).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn ordinary_user_registration_still_issues_a_wan_session() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        sakka_db::users::create(&state.pool, "operator", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        sakka_db::settings::set(&state.pool, sakka_db::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        let response = crate::api::auth::register(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".into()))),
+            Json(crate::api::auth::RegisterRequest {
+                username: "wan-user".into(),
+                password: "registration-password123".into(),
+                invitation_token: None,
+                setup_token: None,
+                email: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let auth: sakka_auth::AuthResponse = serde_json::from_slice(&body).unwrap();
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &auth.token)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            sakka_db::users::find_by_id(&state.pool, auth.user.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .role,
+            "user"
+        );
+    }
+
+    #[tokio::test]
+    async fn invitation_claim_rejects_a_role_changed_after_registration_preflight() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let hash = sakka_auth::sha256_hex("changed-role-invitation");
+        sakka_db::invitations::create(
+            &state.pool,
+            &sakka_db::invitations::CreateParams {
+                token_hash: &hash,
+                email: None,
+                role: "admin",
+                invited_by: None,
+                ttl_secs: 3600,
+                identity_type: None,
+                identity_value: None,
+                scope_type: "site",
+                scope_value: None,
+                max_uses: 1,
+                theme: None,
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
+        let result = sakka_db::invitations::claim_and_create_user(
+            &state.pool,
+            &hash,
+            "user",
+            "blocked-admin",
+            "*",
+            false,
+            Some("8.8.8.8"),
+        )
+        .await
+        .unwrap();
+        assert!(
+            result.is_none(),
+            "a changed invitation role requires a fresh policy check"
+        );
+        assert_eq!(
+            sakka_db::invitations::find_by_token_hash(&state.pool, &hash)
+                .await
+                .unwrap()
+                .unwrap()
+                .use_count,
+            0
+        );
+        assert!(
+            sakka_db::users::find_by_username(&state.pool, "blocked-admin")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_invitation_cannot_issue_a_wan_session_without_mfa() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        sakka_db::users::create(&state.pool, "operator", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let token = "wan-admin-invitation";
+        let hash = sakka_auth::sha256_hex(token);
+        sakka_db::invitations::create(
+            &state.pool,
+            &sakka_db::invitations::CreateParams {
+                token_hash: &hash,
+                email: None,
+                role: "admin",
+                invited_by: None,
+                ttl_secs: 3600,
+                identity_type: None,
+                identity_value: None,
+                scope_type: "site",
+                scope_value: None,
+                max_uses: 1,
+                theme: None,
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let result = crate::api::auth::register(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".into()))),
+            Json(crate::api::auth::RegisterRequest {
+                username: "invited-admin".into(),
+                password: "registration-password123".into(),
+                invitation_token: Some(token.into()),
+                setup_token: None,
+                email: None,
+            }),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(ApiError(StatusCode::FORBIDDEN, _))),
+            "registration must enforce the same non-local admin MFA floor as login"
+        );
+        assert!(
+            sakka_db::users::find_by_username(&state.pool, "invited-admin")
+                .await
+                .unwrap()
+                .is_none(),
+            "a denied registration must not create an unusable account"
+        );
+        assert_eq!(
+            sakka_db::invitations::find_by_token_hash(&state.pool, &hash)
+                .await
+                .unwrap()
+                .unwrap()
+                .use_count,
+            0,
+            "a denied registration must preserve the invitation for an allowed network"
+        );
+    }
+
+    #[tokio::test]
     async fn test_delete_prevents_self_deletion() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
@@ -341,7 +622,7 @@ mod tests {
         )
         .await
         .err()
-        .expect("should be rejected");
+        .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -364,7 +645,7 @@ mod tests {
         let err = delete(State(state), Extension(admin_user(999)), Path(admin_id))
             .await
             .err()
-            .expect("should be rejected");
+            .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }

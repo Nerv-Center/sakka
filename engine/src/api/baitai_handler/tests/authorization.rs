@@ -1,6 +1,40 @@
 use super::*;
 
 #[tokio::test]
+async fn unbound_legacy_job_requires_resubmission() {
+    let tmp = TempDir::new().unwrap();
+    let (state, raw) = state_with_baitai_token(tmp.path()).await;
+    let id =
+        sakka_db::baitai_jobs::enqueue(&state.pool, "photo.png", None, "local", "avif", 80, None)
+            .await
+            .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/baitai/jobs/next")
+                .header("authorization", format!("Bearer {raw}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let job: NextJobResponse = serde_json::from_slice(&body).unwrap();
+    assert!(job.job.is_none());
+    assert_eq!(
+        sakka_db::baitai_jobs::get(&state.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+}
+
+#[tokio::test]
 async fn next_job_requires_a_baitai_token() {
     let tmp = TempDir::new().unwrap();
     let (state, _raw) = state_with_baitai_token(tmp.path()).await;
@@ -140,4 +174,3 @@ async fn worker_plane_is_rate_limited_per_api_key() {
         "a different API key has an independent budget"
     );
 }
-

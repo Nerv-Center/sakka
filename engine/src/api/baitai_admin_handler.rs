@@ -358,12 +358,12 @@ pub async fn render_job(
         "BLENDER_EEVEE_NEXT",
         "BLENDER_WORKBENCH",
     ];
-    if let Some(engine) = req.engine.as_deref() {
-        if !BLENDER_ENGINES.contains(&engine) {
-            return Err(ApiError::bad_request(
-                "engine must be one of CYCLES, BLENDER_EEVEE, BLENDER_EEVEE_NEXT, BLENDER_WORKBENCH",
-            ));
-        }
+    if let Some(engine) = req.engine.as_deref()
+        && !BLENDER_ENGINES.contains(&engine)
+    {
+        return Err(ApiError::bad_request(
+            "engine must be one of CYCLES, BLENDER_EEVEE, BLENDER_EEVEE_NEXT, BLENDER_WORKBENCH",
+        ));
     }
 
     // ── 3. Existence check — 404 if the .blend isn't in the media DB ─────────
@@ -454,11 +454,12 @@ pub async fn retry_job(
             .ok_or_else(|| ApiError::bad_request("Unknown encoding kind"))?;
         let params = job.params.as_ref().map(|p| p.to_string());
         let base = format!("{}/api", state.public_base_url.trim_end_matches('/'));
+        let source_version = super::baitai_submit::current_source_version(&state, &row).await?;
         let (download_url, outputs) = super::baitai_submit::mint_job_refs(
             state.share_secret.as_bytes(),
             &base,
-            &row.backend,
-            &row.filename,
+            &row,
+            &source_version,
             kind,
             params.as_deref(),
             super::baitai_submit::SUBMIT_CAP_TTL_SECS,
@@ -489,38 +490,54 @@ pub async fn retry_job(
         };
     }
 
-    if let Some(job) = sakka_db::baitai_jobs::get(&state.pool, id).await? {
-        if job.status == "failed" {
-            let expected_sha256 = if let Some(raw) = job
-                .params_json
-                .as_deref()
-                .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
-                .and_then(|p| {
-                    p.get(baitai_types::encoding::ENCODING_METADATA_KEY)
-                        .cloned()
-                }) {
-                serde_json::from_value::<baitai_types::encoding::EncodingMetadata>(raw)?
-                    .source_sha256
-            } else {
-                None
-            };
-            let row = sakka_db::media::find(&state.pool, &job.media_filename)
-                .await?
-                .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
-            if !source_is_current(
-                &row,
-                &job.backend,
-                &job.media_filename,
-                job.created_at,
-                expected_sha256.as_deref(),
-            ) {
-                return Err(ApiError::conflict(
-                    "The source media changed. Start a new encode instead",
-                ));
-            }
-        }
+    let job = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .filter(|job| job.status == "failed")
+        .ok_or_else(|| ApiError::not_found(format!("no failed baitai job with id {id}")))?;
+    let expected_sha256 = if let Some(raw) = job
+        .params_json
+        .as_deref()
+        .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+        .and_then(|p| {
+            p.get(baitai_types::encoding::ENCODING_METADATA_KEY)
+                .cloned()
+        }) {
+        serde_json::from_value::<baitai_types::encoding::EncodingMetadata>(raw)?.source_sha256
+    } else {
+        None
+    };
+    let row = sakka_db::media::find(&state.pool, &job.media_filename)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
+    if !source_is_current(
+        &row,
+        &job.backend,
+        &job.media_filename,
+        job.created_at,
+        expected_sha256.as_deref(),
+    ) {
+        return Err(ApiError::conflict(
+            "The source media changed. Start a new encode instead",
+        ));
     }
-    if sakka_db::baitai_jobs::retry(&state.pool, id).await? {
+    let kind = baitai_types::JobKind::parse(&job.kind)
+        .ok_or_else(|| ApiError::bad_request("Unknown encoding kind"))?;
+    let source_version = super::baitai_submit::current_source_version(&state, &row).await?;
+    let (download_url, outputs) = super::baitai_submit::mint_job_refs(
+        state.share_secret.as_bytes(),
+        "",
+        &row,
+        &source_version,
+        kind,
+        job.params_json.as_deref(),
+        super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+    );
+    if outputs.is_empty() {
+        return Err(ApiError::bad_request("Invalid job output specification"));
+    }
+    let outputs_json = serde_json::to_string(&outputs)?;
+    if sakka_db::baitai_jobs::retry_with_refs(&state.pool, id, &download_url, &outputs_json).await?
+    {
         emit(&state, id, "pending", 0);
         Ok(Json(RetryResponse { retried: true }))
     } else {

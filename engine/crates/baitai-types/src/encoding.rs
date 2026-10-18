@@ -93,13 +93,13 @@ impl EncodingRecipe {
                 if !matches!(blender.format.as_str(), "png" | "jpeg") {
                     return Err("Blender format must be png or jpeg".into());
                 }
-                if let Some(engine) = blender.engine.as_deref() {
-                    if !BLENDER_ENGINES.contains(&engine) {
-                        return Err(format!(
-                            "Blender engine must be one of {}",
-                            BLENDER_ENGINES.join(", ")
-                        ));
-                    }
+                if let Some(engine) = blender.engine.as_deref()
+                    && !BLENDER_ENGINES.contains(&engine)
+                {
+                    return Err(format!(
+                        "Blender engine must be one of {}",
+                        BLENDER_ENGINES.join(", ")
+                    ));
                 }
             }
         }
@@ -272,17 +272,15 @@ impl EncodingMetadata {
         if !is_lower_hex(&self.variant_id, 32) {
             return Err("variant_id must be exactly 32 lowercase hexadecimal characters".into());
         }
-        if let Some(source_sha256) = &self.source_sha256 {
-            if !is_lower_hex(source_sha256, 64) {
-                return Err(
-                    "source_sha256 must be exactly 64 lowercase hexadecimal characters".into(),
-                );
-            }
+        if let Some(source_sha256) = &self.source_sha256
+            && !is_lower_hex(source_sha256, 64)
+        {
+            return Err("source_sha256 must be exactly 64 lowercase hexadecimal characters".into());
         }
-        if let Some(preset) = &self.preset {
-            if preset.id <= 0 || preset.revision <= 0 {
-                return Err("preset id and revision must be positive".into());
-            }
+        if let Some(preset) = &self.preset
+            && (preset.id <= 0 || preset.revision <= 0)
+        {
+            return Err("preset id and revision must be positive".into());
         }
         Ok(())
     }

@@ -264,7 +264,7 @@ fn is_secret_or_internal(key: &str) -> bool {
 /// one still catches a key if it were ever removed from the manifest, or
 /// renamed there, without the prefix list being updated to match.
 fn is_legacy_secret_prefixed(key: &str) -> bool {
-    SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
+    SECRET_KEY_PREFIXES.contains(&key)
 }
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]

@@ -70,6 +70,9 @@ pub async fn change_password_handler(
         return Err(ApiError::bad_request("current password is incorrect"));
     }
 
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("change", &user.username).await;
+
     // Validate the new password using the same rules as registration.
     super::auth_core::validate_password(&body.new).map_err(ApiError::from_auth)?;
 
@@ -80,15 +83,21 @@ pub async fn change_password_handler(
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
         .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
 
-    sakka_db::users::update_password_by_id(&state.pool, auth_user.id, &new_hash).await?;
-
-    // Revoke every session for this user. Cache-only invalidation is a no-op: the
-    // next request misses the cache and re-loads the session straight from the
-    // still-present DB row, so the DB delete is what actually logs out other
-    // devices and any attacker holding a stolen cookie. Delete the rows FIRST,
-    // then clear the cache, so a concurrent request can't re-cache a live row.
-    sakka_db::sessions::delete_for_user(&state.pool, auth_user.id).await?;
-    state.session_cache.invalidate_user(auth_user.id).await;
+    let pool = state.pool.clone();
+    let id = auth_user.id;
+    let expected_hash = user.password_hash;
+    let replaced = state
+        .session_cache
+        .revoke_user_after(id, async move {
+            sakka_db::users::update_password_if_current(&pool, id, &expected_hash, &new_hash).await
+        })
+        .await?;
+    if !replaced {
+        return Err(ApiError(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "Password changed; sign in again.".into(),
+        ));
+    }
 
     // Audit: fire-and-forget so a log failure never blocks the response.
     let pool = state.pool.clone();
@@ -134,14 +143,13 @@ pub async fn reset_password_handler(
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
         .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
 
-    sakka_db::users::update_password_by_id(&state.pool, id, &new_hash).await?;
-
-    // Revoke every session for the target user: delete the DB rows (the actual
-    // logout — cache invalidation alone re-loads from the live row on the next
-    // request) then clear the cache. This is the incident-response path for a
-    // compromised account, so the attacker's session must die here, not at TTL.
-    sakka_db::sessions::delete_for_user(&state.pool, id).await?;
-    state.session_cache.invalidate_user(id).await;
+    let pool = state.pool.clone();
+    state
+        .session_cache
+        .revoke_user_after(id, async move {
+            sakka_db::users::update_password_by_id(&pool, id, &new_hash).await
+        })
+        .await?;
 
     // Audit: fire-and-forget.
     let pool = state.pool.clone();
@@ -201,6 +209,53 @@ mod tests {
     }
 
     // ── change_password tests ─────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn reset_password_rolls_back_when_session_revocation_fails() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let id = make_user(
+            &state,
+            "rollback",
+            "old_password123",
+            sakka_db::users::Role::User,
+        )
+        .await;
+        let before = sakka_db::users::find_by_id(&state.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .password_hash;
+        sakka_db::sessions::create(&state.pool, "keep-on-rollback", id, 3600)
+            .await
+            .unwrap();
+        sakka_db::test_support::reject_write(&state.pool, "sessions", "DELETE").await;
+        let result = reset_password_handler(
+            State(state.clone()),
+            Extension(auth_user(0, "admin")),
+            Path(id),
+            Json(ResetPasswordRequest {
+                new: "new_password456".into(),
+            }),
+        )
+        .await;
+        assert!(result.is_err());
+        let after = sakka_db::users::find_by_id(&state.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .password_hash;
+        assert_eq!(
+            after, before,
+            "a failed password reset must not leave the new password and old sessions"
+        );
+        assert_eq!(
+            sakka_db::sessions::find_for_user(&state.pool, "keep-on-rollback")
+                .await
+                .unwrap(),
+            Some(id)
+        );
+    }
 
     #[tokio::test]
     async fn change_password_succeeds_with_correct_current() {

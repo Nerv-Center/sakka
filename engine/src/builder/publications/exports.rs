@@ -12,15 +12,14 @@ pub(super) async fn finalize(pool: &sakka_db::Pool, op: &Operation, project: &Pa
     let Input::SpacePortal(snapshot) = publications::input(pool, op).await? else {
         unreachable!()
     };
-    if let Some(generation) = op.generation.as_deref() {
-        if sakka_db::space_exports::get(pool, generation)
+    if let Some(generation) = op.generation.as_deref()
+        && sakka_db::space_exports::get(pool, generation)
             .await?
             .is_some_and(|receipt| receipt.portals.iter().any(|p| p.space == snapshot.space))
-        {
-            // The generation receipt already finalized the versioned export,
-            // including portable identities. Do not replace it with legacy JSON.
-            return Ok(());
-        }
+    {
+        // The generation receipt already finalized the versioned export,
+        // including portable identities. Do not replace it with legacy JSON.
+        return Ok(());
     }
     let project = project.to_path_buf();
     tokio::task::spawn_blocking(move || write(&project, &snapshot)).await??;

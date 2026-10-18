@@ -431,9 +431,8 @@ pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
 }
 
 /// Reset a terminally-`failed` job back to `pending` so the worker re-processes
-/// it (clears the claim, error, progress, attempt count, and error log). Returns
-/// Cap refs are cleared so the next claim mints fresh URLs from the unchanged
-/// snapshot. Returns `true` only if a failed job was reset; never resurrects a `pending`/`processing`/`done` job. Used by the admin retry action.
+/// it, clearing claim, errors and capability refs. Dispatch requires fresh
+/// source-bound refs; use `retry_with_refs` to make that transition atomic.
 pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
     let res = sqlx::query(crate::sq(
         "UPDATE baitai_jobs
@@ -446,6 +445,27 @@ pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
     .execute(pool)
     .await?;
     Ok(res.rows_affected() > 0)
+}
+
+/// Requeue a failed job with refreshed capability refs in the same write.
+/// The caller validates and binds the current source before minting these refs.
+pub async fn retry_with_refs(
+    pool: &Pool,
+    id: i64,
+    download_url: &str,
+    outputs_json: &str,
+) -> Result<bool> {
+    let result = sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET status='pending', attempts=0, progress=0,
+         claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
+         download_url=$1, outputs_json=$2 WHERE id=$3 AND status='failed'",
+    ))
+    .bind(download_url)
+    .bind(outputs_json)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
 }
 
 #[cfg(test)]

@@ -75,10 +75,10 @@ pub(super) fn copy_theme_static_assets(
     let mut all_themes = Vec::new();
     for entry in std::fs::read_dir(themes_dir)? {
         let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            if let Ok(name) = entry.file_name().into_string() {
-                all_themes.push(name);
-            }
+        if entry.file_type()?.is_dir()
+            && let Ok(name) = entry.file_name().into_string()
+        {
+            all_themes.push(name);
         }
     }
     for theme_name in &all_themes {

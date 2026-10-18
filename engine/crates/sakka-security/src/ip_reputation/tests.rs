@@ -290,10 +290,7 @@ impl ReputationProvider for CountingProvider {
 /// Unbudgeted by default: these tests are about verdicts and breaker
 /// behaviour, and a budget would silently cap how many calls they get
 /// to make. `make_budgeted_checker` is the one that opts in.
-fn make_checker(
-    providers: Vec<Box<dyn ReputationProvider>>,
-    threshold: u8,
-) -> IpReputationChecker {
+fn make_checker(providers: Vec<Box<dyn ReputationProvider>>, threshold: u8) -> IpReputationChecker {
     IpReputationChecker {
         providers: providers
             .into_iter()
@@ -1170,8 +1167,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
 #[test]
 fn parse_tor_list_ignores_non_exit_lines() {
-    let text =
-        "ExitNode ABC\nPublished 2026\nExitAddress 1.2.3.4 2026-01-01 00:00:00\n# comment\n";
+    let text = "ExitNode ABC\nPublished 2026\nExitAddress 1.2.3.4 2026-01-01 00:00:00\n# comment\n";
     let ips = parse_tor_exit_list(text);
     assert_eq!(ips.len(), 1);
     assert!(ips.contains(&"1.2.3.4".parse::<IpAddr>().unwrap()));

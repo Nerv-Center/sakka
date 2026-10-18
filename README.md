@@ -124,15 +124,28 @@ Isolation reduces its access and resource impact; it does not repair the parser.
 other advisories are unaffected by this exception. Remove the exception when
 Typst/Hayagriva adopt a maintained parser.
 
+Emergency `sakka reset-password` requires all servers for that project directory
+to be stopped. The command takes an exclusive maintenance lock so cached
+sessions cannot survive the reset. Deployments sharing one database across
+different project directories must stop all instances before using this command.
+Do not remove `.sakka-maintenance.lock` while a server or maintenance command runs.
+
 ## Development
 
 Requires: Rust 1.89+, Node.js ^22.22.2, ^24.15.0, or >=26, [`just`](https://just.systems/) (task runner)
 
-CSS linting temporarily pins an official Stylelint development commit to remove
-its vulnerable `braces` dependency. The pin retains the existing CSS rules;
+CI installs cargo-vet from pinned official source with a dependency-only patch
+and a reviewed lockfile. Its own dependency audit and upstream tests must pass
+before installation. See [the cargo-vet build instructions](scripts/cargo-vet/README.md).
+Sakka's Typst maintenance advisories remain visible in `just audit`.
+
+CSS linting temporarily vendors an unmodified official Stylelint source archive
+to remove its vulnerable `braces` dependency. The pin retains the existing CSS rules;
 `web/build/stylelint.test.ts` checks their behavior and file selection. Replace
 it with a published release when that release passes those checks. Installation
-does not require the dependency's development scripts.
+uses the local archive to avoid running Stylelint's contributor setup and its
+unlocked nested dependency installation. See `web/vendor/README.md` for the
+source and checksum; Stylelint's runtime dependencies remain in our lockfile.
 
 Install `just` once: `cargo install just`, or `scoop install just` (Windows),
 `brew install just` (macOS), or your distro's package.
@@ -194,6 +207,13 @@ base_url = "https://example.com"
 ```
 
 Most settings are manageable via the CMS dashboard. See the admin UI at `/_kanri/settings/`.
+
+After upgrading, resubmit queued encoding jobs created before source-bound
+worker capabilities were introduced. Their old capability URLs are rejected.
+For a failed job whose original is unchanged, Retry refreshes its capabilities.
+New jobs bind reads and outputs to the current original; deleting, moving, or
+reusing its filename invalidates those URLs. Worker output retries for the same
+original remain valid until the capability expires.
 
 ## Project structure
 

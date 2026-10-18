@@ -2,12 +2,24 @@
 
 use crate::api::media::*;
 
+mod store;
+
+mod cpu;
+mod followup;
+
 pub async fn upload(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     require_content_creator(&auth_user)?;
+    // Multer prefetches ready body chunks in next_field, before field.bytes.
+    // Keep the entire parser lifetime admitted independently of CPU workers.
+    let _upload_permit = state
+        .upload_semaphore
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::service_unavailable("Media uploads are busy; retry the upload"))?;
     let mut uploaded = Vec::new();
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
@@ -74,6 +86,16 @@ pub async fn upload(
             .first_or_octet_stream()
             .to_string();
 
+        // At most two admitted parsers can wait for file processing. Wait
+        // without copying file bytes; retain the slot through follow-up work.
+        let permit = state
+            .conversion_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| {
+                ApiError::service_unavailable("Media processing is busy; retry the upload")
+            })?;
         let data = field.bytes().await?;
 
         if data.len() > MAX_FILE_SIZE {
@@ -95,34 +117,7 @@ pub async fn upload(
             require_space_write(&state.pool, &auth_user, space).await?;
         }
 
-        validate_magic_bytes(&data, &file_name)?;
-
-        // SVG files need XSS sanitization — reject if they contain dangerous content
-        if file_name.to_lowercase().ends_with(".svg") {
-            validate_svg_safe(&data, &file_name)?;
-        }
-
-        // Strip EXIF/XMP/IPTC metadata and re-encode images to prevent
-        // polyglot file attacks. Decodes to raw pixels (discards all
-        // non-pixel data) then re-encodes in the original format.
-        let data = match media::convert::sanitize_image(&data, &file_name) {
-            Ok(Some(clean)) => {
-                tracing::debug!(
-                    "sanitized image: {} ({} → {} bytes)",
-                    file_name,
-                    data.len(),
-                    clean.len()
-                );
-                clean.into()
-            }
-            Ok(None) => data, // not an image format we sanitize (GIF, SVG, video)
-            Err(e) => {
-                return Err(ApiError::bad_request(format!(
-                    "image sanitization failed for '{}': {e}",
-                    file_name
-                )));
-            }
-        };
+        let (data, sha256, permit) = cpu::prepare(permit, data, file_name.clone()).await?;
 
         // Apply space prefix if provided
         let scoped_name = match &space_prefix {
@@ -130,20 +125,12 @@ pub async fn upload(
             None => file_name.clone(),
         };
 
-        let sha256 = Sha256::digest(&data)
-            .iter()
-            .map(|b| format!("{:02x}", b))
-            .collect::<String>();
         let size = data.len() as i64;
 
         let target_backend = backend_name.as_deref().unwrap_or(&state.default_backend);
         let media_backend = state
             .backend(target_backend)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
-
-        let entry = media_backend
-            .upload(&scoped_name, &data, &content_type)
-            .await?;
 
         // Record in the media DB so ownership and metadata are queryable.
         // Default the file's privacy from the home space's visibility:
@@ -167,20 +154,8 @@ pub async fn upload(
             is_private,
             probe_json: None,
         };
-        if let Err(e) = insert_uploaded_media_row(&state.pool, &media_row).await {
-            // The bytes were already written to the backend above. A file with no
-            // media row is treated as PUBLIC by the serve gate, so a swallowed
-            // row-insert failure on a private-space upload would leave a private
-            // file served to anyone. Fail closed: roll back the orphaned bytes and
-            // reject the upload rather than continue as success.
-            eprintln!(
-                "DB media upsert failed for {scoped_name}: {e} — rolling back uploaded bytes"
-            );
-            let _ = media_backend.delete(&scoped_name).await;
-            return Err(ApiError::internal(
-                "Failed to record uploaded media; the upload was rolled back",
-            ));
-        }
+        let (entry, media_row, data, permit, claim) =
+            store::store_upload(state.clone(), media_row, data, permit, &auth_user).await?;
 
         let _ = sakka_db::audit::log(
             &state.pool,
@@ -206,40 +181,18 @@ pub async fn upload(
             None => false,
         };
 
-        // WebP stays inline (fast, libwebp, no external CLI) so every image gets
-        // an immediate optimized variant. AVIF/JXL are offloaded to the
+        let mut followup = followup::Options::default();
+        // WebP runs locally in admitted blocking work. AVIF/JXL go to the
         // standalone baitai worker via the job queue — the main process
         // never spends CPU on them. No worker connected → those jobs simply wait.
         if media::convert::is_image_convertible(&scoped_name) {
             let full_config = load_convert_config(&state.pool).await;
 
             if full_config.webp_enabled {
-                let backend = media_backend.clone();
-                let name = scoped_name.clone();
-                let source = data.to_vec();
-                let webp_only = media::convert::ConvertConfig {
+                followup.webp = Some(media::convert::ConvertConfig {
                     avif_enabled: false,
                     jxl_enabled: false,
                     ..full_config.clone()
-                };
-                let sem = state.conversion_semaphore.clone();
-                tokio::spawn(async move {
-                    let Ok(_permit) = sem.acquire().await else {
-                        return;
-                    };
-                    let name2 = name.clone();
-                    let result = tokio::task::spawn_blocking(move || {
-                        media::convert::generate_image_variants(&source, &webp_only)
-                    })
-                    .await;
-                    if let Ok(variants) = result
-                        && let Some(webp) = variants.webp
-                    {
-                        let path = media::convert::image_variant_paths(&name2).webp;
-                        if let Err(e) = backend.upload(&path, &webp, "image/webp").await {
-                            eprintln!("webp variant for '{name2}' failed: {e}");
-                        }
-                    }
                 });
             }
 
@@ -283,28 +236,8 @@ pub async fn upload(
         // Generate video thumbnail in the background (same semaphore).
         if media::convert::is_video_convertible(&scoped_name) {
             let config = load_convert_config(&state.pool).await;
-            if config.generate_video_thumbnails {
-                let backend = media_backend.clone();
-                let name = scoped_name.clone();
-                let source = data.to_vec();
-                let sem = state.conversion_semaphore.clone();
-                tokio::spawn(async move {
-                    let Ok(_permit) = sem.acquire().await else {
-                        return;
-                    };
-                    let name2 = name.clone();
-                    let result = tokio::task::spawn_blocking(move || {
-                        media::convert::video::extract_thumbnail(&source, 1.0)
-                    })
-                    .await;
-                    if let Ok(Ok(Some(thumb))) = result {
-                        let thumb_path = media::convert::video::thumbnail_path(&name2);
-                        if let Err(e) = backend.upload(&thumb_path, &thumb, "image/jpeg").await {
-                            eprintln!("Video thumbnail for '{name2}' failed: {e}");
-                        }
-                    }
-                });
-            }
+            followup.thumbnail = config.generate_video_thumbnails;
+            followup.probe = true;
 
             // Enqueue a video transcode job when any transcoding flag is on.
             // The sanitized `scoped_name` (same as the image enqueue uses) is
@@ -340,35 +273,17 @@ pub async fn upload(
                     }
                 }
             }
-
-            // Probe video source specs and store on the media row (best-effort).
-            {
-                let pool2 = state.pool.clone();
-                let name2 = scoped_name.clone();
-                let source2 = data.to_vec();
-                let sem = state.conversion_semaphore.clone();
-                tokio::spawn(async move {
-                    let Ok(_permit) = sem.acquire().await else {
-                        return;
-                    };
-                    let name3 = name2.clone();
-                    let result = tokio::task::spawn_blocking(move || {
-                        sakka_media::convert::video::probe(&source2, &name3)
-                    })
-                    .await;
-                    if let Ok(Some(p)) = result {
-                        if let Ok(json) = serde_json::to_string(&p) {
-                            if let Err(e) =
-                                sakka_db::media::set_probe_json(&pool2, &name2, &json).await
-                            {
-                                eprintln!("probe_json set for '{name2}' failed: {e}");
-                            }
-                        }
-                    }
-                });
-            }
         }
 
+        followup::schedule(
+            permit,
+            data,
+            media_backend.clone(),
+            scoped_name,
+            followup,
+            claim,
+        )
+        .await?;
         uploaded.push(entry);
     }
 

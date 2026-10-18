@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{Request, StatusCode};
 use axum::middleware::{self, Next};
@@ -187,24 +186,29 @@ async fn next_job(
     } else {
         None
     };
-    // Resolve the byte-plane capability refs. The cap authority is Sakka's
-    // submit path (it mints at submit and stores the refs on the job), so the
-    // happy path just RELAYS them. Legacy rows (minted before submit-time caps)
-    // have NULL refs → fall back to minting at claim, lease-scoped.
+    // Only submit-time source-bound refs are valid. Unbound queued work must
+    // be resubmitted rather than acquiring authority over a reused filename.
+    if let Err(error) = async {
+        let source = job_capability(&state, &r, None)?;
+        super::media_cap_handler::verify_source(&state, &source).await?;
+        for (format, _) in
+            super::baitai_submit::derive_outputs(kind, &r.media_filename, r.params_json.as_deref())
+        {
+            let _ = job_capability(&state, &r, Some(&format))?;
+        }
+        Ok::<(), ApiError>(())
+    }
+    .await
+    {
+        sakka_db::baitai_jobs::mark_failed(&state.pool, r.id, &error.1, 0).await?;
+        return Ok(Json(NextJobResponse { job: None }));
+    }
     let (download_url, outputs) = match (&r.download_url, &r.outputs_json) {
         (Some(dl), Some(oj)) => {
             let outputs: Vec<JobOutput> = serde_json::from_str(oj).unwrap_or_default();
             (dl.clone(), outputs)
         }
-        _ => crate::api::baitai_submit::mint_job_refs(
-            state.share_secret.as_bytes(),
-            "", // in-tree fallback: relative caps (resolved against the worker's base)
-            &r.backend,
-            &r.media_filename,
-            kind,
-            r.params_json.as_deref(),
-            crate::api::baitai_submit::SUBMIT_CAP_TTL_SECS,
-        ),
+        _ => return Err(ApiError::forbidden("job has no bound media capabilities")),
     };
 
     let job = Job {
@@ -265,6 +269,64 @@ async fn claimed_job(
     Ok(job)
 }
 
+fn job_capability(
+    state: &AppState,
+    job: &sakka_db::baitai_jobs::JobRow,
+    output: Option<&str>,
+) -> Result<sakka_auth::media_cap::MediaCapPayload, ApiError> {
+    use sakka_auth::media_cap::{CapOp, validate_media_cap};
+    let (url, expected_path, expected_op) = if let Some(format) = output {
+        let kind = JobKind::parse(&job.kind)
+            .ok_or_else(|| ApiError::bad_request("unrecognised job kind"))?;
+        let path = super::baitai_submit::derive_outputs(
+            kind,
+            &job.media_filename,
+            job.params_json.as_deref(),
+        )
+        .into_iter()
+        .find(|(slot, _)| slot == format)
+        .map(|(_, path)| path)
+        .ok_or_else(|| ApiError::bad_request("format is not an output of this job"))?;
+        let outputs: Vec<JobOutput> =
+            serde_json::from_str(job.outputs_json.as_deref().unwrap_or(""))
+                .map_err(|_| ApiError::forbidden("job has no bound output capabilities"))?;
+        let url = outputs
+            .into_iter()
+            .find(|item| item.format == format)
+            .map(|item| item.url)
+            .ok_or_else(|| ApiError::forbidden("job has no bound output capability"))?;
+        (url, path, CapOp::Write)
+    } else {
+        (
+            job.download_url
+                .clone()
+                .ok_or_else(|| ApiError::forbidden("job has no bound source capability"))?,
+            job.media_filename.clone(),
+            CapOp::Read,
+        )
+    };
+    let token = url
+        .rsplit_once("/media-cap/")
+        .map(|(_, token)| token)
+        .ok_or_else(|| ApiError::forbidden("job has an invalid media capability"))?;
+    let capability = validate_media_cap(
+        state.share_secret.as_bytes(),
+        token,
+        chrono::Utc::now().timestamp().max(0) as u64,
+    )
+    .map_err(|_| ApiError::forbidden("job media capability is invalid or expired"))?;
+    if capability.backend != job.backend
+        || capability.source_filename != job.media_filename
+        || capability.media_path != expected_path
+        || capability.op != expected_op
+    {
+        return Err(ApiError::forbidden(
+            "job media capability does not match its source",
+        ));
+    }
+    Ok(capability)
+}
+
 /// `GET /v1/baitai/jobs/{id}/source` — stream the original bytes.
 async fn get_source(
     State(state): State<Arc<AppState>>,
@@ -272,10 +334,8 @@ async fn get_source(
     Path(id): Path<i64>,
 ) -> Result<Response, ApiError> {
     let job = claimed_job(&state, id, tid).await?;
-    let backend = state
-        .backend(&job.backend)
-        .ok_or_else(|| ApiError::internal("media backend not found"))?;
-    let bytes = backend.get(&job.media_filename).await?;
+    let capability = job_capability(&state, &job, None)?;
+    let bytes = super::media_cap_handler::read_bound(&state, &capability).await?;
     Ok((StatusCode::OK, bytes).into_response())
 }
 
@@ -286,39 +346,13 @@ async fn put_variant(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
     Path((id, format)): Path<(i64, String)>,
-    body: Bytes,
+    request: Request<axum::body::Body>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let job = claimed_job(&state, id, tid).await?;
-    // Defense-in-depth: a job with an unrecognised kind should never reach this
-    // point (next_job would have terminated it), but reject the write explicitly
-    // rather than silently misrouting to the wrong variant path.
-    let job_kind =
-        JobKind::parse(&job.kind).ok_or_else(|| ApiError::bad_request("unrecognised job kind"))?;
-    // Validate that the requested format is legal for this job's kind and reject
-    // cross-kind uploads (e.g. PUT avif to a video job, or mp4 to an image job).
-    let variant_path = super::baitai_submit::derive_outputs(
-        job_kind,
-        &job.media_filename,
-        job.params_json.as_deref(),
-    )
-    .into_iter()
-    .find(|(fmt, _)| fmt == &format)
-    .map(|(_, path)| path)
-    .ok_or_else(|| ApiError::bad_request("format is not an output of this job"))?;
-    let ct = match format.as_str() {
-        "avif" => "image/avif",
-        "jxl" => "image/jxl",
-        "png" => "image/png",
-        "jpeg" => "image/jpeg",
-        _ => "video/mp4",
-    };
-    let backend = state
-        .backend(&job.backend)
-        .ok_or_else(|| ApiError::internal("media backend not found"))?;
-    // Variant output is deterministic; a retried job overwrites idempotently.
-    let _ = backend.delete(&variant_path).await;
-    backend.upload(&variant_path, &body, ct).await?;
-    Ok(Json(serde_json::json!({ "stored": variant_path })))
+    let capability = job_capability(&state, &job, Some(&format))?;
+    let stored = capability.media_path.clone();
+    super::media_cap_handler::store_output(state, capability, request).await?;
+    Ok(Json(serde_json::json!({ "stored": stored })))
 }
 
 /// `POST /v1/baitai/jobs/{id}/progress`

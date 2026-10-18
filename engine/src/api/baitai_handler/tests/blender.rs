@@ -20,8 +20,8 @@ async fn claim_with_kinds_blender_skips_video_job() {
         .unwrap();
 
     // Enqueue video first (older), then blender.
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "clip.mkv",
         None,
         &state.default_backend,
@@ -31,8 +31,8 @@ async fn claim_with_kinds_blender_skips_video_job() {
     )
     .await
     .unwrap();
-    let blender_id = sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    let blender_id = enqueue_bound(
+        &state,
         "scene.blend",
         None,
         &state.default_backend,
@@ -86,8 +86,8 @@ async fn blender_job_round_trip() {
         .unwrap();
 
     let params_json = r#"{"frame":3,"format":"png","engine":null}"#;
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "renders/scene.blend",
         Some("renders"),
         &state.default_backend,
@@ -206,8 +206,8 @@ async fn put_variant_avif_on_blender_job_is_rejected() {
         .upload("s.blend", b"x", "application/x-blender")
         .await
         .unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "s.blend",
         None,
         &state.default_backend,

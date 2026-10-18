@@ -358,10 +358,9 @@ async fn apply_instance(
     if entries
         .iter()
         .any(|e| e.def.key.starts_with("crawler.observation_"))
+        && let Err(error) = crate::serve::crawler_observer::refresh_config(state).await
     {
-        if let Err(error) = crate::serve::crawler_observer::refresh_config(state).await {
-            tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
-        }
+        tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
     }
     Ok(restart_keys)
 }

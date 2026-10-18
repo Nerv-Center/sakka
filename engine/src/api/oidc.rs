@@ -636,11 +636,20 @@ async fn complete_callback(
             {
                 let mut map = state.mfa_pending.lock().await;
                 let now = Instant::now();
-                map.retain(|_, (_, ts)| now.duration_since(*ts) < Duration::from_secs(300));
+                map.retain(|_, challenge| {
+                    now.duration_since(challenge.created_at) < Duration::from_secs(300)
+                });
                 if map.len() >= 200 {
                     return Err(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
                 }
-                map.insert(mfa_token.clone(), (user_id, now));
+                map.insert(
+                    mfa_token.clone(),
+                    crate::serve::MfaChallenge {
+                        user_id,
+                        credential_hash: zeroize::Zeroizing::new(user_row.password_hash.clone()),
+                        created_at: now,
+                    },
+                );
             }
             let encoded =
                 url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();

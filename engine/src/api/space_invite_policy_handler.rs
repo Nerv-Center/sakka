@@ -230,7 +230,7 @@ mod tests {
         )
         .await
         .err()
-        .expect("unknown space must 404");
+        .unwrap_or_else(|| panic!("unknown space must 404"));
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -257,7 +257,7 @@ mod tests {
         )
         .await
         .err()
-        .expect("space-admin grant above the default ceiling must be rejected");
+        .unwrap_or_else(|| panic!("space-admin grant above the default ceiling must be rejected"));
         assert_eq!(
             err.0,
             StatusCode::FORBIDDEN,

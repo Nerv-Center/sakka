@@ -149,7 +149,7 @@ fn validate_transforms(transforms: &serde_json::Value) -> Result<(), ApiError> {
                 p.ends_with('%')
                     && p[..p.len() - 1]
                         .parse::<f32>()
-                        .map_or(false, |n| (0.0..=100.0).contains(&n))
+                        .is_ok_and(|n| (0.0..=100.0).contains(&n))
             })
         {
             return Err(ApiError::bad_request(

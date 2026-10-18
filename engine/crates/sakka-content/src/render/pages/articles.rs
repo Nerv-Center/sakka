@@ -111,28 +111,28 @@ fn render_blog_post_page(
     ctx.insert("recent_posts", &recent_posts);
 
     // Space-level prev/next — fills in when category nav has no link in that direction
-    if !has_cat_prev || !has_cat_next {
-        if let Some(pos) = space_posts.iter().position(|(cid, _)| *cid == content) {
-            if !has_cat_prev && pos + 1 < space_posts.len() {
-                let (prev_id, prev_data) = &space_posts[pos + 1];
-                ctx.insert(
-                    "prev_post_space",
-                    &PostLink {
-                        title: prev_data.frontmatter.title.clone(),
-                        url: graph.url_path(*prev_id, &graph.config().base_url),
-                    },
-                );
-            }
-            if !has_cat_next && pos > 0 {
-                let (next_id, next_data) = &space_posts[pos - 1];
-                ctx.insert(
-                    "next_post_space",
-                    &PostLink {
-                        title: next_data.frontmatter.title.clone(),
-                        url: graph.url_path(*next_id, &graph.config().base_url),
-                    },
-                );
-            }
+    if (!has_cat_prev || !has_cat_next)
+        && let Some(pos) = space_posts.iter().position(|(cid, _)| *cid == content)
+    {
+        if !has_cat_prev && pos + 1 < space_posts.len() {
+            let (prev_id, prev_data) = &space_posts[pos + 1];
+            ctx.insert(
+                "prev_post_space",
+                &PostLink {
+                    title: prev_data.frontmatter.title.clone(),
+                    url: graph.url_path(*prev_id, &graph.config().base_url),
+                },
+            );
+        }
+        if !has_cat_next && pos > 0 {
+            let (next_id, next_data) = &space_posts[pos - 1];
+            ctx.insert(
+                "next_post_space",
+                &PostLink {
+                    title: next_data.frontmatter.title.clone(),
+                    url: graph.url_path(*next_id, &graph.config().base_url),
+                },
+            );
         }
     }
 

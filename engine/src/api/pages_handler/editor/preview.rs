@@ -117,12 +117,11 @@ pub(crate) async fn render_owned(
     let mut preloaded = context::preload(&state).await?;
     // Private owner previews can contain its public articles, but never make
     // that space discoverable to another owner's collections.
-    if let Some(slug) = owner.space() {
-        if let Some(space) = preloaded.spaces.get_mut(slug) {
-            if space.visibility == "private" {
-                space.visibility = "unlisted".into();
-            }
-        }
+    if let Some(slug) = owner.space()
+        && let Some(space) = preloaded.spaces.get_mut(slug)
+        && space.visibility == "private"
+    {
+        space.visibility = "unlisted".into();
     }
     let mut portals = sakka_db::space_portals::list_published(&state.pool).await?;
     let mut owned = sakka_content::navigation::identity::OwnedSnapshots {

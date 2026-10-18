@@ -89,7 +89,9 @@ use policy::{apply_cache_headers, apply_security_headers};
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
 #[cfg(test)]
 pub(crate) use state::test_app_state;
-pub use state::{AppState, CrawlerCache, OidcFlowState, OidcProviderMeta, SessionCache};
+pub use state::{
+    AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, SessionCache,
+};
 #[cfg(test)]
 mod serve_media_gate_tests;
 #[cfg(test)]

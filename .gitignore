@@ -11,12 +11,14 @@ minisign.key
 # Root Cargo.lock is tracked (force-added) for reproducible CI builds.
 # Ignore lock files in sub-directories (engine/, engine/fuzz/).
 **/Cargo.lock
+!scripts/cargo-vet/Cargo.lock
 
 # Build output
 /public
 /test-build
 /dist
 .sakka-cache
+.sakka-maintenance.lock
 
 # Runtime DB + LSP stub (created in project root by `sakka serve`)
 sakka.sqlite

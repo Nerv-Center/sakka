@@ -392,22 +392,33 @@ async fn auth_middleware(
         if let Some(token) = token_ref {
             let token_hash = auth::sha256_hex(token);
             // Check session cache first (zero DB queries on hit)
-            if let Some(user) = state.session_cache.get(&token_hash).await {
+            let (cached_user, generation) =
+                state.session_cache.get_with_generation(&token_hash).await;
+            if let Some(user) = cached_user {
                 req.extensions_mut().insert(user);
                 identified = true;
-            } else if let Ok(Some(uid)) =
-                sakka_db::sessions::find_for_user(&state.pool, token).await
-                && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
+            } else if let Ok(Some(session)) =
+                sakka_db::sessions::find_active_for_user(&state.pool, token).await
+                && let Ok(Some(user)) =
+                    sakka_db::users::find_by_id(&state.pool, session.user_id).await
             {
                 let auth_user = auth::AuthUser {
                     id: user.id,
                     username: user.username,
                     role: user.role,
                 };
-                state
+                if !state
                     .session_cache
-                    .insert(token_hash, auth_user.clone())
-                    .await;
+                    .insert_session_if_current(
+                        token_hash,
+                        auth_user.clone(),
+                        generation,
+                        session.expires_at,
+                    )
+                    .await
+                {
+                    return unauthorized_response();
+                }
                 req.extensions_mut().insert(auth_user);
                 identified = true;
             }
@@ -431,24 +442,33 @@ async fn auth_middleware(
 
     // 1. Fast path: session cache (zero DB queries on hit)
     let token_hash = auth::sha256_hex(token);
-    if let Some(user) = state.session_cache.get(&token_hash).await {
+    let (cached_user, generation) = state.session_cache.get_with_generation(&token_hash).await;
+    if let Some(user) = cached_user {
         req.extensions_mut().insert(user);
         return next.run(req).await;
     }
 
     // 2. Session token → DB lookup → cache + inject AuthUser
-    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
-        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
+    if let Ok(Some(session)) = sakka_db::sessions::find_active_for_user(&state.pool, token).await
+        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, session.user_id).await
     {
         let auth_user = auth::AuthUser {
             id: user.id,
             username: user.username,
             role: user.role,
         };
-        state
+        if !state
             .session_cache
-            .insert(token_hash, auth_user.clone())
-            .await;
+            .insert_session_if_current(
+                token_hash,
+                auth_user.clone(),
+                generation,
+                session.expires_at,
+            )
+            .await
+        {
+            return unauthorized_response();
+        }
         req.extensions_mut().insert(auth_user);
         return next.run(req).await;
     }

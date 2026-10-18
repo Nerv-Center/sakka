@@ -116,16 +116,15 @@ async fn validate_slug(
         )));
     }
     // Check for duplicate page slug (skip self on update).
-    if existing_slug != Some(slug) {
-        if sakka_db::pages::get_by_slug(pool, slug)
+    if existing_slug != Some(slug)
+        && sakka_db::pages::get_by_slug(pool, slug)
             .await
             .map_err(|e| anyhow::anyhow!(e))?
             .is_some()
-        {
-            return Err(ApiError::conflict(format!(
-                "A page with slug '{slug}' already exists"
-            )));
-        }
+    {
+        return Err(ApiError::conflict(format!(
+            "A page with slug '{slug}' already exists"
+        )));
     }
     Ok(())
 }

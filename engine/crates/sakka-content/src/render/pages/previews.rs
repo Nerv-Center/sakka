@@ -384,14 +384,14 @@ pub fn render_hero_fragment(
         .ok_or_else(|| anyhow::anyhow!("no hero styles for theme '{theme}'"))?;
     let engine = TemplateEngine::load_cached(themes_dir, theme)?;
     let mut props = props.clone();
-    if let Some(obj) = props.as_object_mut() {
-        if let Some(img) = obj.get("hero_image").and_then(|v| v.as_str()) {
-            let normalized = normalize_media_src(img);
-            obj.insert(
-                "hero_image".to_string(),
-                serde_json::Value::String(normalized),
-            );
-        }
+    if let Some(obj) = props.as_object_mut()
+        && let Some(img) = obj.get("hero_image").and_then(|v| v.as_str())
+    {
+        let normalized = normalize_media_src(img);
+        obj.insert(
+            "hero_image".to_string(),
+            serde_json::Value::String(normalized),
+        );
     }
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));

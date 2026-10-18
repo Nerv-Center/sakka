@@ -118,6 +118,53 @@ supports newer instructions; no SSE2-only hardware run is claimed. No blocking
 issue found in this delta.
 """
 
+[[audits.const-str]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.3.2 -> 1.1.0"
+notes = """
+Reviewed the manifest, feature gating and reachable implementation for Sakka's
+lightningcss integration. Its only calls perform constant ASCII lower/kebab
+conversion on source identifiers via stringify!, never on user CSS. Reviewed
+the complete ASCII conversion, macro expansion, StrBuf and checked slice
+helpers, including UTF-8 preservation and output-length assertions. No build
+script. Default features are empty; proc, std, case, regex, http and unstable
+are disabled. The registry archive checksum matches Cargo.lock. Sakka's CSS
+tests exercise the generated property/value names. No blocking issue found in
+this configuration. This does not audit the historical baseline or the entire
+expanded API; unused formatting, parsing and optional integrations are outside
+the review. Revisit coverage if features or callers expand.
+"""
+
+[[audits.cssparser-color]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.1.0 -> 0.5.0"
+notes = """
+Reviewed the complete published source and manifest delta. Uses cssparser 0.37,
+already present in Sakka's sanitizer dependency graph. Predefined color-space
+parsing delegates to that parser. Optional serde representations changed, but
+Sakka does not enable serde here. No new unsafe code, I/O or build script.
+Registry archive checksum verified. Sakka's color allow-list and CSS scanner
+tests pass, including rejecting relative alpha() as a palette value. Upstream
+tests were inspected, not run. No blocking issue found in the delta; this does
+not certify the historically exempted baseline or optional serde consumers.
+"""
+
+[[audits.cssparser-macros]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.6.1 -> 0.7.0"
+notes = """
+Reviewed the complete published delta and new lib.rs. Removes the internal
+maximum-length macro; match_byte table construction and generated dispatch
+semantics remain equivalent. Other changes adjust borrowing and formatting
+syntax. No new unsafe code, environment access, I/O, process execution or build
+script. Registry archive checksum verified. Sakka's parser consumers compile
+and its CSS scanner tests pass. No blocking issue found; the historical
+baseline remains an exemption, not a whole-crate certification.
+"""
+
 [[audits.event-listener]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -154,6 +201,39 @@ checksum verified. Upstream full suites and benchmarks were not run; no general
 performance or whole-crate certification is claimed beyond this delta.
 """
 
+[[audits.lightningcss]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "1.0.0-alpha.71 -> 1.0.0-alpha.72"
+notes = """
+Reviewed the published production delta for Sakka's default-features=false,
+visitor-enabled integration: parser lifetime consolidation, typed position-try
+rules and visitor traversal, pseudo-elements, nested at-rule serialization,
+relative alpha colors, length/percentage serialization and compatibility data.
+CSS Modules, bundler and CLI changes are outside the enabled runtime features.
+Registry archive checksum verified. Scanner tests cover selector containment,
+external URLs including image-set, fixed positioning and palette restrictions.
+A position-try regression fails on alpha.71, where declarations were opaque,
+and passes on alpha.72. No new blocking issue found in this delta. Existing
+global at-rule namespacing limitations remain; this does not establish full
+CSS isolation. Browser-version metadata was not independently validated, and
+upstream suites were not run. The historically exempted baseline is not audited
+by this entry. Companion dependency reviews are recorded separately.
+"""
+
+[[audits.parcel_selectors]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.28.2 -> 0.28.3"
+notes = """
+Reviewed the complete published delta: cssparser 0.37 dependency alignment,
+explicit iterator lifetimes and new selector parsing tests. Iterator logic,
+build script and production selector algorithms are unchanged. Registry
+archive checksum verified. Sakka's accepted scoped highlight/search-text
+selectors and rejected sibling escapes pass. No blocking issue found. Upstream
+tests were read, not executed; the historical baseline remains an exemption.
+"""
+
 [[audits.quinn-proto]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -167,6 +247,22 @@ control. No dependency, feature or build-script changes. No blocking correctness
 security, performance or architecture issue identified in the delta. The
 upstream tests were inspected, not executed; this is not a live QUIC or
 whole-crate certification. The existing 0.11.16 baseline is still an exemption.
+"""
+
+[[audits.rtoolbox]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.0.5 -> 0.0.6"
+notes = """
+Compared every file in the published archives. Production Rust sources are
+identical; the manifest changes windows-sys 0.59 to the already present 0.61,
+and development configuration adjusts the Emscripten test runner. No new build
+script or dependency family. Registry archive checksum verified. The Windows
+Sakka test build compiles the real rpassword/rtoolbox consumer. An actual
+Windows terminal token-set command accepted hidden input and persisted an
+Argon2id hash in a disposable site. Emscripten was not exercised. No blocking
+issue found in this delta; it does not certify the historically exempted
+baseline.
 """
 
 [[audits.rustls]]

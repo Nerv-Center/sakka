@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 #[cfg(feature = "serve")]
 pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
+    let _maintenance_lease = crate::maintenance::exclusive(project_dir)?;
     let password = zeroize::Zeroizing::new(rpassword::prompt_password(format!(
         "New password for '{username}': "
     ))?);
@@ -24,17 +25,7 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     let found = rt.block_on(async {
         let pool = sakka_db::init(project_dir).await?;
-        let updated = sakka_db::users::update_password(&pool, username, &new_hash).await?;
-
-        // Invalidate all existing sessions so stolen/cached tokens can't
-        // bypass the password change.
-        if updated {
-            if let Some(user) = sakka_db::users::find_by_username(&pool, username).await? {
-                sakka_db::sessions::delete_for_user(&pool, user.id).await?;
-            }
-        }
-
-        Ok::<bool, anyhow::Error>(updated)
+        sakka_db::users::update_password(&pool, username, &new_hash).await
     })?;
 
     if found {

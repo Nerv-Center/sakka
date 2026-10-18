@@ -75,10 +75,10 @@ impl TrustedProxies {
         }
         if let Some(xff) = xff {
             for part in xff.rsplit(',') {
-                if let Ok(ip) = part.trim().parse::<IpAddr>() {
-                    if !self.contains(ip) {
-                        return ip;
-                    }
+                if let Ok(ip) = part.trim().parse::<IpAddr>()
+                    && !self.contains(ip)
+                {
+                    return ip;
                 }
             }
         }

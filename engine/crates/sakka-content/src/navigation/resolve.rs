@@ -235,23 +235,24 @@ fn rewrite_rich_text(
         .add_tag_attributes("a", &["target"])
         .link_rel(Some("noopener noreferrer"))
         .attribute_filter(move |element, attribute, value| {
-            if element == "a" && attribute == "href" {
-                if let Some(id) = value.strip_prefix(MARKER) {
-                    let result = if crate::page_document::valid_identifier(id) {
-                        resolved.get(id).cloned().unwrap_or_else(|| {
-                            Err("Link destination is missing; choose it again".into())
-                        })
-                    } else {
-                        Err("Invalid link marker".into())
-                    };
-                    return match result {
-                        Ok(url) => Some(Cow::Owned(url)),
-                        Err(e) => {
-                            *callback_error.lock().expect("link validation lock") = Some(e);
-                            None
-                        }
-                    };
-                }
+            if element == "a"
+                && attribute == "href"
+                && let Some(id) = value.strip_prefix(MARKER)
+            {
+                let result = if crate::page_document::valid_identifier(id) {
+                    resolved.get(id).cloned().unwrap_or_else(|| {
+                        Err("Link destination is missing; choose it again".into())
+                    })
+                } else {
+                    Err("Invalid link marker".into())
+                };
+                return match result {
+                    Ok(url) => Some(Cow::Owned(url)),
+                    Err(e) => {
+                        *callback_error.lock().expect("link validation lock") = Some(e);
+                        None
+                    }
+                };
             }
             if attribute == "target" && !matches!(value, "_blank" | "_self") {
                 return None;

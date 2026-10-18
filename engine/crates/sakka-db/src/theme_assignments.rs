@@ -30,7 +30,7 @@ pub async fn resolve(pool: &Pool, scope: &str) -> Result<String> {
     if let Some(theme) = get(pool, scope).await? {
         return Ok(theme);
     }
-    Ok(get_default(pool).await?)
+    get_default(pool).await
 }
 
 /// Set (upsert) a theme assignment for a scope.

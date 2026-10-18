@@ -10,8 +10,8 @@ async fn next_job_fails_unrecognised_kind() {
     let (state, raw) = state_with_baitai_token(tmp.path()).await;
 
     // Enqueue a job with a bogus kind string that JobKind::parse cannot recognise.
-    let bogus_id = sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    let bogus_id = enqueue_bound(
+        &state,
         "x.png",
         None,
         &state.default_backend,
@@ -72,8 +72,8 @@ async fn fail_with_diagnostics_persists_stage_exit_code_and_log() {
         .upload("x.png", b"x", "image/png")
         .await
         .unwrap();
-    let job_id = sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    let job_id = enqueue_bound(
+        &state,
         "x.png",
         None,
         &state.default_backend,
@@ -157,8 +157,8 @@ async fn fail_old_payload_without_diagnostics_still_works() {
         .upload("y.png", b"y", "image/png")
         .await
         .unwrap();
-    let job_id = sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    let job_id = enqueue_bound(
+        &state,
         "y.png",
         None,
         &state.default_backend,
@@ -236,8 +236,8 @@ async fn put_variant_rejects_image_format_on_video_job() {
         .upload("v.mkv", b"x", "video/x-matroska")
         .await
         .unwrap();
-    sakka_db::baitai_jobs::enqueue(
-        &state.pool,
+    enqueue_bound(
+        &state,
         "v.mkv",
         None,
         &state.default_backend,
@@ -306,4 +306,3 @@ async fn put_variant_rejects_image_format_on_video_job() {
         "jxl format must be rejected on a video job"
     );
 }
-

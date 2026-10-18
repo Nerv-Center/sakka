@@ -48,10 +48,10 @@ impl TemplateEngine {
         let mut slots = super::manifest::ThemeManifest::default().menu_slots()?;
 
         for root in theme_directories(themes_dir, name)? {
-            if let Some(manifest) = super::manifest::ThemeManifest::load(&root)? {
-                if manifest.navigation_slots.is_some() {
-                    slots = manifest.menu_slots()?;
-                }
+            if let Some(manifest) = super::manifest::ThemeManifest::load(&root)?
+                && manifest.navigation_slots.is_some()
+            {
+                slots = manifest.menu_slots()?;
             }
             for path in collect_html_files(&root) {
                 let rel = path
@@ -175,10 +175,10 @@ impl TemplateEngine {
     pub fn load_cached(themes_dir: &Path, theme: &str) -> Result<Arc<Self>> {
         let key = format!("{}\0{}", themes_dir.display(), theme);
         let sig = template_signature(themes_dir, theme)?;
-        if let Some(c) = ENGINE_CACHE.lock().unwrap().get(&key) {
-            if c.signature == sig {
-                return Ok(Arc::clone(&c.engine));
-            }
+        if let Some(c) = ENGINE_CACHE.lock().unwrap().get(&key)
+            && c.signature == sig
+        {
+            return Ok(Arc::clone(&c.engine));
         }
         let engine = Arc::new(Self::load(themes_dir, &[theme])?);
         ENGINE_CACHE.lock().unwrap().insert(

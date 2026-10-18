@@ -1,17 +1,18 @@
 //! Scheduled publication, file watching and bounded maintenance jobs.
 
 use crate::serve::*;
+use std::path::Path;
 
 pub(super) fn start(
     state: &Arc<AppState>,
-    project_dir: &PathBuf,
+    project_dir: &Path,
     pool: &db::Pool,
     watch: bool,
     variant_cache_max_bytes: u64,
 ) {
     // Set up file watcher
     if watch {
-        let proj = project_dir.clone();
+        let proj = project_dir.to_path_buf();
         let queue = state.build_queue.clone();
         let watcher_pool = pool.clone();
         let handle = tokio::runtime::Handle::current();
@@ -24,7 +25,7 @@ pub(super) fn start(
 
     // Scheduled post checker: every 60s, publish due scheduled posts
     {
-        let proj = project_dir.clone();
+        let proj = project_dir.to_path_buf();
         let queue = state.build_queue.clone();
         let sched_pool = pool.clone();
         tokio::spawn(async move {
@@ -170,7 +171,7 @@ pub(super) fn start(
                 mfa_pending
                     .lock()
                     .await
-                    .retain(|_, (_, ts)| *ts > cutoff_5m);
+                    .retain(|_, challenge| challenge.created_at > cutoff_5m);
                 totp_pending
                     .lock()
                     .await

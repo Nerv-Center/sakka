@@ -1,0 +1,99 @@
+//! Exercises cache retention through complete staged builds and publication.
+
+use super::*;
+use crate::cache::BuildCache;
+
+fn rebuild(project: &Path, output: &Path) {
+    crate::builder::build(
+        project,
+        output,
+        false,
+        &Default::default(),
+        "",
+        "[]",
+        &[],
+        None,
+        false,
+        None,
+        &Default::default(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
+    let project = TempDir::new().unwrap();
+    fs::write(
+        project.path().join("sakka.toml"),
+        "title = \"Cache retention\"\nbase_url = \"https://example.com\"\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(project.path()).unwrap();
+    let category = project.path().join("content/blog/notes");
+    fs::create_dir_all(&category).unwrap();
+    let removed_space = project.path().join("content/removed-space");
+    fs::create_dir_all(&removed_space).unwrap();
+    fs::write(removed_space.join("_space.toml"), "name = \"Removed\"\n").unwrap();
+    for name in ["keep", "deleted", "old-name"] {
+        fs::write(
+            category.join(format!("{name}.typ")),
+            format!("---\ntitle = \"{name}\"\ndate = \"2026-01-01\"\n---\n= {name}"),
+        )
+        .unwrap();
+    }
+    let output = project.path().join("public");
+    rebuild(project.path(), &output);
+    let before = BuildCache::load(project.path());
+    assert_eq!(before.posts.len(), 3);
+    // Three post images and both included space identity images.
+    assert_eq!(before.og_hashes.len(), 5);
+    assert!(before.og_hashes.contains_key("blogs/removed-space"));
+
+    fs::remove_file(category.join("deleted.typ")).unwrap();
+    fs::rename(category.join("old-name.typ"), category.join("new-name.typ")).unwrap();
+    fs::remove_file(removed_space.join("_space.toml")).unwrap();
+    fs::remove_dir(&removed_space).unwrap();
+    rebuild(project.path(), &output);
+
+    // Verify publication independently: removed routes must disappear while
+    // the unchanged route and renamed post remain in the active generation.
+    let active = crate::publication::Snapshot::open(&output).unwrap();
+    let published = active.path().join("blogs/blog/notes");
+    assert!(!published.join("deleted/index.html").exists());
+    assert!(!published.join("old-name/index.html").exists());
+    assert!(published.join("keep/index.html").exists());
+    assert!(published.join("new-name/index.html").exists());
+    assert!(
+        !active
+            .path()
+            .join("blogs/removed-space/index.html")
+            .exists()
+    );
+
+    let after = BuildCache::load(project.path());
+    let stale_posts: Vec<_> = after
+        .posts
+        .keys()
+        .filter(|key| key.ends_with("/deleted") || key.ends_with("/old-name"))
+        .collect();
+    let stale_og: Vec<_> = after
+        .og_hashes
+        .keys()
+        .filter(|key| key.ends_with("/deleted") || key.ends_with("/old-name"))
+        .collect();
+    assert!(
+        stale_posts.is_empty() && stale_og.is_empty(),
+        "deleted/renamed entries survived a complete rebuild: posts={stale_posts:?}, og={stale_og:?}"
+    );
+    assert_eq!(after.posts.len(), 2);
+    assert_eq!(after.og_hashes.len(), 3);
+    assert!(!after.og_hashes.contains_key("blogs/removed-space"));
+    assert!(after.og_hashes.contains_key("blogs/blog"));
+    let keep_key = before
+        .posts
+        .keys()
+        .find(|key| key.ends_with("/keep"))
+        .unwrap();
+    assert_eq!(after.posts[keep_key].hash, before.posts[keep_key].hash);
+    assert_eq!(after.posts[keep_key].html, before.posts[keep_key].html);
+}

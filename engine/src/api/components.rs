@@ -23,10 +23,10 @@ pub struct ThemeQuery {
 
 /// Resolve the theme slug: explicit param > default assignment > built-in.
 async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
-    if let Some(t) = query_theme {
-        if !t.is_empty() {
-            return t.to_string();
-        }
+    if let Some(t) = query_theme
+        && !t.is_empty()
+    {
+        return t.to_string();
     }
     sakka_db::theme_assignments::get_default(pool)
         .await
@@ -398,10 +398,10 @@ fn resolve_key(
     if let Some(v) = db.get(kd.key).and_then(|v| v.as_str()) {
         return v.to_string();
     }
-    if let Some(mv) = manifest.and_then(|m| m.get(kd.key)) {
-        if kd.kind.validate(mv) {
-            return mv.clone();
-        }
+    if let Some(mv) = manifest.and_then(|m| m.get(kd.key))
+        && kd.kind.validate(mv)
+    {
+        return mv.clone();
     }
     kd.default.to_string()
 }
@@ -425,10 +425,10 @@ fn resolve_source(
     if db.get(kd.key).and_then(|v| v.as_str()).is_some() {
         return ComponentSource::Instance;
     }
-    if let Some(mv) = manifest.and_then(|m| m.get(kd.key)) {
-        if kd.kind.validate(mv) {
-            return ComponentSource::Theme;
-        }
+    if let Some(mv) = manifest.and_then(|m| m.get(kd.key))
+        && kd.kind.validate(mv)
+    {
+        return ComponentSource::Theme;
     }
     ComponentSource::Builtin
 }
@@ -560,12 +560,10 @@ pub async fn update_config(
 
     // Existing overrides → apply set → drop reset keys.
     let mut config_obj = serde_json::Map::new();
-    if let Some(existing) =
+    if let Some(serde_json::Value::Object(map)) =
         sakka_db::theme_configs::get(&state.pool, &theme, "component", &name).await?
     {
-        if let serde_json::Value::Object(map) = existing {
-            config_obj = map;
-        }
+        config_obj = map;
     }
     for (key, val) in &body.set {
         config_obj.insert(key.clone(), serde_json::Value::String(val.clone()));

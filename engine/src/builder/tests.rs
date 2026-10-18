@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 
 mod assets;
+mod cache_retention;
 mod content;
 mod markup;
 mod owned_pages;

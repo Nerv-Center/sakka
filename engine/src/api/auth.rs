@@ -16,6 +16,11 @@ use sakka_content::config::SiteConfig;
 
 use super::{ApiError, ClientIp};
 
+#[cfg(test)]
+pub(crate) mod credential_race_tests;
+#[cfg(test)]
+mod lifetime_tests;
+
 // Re-export portable auth types from auth_core so existing `use
 // crate::api::auth::AuthUser` etc. continue to work unchanged.
 pub use super::auth_core::{
@@ -246,6 +251,9 @@ pub async fn login(
         }
     };
 
+    #[cfg(test)]
+    credential_race_tests::pause("login", &user.username).await;
+
     state.login_backoff.record_success(&body.username);
 
     // --- MAC enforcement ---
@@ -274,13 +282,20 @@ pub async fn login(
             {
                 let mut map = state.mfa_pending.lock().await;
                 let now = std::time::Instant::now();
-                map.retain(|_, (_, ts)| {
-                    now.duration_since(*ts) < std::time::Duration::from_secs(300)
+                map.retain(|_, challenge| {
+                    now.duration_since(challenge.created_at) < std::time::Duration::from_secs(300)
                 });
                 if map.len() >= 200 {
                     return Err(ApiError::too_many_requests());
                 }
-                map.insert(mfa_token.clone(), (user.id, now));
+                map.insert(
+                    mfa_token.clone(),
+                    crate::serve::MfaChallenge {
+                        user_id: user.id,
+                        credential_hash: zeroize::Zeroizing::new(user.password_hash.clone()),
+                        created_at: now,
+                    },
+                );
             }
             return Ok((
                 StatusCode::ACCEPTED,
@@ -297,7 +312,21 @@ pub async fn login(
     }
 
     let token = generate_token();
-    sakka_db::sessions::create(&state.pool, &token, user.id, SESSION_TTL_SECS).await?;
+    if !sakka_db::sessions::create_if_credentials_current(
+        &state.pool,
+        &token,
+        user.id,
+        &user.password_hash,
+        &user.role,
+        SESSION_TTL_SECS,
+    )
+    .await?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credentials changed; sign in again.".into(),
+        ));
+    }
 
     // Fire-and-forget audit event: successful login
     let pool = state.pool.clone();
@@ -327,7 +356,10 @@ pub async fn login(
 ///
 /// Invalidates the current session token. Accepts token from cookie
 /// or Bearer header (dual-path for backward compat).
-pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> impl IntoResponse {
+pub async fn logout(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> axum::response::Response {
     // Try cookie first, then Bearer header
     let token = extract_cookie_token(&headers).or_else(|| {
         headers
@@ -342,8 +374,18 @@ pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> i
             .await
             .ok()
             .flatten();
-        let _ = sakka_db::sessions::delete(&state.pool, token).await;
-        state.session_cache.invalidate(&sha256_hex(token)).await;
+        let pool = state.pool.clone();
+        let revoked_token = token.clone();
+        if let Err(error) = state
+            .session_cache
+            .revoke_token_after(sha256_hex(token), async move {
+                sakka_db::sessions::delete(&pool, &revoked_token).await
+            })
+            .await
+        {
+            tracing::error!(%error, "Failed to delete logout session");
+            return ApiError::internal("Logout failed; retry").into_response();
+        }
         let _ = sakka_db::audit::log(
             &state.pool,
             user_id,
@@ -361,6 +403,7 @@ pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> i
         StatusCode::NO_CONTENT,
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
     )
+        .into_response()
 }
 
 /// `POST /auth/register`
@@ -484,17 +527,45 @@ pub async fn register(
             .unwrap_or_else(|_| "author".to_string())
     };
 
+    let role_enum = match role.as_str() {
+        "admin" => sakka_db::users::Role::Admin,
+        _ => sakka_db::users::Role::User,
+    };
+
+    // Setup-token bootstrap is a separate provisioning authority. Subsequent
+    // signups must pass the same role-level zone/MFA policy as login before
+    // creating an account or consuming an invitation. A new account cannot
+    // have a per-user MAC override yet.
+    if !is_bootstrap {
+        let config = sakka_db::mac::load_config(pool).await?;
+        let role_config = sakka_auth::mac::MacConfig {
+            roles: config.roles,
+            ..Default::default()
+        };
+        let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+        match enforce_admin_wan_mfa(
+            role_config.evaluate(0, role_enum.as_str(), zone),
+            role_enum.as_str(),
+            zone,
+        ) {
+            MacDecision::Deny => return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("login from {zone} is not allowed for this account"),
+            )),
+            MacDecision::Allow(MfaRequirement::Required) => return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
+            )),
+            MacDecision::Allow(_) => {}
+        }
+    }
+
     // --- Create user ---
     let password_for_hash = zeroize::Zeroizing::new(body.password.clone());
     let password_hash = tokio::task::spawn_blocking(move || hash_password(&password_for_hash))
         .await
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
         .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
-
-    let role_enum = match role.as_str() {
-        "admin" => sakka_db::users::Role::Admin,
-        _ => sakka_db::users::Role::User,
-    };
 
     let (user_id, role) = if is_bootstrap {
         match sakka_db::users::create_first_admin(pool, username, &password_hash).await {
@@ -518,6 +589,7 @@ pub async fn register(
             Some(hash) => match sakka_db::invitations::claim_and_create_user(
                 pool,
                 hash,
+                &role,
                 username,
                 &password_hash,
                 is_bootstrap,
@@ -573,9 +645,26 @@ pub async fn register(
         }
     }
 
+    #[cfg(test)]
+    credential_race_tests::pause("register", username).await;
+
     // --- Create session ---
     let token = generate_token();
-    sakka_db::sessions::create(pool, &token, user_id, SESSION_TTL_SECS).await?;
+    if !sakka_db::sessions::create_if_credentials_current(
+        pool,
+        &token,
+        user_id,
+        &password_hash,
+        role_enum.as_str(),
+        SESSION_TTL_SECS,
+    )
+    .await?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credentials changed; sign in again.".into(),
+        ));
+    }
 
     // Fire-and-forget audit event: new user created
     let pool_clone = state.pool.clone();

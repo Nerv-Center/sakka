@@ -246,8 +246,8 @@ pub(super) fn render_blog_space_index(
     // Allocate posts across sections, resolving each post-collection section's
     // display style + item slots from the theme's [sections.*] catalog so they
     // render through the generic partials/section.html.
-    let section_catalog = build_section_catalog(themes_dir, &theme);
-    let hero_catalog = build_hero_catalog(themes_dir, &theme);
+    let section_catalog = build_section_catalog(themes_dir, theme);
+    let hero_catalog = build_hero_catalog(themes_dir, theme);
     let section_views =
         allocate_posts_to_sections(&sections, posts, &section_catalog, &hero_catalog);
     ctx.insert("sections", &section_views);

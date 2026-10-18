@@ -4,15 +4,56 @@ use crate::test_support::pool as test_database;
 const LEASE: i64 = 600;
 const MAX_ATTEMPTS: i64 = 3;
 
+#[tokio::test]
+async fn retry_with_refs_preserves_snapshot_and_updates_only_a_failed_job() {
+    let pool = test_database().await;
+    let token = make_token(&pool, "bound-retry").await;
+    let id = enqueue_with_refs(
+        &pool,
+        "photo.png",
+        None,
+        "local",
+        "avif",
+        80,
+        Some("{\"quality\":80}"),
+        None,
+        None,
+        Some("expired-source"),
+        Some("expired-output"),
+    )
+    .await
+    .unwrap();
+    claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
+    mark_failed(&pool, id, "expired", 0).await.unwrap();
+    assert!(
+        retry_with_refs(&pool, id, "bound-source", "bound-output")
+            .await
+            .unwrap()
+    );
+    let row = get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(row.status, "pending");
+    assert_eq!(row.download_url.as_deref(), Some("bound-source"));
+    assert_eq!(row.outputs_json.as_deref(), Some("bound-output"));
+    assert_eq!(row.params_json.as_deref(), Some("{\"quality\":80}"));
+    assert!(
+        !retry_with_refs(&pool, id, "other-source", "other-output")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        get(&pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .download_url
+            .as_deref(),
+        Some("bound-source")
+    );
+}
+
 /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
 /// `mark_done` only transitions a `processing` job, so the claim is required.
-async fn enqueue_done(
-    pool: &Pool,
-    token: i64,
-    filename: &str,
-    kind: &str,
-    params: Option<&str>,
-) {
+async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {
     let id = enqueue(pool, filename, None, "local", kind, 0, params)
         .await
         .unwrap();
@@ -101,7 +142,7 @@ async fn video_variant_manifest_latest_job_wins() {
 }
 
 #[tokio::test]
-async fn encoding_retry_refreshes_capabilities_without_changing_the_snapshot() {
+async fn retry_clears_expired_capabilities_without_changing_the_snapshot() {
     let pool = test_database().await;
     let token = make_token(&pool, "retry-caps").await;
     let params = r#"{"crf":23,"_encoding":{"variant_id":"stable"}}"#;
@@ -128,11 +169,11 @@ async fn encoding_retry_refreshes_capabilities_without_changing_the_snapshot() {
     let row = get(&pool, id).await.unwrap().unwrap();
     assert!(
         row.download_url.is_none(),
-        "claim must mint fresh source capability"
+        "expired source capability must not be retained"
     );
     assert!(
         row.outputs_json.is_none(),
-        "claim must mint fresh output capabilities"
+        "expired output capabilities must not be retained"
     );
     assert_eq!(row.params_json.as_deref(), Some(params));
 }

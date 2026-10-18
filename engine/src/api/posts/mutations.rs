@@ -558,13 +558,12 @@ pub async fn update(
     // Publishing a draft revokes its per-user shares: the post is no longer
     // author-only, so the explicit read grants are obsolete (and would
     // otherwise silently linger if the post were later unpublished).
-    if is_publishing {
-        if let Err(e) =
+    if is_publishing
+        && let Err(e) =
             sakka_db::post_shares::remove_all_for_post(&state.pool, &space, &category, &new_slug)
                 .await
-        {
-            eprintln!("post_shares revoke-on-publish failed: {}", e);
-        }
+    {
+        eprintln!("post_shares revoke-on-publish failed: {}", e);
     }
 
     let audit_action = if is_publishing {

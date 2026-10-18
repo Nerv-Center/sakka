@@ -79,14 +79,13 @@ impl LoginBackoff {
         }
 
         // New entry — evict oldest if at capacity.
-        if map.len() >= self.max_entries {
-            if let Some(oldest) = map
+        if map.len() >= self.max_entries
+            && let Some(oldest) = map
                 .iter()
                 .min_by_key(|(_, e)| e.last_failure)
                 .map(|(k, _)| k.clone())
-            {
-                map.remove(&oldest);
-            }
+        {
+            map.remove(&oldest);
         }
         map.insert(
             username.to_string(),

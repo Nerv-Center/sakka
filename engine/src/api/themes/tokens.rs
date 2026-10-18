@@ -788,9 +788,6 @@ mod tests {
             "#00ff88"
         );
         // Base resolved values are present for diffing against.
-        assert!(
-            out.base.get("color.accent").is_some(),
-            "base values present"
-        );
+        assert!(out.base.contains_key("color.accent"), "base values present");
     }
 }

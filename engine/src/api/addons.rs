@@ -103,11 +103,11 @@ fn scoped_css_for(
             continue; // missing / invalid addon package
         };
         let container = manifest.and_then(|m| m.slot_container(&slot_id));
-        if let Ok(result) = scan_placement(&addon, &slot_id, container, &params) {
-            if let Some(css) = result.scoped_css {
-                out.push_str(&css);
-                out.push('\n');
-            }
+        if let Ok(result) = scan_placement(&addon, &slot_id, container, &params)
+            && let Some(css) = result.scoped_css
+        {
+            out.push_str(&css);
+            out.push('\n');
         }
     }
     out

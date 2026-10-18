@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// MFA requirement for a network zone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MfaRequirement {
     /// MFA used if enrolled, not required (current default behavior).
+    #[default]
     Optional,
     /// MFA must be completed. Login denied if not enrolled.
     Required,
@@ -114,12 +115,6 @@ impl MacConfig {
 
         // 3. Default: allow with optional MFA
         MacDecision::Allow(MfaRequirement::Optional)
-    }
-}
-
-impl Default for MfaRequirement {
-    fn default() -> Self {
-        Self::Optional
     }
 }
 

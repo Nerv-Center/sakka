@@ -553,20 +553,20 @@ fn extract_route_methods(source: &str, fn_marker: &str) -> BTreeSet<(String, Str
             j += 1;
         }
         let seg = &fn_source[open..=close]; // ("path", <methodrouter>)
-        if let Some(q1) = seg.find('"') {
-            if let Some(q2) = seg[q1 + 1..].find('"') {
-                let path = &seg[q1 + 1..q1 + 1 + q2];
-                if path.starts_with('/') {
-                    for (tok, m) in [
-                        ("get(", "GET"),
-                        ("post(", "POST"),
-                        ("put(", "PUT"),
-                        ("delete(", "DELETE"),
-                        ("patch(", "PATCH"),
-                    ] {
-                        if seg.contains(tok) {
-                            out.insert((m.to_string(), path.to_string()));
-                        }
+        if let Some(q1) = seg.find('"')
+            && let Some(q2) = seg[q1 + 1..].find('"')
+        {
+            let path = &seg[q1 + 1..q1 + 1 + q2];
+            if path.starts_with('/') {
+                for (tok, m) in [
+                    ("get(", "GET"),
+                    ("post(", "POST"),
+                    ("put(", "PUT"),
+                    ("delete(", "DELETE"),
+                    ("patch(", "PATCH"),
+                ] {
+                    if seg.contains(tok) {
+                        out.insert((m.to_string(), path.to_string()));
                     }
                 }
             }

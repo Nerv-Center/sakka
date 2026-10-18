@@ -5,9 +5,9 @@
 //! Run: `cargo bench -p sakka-content --bench graph_cache`
 //! (add `-- --quick` on a tight RAM disk to shrink sample time).
 
-use std::path::Path;
+use std::{hint::black_box, path::Path};
 
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use criterion::{Criterion, criterion_group, criterion_main};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
 

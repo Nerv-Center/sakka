@@ -299,16 +299,15 @@ fn validate_alias<'a>(
         return None;
     }
     let token = flat.get(path)?;
-    if let Some(value) = token.get("$value")?.as_str() {
-        if let Some(alias) = value
+    if let Some(value) = token.get("$value")?.as_str()
+        && let Some(alias) = value
             .trim()
             .strip_prefix('{')
             .and_then(|s| s.strip_suffix('}'))
-        {
-            visiting.push(path);
-            validate_alias(alias, flat, visiting)?;
-            visiting.pop();
-        }
+    {
+        visiting.push(path);
+        validate_alias(alias, flat, visiting)?;
+        visiting.pop();
     }
     Some(())
 }
