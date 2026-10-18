@@ -24,6 +24,7 @@ const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Clone, Default)]
 pub(crate) struct CancelSignal(Arc<AtomicBool>);
 impl CancelSignal {
+    #[cfg(any(feature = "serve", test))]
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
@@ -31,7 +32,9 @@ impl CancelSignal {
         self.0.load(Ordering::Acquire)
     }
 }
+#[cfg(feature = "serve")]
 pub(crate) struct CancelOnDrop(pub CancelSignal);
+#[cfg(feature = "serve")]
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.cancel();
@@ -160,10 +163,12 @@ impl CompilerService {
         };
         self.compile_reserved(permit, request, cancel)
     }
+    #[cfg(any(feature = "serve", test))]
     pub fn shutdown(&self) {
         self.0.shutdown.store(true, Ordering::Release);
         self.0.changed.notify_all();
     }
+    #[cfg(feature = "serve")]
     pub fn is_shutdown(&self) -> bool {
         self.0.shutdown.load(Ordering::Acquire)
     }

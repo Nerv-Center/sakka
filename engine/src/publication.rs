@@ -6,7 +6,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result, bail, ensure};
+#[cfg(any(feature = "serve", test))]
+use anyhow::bail;
+use anyhow::{Context, Result, ensure};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +87,7 @@ fn lock_file(path: &Path) -> Result<File> {
 }
 
 impl Store {
+    #[cfg(any(feature = "serve", test))]
     fn existing(output: &Path) -> Result<Self> {
         let root = output.join(DIRECTORY);
         ordinary_path(&root)?;
@@ -423,17 +426,20 @@ impl BuildGeneration {
         &self.path
     }
 
+    #[cfg(feature = "serve")]
     pub(crate) fn id(&self) -> &str {
         &self.id
     }
 
     /// Read the active identity while this generation owns the build writer.
+    #[cfg(feature = "serve")]
     pub(crate) fn active_id(&self) -> Result<Option<String>> {
         Ok(self.store.manifest()?.map(|m| m.current))
     }
 
     /// Retain this exact file-lock owner while a consumed generation finishes.
     /// A publisher holds it through snapshot finalization before other builders read.
+    #[cfg(feature = "serve")]
     pub(crate) fn keep_writer(&self) -> Arc<File> {
         Arc::clone(&self._writer)
     }
@@ -507,11 +513,13 @@ impl PublishedGeneration {
 }
 
 /// Keeps one generation alive across a streamed HTTP response.
+#[cfg(any(feature = "serve", test))]
 pub struct Snapshot {
     path: PathBuf,
     _lease: File,
 }
 
+#[cfg(any(feature = "serve", test))]
 impl Snapshot {
     pub fn open(output: &Path) -> Result<Self> {
         let output = fs::canonicalize(output)?;

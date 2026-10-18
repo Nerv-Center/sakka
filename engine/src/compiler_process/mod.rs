@@ -30,6 +30,7 @@ impl ProcessLimits {
         memory_bytes: 1024 * 1024 * 1024,
         cpu_seconds: 20,
     };
+    #[cfg(any(feature = "serve", all(test, target_os = "linux")))]
     pub const LANGUAGE_SERVER: Self = Self {
         memory_bytes: 1024 * 1024 * 1024,
         cpu_seconds: 300,
@@ -39,11 +40,26 @@ impl ProcessLimits {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ProcessPolicy {
     Compiler,
+    #[cfg(any(feature = "serve", all(test, target_os = "linux")))]
     LanguageServer,
     #[cfg(test)]
     Probe,
     #[cfg(all(test, windows))]
     AppContainerProbe,
+}
+
+impl ProcessPolicy {
+    pub fn is_language_server(self) -> bool {
+        match self {
+            Self::Compiler => false,
+            #[cfg(any(feature = "serve", all(test, target_os = "linux")))]
+            Self::LanguageServer => true,
+            #[cfg(test)]
+            Self::Probe => false,
+            #[cfg(all(test, windows))]
+            Self::AppContainerProbe => false,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

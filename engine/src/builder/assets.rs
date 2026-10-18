@@ -216,6 +216,7 @@ pub(super) fn write_precompressed_variants(path: &Path, data: &[u8]) -> Result<(
 /// `.precompressed_gzip()` keeps serving the pre-rewrite bytes (e.g. page HTML
 /// from before background/decoration script injection) to every client that
 /// accepts compression — which is every real browser.
+#[cfg(feature = "serve")]
 pub(super) fn refresh_precompressed_variants(path: &Path, data: &[u8]) -> Result<()> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let br = path.with_extension(format!("{ext}.br"));

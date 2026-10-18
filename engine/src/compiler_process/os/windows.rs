@@ -33,9 +33,11 @@ pub(crate) struct OwnedProcess {
 }
 
 impl OwnedProcess {
+    #[cfg(any(feature = "serve", test))]
     pub fn id(&self) -> u32 {
         unsafe { GetProcessId(self.process.as_raw_handle()) }
     }
+    #[cfg(any(feature = "serve", test))]
     pub fn workspace(&self) -> &std::path::Path {
         &self._profile.directory
     }
@@ -270,10 +272,7 @@ fn environment(
         entry.push(value);
         result.extend(wide(&entry)?);
     }
-    if matches!(
-        policy,
-        crate::compiler_process::ProcessPolicy::LanguageServer
-    ) {
+    if policy.is_language_server() {
         for (key, value) in crate::compiler_process::os::LSP_ENVIRONMENT {
             result.extend(wide(OsStr::new(&format!("{key}={value}")))?);
         }

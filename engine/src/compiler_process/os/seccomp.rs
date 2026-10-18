@@ -163,10 +163,7 @@ impl Filter {
         // Tokio needs only an unnamed Unix stream pair. Datagram pairs can
         // sendto() pathname sockets without socket()/bind()/connect(), so they
         // must stay denied even when filesystem access is confined.
-        if matches!(
-            policy,
-            crate::compiler_process::ProcessPolicy::LanguageServer
-        ) {
+        if policy.is_language_server() {
             code.extend([
                 test(libc::SYS_socketpair, 11),
                 op(LOAD, 16),

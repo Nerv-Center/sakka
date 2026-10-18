@@ -1,11 +1,13 @@
 //! Owns a restricted process until it has exited and been reaped.
 
+#[cfg(any(feature = "serve", test, windows))]
 use std::time::Duration;
 
 #[derive(Debug)]
 pub(crate) struct ProcessObservation {
     pub exited: bool,
     pub exit_code: Option<i32>,
+    #[cfg(any(feature = "serve", test, windows))]
     pub cpu_time: Duration,
     pub cpu_limit_exceeded: bool,
 }
@@ -35,9 +37,11 @@ pub(crate) enum OwnedProcess {}
     )
 )))]
 impl OwnedProcess {
+    #[cfg(any(feature = "serve", test))]
     pub fn id(&self) -> u32 {
         match *self {}
     }
+    #[cfg(feature = "serve")]
     pub fn workspace(&self) -> &std::path::Path {
         match *self {}
     }

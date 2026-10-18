@@ -34,13 +34,16 @@ pub(crate) struct OwnedProcess {
     cpu_limit_exceeded: bool,
     // Retain inode references throughout execution, including runtime libraries.
     _pins: Vec<File>,
+    #[cfg(feature = "serve")]
     workspace: std::path::PathBuf,
 }
 
 impl OwnedProcess {
+    #[cfg(any(feature = "serve", test))]
     pub fn id(&self) -> u32 {
         self.child.id()
     }
+    #[cfg(feature = "serve")]
     pub fn workspace(&self) -> &Path {
         &self.workspace
     }
@@ -88,6 +91,7 @@ impl OwnedProcess {
                     .code()
                     .unwrap_or_else(|| -status.signal().unwrap_or(1))
             }),
+            #[cfg(any(feature = "serve", test))]
             cpu_time: self.last_cpu,
             cpu_limit_exceeded: self.cpu_limit_exceeded,
         })
@@ -189,10 +193,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if matches!(
-        spec.policy,
-        crate::compiler_process::ProcessPolicy::LanguageServer
-    ) {
+    if spec.policy.is_language_server() {
         command.envs(crate::compiler_process::os::LSP_ENVIRONMENT);
     }
     // Every buffer/ruleset is ready before fork. No allocation, formatting,
@@ -261,6 +262,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
         cpu_limit: Duration::from_secs(limits.cpu_seconds),
         cpu_limit_exceeded: false,
         _pins: pins,
+        #[cfg(feature = "serve")]
         workspace,
     })
 }

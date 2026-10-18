@@ -68,8 +68,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
             "Invalid compiler resource limits".into(),
         ));
     }
-    if matches!(spec.policy, ProcessPolicy::LanguageServer) && spec.args != [OsString::from("lsp")]
-    {
+    if spec.policy.is_language_server() && spec.args != [OsString::from("lsp")] {
         return Err(CompileError::IsolationUnavailable(
             "Invalid language server invocation".into(),
         ));

@@ -92,6 +92,7 @@ pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
 /// Only the ids the scaffold ships are written; user-authored addons (any other
 /// id under `addons/`) are never touched. A no-op when the binary ships no
 /// built-in addons, so it is safe to call unconditionally.
+#[cfg(any(feature = "serve", test))]
 pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
     let Some(addons_scaffold) = SCAFFOLD.get_dir("addons") else {
         return Ok(()); // no built-in addons shipped with this binary
