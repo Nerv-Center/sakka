@@ -121,25 +121,48 @@ mod api {
 
 @unittest.skipUnless(shutil.which("cargo"), "Cargo is required for scheduler regressions")
 class TestScheduling(unittest.TestCase):
-    def run_fixture(self, failure: str = "") -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    def run_fixture(self, failure: str = "", *, use_default: bool = False) -> tuple[subprocess.CompletedProcess[str], list[str]]:
         with tempfile.TemporaryDirectory(prefix="sakka-test-scheduling-") as directory:
             fixture = Path(directory)
             (fixture / "scripts").mkdir()
-            shutil.copyfile(ROOT / "scripts/_tests.py", fixture / "scripts/_tests.py")
+            for name in ("_tests.py", "_test_workers.py"):
+                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
             (fixture / "src").mkdir()
             (fixture / "examples").mkdir()
             (fixture / "Cargo.toml").write_text('[workspace]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n', encoding="utf-8")
             (fixture / "Cargo.lock").write_text('version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n', encoding="utf-8")
-            (fixture / "src/lib.rs").write_text(FIXTURE, encoding="utf-8")
+            source = FIXTURE
+            if use_default:
+                source = source.replace("STARTED.load(Ordering::SeqCst) < 2", "STARTED.load(Ordering::SeqCst) < 8")
+                source += "\n".join(f'#[test] fn ordinary_{name}() {{ normal("ordinary_{name}"); }}' for name in "cdefgh")
+            (fixture / "src/lib.rs").write_text(source, encoding="utf-8")
             (fixture / "examples/compiler_probe.rs").write_text('fn main() {}\n', encoding="utf-8")
             env = dict(os.environ, CARGO_TARGET_DIR=str(fixture / "target"),
                        SCHEDULE_RECORDS=str(fixture), SCHEDULE_FAIL=failure,
                        RUST_TEST_THREADS="4")
+            if use_default:
+                env.pop("RUST_TEST_THREADS", None)
+                env["CI"] = "false"
             result = subprocess.run([sys.executable, str(fixture / "scripts/_tests.py"), "engine"],
                                     cwd=fixture, env=env, capture_output=True,
                                     text=True, encoding="utf-8", timeout=90)
             records = (fixture / "runs").read_text().splitlines() if (fixture / "runs").exists() else []
             return result, records
+
+    def test_local_default_runs_eight_ordinary_tests_concurrently(self):
+        available = os.cpu_count() or 1
+        try:
+            available = min(available, len(os.sched_getaffinity(0)))
+        except AttributeError:
+            pass
+        except OSError:
+            self.skipTest("CPU affinity unavailable")
+        if available < 8:
+            self.skipTest("Eight CPUs are required for the local default concurrency probe")
+        result, records = self.run_fixture(use_default=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertCountEqual(records[:8], [f"ordinary_{name}" for name in "abcdefgh"])
+        self.assertEqual(len(records), 12)
 
     def test_parallel_and_exclusive_tests_each_run_once_without_overlap(self):
         result, records = self.run_fixture()

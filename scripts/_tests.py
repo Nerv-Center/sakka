@@ -11,10 +11,11 @@ Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
+
+from _test_workers import select_test_workers
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -32,8 +33,7 @@ ISOLATED_FILTERS = (
 )
 
 
-def run_rust_tests() -> int:
-    threads = os.environ.get("RUST_TEST_THREADS", str(min(4, os.cpu_count() or 1)))
+def run_rust_tests(threads: int) -> int:
     command = ["cargo", "test", "--workspace", "--locked", "--"]
     skipped = [argument for name in ISOLATED_FILTERS for argument in ("--skip", name)]
     print(f"Running independent Rust tests ({threads} workers)...", flush=True)
@@ -55,12 +55,18 @@ def main() -> None:
     failed: list[str] = []
 
     if scope in ("all", "engine"):
+        try:
+            threads, reason = select_test_workers()
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            sys.exit(2)
+        print(f"Test worker selection: {threads} ({reason})", flush=True)
         print("Preparing native compiler isolation tests...")
         result = subprocess.run(
             ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
         )
         if result.returncode == 0:
-            returncode = run_rust_tests()
+            returncode = run_rust_tests(threads)
         else:
             returncode = result.returncode
         if returncode != 0:

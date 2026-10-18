@@ -13,6 +13,7 @@ tests that catch syntax / wiring breakage.
 from __future__ import annotations
 
 import importlib
+import os
 import shutil
 import subprocess
 import sys
@@ -104,7 +105,7 @@ class TestTestsRunner(unittest.TestCase):
     def test_probe_is_built_before_locked_rust_tests(self):
         with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
              mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]), \
-             mock.patch.dict(_tests.os.environ, {"RUST_TEST_THREADS": "4"}):
+             mock.patch.dict(os.environ, {"RUST_TEST_THREADS": "4"}):
             _tests.main()
         self.assertEqual([call.args[0] for call in run.call_args_list], [
             ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"],
