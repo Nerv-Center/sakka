@@ -2,6 +2,11 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.18 - 2026-10-18
+#### Bug Fixes
+- gate server-only code and reject compiler warnings - (68d65bf) - 0xdev
+
+- - -
 ## 1.0.0-rc.17 - 2026-10-18
 #### Bug Fixes
 - (**release**) generate changelogs from the previous release - (880e05e) - 0xdev
