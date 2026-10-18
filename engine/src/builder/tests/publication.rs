@@ -67,25 +67,11 @@ async fn activation_rejects_concurrent_public_edits_but_allows_private_drafts() 
         )
         .await
         .unwrap();
-        let command = if cfg!(windows) {
-            fs::write(
-                tmp.path().join("hold.ps1"),
-                r#"
-Set-Content -LiteralPath 'ready' -Value 'ready'
-$limit = [DateTime]::UtcNow.AddSeconds(30)
-while (!(Test-Path -LiteralPath 'release')) {
-    if ([DateTime]::UtcNow -gt $limit) { exit 8 }
-    Start-Sleep -Milliseconds 10
-}
-"#,
-            )
-            .unwrap();
-            "powershell -NoProfile -NonInteractive -File hold.ps1"
-        } else {
-            fs::write(tmp.path().join("hold.sh"),"echo ready > ready\ni=0\nwhile [ ! -f release ]; do i=$((i+1)); [ $i -lt 3000 ] || exit 8; sleep 0.01; done\n").unwrap();
-            "sh hold.sh"
-        };
-        hooks(tmp.path(), command);
+        let command = format!(
+            "\"{}\" --build-hook ready release",
+            crate::compiler_process::tests::support::probe_path().display()
+        );
+        hooks(tmp.path(), &command);
         let queue =
             crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool.clone());
         let build = tokio::spawn(async move { queue.build().await });
@@ -314,44 +300,11 @@ async fn request_during_active_build_survives_waiter_cancellation() {
     let output = tmp.path().join("public");
     let before = seed(&output);
     let pool = sakka_db::test_support::pool().await;
-    let command = if cfg!(windows) {
-        fs::write(
-            tmp.path().join("queue-hook.ps1"),
-            r#"
-$ErrorActionPreference = 'Stop'
-if (!(Test-Path -LiteralPath 'hook.started')) {
-    Set-Content -LiteralPath 'hook.started' -Value 'started'
-    $limit = [DateTime]::UtcNow.AddSeconds(20)
-    while (!(Test-Path -LiteralPath 'hook.release')) {
-        if ([DateTime]::UtcNow -gt $limit) { exit 8 }
-        Start-Sleep -Milliseconds 10
-    }
-}
-Add-Content -LiteralPath 'hook.calls' -Value 'done'
-"#,
-        )
-        .unwrap();
-        "powershell -NoProfile -NonInteractive -File queue-hook.ps1"
-    } else {
-        fs::write(
-            tmp.path().join("queue-hook.sh"),
-            r#"
-if [ ! -f hook.started ]; then
-    echo started > hook.started
-    attempts=0
-    while [ ! -f hook.release ]; do
-        attempts=$((attempts + 1))
-        [ "$attempts" -lt 2000 ] || exit 8
-        sleep 0.01
-    done
-fi
-echo done >> hook.calls
-"#,
-        )
-        .unwrap();
-        "sh queue-hook.sh"
-    };
-    hooks(tmp.path(), command);
+    let command = format!(
+        "\"{}\" --build-hook hook.started hook.release hook.calls",
+        crate::compiler_process::tests::support::probe_path().display()
+    );
+    hooks(tmp.path(), &command);
     let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool.clone());
     let first_queue = queue.clone();
     let first = tokio::spawn(async move { first_queue.build().await });

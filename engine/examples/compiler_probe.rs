@@ -1,5 +1,7 @@
-//! Non-shipped executable for exercising the real compiler process boundary.
+//! Non-shipped process fixtures for compiler isolation and build hooks.
 
+#[path = "compiler_probe/build_hook.rs"]
+mod build_hook;
 #[path = "compiler_probe/lsp.rs"]
 mod compiler_probe_lsp;
 #[path = "../src/compiler_process/mod.rs"]
@@ -11,6 +13,10 @@ mod compiler_process;
 mod sandbox;
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--build-hook") {
+        build_hook::run();
+        return;
+    }
     #[cfg(target_os = "linux")]
     if std::env::args().nth(1).as_deref() == Some("--outer-worker") {
         let project = std::path::PathBuf::from(std::env::args_os().nth(2).unwrap());
@@ -173,7 +179,7 @@ fn probe() {
             if initialized != 0 {
                 println!(
                     "{}",
-                    serde_json::json!({"tcp":false,"udp":false,"network_init_error":initialized})
+                    serde_json::json!({"tcp":false,"udp":false,"network_init_error":initialized,"appcontainer":appcontainer()})
                 );
                 return;
             }
@@ -183,21 +189,22 @@ fn probe() {
                 input["udp_address"].as_str().unwrap().parse().unwrap();
             let tcp = std::net::TcpStream::connect_timeout(
                 &tcp_address,
-                std::time::Duration::from_millis(500),
+                // The positive control must tolerate normal TCP retransmission.
+                // Denial is checked by OS error code, never by this deadline.
+                std::time::Duration::from_secs(5),
             );
-            let udp_socket = std::net::UdpSocket::bind("127.0.0.1:0");
-            let udp = udp_socket
-                .as_ref()
-                .map_err(|error| error.to_string())
-                .and_then(|socket| {
-                    socket
-                        .send_to(b"probe", udp_address)
-                        .map_err(|error| error.to_string())
-                });
+            let (udp, udp_socket) = match std::net::UdpSocket::bind("127.0.0.1:0") {
+                Ok(socket) => (socket.send_to(b"probe", udp_address), Some(socket)),
+                Err(error) => (Err(error), None),
+            };
             std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(udp_socket);
             serde_json::json!({
-                "tcp": tcp.is_ok(), "tcp_error": tcp.err().map(|error| error.to_string()),
-                "udp": udp.is_ok(), "udp_error": udp.err(),
+                "appcontainer": appcontainer(),
+                "tcp": tcp.is_ok(), "tcp_error": tcp.as_ref().err().map(ToString::to_string),
+                "tcp_error_code": tcp.as_ref().err().and_then(std::io::Error::raw_os_error),
+                "udp": udp.is_ok(), "udp_error": udp.as_ref().err().map(ToString::to_string),
+                "udp_error_code": udp.as_ref().err().and_then(std::io::Error::raw_os_error),
             })
         }
         "child" => {

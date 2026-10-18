@@ -120,6 +120,7 @@ fn windows_denies_loopback_tcp_udp_and_children() {
         "udp_address": udp.local_addr().unwrap().to_string(),
     });
     let positive = unconfined(&input);
+    assert_eq!(positive["appcontainer"], false, "{positive}");
     assert_eq!(positive["tcp"], true, "{positive}");
     assert_eq!(positive["udp"], true, "{positive}");
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -138,8 +139,18 @@ fn windows_denies_loopback_tcp_udp_and_children() {
     tcp.set_nonblocking(true).unwrap();
     udp.set_nonblocking(true).unwrap();
     let negative = confined(&input);
+    assert_eq!(negative["appcontainer"], true, "{negative}");
     assert_eq!(negative["tcp"], false);
     assert_eq!(negative["udp"], false);
+    use windows_sys::Win32::Networking::WinSock::{WSAEACCES, WSASYSCALLFAILURE};
+    if let Some(initialization_error) = negative.get("network_init_error") {
+        // LPAC can prevent Winsock initialization before any socket operation.
+        // The identical unconfined probe above must still deliver both packets.
+        assert_eq!(*initialization_error, WSASYSCALLFAILURE, "{negative}");
+    } else {
+        assert_eq!(negative["tcp_error_code"], WSAEACCES, "{negative}");
+        assert_eq!(negative["udp_error_code"], WSAEACCES, "{negative}");
+    }
     assert_eq!(
         tcp.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
@@ -335,9 +346,11 @@ fn windows_enforces_cpu_limits_and_recovers_after_termination() {
         process
             .take_stdin()
             .unwrap()
-            .write_all(br#"{"operation":"cpu","milliseconds":60000}"#)
+            .write_all(br#"{"operation":"cpu","milliseconds":120000}"#)
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(seconds + 15);
+        // CPU seconds exclude time when the host schedules other processes.
+        // Keep the CPU assertions strict while bounding the wall-clock watchdog.
+        let deadline = Instant::now() + Duration::from_secs(seconds * 4 + 15);
         let outcome = loop {
             let outcome = process.poll().unwrap();
             if outcome.exited {

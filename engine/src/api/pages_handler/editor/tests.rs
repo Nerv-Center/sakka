@@ -331,17 +331,17 @@ async fn failed_publish_retains_snapshot_and_draft() {
 async fn publish_response_keeps_its_revision_when_another_tab_saves_during_build() {
     let (tmp, state, token) = app().await;
     crate::commands::restore_default_theme(tmp.path()).unwrap();
-    // The bounded hook marks the actual renderer boundary, after its DB inputs
-    // were loaded. It gives the other tab time to save without synthetic mocks.
-    #[cfg(windows)]
-    let hook = "powershell -NoProfile -Command \"Set-Content -LiteralPath publish-started -Value 1; Start-Sleep -Seconds 1\"";
-    #[cfg(not(windows))]
-    let hook = "touch publish-started; sleep 1";
+    // Hold the real renderer boundary until the other tab has saved. A fixed
+    // sleep can finish before that write and depends on shell startup latency.
+    let hook = format!(
+        "\"{}\" --build-hook publish-started publish-release",
+        crate::compiler_process::tests::support::probe_path().display()
+    );
     std::fs::write(
         tmp.path().join("sakka.toml"),
         format!(
             "title = \"Test\"\nbase_url = \"http://localhost\"\n[hooks]\npre_build = [{}]\n",
-            toml::Value::String(hook.into())
+            toml::Value::String(hook)
         ),
     )
     .unwrap();
@@ -380,6 +380,7 @@ async fn publish_response_keeps_its_revision_when_another_tab_saves_during_build
     .await
     .unwrap()
     .unwrap();
+    std::fs::write(tmp.path().join("publish-release"), "release").unwrap();
     let response = publication.await.unwrap();
     assert_eq!(response.status(), StatusCode::ACCEPTED);
     let result = json(response).await;

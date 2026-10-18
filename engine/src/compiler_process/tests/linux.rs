@@ -191,8 +191,11 @@ fn linux_denies_network_and_child_processes() {
     udp.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
     udp.recv_from(&mut [0; 16]).unwrap();
     udp.set_nonblocking(true).unwrap();
-    assert_eq!(confined(&input)["tcp"], false);
-    assert_eq!(confined(&input)["udp"], false);
+    let negative = confined(&input);
+    assert_eq!(negative["tcp"], false);
+    assert_eq!(negative["udp"], false);
+    assert_eq!(negative["tcp_error_code"], libc::EPERM, "{negative}");
+    assert_eq!(negative["udp_error_code"], libc::EPERM, "{negative}");
     assert!(matches!(tcp.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock));
     assert!(
         matches!(udp.recv_from(&mut [0; 16]), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
