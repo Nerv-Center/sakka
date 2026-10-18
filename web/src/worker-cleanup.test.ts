@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { afterEach, expect, test } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,6 +9,11 @@ import { cleanupWorkerServer, startWorkerServer } from '../e2e/fixtures'
 
 let child: ChildProcess | undefined
 let project: string | undefined
+
+test('runs process fixtures without browser networking globals', () => {
+  expect(globalThis).not.toHaveProperty('window')
+  expect(globalThis).not.toHaveProperty('XMLHttpRequest')
+})
 
 afterEach(() => {
   if (child?.exitCode === null && child.signalCode === null) child.kill()
