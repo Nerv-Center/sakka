@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type UserInfo = Static<typeof UserInfo>;
-export const UserInfo = Type.Object(
+export const UserInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     default_bundle: Type.Optional(
       Type.Union([
@@ -49,4 +49,4 @@ export const UserInfo = Type.Object(
     description: "Public-facing user info (subset of the full DB row).",
     $id: "UserInfo",
   }
-);
+)))();

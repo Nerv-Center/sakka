@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AddonPlacement = Static<typeof AddonPlacement>;
-export const AddonPlacement = Type.Object(
+export const AddonPlacement = /* @__PURE__ */ (() => (Type.Object(
   {
     addon_id: Type.String(),
     params: Type.Unknown(),
@@ -87,4 +87,4 @@ export const AddonPlacement = Type.Object(
     },
     $id: "AddonPlacement",
   }
-);
+)))();

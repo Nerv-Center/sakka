@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type StateOptions = Static<typeof StateOptions>;
-export const StateOptions = Type.Object(
+export const StateOptions = /* @__PURE__ */ (() => (Type.Object(
   { options: Type.Unknown(), state_id: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const StateOptions = Type.Object(
       'Schema witness for the wire shape both WebAuthn "start" endpoints share:\na ceremony `state_id` plus the browser-facing challenge `options` blob.\nThe handlers keep constructing `RegisterStartResponse`/\n`AuthenticateStartResponse` (whose `options` is a concrete `webauthn_rs`\nchallenge type, serializing identically to this) — this type exists only\nso `schemars::schema_for!` has a shape to reflect over, letting the\nclient validate `options` as opaque JSON per the free-form rule, without\nschemars needing a `JsonSchema` impl for `webauthn_rs`\'s types.',
     $id: "StateOptions",
   }
-);
+)))();

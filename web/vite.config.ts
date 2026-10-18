@@ -119,6 +119,12 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          // Locale data changes independently of application code and can be
+          // reused from cache across ordinary UI releases.
+          'locale-en': [fileURLToPath(new URL('./src/i18n/locales/en.json', import.meta.url))],
+          // API validation is shared by every route and changes with the
+          // dependency version, independently of application releases.
+          'vendor-contracts': ['@sinclair/typebox', '@sinclair/typebox/value'],
           'vendor-codemirror': [
             '@codemirror/state',
             '@codemirror/view',
@@ -141,6 +147,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Let Happy DOM own per-test browser storage before application imports,
+    // rather than Node's process-wide localStorage/sessionStorage globals.
+    execArgv: ['--no-experimental-webstorage'],
     // Bound transform and DOM-worker pressure on large suites and shared CI hosts.
     maxWorkers: 4,
     // Preview tests exercise the bundled shadow-root styles, not a CSS stub.

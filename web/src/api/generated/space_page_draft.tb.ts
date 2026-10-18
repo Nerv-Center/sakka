@@ -1,6 +1,6 @@
 // Generated from Rust JSON Schema. Do not edit.
 import { Type, type Static } from '@sinclair/typebox'
-export const SpacePageDraft = Type.Object({"document": Type.Object({"css": Type.String({"default":""}),
+export const SpacePageDraft = /* @__PURE__ */ (() => (Type.Object({"document": Type.Object({"css": Type.String({"default":""}),
 "css_enabled": Type.Boolean({"default":false}),
 "script": Type.Union([Type.String({"default":null}), Type.Null()]),
 "script_enabled": Type.Boolean({"default":false}),
@@ -191,5 +191,5 @@ export const SpacePageDraft = Type.Object({"document": Type.Object({"css": Type.
 "version": Type.Integer({"format":"uint32","default":3,"minimum":0}) }),
 "sidebar": Type.Union([Type.Literal("inherit"), Type.Literal("none")]),
 "slug": Type.String(),
-"title": Type.String() }, {"additionalProperties":false})
+"title": Type.String() }, {"additionalProperties":false})))()
 export type SpacePageDraft = Static<typeof SpacePageDraft>

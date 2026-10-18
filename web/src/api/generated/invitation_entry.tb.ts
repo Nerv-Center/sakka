@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type InvitationEntry = Static<typeof InvitationEntry>;
-export const InvitationEntry = Type.Object(
+export const InvitationEntry = /* @__PURE__ */ (() => (Type.Object(
   {
     created_at: Type.Number({ format: "int64" }),
     email: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -71,4 +71,4 @@ export const InvitationEntry = Type.Object(
     },
     $id: "InvitationEntry",
   }
-);
+)))();

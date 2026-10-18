@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type CardPayload = Static<typeof CardPayload>;
-export const CardPayload = Type.Object(
+export const CardPayload = /* @__PURE__ */ (() => (Type.Object(
   {
     css: Type.String({
       description:
@@ -598,4 +598,4 @@ export const CardPayload = Type.Object(
     },
     $id: "CardPayload",
   }
-);
+)))();

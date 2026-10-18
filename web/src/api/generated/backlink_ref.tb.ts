@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BacklinkRef = Static<typeof BacklinkRef>;
-export const BacklinkRef = Type.Object(
+export const BacklinkRef = /* @__PURE__ */ (() => (Type.Object(
   {
     category_slug: Type.String(),
     context_snippet: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -30,4 +30,4 @@ export const BacklinkRef = Type.Object(
     description: "Response item for the backlinks endpoint.",
     $id: "BacklinkRef",
   }
-);
+)))();

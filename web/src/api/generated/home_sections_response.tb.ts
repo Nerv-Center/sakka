@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type HomeSectionsResponse = Static<typeof HomeSectionsResponse>;
-export const HomeSectionsResponse = Type.Object(
+export const HomeSectionsResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     layout_fields: Type.Array(
       Type.Object({
@@ -273,4 +273,4 @@ export const HomeSectionsResponse = Type.Object(
     },
     $id: "HomeSectionsResponse",
   }
-);
+)))();

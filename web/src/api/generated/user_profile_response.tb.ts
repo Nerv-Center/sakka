@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type UserProfileResponse = Static<typeof UserProfileResponse>;
-export const UserProfileResponse = Type.Object(
+export const UserProfileResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     display_name: Type.String(),
     identity: Type.String(),
@@ -71,4 +71,4 @@ export const UserProfileResponse = Type.Object(
     },
     $id: "UserProfileResponse",
   }
-);
+)))();

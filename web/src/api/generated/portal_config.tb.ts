@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PortalConfig = Static<typeof PortalConfig>;
-export const PortalConfig = Type.Object(
+export const PortalConfig = /* @__PURE__ */ (() => (Type.Object(
   {
     footer: Type.Object(
       { text: Type.String() },
@@ -72,4 +72,4 @@ export const PortalConfig = Type.Object(
     },
     $id: "PortalConfig",
   }
-);
+)))();

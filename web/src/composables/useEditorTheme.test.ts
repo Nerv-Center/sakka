@@ -14,8 +14,6 @@ import { getUserPreferences, patchUserSettings } from '@/api/client'
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
 const patchUserSettingsMock = vi.mocked(patchUserSettings)
 
-// happy-dom under Node 26 doesn't expose localStorage as a global.
-// Stub it the same way useAdminTheme.test.ts does.
 function makeLocalStorageMock() {
   const store = new Map<string, string>()
   return {

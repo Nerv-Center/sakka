@@ -18,11 +18,11 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type MediaEntry = Static<typeof MediaEntry>;
-export const MediaEntry = Type.Object(
+export const MediaEntry = /* @__PURE__ */ (() => (Type.Object(
   {
     name: Type.String(),
     size: Type.Number({ format: "uint64", minimum: 0 }),
     url: Type.String(),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "MediaEntry" }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type Page = Static<typeof Page>;
-export const Page = Type.Object(
+export const Page = /* @__PURE__ */ (() => (Type.Object(
   {
     body: Type.String(),
     created_at: Type.Number({ format: "int64" }),
@@ -33,4 +33,4 @@ export const Page = Type.Object(
     updated_at: Type.Number({ format: "int64" }),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "Page" }
-);
+)))();

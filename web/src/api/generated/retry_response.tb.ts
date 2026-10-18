@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type RetryResponse = Static<typeof RetryResponse>;
-export const RetryResponse = Type.Object(
+export const RetryResponse = /* @__PURE__ */ (() => (Type.Object(
   { retried: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "RetryResponse",
   }
-);
+)))();

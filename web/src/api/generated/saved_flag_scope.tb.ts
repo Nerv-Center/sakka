@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SavedFlagScope = Static<typeof SavedFlagScope>;
-export const SavedFlagScope = Type.Object(
+export const SavedFlagScope = /* @__PURE__ */ (() => (Type.Object(
   { saved: Type.Boolean(), scope: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const SavedFlagScope = Type.Object(
       "A per-scope write's boolean-saved result. Used by the background/decoration\nPUTs, which store or clear a single whole-object value rather than a map —\n`saved` is whether the write stored a value (`true`) or cleared it (`false`).",
     $id: "SavedFlagScope",
   }
-);
+)))();

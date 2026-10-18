@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type TagInfo = Static<typeof TagInfo>;
-export const TagInfo = Type.Object(
+export const TagInfo = /* @__PURE__ */ (() => (Type.Object(
   { count: Type.Number({ format: "uint", minimum: 0 }), name: Type.String() },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "TagInfo" }
-);
+)))();

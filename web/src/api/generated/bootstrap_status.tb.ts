@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BootstrapStatus = Static<typeof BootstrapStatus>;
-export const BootstrapStatus = Type.Object(
+export const BootstrapStatus = /* @__PURE__ */ (() => (Type.Object(
   { needs_setup: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "BootstrapStatus",
   }
-);
+)))();

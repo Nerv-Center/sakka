@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PasskeyInfo = Static<typeof PasskeyInfo>;
-export const PasskeyInfo = Type.Object(
+export const PasskeyInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     created_at: Type.Number({ format: "int64" }),
     id: Type.Number({ format: "int64" }),
@@ -37,4 +37,4 @@ export const PasskeyInfo = Type.Object(
       "Passkey metadata returned to the client (no credential bytes).",
     $id: "PasskeyInfo",
   }
-);
+)))();

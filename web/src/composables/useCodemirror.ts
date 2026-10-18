@@ -2,7 +2,6 @@ import { ref, shallowRef, watch, type Ref } from 'vue'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightWhitespace } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { vim } from '@replit/codemirror-vim'
 import { closeBrackets, closeBracketsKeymap, type CompletionSource } from '@codemirror/autocomplete'
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -19,6 +18,16 @@ import { listLibModules } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useAdminTheme } from './useAdminTheme'
 import { useEditorTheme } from './useEditorTheme'
+
+let vimModule: Promise<typeof import('@replit/codemirror-vim')> | undefined
+
+function loadVim() {
+  vimModule ??= import('@replit/codemirror-vim').catch((error: unknown) => {
+    vimModule = undefined
+    throw error
+  })
+  return vimModule
+}
 
 // Minimal inline light theme derived from admin CSS tokens.
 // Keeps the editor visually consistent with the admin palette in light mode.
@@ -209,12 +218,22 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
       lspExt = [typstAutocomplete([wikilinkSourceWrapper])]
     }
 
+    let vimExtension: Extension = []
+    if (vimMode.value) {
+      try {
+        vimExtension = (await loadVim()).vim()
+      } catch (error) {
+        console.error('Failed to load Vim mode:', error)
+      }
+    }
+    if (disposed || !editorRef.value || editorView.value) return
+
     const state = EditorState.create({
       doc: opts.body.value,
       extensions: [
         // Vim mode (when enabled) must come BEFORE the rest of the
         // keymap stack so its modal bindings win over defaultKeymap.
-        vimCompartment.of(vimMode.value ? vim() : []),
+        vimCompartment.of(vimMode.value ? vimExtension : []),
         lineNumbersCompartment.of(lineNumbersOn.value ? lineNumbers() : []),
         tabSizeCompartment.of([
           EditorState.tabSize.of(tabSize.value),
@@ -412,11 +431,23 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     localStorage.setItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0')
   })
 
-  watch(vimMode, (on) => {
-    editorView.value?.dispatch({
-      effects: vimCompartment.reconfigure(on ? vim() : []),
-    })
+  let vimRequest = 0
+  watch(vimMode, async (on) => {
+    const request = ++vimRequest
     localStorage.setItem(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0')
+    const view = editorView.value
+    if (disposed || !view) return
+    if (!on) {
+      view.dispatch({ effects: vimCompartment.reconfigure([]) })
+      return
+    }
+    try {
+      const { vim } = await loadVim()
+      if (disposed || request !== vimRequest || !vimMode.value || editorView.value !== view) return
+      view.dispatch({ effects: vimCompartment.reconfigure(vim()) })
+    } catch (error) {
+      console.error('Failed to load Vim mode:', error)
+    }
   })
 
   watch(spellCheck, (on) => {

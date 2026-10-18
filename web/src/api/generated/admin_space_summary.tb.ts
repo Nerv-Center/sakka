@@ -18,11 +18,11 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AdminSpaceSummary = Static<typeof AdminSpaceSummary>;
-export const AdminSpaceSummary = Type.Object(
+export const AdminSpaceSummary = /* @__PURE__ */ (() => (Type.Object(
   { name: Type.String(), slug: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description: "Minimal instance-admin inventory entry for policy targeting.",
     $id: "AdminSpaceSummary",
   }
-);
+)))();

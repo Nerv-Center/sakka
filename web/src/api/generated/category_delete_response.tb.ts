@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CategoryDeleteResponse = Static<typeof CategoryDeleteResponse>;
-export const CategoryDeleteResponse = Type.Object(
+export const CategoryDeleteResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     deleted: Type.String(),
     moved_to_general: Type.Number({ format: "uint", minimum: 0 }),
@@ -30,4 +30,4 @@ export const CategoryDeleteResponse = Type.Object(
       "Response for `DELETE /spaces/:space/categories/:slug` — how many of the\ncategory's posts were relocated to the caller's chosen target category\nversus the \"general\" fallback.",
     $id: "CategoryDeleteResponse",
   }
-);
+)))();

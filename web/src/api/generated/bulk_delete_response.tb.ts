@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BulkDeleteResponse = Static<typeof BulkDeleteResponse>;
-export const BulkDeleteResponse = Type.Object(
+export const BulkDeleteResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     deleted: Type.Array(Type.String()),
     failed: Type.Array(
@@ -36,4 +36,4 @@ export const BulkDeleteResponse = Type.Object(
     },
     $id: "BulkDeleteResponse",
   }
-);
+)))();

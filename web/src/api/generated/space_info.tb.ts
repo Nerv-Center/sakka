@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SpaceInfo = Static<typeof SpaceInfo>;
-export const SpaceInfo = Type.Object(
+export const SpaceInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     accent_color: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     backend_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -49,4 +49,4 @@ export const SpaceInfo = Type.Object(
     visibility: Type.String(),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "SpaceInfo" }
-);
+)))();

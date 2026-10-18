@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeFile = Static<typeof ThemeFile>;
-export const ThemeFile = Type.Object(
+export const ThemeFile = /* @__PURE__ */ (() => (Type.Object(
   {
     kind: Type.Union([Type.Literal("template"), Type.Literal("static")], {
       description:
@@ -38,4 +38,4 @@ export const ThemeFile = Type.Object(
     },
     $id: "ThemeFile",
   }
-);
+)))();

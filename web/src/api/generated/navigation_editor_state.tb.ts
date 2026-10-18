@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type NavigationEditorState = Static<typeof NavigationEditorState>;
-export const NavigationEditorState = Type.Object(
+export const NavigationEditorState = /* @__PURE__ */ (() => (Type.Object(
   {
     draft: Type.Object(
       {
@@ -771,4 +771,4 @@ export const NavigationEditorState = Type.Object(
     },
     $id: "NavigationEditorState",
   }
-);
+)))();

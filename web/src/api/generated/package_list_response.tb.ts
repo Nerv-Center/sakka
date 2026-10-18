@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PackageListResponse = Static<typeof PackageListResponse>;
-export const PackageListResponse = Type.Object(
+export const PackageListResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     categories: Type.Array(Type.String()),
     packages: Type.Array(
@@ -83,4 +83,4 @@ export const PackageListResponse = Type.Object(
     },
     $id: "PackageListResponse",
   }
-);
+)))();

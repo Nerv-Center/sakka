@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PermissionEntry = Static<typeof PermissionEntry>;
-export const PermissionEntry = Type.Object(
+export const PermissionEntry = /* @__PURE__ */ (() => (Type.Object(
   {
     role: Type.String({
       description:
@@ -31,4 +31,4 @@ export const PermissionEntry = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "PermissionEntry",
   }
-);
+)))();

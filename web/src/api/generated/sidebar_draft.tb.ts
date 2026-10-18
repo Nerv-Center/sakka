@@ -1,6 +1,6 @@
 // Generated from Rust JSON Schema. Do not edit.
 import { Type, type Static } from '@sinclair/typebox'
-export const SidebarDraft = Type.Object({"document": Type.Object({"css": Type.String({"default":""}),
+export const SidebarDraft = /* @__PURE__ */ (() => (Type.Object({"document": Type.Object({"css": Type.String({"default":""}),
 "css_enabled": Type.Boolean({"default":false}),
 "script": Type.Union([Type.String({"default":null}), Type.Null()]),
 "script_enabled": Type.Boolean({"default":false}),
@@ -192,5 +192,5 @@ export const SidebarDraft = Type.Object({"document": Type.Object({"css": Type.St
 "targets": Type.Array(Type.Union([Type.Object({"kind": Type.Literal("space"),
 "slug": Type.String() }, {"additionalProperties":false}), Type.Object({"kind": Type.Literal("page"),
 "slug": Type.String() }, {"additionalProperties":false})]), {"default":[]}),
-"title": Type.String() }, {"additionalProperties":false})
+"title": Type.String() }, {"additionalProperties":false})))()
 export type SidebarDraft = Static<typeof SidebarDraft>

@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type Destination = Static<typeof Destination>;
-export const Destination = OneOf(
+export const Destination = /* @__PURE__ */ (() => (OneOf(
   [
     Type.Object(
       {
@@ -179,4 +179,4 @@ export const Destination = OneOf(
     },
     $id: "Destination",
   }
-);
+)))();

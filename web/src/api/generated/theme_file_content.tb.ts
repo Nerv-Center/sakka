@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeFileContent = Static<typeof ThemeFileContent>;
-export const ThemeFileContent = Type.Object(
+export const ThemeFileContent = /* @__PURE__ */ (() => (Type.Object(
   { content: Type.String(), path: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "ThemeFileContent",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type TotpStatusResponse = Static<typeof TotpStatusResponse>;
-export const TotpStatusResponse = Type.Object(
+export const TotpStatusResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     enabled: Type.Boolean(),
     enrolled_at: Type.Optional(
@@ -40,4 +40,4 @@ export const TotpStatusResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "TotpStatusResponse",
   }
-);
+)))();

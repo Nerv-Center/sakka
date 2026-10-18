@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type Remix = Static<typeof Remix>;
-export const Remix = Type.Object(
+export const Remix = /* @__PURE__ */ (() => (Type.Object(
   {
     created_at: Type.Number({ format: "int64" }),
     filename: Type.String(),
@@ -28,4 +28,4 @@ export const Remix = Type.Object(
     updated_at: Type.Number({ format: "int64" }),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "Remix" }
-);
+)))();

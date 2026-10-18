@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AuthResponse = Static<typeof AuthResponse>;
-export const AuthResponse = Type.Object(
+export const AuthResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     token: Type.String(),
     user: Type.Object(
@@ -80,4 +80,4 @@ export const AuthResponse = Type.Object(
     },
     $id: "AuthResponse",
   }
-);
+)))();

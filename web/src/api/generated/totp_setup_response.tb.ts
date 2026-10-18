@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type TotpSetupResponse = Static<typeof TotpSetupResponse>;
-export const TotpSetupResponse = Type.Object(
+export const TotpSetupResponse = /* @__PURE__ */ (() => (Type.Object(
   { otpauth_uri: Type.String(), secret: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "TotpSetupResponse",
   }
-);
+)))();

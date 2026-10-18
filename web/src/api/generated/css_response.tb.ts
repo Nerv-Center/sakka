@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CssResponse = Static<typeof CssResponse>;
-export const CssResponse = Type.Object(
+export const CssResponse = /* @__PURE__ */ (() => (Type.Object(
   { css: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const CssResponse = Type.Object(
       "The combined scoped CSS for a set of addon placements — shared by the\ndraft preview endpoint below.",
     $id: "CssResponse",
   }
-);
+)))();

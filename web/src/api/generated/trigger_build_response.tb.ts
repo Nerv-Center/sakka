@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BuildOperation = Static<typeof BuildOperation>;
-export const BuildOperation = Type.Object(
+export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
   {
     error: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     id: Type.String(),
@@ -89,4 +89,4 @@ export const BuildOperation = Type.Object(
     },
     $id: "BuildOperation",
   }
-);
+)))();

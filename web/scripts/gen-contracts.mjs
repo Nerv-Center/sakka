@@ -12,6 +12,7 @@ import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizeSchema } from './schema-contracts.mjs'
 import { hasRecursiveReferences, recursiveContract } from './recursive-contracts.mjs'
+import { pureContracts } from './pure-contracts.mjs'
 
 const webDir = fileURLToPath(new URL('..', import.meta.url))
 const schemaDir = join(webDir, '..', 'engine', 'schema')
@@ -44,7 +45,7 @@ for (const file of files) {
     ? recursiveContract(normalized)
     : await schema2typebox({ input })
   const stem = basename(file, '.json')
-  await writeFile(join(outDir, `${stem}.tb.ts`), code)
+  await writeFile(join(outDir, `${stem}.tb.ts`), pureContracts(code))
   // Export name = the schema's title (PascalCase root struct name).
   const title = JSON.parse(input).title
   names.push({ stem, title })

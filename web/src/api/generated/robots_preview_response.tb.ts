@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type RobotsPreviewResponse = Static<typeof RobotsPreviewResponse>;
-export const RobotsPreviewResponse = Type.Object(
+export const RobotsPreviewResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     effective: Type.Object(
       {
@@ -184,4 +184,4 @@ export const RobotsPreviewResponse = Type.Object(
     },
     $id: "RobotsPreviewResponse",
   }
-);
+)))();

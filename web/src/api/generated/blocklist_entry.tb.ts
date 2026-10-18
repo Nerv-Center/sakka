@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BlocklistEntry = Static<typeof BlocklistEntry>;
-export const BlocklistEntry = Type.Object(
+export const BlocklistEntry = /* @__PURE__ */ (() => (Type.Object(
   {
     created_at: Type.String(),
     id: Type.Number({ format: "int64" }),
@@ -29,4 +29,4 @@ export const BlocklistEntry = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "BlocklistEntry",
   }
-);
+)))();

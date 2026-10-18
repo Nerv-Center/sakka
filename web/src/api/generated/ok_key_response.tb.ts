@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type OkKeyResponse = Static<typeof OkKeyResponse>;
-export const OkKeyResponse = Type.Object(
+export const OkKeyResponse = /* @__PURE__ */ (() => (Type.Object(
   { key: Type.String(), ok: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const OkKeyResponse = Type.Object(
       "A style-catalog write's result: confirmation plus the key written — shared\nby the card and section style PUTs below.",
     $id: "OkKeyResponse",
   }
-);
+)))();

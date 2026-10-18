@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CrawlerObservationStatus = Static<typeof CrawlerObservationStatus>;
-export const CrawlerObservationStatus = Type.Object(
+export const CrawlerObservationStatus = /* @__PURE__ */ (() => (Type.Object(
   {
     observation: Type.Object({
       config: Type.Object({
@@ -172,4 +172,4 @@ export const CrawlerObservationStatus = Type.Object(
     },
     $id: "CrawlerObservationStatus",
   }
-);
+)))();

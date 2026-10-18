@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type StorePreviewResponse = Static<typeof StorePreviewResponse>;
-export const StorePreviewResponse = Type.Object(
+export const StorePreviewResponse = /* @__PURE__ */ (() => (Type.Object(
   { token: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "StorePreviewResponse",
   }
-);
+)))();

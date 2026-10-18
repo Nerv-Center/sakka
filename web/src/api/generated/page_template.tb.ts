@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PageTemplate = Static<typeof PageTemplate>;
-export const PageTemplate = Type.Object(
+export const PageTemplate = /* @__PURE__ */ (() => (Type.Object(
   {
     id: Type.String(),
     layout: Type.String(),
@@ -29,4 +29,4 @@ export const PageTemplate = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "PageTemplate",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SpaceMediaEntry = Static<typeof SpaceMediaEntry>;
-export const SpaceMediaEntry = Type.Object(
+export const SpaceMediaEntry = /* @__PURE__ */ (() => (Type.Object(
   {
     content_type: Type.String(),
     filename: Type.String(),
@@ -32,4 +32,4 @@ export const SpaceMediaEntry = Type.Object(
       "A single media file scoped to one space, as returned to contributors.\n\nDeliberately slimmer than [`AdminMediaEntry`]: it omits uploader identity,\nsha256, timestamps, and backend internals. Those are admin-console details;\na space contributor only needs to reference the file (filename + URL) and\nsee its size, type, and privacy flag.",
     $id: "SpaceMediaEntry",
   }
-);
+)))();

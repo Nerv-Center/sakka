@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SectionDestination = Static<typeof SectionDestination>;
-export const SectionDestination = Type.Object(
+export const SectionDestination = /* @__PURE__ */ (() => (Type.Object(
   { fragment: Type.String(), id: Type.String(), name: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "SectionDestination",
   }
-);
+)))();

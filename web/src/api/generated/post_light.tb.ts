@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PostLight = Static<typeof PostLight>;
-export const PostLight = Type.Object(
+export const PostLight = /* @__PURE__ */ (() => (Type.Object(
   {
     category_slug: Type.String(),
     parent_category: Type.Optional(
@@ -63,4 +63,4 @@ export const PostLight = Type.Object(
       "Slim representation of a post for autocomplete and navigation UIs.\nContains only the fields needed; deliberately excludes body, cover,\ntags, summary, draft, and other publishing metadata.",
     $id: "PostLight",
   }
-);
+)))();

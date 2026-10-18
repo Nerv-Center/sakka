@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BaitaiJobsResponse = Static<typeof BaitaiJobsResponse>;
-export const BaitaiJobsResponse = Type.Object(
+export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     encoder_online: Type.Boolean(),
     jobs: Type.Array(
@@ -333,4 +333,4 @@ export const BaitaiJobsResponse = Type.Object(
     },
     $id: "BaitaiJobsResponse",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type EncodingBatchResponse = Static<typeof EncodingBatchResponse>;
-export const EncodingBatchResponse = Type.Object(
+export const EncodingBatchResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     results: Type.Array(
       Type.Object({
@@ -48,4 +48,4 @@ export const EncodingBatchResponse = Type.Object(
     },
     $id: "EncodingBatchResponse",
   }
-);
+)))();

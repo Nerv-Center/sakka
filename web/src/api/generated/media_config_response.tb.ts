@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type MediaConfigResponse = Static<typeof MediaConfigResponse>;
-export const MediaConfigResponse = Type.Object(
+export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     backends: Type.Array(
       Type.Object(
@@ -72,4 +72,4 @@ export const MediaConfigResponse = Type.Object(
     },
     $id: "MediaConfigResponse",
   }
-);
+)))();

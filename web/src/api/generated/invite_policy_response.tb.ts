@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type InvitePolicyResponse = Static<typeof InvitePolicyResponse>;
-export const InvitePolicyResponse = Type.Object(
+export const InvitePolicyResponse = /* @__PURE__ */ (() => (Type.Object(
   { role_ceiling: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "InvitePolicyResponse",
   }
-);
+)))();

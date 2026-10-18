@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CategoryInfo = Static<typeof CategoryInfo>;
-export const CategoryInfo = Type.Object(
+export const CategoryInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     color: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -31,4 +31,4 @@ export const CategoryInfo = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "CategoryInfo",
   }
-);
+)))();

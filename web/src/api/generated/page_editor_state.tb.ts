@@ -1,6 +1,6 @@
 // Generated from Rust JSON Schema. Do not edit.
 import { Type, type Static } from '@sinclair/typebox'
-export const PageEditorState = Type.Object({"draft": Type.Object({"document": Type.Object({"css": Type.String({"default":""}),
+export const PageEditorState = /* @__PURE__ */ (() => (Type.Object({"draft": Type.Object({"document": Type.Object({"css": Type.String({"default":""}),
 "css_enabled": Type.Boolean({"default":false}),
 "script": Type.Union([Type.String({"default":null}), Type.Null()]),
 "script_enabled": Type.Boolean({"default":false}),
@@ -198,5 +198,5 @@ export const PageEditorState = Type.Object({"draft": Type.Object({"document": Ty
 "status": Type.Union([Type.Literal("queued"), Type.Literal("building"), Type.Literal("succeeded"), Type.Literal("failed"), Type.Literal("interrupted")]) }), Type.Null()]),
 "published_revision": Type.Union([Type.Integer({"format":"int64"}), Type.Null()]),
 "revision": Type.Integer({"format":"int64"}),
-"slug": Type.String() })
+"slug": Type.String() })))()
 export type PageEditorState = Static<typeof PageEditorState>

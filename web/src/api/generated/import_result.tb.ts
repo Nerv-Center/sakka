@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ImportResult = Static<typeof ImportResult>;
-export const ImportResult = Type.Object(
+export const ImportResult = /* @__PURE__ */ (() => (Type.Object(
   {
     imported: Type.Number({ format: "uint", minimum: 0 }),
     skipped_secrets: Type.Number({
@@ -32,4 +32,4 @@ export const ImportResult = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "ImportResult",
   }
-);
+)))();

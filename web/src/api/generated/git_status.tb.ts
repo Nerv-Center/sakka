@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type GitStatusResponse = Static<typeof GitStatusResponse>;
-export const GitStatusResponse = Type.Object(
+export const GitStatusResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     enabled: Type.Boolean(),
     initialized: Type.Boolean(),
@@ -31,4 +31,4 @@ export const GitStatusResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "GitStatusResponse",
   }
-);
+)))();

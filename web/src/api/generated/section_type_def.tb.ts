@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SectionTypeDef = Static<typeof SectionTypeDef>;
-export const SectionTypeDef = Type.Object(
+export const SectionTypeDef = /* @__PURE__ */ (() => (Type.Object(
   {
     fields: Type.Array(
       Type.Object({
@@ -141,4 +141,4 @@ export const SectionTypeDef = Type.Object(
     },
     $id: "SectionTypeDef",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type NavigationCatalog = Static<typeof NavigationCatalog>;
-export const NavigationCatalog = Type.Object(
+export const NavigationCatalog = /* @__PURE__ */ (() => (Type.Object(
   {
     slots: Type.Array(
       Type.Object(
@@ -40,4 +40,4 @@ export const NavigationCatalog = Type.Object(
     },
     $id: "NavigationCatalog",
   }
-);
+)))();

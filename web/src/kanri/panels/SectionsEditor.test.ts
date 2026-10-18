@@ -1,10 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import { mount, config, flushPromises } from '@vue/test-utils'
+import { mount, config, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import en from '@/i18n/locales/en.json'
 import SectionsEditor from './SectionsEditor.vue'
 import FieldRenderer from '@/components/FieldRenderer.vue'
 import * as clientModule from '@/api/client'
+
+// Preview storage belongs to the backend. Keep every mounted editor isolated,
+// including tests concerned only with fields or read-only interaction.
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ token: 'test-token' }), {
+    status: 200, headers: { 'Content-Type': 'application/json' },
+  })))
+})
+enableAutoUnmount(cleanup => afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+}))
 
 // vi.mock is hoisted: it intercepts the module before SectionsEditor imports it.
 // heroPreview is stubbed so it never hits the network; renderHomePreview is a
@@ -195,9 +208,7 @@ describe('SectionsEditor', () => {
     beforeEach(() => {
       capturedHtml = ''
 
-      // Clear any calls leaked from prior tests (an earlier test mounts a bare
-      // `{type:'hero'}` section, which also calls heroPreview) so `mock.calls[0]`
-      // is THIS test's render, not a stale one.
+      // Earlier field tests also mount hero sections.
       vi.mocked(clientModule.heroPreview).mockClear()
 
       // Wire heroPreview mock to return a recognisable fragment.
@@ -224,7 +235,6 @@ describe('SectionsEditor', () => {
 
     afterEach(() => {
       vi.mocked(clientModule.heroPreview).mockReset()
-      vi.unstubAllGlobals()
     })
 
     it('hero section is previewed via the real-partial fragment, not a client mirror', async () => {
@@ -262,8 +272,7 @@ describe('SectionsEditor', () => {
       // heroPreview must have been called with THIS hero section's REAL props
       // (theme + style/decorator/source/top_bar) — the faithful preview depends on
       // the section's actual knobs reaching the server renderer, not defaults.
-      // Asserted with toContainEqual (not calls[0]) so it is robust to re-renders
-      // and to a benign late-resolving render leaked from an earlier test.
+      // Match the relevant render even if this editor re-renders.
       expect(vi.mocked(clientModule.heroPreview).mock.calls).toContainEqual([
         'vanilla-base',
         expect.objectContaining({
@@ -299,7 +308,6 @@ describe('SectionsEditor preview reactivity', () => {
     })
     vi.stubGlobal('fetch', fetchSpy)
   })
-  afterEach(() => { vi.unstubAllGlobals() })
 
   // onMounted render (setTimeout 0) + the watch debounce (200ms) + a margin.
   async function settle() {
@@ -332,8 +340,6 @@ describe('SectionsEditor preview reactivity', () => {
 })
 
 describe('SectionsEditor home server-render path', () => {
-  afterEach(() => { vi.unstubAllGlobals() })
-
   it('home path POSTs the unsaved config to /home-sections/render and shows the returned token', async () => {
     const calls: unknown[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -355,7 +361,7 @@ describe('SectionsEditor home server-render path', () => {
     const sections = (calls.at(-1) as { sections: { card_style?: string }[] }).sections
     expect(sections[0]?.card_style).toBe('minimal')
     expect((calls.at(-1) as { mode: string }).mode).toBe('dark')
-    vi.unstubAllGlobals(); w.unmount()
+    w.unmount()
   })
 })
 
@@ -425,14 +431,23 @@ describe('SectionsEditor posts-body scope guard', () => {
 
 
 it('read-only section editors retain the preview and disclosure access without emitting edits', async () => {
+  vi.useFakeTimers()
   const wrapper = mountEditor({ readonly: true })
-  await flushPromises()
+  // Exercise the initial preview rather than racing its zero-delay timer.
+  await vi.advanceTimersByTimeAsync(0)
+  const previewFetch = vi.mocked(fetch)
+  expect(previewFetch).toHaveBeenCalledWith('/api/preview/html', expect.objectContaining({
+    method: 'POST', body: expect.stringContaining('grid'), signal: expect.any(AbortSignal),
+  }))
+  const signal = (previewFetch.mock.calls[0]![1] as RequestInit).signal!
+  expect(signal.aborted).toBe(false)
   expect(wrapper.findAll('iframe')).toHaveLength(2)
   expect(wrapper.get('[data-testid="portal-add-section"]').attributes('disabled')).toBeDefined()
   await wrapper.get('[data-testid="portal-add-section"]').trigger('click')
   const field = wrapper.findComponent(FieldRenderer)
   if (field.exists()) field.vm.$emit('update', 'list')
-  await flushPromises()
+  await vi.advanceTimersByTimeAsync(0)
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   wrapper.unmount()
+  expect(signal.aborted).toBe(true)
 })

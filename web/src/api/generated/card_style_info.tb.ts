@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CardStyleInfo = Static<typeof CardStyleInfo>;
-export const CardStyleInfo = Type.Object(
+export const CardStyleInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     has_body: Type.Boolean({
       description:
@@ -33,4 +33,4 @@ export const CardStyleInfo = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "CardStyleInfo",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BulkMoveResponse = Static<typeof BulkMoveResponse>;
-export const BulkMoveResponse = Type.Object(
+export const BulkMoveResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     db_sync_error: Type.Optional(
       Type.Union([
@@ -53,4 +53,4 @@ export const BulkMoveResponse = Type.Object(
     },
     $id: "BulkMoveResponse",
   }
-);
+)))();

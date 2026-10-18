@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SettingsResponse = Static<typeof SettingsResponse>;
-export const SettingsResponse = Type.Object(
+export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     config: Type.Object(
       {
@@ -142,4 +142,4 @@ export const SettingsResponse = Type.Object(
     },
     $id: "SettingsResponse",
   }
-);
+)))();

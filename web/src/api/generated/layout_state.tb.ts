@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type LayoutState = Static<typeof LayoutState>;
-export const LayoutState = Type.Object(
+export const LayoutState = /* @__PURE__ */ (() => (Type.Object(
   {
     inherited: Type.Object(
       {
@@ -286,4 +286,4 @@ export const LayoutState = Type.Object(
     },
     $id: "LayoutState",
   }
-);
+)))();

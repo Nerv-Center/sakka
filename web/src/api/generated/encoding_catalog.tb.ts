@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type EncodingCatalog = Static<typeof EncodingCatalog>;
-export const EncodingCatalog = Type.Object(
+export const EncodingCatalog = /* @__PURE__ */ (() => (Type.Object(
   {
     defaults: Type.Record(Type.String(), Type.Number({ format: "int64" })),
     input_extensions: Type.Record(Type.String(), Type.Array(Type.String())),
@@ -585,4 +585,4 @@ export const EncodingCatalog = Type.Object(
     },
     $id: "EncodingCatalog",
   }
-);
+)))();

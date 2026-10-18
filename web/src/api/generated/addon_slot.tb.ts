@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AddonSlot = Static<typeof AddonSlot>;
-export const AddonSlot = Type.Object(
+export const AddonSlot = /* @__PURE__ */ (() => (Type.Object(
   {
     container: Type.String(),
     description: Type.String(),
@@ -26,4 +26,4 @@ export const AddonSlot = Type.Object(
     label: Type.String(),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "AddonSlot" }
-);
+)))();

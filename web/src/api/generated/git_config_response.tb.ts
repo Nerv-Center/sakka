@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type GitConfigResponse = Static<typeof GitConfigResponse>;
-export const GitConfigResponse = Type.Object(
+export const GitConfigResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     auth_method: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     enabled: Type.Boolean(),
@@ -30,4 +30,4 @@ export const GitConfigResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "GitConfigResponse",
   }
-);
+)))();

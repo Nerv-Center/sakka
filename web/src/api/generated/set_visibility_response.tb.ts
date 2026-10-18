@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SetVisibilityResponse = Static<typeof SetVisibilityResponse>;
-export const SetVisibilityResponse = Type.Object(
+export const SetVisibilityResponse = /* @__PURE__ */ (() => (Type.Object(
   { is_private: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "SetVisibilityResponse",
   }
-);
+)))();

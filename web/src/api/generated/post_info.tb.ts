@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PostInfo = Static<typeof PostInfo>;
-export const PostInfo = Type.Object(
+export const PostInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     byline: Type.Optional(
       Type.Union([
@@ -115,4 +115,4 @@ export const PostInfo = Type.Object(
     },
     $id: "PostInfo",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CrawlerObservation = Static<typeof CrawlerObservation>;
-export const CrawlerObservation = Type.Object(
+export const CrawlerObservation = /* @__PURE__ */ (() => (Type.Object(
   {
     account_id: Type.Optional(
       Type.Union([
@@ -156,4 +156,4 @@ export const CrawlerObservation = Type.Object(
     },
     $id: "CrawlerObservation",
   }
-);
+)))();

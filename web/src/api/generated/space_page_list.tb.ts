@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SpacePageList = Static<typeof SpacePageList>;
-export const SpacePageList = Type.Object(
+export const SpacePageList = /* @__PURE__ */ (() => (Type.Object(
   {
     items: Type.Array(
       Type.Object({
@@ -83,4 +83,4 @@ export const SpacePageList = Type.Object(
     },
     $id: "SpacePageList",
   }
-);
+)))();

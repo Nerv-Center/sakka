@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AuthTheme = Static<typeof AuthTheme>;
-export const AuthTheme = Type.Object(
+export const AuthTheme = /* @__PURE__ */ (() => (Type.Object(
   {
     cardStyle: Type.String(),
     effect: Type.Optional(Type.Unknown()),
@@ -31,4 +31,4 @@ export const AuthTheme = Type.Object(
       "The themed-card payload for an auth page (login / register / invitation):\nthe animated background `effect`, the card surface `cardStyle`, and the\nCSS design `tokens` the card colours resolve against. `effect` is free-form\nJSON (the animated-background config shape varies per effect) or absent\nwhen the theme has none.",
     $id: "AuthTheme",
   }
-);
+)))();

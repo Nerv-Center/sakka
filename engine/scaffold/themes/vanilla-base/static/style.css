@@ -200,8 +200,6 @@ body::after {
     aspect-ratio: auto;
 }
 /* Dark/light visibility */
-[data-theme="dark"] [data-deco-vis="light"],
-[data-deco-vis="light"] { /* default visible */ }
 [data-theme="dark"] [data-deco-vis="light"] { display: none; }
 :root:not([data-theme]) [data-deco-vis="dark"],
 [data-theme="light"] [data-deco-vis="dark"] { display: none; }

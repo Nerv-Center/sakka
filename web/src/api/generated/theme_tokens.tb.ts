@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeTokens = Static<typeof ThemeTokens>;
-export const ThemeTokens = Type.Object(
+export const ThemeTokens = /* @__PURE__ */ (() => (Type.Object(
   {
     cssStrings: Type.Array(Type.String()),
     cssVars: Type.Record(Type.String(), Type.String()),
@@ -33,4 +33,4 @@ export const ThemeTokens = Type.Object(
       "`GET /themes/{name}/tokens` response: resolved current values (light +\ndark), this scope's own override set, and the token -> CSS custom property\n/ string-literal maps the editor needs for live preview injection.",
     $id: "ThemeTokens",
   }
-);
+)))();

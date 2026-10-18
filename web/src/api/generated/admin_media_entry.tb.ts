@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AdminMediaEntry = Static<typeof AdminMediaEntry>;
-export const AdminMediaEntry = Type.Object(
+export const AdminMediaEntry = /* @__PURE__ */ (() => (Type.Object(
   {
     backend: Type.String(),
     backend_kind: Type.Union([Type.Literal("local"), Type.Literal("s3")], {
@@ -52,4 +52,4 @@ export const AdminMediaEntry = Type.Object(
     },
     $id: "AdminMediaEntry",
   }
-);
+)))();

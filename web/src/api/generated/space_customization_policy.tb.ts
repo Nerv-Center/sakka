@@ -18,11 +18,11 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SpaceCustomizationPolicy = Static<typeof SpaceCustomizationPolicy>;
-export const SpaceCustomizationPolicy = Type.Object(
+export const SpaceCustomizationPolicy = /* @__PURE__ */ (() => (Type.Object(
   { allow_space_admins: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description: "Stored customization policy for one space.",
     $id: "SpaceCustomizationPolicy",
   }
-);
+)))();

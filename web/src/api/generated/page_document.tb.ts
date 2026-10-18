@@ -1,6 +1,6 @@
 // Generated from Rust JSON Schema. Do not edit.
 import { Type, type Static } from '@sinclair/typebox'
-export const PageDocument = Type.Object({"css": Type.String({"default":""}),
+export const PageDocument = /* @__PURE__ */ (() => (Type.Object({"css": Type.String({"default":""}),
 "css_enabled": Type.Boolean({"default":false}),
 "script": Type.Union([Type.String({"default":null}), Type.Null()]),
 "script_enabled": Type.Boolean({"default":false}),
@@ -188,5 +188,5 @@ export const PageDocument = Type.Object({"css": Type.String({"default":""}),
 "type": Type.Literal("spaces") })])])), {"default":[]}),
 "space": Type.Union([Type.String({"default":null}), Type.Null()]),
 "theme": Type.Union([Type.String({"default":null}), Type.Null()]),
-"version": Type.Integer({"format":"uint32","default":3,"minimum":0}) })
+"version": Type.Integer({"format":"uint32","default":3,"minimum":0}) })))()
 export type PageDocument = Static<typeof PageDocument>

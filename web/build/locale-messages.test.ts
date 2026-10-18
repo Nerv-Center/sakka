@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { createI18n } from 'vue-i18n'
-import { createServer, type ViteDevServer } from 'vite'
+import { build, createServer, type ViteDevServer } from 'vite'
 import { compileLocale, localeMessages } from './locale-messages'
 
 function messages(source: object, production = true): Record<string, unknown> {
@@ -35,6 +35,44 @@ async function fixture() {
 }
 
 describe('locale precompilation', () => {
+  it('runs compiled messages without shipping the production message parser', async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'sakka-locale-bundle-'))
+    directories.push(directory)
+    await writeFile(resolve(directory, 'en.json'), JSON.stringify({
+      hello: 'Hello {name}', count: 'none | one | {n} items',
+      linked: '@.upper:target', target: 'linked', literal: "admin{'@'}example.com",
+    }))
+    const entry = resolve('locale-fixture').replaceAll('\\', '/')
+    const result = await build({
+      configFile: false, logLevel: 'silent',
+      plugins: [localeMessages(directory), {
+        name: 'locale-fixture',
+        resolveId(id) { if (id.replaceAll('\\', '/') === entry) return '\0locale-fixture' },
+        load(id) {
+          if (id !== '\0locale-fixture') return
+          return `import { createI18n } from ${JSON.stringify(resolve('node_modules/vue-i18n/dist/vue-i18n.runtime.esm-bundler.js'))};
+            import en from ${JSON.stringify(resolve(directory, 'en.json'))};
+            export const translate = createI18n({ legacy: false, locale: 'en', messages: { en } }).global.t;`
+        },
+      }],
+      build: { write: false, minify: false, lib: { entry, formats: ['cjs'] } },
+    })
+    const chunk = (Array.isArray(result) ? result[0]! : result).output.find(item => item.type === 'chunk')!
+    if (chunk.type !== 'chunk') throw new Error('Missing locale bundle')
+    const parserBytes = Object.entries(chunk.modules)
+      .filter(([id]) => id.includes('/message-compiler/dist/'))
+      .reduce((sum, [, module]) => sum + module.renderedLength, 0)
+    // The runtime retains the compiler package's small error-code helpers,
+    // but must omit its roughly 50KB parser and code generator.
+    expect(parserBytes).toBeLessThan(4_000)
+    const exports: { translate?: (...args: unknown[]) => string } = {}
+    runInNewContext(chunk.code, { exports, process: { env: { NODE_ENV: 'production' } }, console })
+    expect(exports.translate!('hello', { name: 'Ada' })).toBe('Hello Ada')
+    expect([0, 1, 2].map(n => exports.translate!('count', { n }, n))).toEqual(['none', 'one', '2 items'])
+    expect(exports.translate!('linked')).toBe('LINKED')
+    expect(exports.translate!('literal')).toBe('admin@example.com')
+  }, 30_000)
+
   it('precompiles messages to AST resources rather than shipping source strings', () => {
     const compiled = messages({ greeting: 'Hello {name}' })
     expect(compiled.greeting).toBeTypeOf('object')

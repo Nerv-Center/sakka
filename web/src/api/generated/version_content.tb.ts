@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type VersionContent = Static<typeof VersionContent>;
-export const VersionContent = Type.Object(
+export const VersionContent = /* @__PURE__ */ (() => (Type.Object(
   {
     body: Type.String(),
     id: Type.String(),
@@ -29,4 +29,4 @@ export const VersionContent = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "VersionContent",
   }
-);
+)))();

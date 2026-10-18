@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeStructure = Static<typeof ThemeStructure>;
-export const ThemeStructure = Type.Object(
+export const ThemeStructure = /* @__PURE__ */ (() => (Type.Object(
   {
     overrides: Type.Record(Type.String(), Type.String()),
     values: Type.Record(Type.String(), Type.String()),
@@ -29,4 +29,4 @@ export const ThemeStructure = Type.Object(
       "`GET /themes/{name}/structure` response: resolved current values (manifest\ndefaults + default-scope + this scope) plus this scope's own override set.",
     $id: "ThemeStructure",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ScopeSettings = Static<typeof ScopeSettings>;
-export const ScopeSettings = Type.Object(
+export const ScopeSettings = /* @__PURE__ */ (() => (Type.Object(
   {
     secrets_set: Type.Optional(
       Type.Union([
@@ -37,4 +37,4 @@ export const ScopeSettings = Type.Object(
     description: "One scope's settings, ready to serialize as a GET response.",
     $id: "ScopeSettings",
   }
-);
+)))();

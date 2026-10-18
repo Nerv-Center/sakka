@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type OidcProviderInfo = Static<typeof OidcProviderInfo>;
-export const OidcProviderInfo = Type.Object(
+export const OidcProviderInfo = /* @__PURE__ */ (() => (Type.Object(
   { display_name: Type.String(), name: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "OidcProviderInfo",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SavedPath = Static<typeof SavedPath>;
-export const SavedPath = Type.Object(
+export const SavedPath = /* @__PURE__ */ (() => (Type.Object(
   { saved: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const SavedPath = Type.Object(
       "`updateThemeFile`'s response — the saved file's path. A near-match of\n[`SavedCountScope`] (also a `{ saved, ... }` shape) but with a `String`\npayload instead of a count, so it stays a distinct local type rather than\noverloading the shared shape with a different `saved` type.",
     $id: "SavedPath",
   }
-);
+)))();

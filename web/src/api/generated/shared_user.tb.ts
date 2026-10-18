@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SharedUser = Static<typeof SharedUser>;
-export const SharedUser = Type.Object(
+export const SharedUser = /* @__PURE__ */ (() => (Type.Object(
   { user_id: Type.Number({ format: "int64" }), username: Type.String() },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "SharedUser" }
-);
+)))();

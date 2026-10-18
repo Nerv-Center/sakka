@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type HtmlFragment = Static<typeof HtmlFragment>;
-export const HtmlFragment = Type.Object(
+export const HtmlFragment = /* @__PURE__ */ (() => (Type.Object(
   { html: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const HtmlFragment = Type.Object(
       "A rendered HTML fragment — the live-preview response shape shared by\nendpoints that splice server-rendered markup into the editor.",
     $id: "HtmlFragment",
   }
-);
+)))();

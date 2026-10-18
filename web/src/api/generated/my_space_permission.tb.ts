@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type MySpacePermission = Static<typeof MySpacePermission>;
-export const MySpacePermission = Type.Object(
+export const MySpacePermission = /* @__PURE__ */ (() => (Type.Object(
   {
     can_customize: Type.Boolean({
       description:
@@ -73,4 +73,4 @@ export const MySpacePermission = Type.Object(
     },
     $id: "MySpacePermission",
   }
-);
+)))();

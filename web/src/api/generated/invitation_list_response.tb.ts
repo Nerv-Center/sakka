@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type InvitationListResponse = Static<typeof InvitationListResponse>;
-export const InvitationListResponse = Type.Object(
+export const InvitationListResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     counts: Type.Object({
       active: Type.Number({ format: "int64" }),
@@ -131,4 +131,4 @@ export const InvitationListResponse = Type.Object(
     },
     $id: "InvitationListResponse",
   }
-);
+)))();

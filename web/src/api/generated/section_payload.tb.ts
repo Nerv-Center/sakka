@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type SectionPayload = Static<typeof SectionPayload>;
-export const SectionPayload = Type.Object(
+export const SectionPayload = /* @__PURE__ */ (() => (Type.Object(
   {
     css: Type.String({
       description:
@@ -509,4 +509,4 @@ export const SectionPayload = Type.Object(
     },
     $id: "SectionPayload",
   }
-);
+)))();

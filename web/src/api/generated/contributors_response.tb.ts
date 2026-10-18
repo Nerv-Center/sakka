@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ContributorsResponse = Static<typeof ContributorsResponse>;
-export const ContributorsResponse = Type.Object(
+export const ContributorsResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     contributors: Type.Array(
       Type.Object(
@@ -92,4 +92,4 @@ export const ContributorsResponse = Type.Object(
     },
     $id: "ContributorsResponse",
   }
-);
+)))();

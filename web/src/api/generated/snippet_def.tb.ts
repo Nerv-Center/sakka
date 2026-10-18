@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SnippetDef = Static<typeof SnippetDef>;
-export const SnippetDef = Type.Object(
+export const SnippetDef = /* @__PURE__ */ (() => (Type.Object(
   {
     builtin: Type.Boolean(),
     cursor: Type.Optional(
@@ -32,4 +32,4 @@ export const SnippetDef = Type.Object(
     template: Type.String(),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "SnippetDef" }
-);
+)))();

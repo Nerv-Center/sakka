@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type GitRemoteStatus = Static<typeof GitRemoteStatus>;
-export const GitRemoteStatus = Type.Object(
+export const GitRemoteStatus = /* @__PURE__ */ (() => (Type.Object(
   {
     codename: Type.String(),
     has_remote: Type.Boolean(),
@@ -30,4 +30,4 @@ export const GitRemoteStatus = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "GitRemoteStatus",
   }
-);
+)))();

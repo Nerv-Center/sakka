@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SettingsExport = Static<typeof SettingsExport>;
-export const SettingsExport = Type.Object(
+export const SettingsExport = /* @__PURE__ */ (() => (Type.Object(
   {
     exported_at: Type.String({
       description: "ISO-8601 timestamp of when the export was created.",
@@ -36,4 +36,4 @@ export const SettingsExport = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "SettingsExport",
   }
-);
+)))();

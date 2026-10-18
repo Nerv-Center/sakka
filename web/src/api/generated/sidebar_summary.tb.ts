@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type SidebarSummary = Static<typeof SidebarSummary>;
-export const SidebarSummary = Type.Object(
+export const SidebarSummary = /* @__PURE__ */ (() => (Type.Object(
   {
     published_revision: Type.Union([
       Type.Number({ format: "int64" }),
@@ -88,4 +88,4 @@ export const SidebarSummary = Type.Object(
     },
     $id: "SidebarSummary",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ComponentConfigState = Static<typeof ComponentConfigState>;
-export const ComponentConfigState = Type.Object(
+export const ComponentConfigState = /* @__PURE__ */ (() => (Type.Object(
   {
     inherited: Type.Record(Type.String(), Type.String()),
     sources: Type.Record(
@@ -51,4 +51,4 @@ export const ComponentConfigState = Type.Object(
     },
     $id: "ComponentConfigState",
   }
-);
+)))();

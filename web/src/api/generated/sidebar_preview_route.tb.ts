@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type SidebarPreviewRoute = Static<typeof SidebarPreviewRoute>;
-export const SidebarPreviewRoute = OneOf(
+export const SidebarPreviewRoute = /* @__PURE__ */ (() => (OneOf(
   [
     Type.Object(
       { kind: Type.Literal("page"), slug: Type.String() },
@@ -57,4 +57,4 @@ export const SidebarPreviewRoute = OneOf(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "SidebarPreviewRoute",
   }
-);
+)))();

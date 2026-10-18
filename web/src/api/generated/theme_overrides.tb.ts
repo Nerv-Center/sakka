@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeOverrides = Static<typeof ThemeOverrides>;
-export const ThemeOverrides = Type.Object(
+export const ThemeOverrides = /* @__PURE__ */ (() => (Type.Object(
   {
     base: Type.Record(Type.String(), Type.String()),
     baseDark: Type.Record(Type.String(), Type.String()),
@@ -86,4 +86,4 @@ export const ThemeOverrides = Type.Object(
     },
     $id: "ThemeOverrides",
   }
-);
+)))();

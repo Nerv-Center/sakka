@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeInfo = Static<typeof ThemeInfo>;
-export const ThemeInfo = Type.Object(
+export const ThemeInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     palette: Type.Optional(
       Type.Union([
@@ -177,4 +177,4 @@ export const ThemeInfo = Type.Object(
     },
     $id: "ThemeInfo",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ManagedSnippet = Static<typeof ManagedSnippet>;
-export const ManagedSnippet = Type.Object(
+export const ManagedSnippet = /* @__PURE__ */ (() => (Type.Object(
   {
     code: Type.String(),
     enabled: Type.Boolean({ default: false }),
@@ -35,4 +35,4 @@ export const ManagedSnippet = Type.Object(
     $defs: { SnippetPlacement: { type: "string", enum: ["site", "pages"] } },
     $id: "ManagedSnippet",
   }
-);
+)))();

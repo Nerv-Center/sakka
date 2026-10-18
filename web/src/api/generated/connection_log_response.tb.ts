@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ConnectionLogResponse = Static<typeof ConnectionLogResponse>;
-export const ConnectionLogResponse = Type.Object(
+export const ConnectionLogResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     entries: Type.Array(
       Type.Object({
@@ -71,4 +71,4 @@ export const ConnectionLogResponse = Type.Object(
     },
     $id: "ConnectionLogResponse",
   }
-);
+)))();

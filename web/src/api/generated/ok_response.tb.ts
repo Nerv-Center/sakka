@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type OkResponse = Static<typeof OkResponse>;
-export const OkResponse = Type.Object(
+export const OkResponse = /* @__PURE__ */ (() => (Type.Object(
   { ok: Type.Boolean() },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "OkResponse" }
-);
+)))();

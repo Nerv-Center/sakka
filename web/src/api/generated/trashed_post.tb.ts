@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type TrashedPost = Static<typeof TrashedPost>;
-export const TrashedPost = Type.Object(
+export const TrashedPost = /* @__PURE__ */ (() => (Type.Object(
   {
     category: Type.String(),
     date: Type.String(),
@@ -34,4 +34,4 @@ export const TrashedPost = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "TrashedPost",
   }
-);
+)))();

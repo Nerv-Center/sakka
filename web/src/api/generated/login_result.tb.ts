@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type LoginResult = Static<typeof LoginResult>;
-export const LoginResult = Type.Union(
+export const LoginResult = /* @__PURE__ */ (() => (Type.Union(
   [
     Type.Object(
       {
@@ -140,4 +140,4 @@ export const LoginResult = Type.Union(
     },
     $id: "LoginResult",
   }
-);
+)))();

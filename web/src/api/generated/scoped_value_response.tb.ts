@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ScopedValueResponse = Static<typeof ScopedValueResponse>;
-export const ScopedValueResponse = Type.Object(
+export const ScopedValueResponse = /* @__PURE__ */ (() => (Type.Object(
   { override: Type.Unknown(), value: Type.Unknown() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const ScopedValueResponse = Type.Object(
       "The resolved appearance value for a scope, plus this scope's own override\n(if any). `override` is a Rust keyword, so the field is renamed back to its\nliteral name on the wire.",
     $id: "ScopedValueResponse",
   }
-);
+)))();

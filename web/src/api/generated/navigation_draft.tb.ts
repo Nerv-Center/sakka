@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type NavigationDraft = Static<typeof NavigationDraft>;
-export const NavigationDraft = Type.Object(
+export const NavigationDraft = /* @__PURE__ */ (() => (Type.Object(
   {
     menus: Type.Record(
       Type.String(),
@@ -536,4 +536,4 @@ export const NavigationDraft = Type.Object(
     },
     $id: "NavigationDraft",
   }
-);
+)))();

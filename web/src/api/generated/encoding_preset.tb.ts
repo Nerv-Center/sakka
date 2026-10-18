@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type EncodingPreset = Static<typeof EncodingPreset>;
-export const EncodingPreset = Type.Object(
+export const EncodingPreset = /* @__PURE__ */ (() => (Type.Object(
   {
     created_at: Type.Number({ format: "int64" }),
     id: Type.Number({ format: "int64" }),
@@ -241,4 +241,4 @@ export const EncodingPreset = Type.Object(
     },
     $id: "EncodingPreset",
   }
-);
+)))();

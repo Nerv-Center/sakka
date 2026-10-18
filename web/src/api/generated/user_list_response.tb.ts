@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type UserListResponse = Static<typeof UserListResponse>;
-export const UserListResponse = Type.Object(
+export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     total: Type.Number({ format: "int64" }),
     users: Type.Array(
@@ -69,4 +69,4 @@ export const UserListResponse = Type.Object(
     },
     $id: "UserListResponse",
   }
-);
+)))();

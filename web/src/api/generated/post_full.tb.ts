@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PostFull = Static<typeof PostFull>;
-export const PostFull = Type.Object(
+export const PostFull = /* @__PURE__ */ (() => (Type.Object(
   {
     body: Type.String(),
     byline: Type.Optional(
@@ -116,4 +116,4 @@ export const PostFull = Type.Object(
     },
     $id: "PostFull",
   }
-);
+)))();

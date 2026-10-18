@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type DeletedName = Static<typeof DeletedName>;
-export const DeletedName = Type.Object(
+export const DeletedName = /* @__PURE__ */ (() => (Type.Object(
   { deleted: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "DeletedName",
   }
-);
+)))();

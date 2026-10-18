@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type FrozenResponse = Static<typeof FrozenResponse>;
-export const FrozenResponse = Type.Object(
+export const FrozenResponse = /* @__PURE__ */ (() => (Type.Object(
   { frozen: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "FrozenResponse",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type RemixUsage = Static<typeof RemixUsage>;
-export const RemixUsage = Type.Object(
+export const RemixUsage = /* @__PURE__ */ (() => (Type.Object(
   { spaces: Type.Array(Type.String()) },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const RemixUsage = Type.Object(
       "GET /api/admin/remixes/{id}/usage — which spaces use this remix.",
     $id: "RemixUsage",
   }
-);
+)))();

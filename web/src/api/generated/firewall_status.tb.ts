@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type FirewallStatus = Static<typeof FirewallStatus>;
-export const FirewallStatus = Type.Object(
+export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
   {
     cache_hit_rate: Type.Number({
       description: "Cache hit rate as percentage (0–100)",
@@ -380,4 +380,4 @@ export const FirewallStatus = Type.Object(
     },
     $id: "FirewallStatus",
   }
-);
+)))();

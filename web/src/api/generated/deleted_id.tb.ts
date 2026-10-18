@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type DeletedId = Static<typeof DeletedId>;
-export const DeletedId = Type.Object(
+export const DeletedId = /* @__PURE__ */ (() => (Type.Object(
   { deleted: Type.Number({ format: "int64" }) },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "DeletedId" }
-);
+)))();

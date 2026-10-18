@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type ThemeManifest = Static<typeof ThemeManifest>;
-export const ThemeManifest = Type.Object(
+export const ThemeManifest = /* @__PURE__ */ (() => (Type.Object(
   {
     background: Type.Optional(Type.Unknown()),
     card: Type.Optional(
@@ -2210,4 +2210,4 @@ export const ThemeManifest = Type.Object(
     },
     $id: "ThemeManifest",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PublicationOperation = Static<typeof PublicationOperation>;
-export const PublicationOperation = Type.Object(
+export const PublicationOperation = /* @__PURE__ */ (() => (Type.Object(
   {
     details: Type.Union([Type.String(), Type.Null()]),
     id: Type.String(),
@@ -41,4 +41,4 @@ export const PublicationOperation = Type.Object(
     },
     $id: "PublicationOperation",
   }
-);
+)))();

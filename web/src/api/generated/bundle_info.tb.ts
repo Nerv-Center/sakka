@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type BundleInfo = Static<typeof BundleInfo>;
-export const BundleInfo = Type.Object(
+export const BundleInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     description: Type.String(),
     frozen: Type.Boolean(),
@@ -36,4 +36,4 @@ export const BundleInfo = Type.Object(
     description: "Bundle response sent to the frontend.",
     $id: "BundleInfo",
   }
-);
+)))();

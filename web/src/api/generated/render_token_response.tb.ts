@@ -18,11 +18,11 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type RenderTokenResponse = Static<typeof RenderTokenResponse>;
-export const RenderTokenResponse = Type.Object(
+export const RenderTokenResponse = /* @__PURE__ */ (() => (Type.Object(
   { token: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description: "Short-lived preview token for a rendered homepage.",
     $id: "RenderTokenResponse",
   }
-);
+)))();

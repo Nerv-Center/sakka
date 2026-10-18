@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type RemoteDeleteResponse = Static<typeof RemoteDeleteResponse>;
-export const RemoteDeleteResponse = Type.Object(
+export const RemoteDeleteResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     deleted: Type.String(),
     spaces_unassigned: Type.Number({ format: "uint64", minimum: 0 }),
@@ -27,4 +27,4 @@ export const RemoteDeleteResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "RemoteDeleteResponse",
   }
-);
+)))();

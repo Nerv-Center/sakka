@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SavedCountScope = Static<typeof SavedCountScope>;
-export const SavedCountScope = Type.Object(
+export const SavedCountScope = /* @__PURE__ */ (() => (Type.Object(
   { saved: Type.Number({ format: "int64" }), scope: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -26,4 +26,4 @@ export const SavedCountScope = Type.Object(
       "A per-scope write's count-of-saved-items result. Shared by the token and\nstructure override PUTs — both persist a `path -> value` map and report\nhow many entries landed, plus the scope written to.",
     $id: "SavedCountScope",
   }
-);
+)))();

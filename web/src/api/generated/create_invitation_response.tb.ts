@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CreateInvitationResponse = Static<typeof CreateInvitationResponse>;
-export const CreateInvitationResponse = Type.Object(
+export const CreateInvitationResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     expires_at: Type.Number({ format: "int64" }),
     token: Type.String(),
@@ -28,4 +28,4 @@ export const CreateInvitationResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "CreateInvitationResponse",
   }
-);
+)))();

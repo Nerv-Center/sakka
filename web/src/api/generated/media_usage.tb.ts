@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type MediaUsage = Static<typeof MediaUsage>;
-export const MediaUsage = Type.Object(
+export const MediaUsage = /* @__PURE__ */ (() => (Type.Object(
   {
     category: Type.String(),
     slug: Type.String(),
@@ -26,4 +26,4 @@ export const MediaUsage = Type.Object(
     title: Type.String(),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "MediaUsage" }
-);
+)))();

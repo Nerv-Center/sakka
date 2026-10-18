@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type LspStatus = Static<typeof LspStatus>;
-export const LspStatus = Type.Object(
+export const LspStatus = /* @__PURE__ */ (() => (Type.Object(
   {
     enabled: Type.Boolean(),
     path: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -42,4 +42,4 @@ export const LspStatus = Type.Object(
     },
     $id: "LspStatus",
   }
-);
+)))();

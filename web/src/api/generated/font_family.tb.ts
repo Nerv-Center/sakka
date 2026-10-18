@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type FontFamily = Static<typeof FontFamily>;
-export const FontFamily = Type.Object(
+export const FontFamily = /* @__PURE__ */ (() => (Type.Object(
   {
     family: Type.String(),
     files: Type.Array(
@@ -48,4 +48,4 @@ export const FontFamily = Type.Object(
     },
     $id: "FontFamily",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type MigrateResponse = Static<typeof MigrateResponse>;
-export const MigrateResponse = Type.Object(
+export const MigrateResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     failed: Type.Array(
       Type.Object({ error: Type.String(), filename: Type.String() })
@@ -51,4 +51,4 @@ export const MigrateResponse = Type.Object(
     },
     $id: "MigrateResponse",
   }
-);
+)))();

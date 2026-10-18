@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type SidebarTargetChoice = Static<typeof SidebarTargetChoice>;
-export const SidebarTargetChoice = Type.Object(
+export const SidebarTargetChoice = /* @__PURE__ */ (() => (Type.Object(
   {
     name: Type.String(),
     target: OneOf([
@@ -81,4 +81,4 @@ export const SidebarTargetChoice = Type.Object(
     },
     $id: "SidebarTargetChoice",
   }
-);
+)))();

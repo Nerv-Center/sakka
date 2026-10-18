@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PortalCatalog = Static<typeof PortalCatalog>;
-export const PortalCatalog = Type.Object(
+export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
   {
     allow_custom_js: Type.Boolean(),
     bylines: Type.Optional(
@@ -456,4 +456,4 @@ export const PortalCatalog = Type.Object(
     },
     $id: "PortalCatalog",
   }
-);
+)))();

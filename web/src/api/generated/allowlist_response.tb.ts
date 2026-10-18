@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type AllowlistResponse = Static<typeof AllowlistResponse>;
-export const AllowlistResponse = Type.Object(
+export const AllowlistResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     entries: Type.Array(
       Type.Object({
@@ -46,4 +46,4 @@ export const AllowlistResponse = Type.Object(
     },
     $id: "AllowlistResponse",
   }
-);
+)))();

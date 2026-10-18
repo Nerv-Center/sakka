@@ -18,11 +18,11 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type LibModule = Static<typeof LibModule>;
-export const LibModule = Type.Object(
+export const LibModule = /* @__PURE__ */ (() => (Type.Object(
   {
     exports: Type.Array(Type.String()),
     filename: Type.String(),
     name: Type.String(),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "LibModule" }
-);
+)))();

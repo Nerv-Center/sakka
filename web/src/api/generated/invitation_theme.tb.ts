@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type ThemeResponse = Static<typeof ThemeResponse>;
-export const ThemeResponse = Type.Object(
+export const ThemeResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     i18n: Type.Record(Type.String(), Type.String()),
     id: Type.String(),
@@ -28,4 +28,4 @@ export const ThemeResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "ThemeResponse",
   }
-);
+)))();

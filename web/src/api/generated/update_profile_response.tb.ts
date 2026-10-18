@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type UpdateProfileResponse = Static<typeof UpdateProfileResponse>;
-export const UpdateProfileResponse = Type.Object(
+export const UpdateProfileResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     display_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     public_contributions: Type.Boolean(),
@@ -27,4 +27,4 @@ export const UpdateProfileResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "UpdateProfileResponse",
   }
-);
+)))();

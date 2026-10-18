@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PatchResponse = Static<typeof PatchResponse>;
-export const PatchResponse = Type.Object(
+export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     restart_required: Type.Array(Type.String()),
     secrets_set: Type.Optional(
@@ -39,4 +39,4 @@ export const PatchResponse = Type.Object(
       'A PATCH response: the freshly re-read scope (never an echo of the request\nbody — a patch can be partial, coerced, or cross-field-adjusted, so the\ncaller must see what\'s actually now stored) plus which of the just-applied\nkeys are `SettingFlag::RestartRequired`, so a settings UI can badge those\nfields and toast "restart required" after save.',
     $id: "PatchResponse",
   }
-);
+)))();

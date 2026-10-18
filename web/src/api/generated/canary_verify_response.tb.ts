@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CanaryVerifyResponse = Static<typeof CanaryVerifyResponse>;
-export const CanaryVerifyResponse = Type.Object(
+export const CanaryVerifyResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     fingerprint: Type.Optional(
       Type.Union([
@@ -52,4 +52,4 @@ export const CanaryVerifyResponse = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "CanaryVerifyResponse",
   }
-);
+)))();

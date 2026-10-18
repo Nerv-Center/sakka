@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type SyncResponse = Static<typeof SyncResponse>;
-export const SyncResponse = Type.Object(
+export const SyncResponse = /* @__PURE__ */ (() => (Type.Object(
   { message: Type.String(), success: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "SyncResponse",
   }
-);
+)))();

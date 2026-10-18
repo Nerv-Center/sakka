@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PageSummary = Static<typeof PageSummary>;
-export const PageSummary = Type.Object(
+export const PageSummary = /* @__PURE__ */ (() => (Type.Object(
   {
     created_at: Type.Number({ format: "int64" }),
     id: Type.Number({ format: "int64" }),
@@ -48,4 +48,4 @@ export const PageSummary = Type.Object(
     description: "Summary row for list endpoint (excludes body).",
     $id: "PageSummary",
   }
-);
+)))();

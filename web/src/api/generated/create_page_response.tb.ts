@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type CreatePageResponse = Static<typeof CreatePageResponse>;
-export const CreatePageResponse = Type.Object(
+export const CreatePageResponse = /* @__PURE__ */ (() => (Type.Object(
   { id: Type.Number({ format: "int64" }), slug: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "CreatePageResponse",
   }
-);
+)))();

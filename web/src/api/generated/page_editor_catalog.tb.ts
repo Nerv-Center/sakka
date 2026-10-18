@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type PageEditorCatalog = Static<typeof PageEditorCatalog>;
-export const PageEditorCatalog = Type.Object(
+export const PageEditorCatalog = /* @__PURE__ */ (() => (Type.Object(
   {
     allow_custom_js: Type.Boolean(),
     bylines: Type.Optional(
@@ -284,4 +284,4 @@ export const PageEditorCatalog = Type.Object(
     },
     $id: "PageEditorCatalog",
   }
-);
+)))();

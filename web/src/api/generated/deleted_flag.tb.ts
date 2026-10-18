@@ -18,10 +18,10 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type DeletedFlag = Static<typeof DeletedFlag>;
-export const DeletedFlag = Type.Object(
+export const DeletedFlag = /* @__PURE__ */ (() => (Type.Object(
   { deleted: Type.Boolean() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "DeletedFlag",
   }
-);
+)))();

@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type MoveMediaResponse = Static<typeof MoveMediaResponse>;
-export const MoveMediaResponse = Type.Object(
+export const MoveMediaResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     entry: Type.Object({
       name: Type.String(),
@@ -41,4 +41,4 @@ export const MoveMediaResponse = Type.Object(
     },
     $id: "MoveMediaResponse",
   }
-);
+)))();

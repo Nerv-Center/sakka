@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type AddonType = Static<typeof AddonType>;
-export const AddonType = Type.Object(
+export const AddonType = /* @__PURE__ */ (() => (Type.Object(
   {
     id: Type.String(),
     manifest: Type.Object(
@@ -489,4 +489,4 @@ export const AddonType = Type.Object(
     },
     $id: "AddonType",
   }
-);
+)))();

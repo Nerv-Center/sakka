@@ -18,7 +18,7 @@ import {
 import { Value } from "@sinclair/typebox/value";
 
 export type HoneypotListResponse = Static<typeof HoneypotListResponse>;
-export const HoneypotListResponse = Type.Object(
+export const HoneypotListResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     entries: Type.Array(
       Type.Object({
@@ -48,4 +48,4 @@ export const HoneypotListResponse = Type.Object(
     },
     $id: "HoneypotListResponse",
   }
-);
+)))();

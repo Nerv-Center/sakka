@@ -3,7 +3,6 @@ import './base.css'
 import './styles/admin-tokens.css'
 import 'virtual:uno.css'
 import App from './App.vue'
-import { router } from './router'
 import i18n from './i18n'
 import { useAdminTheme, syncAdminThemeFromApi } from './composables/useAdminTheme'
 import { syncEditorThemeFromApi } from './composables/useEditorTheme'
@@ -15,25 +14,29 @@ if (window.location.pathname.startsWith('/invite/')) {
 }
 
 const app = createApp(App)
-app.use(router)
-app.use(i18n)
+// Auth redirects also load the router asynchronously, keeping auth independent
+// of router initialization. Initialize history after the invite URL rewrite.
+void import('./router').then(({ router }) => {
+  app.use(router)
+  app.use(i18n)
 
-// Initialize admin theme — sets data-admin-theme + applies user seed
-// before the first paint, avoiding a flash of default-themed UI.
-useAdminTheme()
+  // Initialize admin theme — sets data-admin-theme + applies user seed
+  // before the first paint, avoiding a flash of default-themed UI.
+  useAdminTheme()
 
-// Wait for the router to resolve the initial URL before mounting.
-// Otherwise App.vue runs its layout-decision computed (HybridShell
-// vs RouterView, gated on route.meta + path) BEFORE the route
-// resolves, and we flash the wrong chrome for a frame on bare
-// routes (editor / write) before the bare layout takes over.
-router.isReady().then(() => {
-  app.mount('#app')
+  // Wait for the router to resolve the initial URL before mounting.
+  // Otherwise App.vue runs its layout-decision computed (HybridShell
+  // vs RouterView, gated on route.meta + path) BEFORE the route
+  // resolves, and we flash the wrong chrome for a frame on bare
+  // routes (editor / write) before the bare layout takes over.
+  router.isReady().then(() => {
+    app.mount('#app')
 
-  // After mount, fire-and-forget a backend sync. localStorage was
-  // already applied synchronously above; this catches up any prefs
-  // the user has saved on another device. Silently no-ops if the
-  // user isn't logged in.
-  void syncAdminThemeFromApi()
-  void syncEditorThemeFromApi()
+    // After mount, fire-and-forget a backend sync. localStorage was
+    // already applied synchronously above; this catches up any prefs
+    // the user has saved on another device. Silently no-ops if the
+    // user isn't logged in.
+    void syncAdminThemeFromApi()
+    void syncEditorThemeFromApi()
+  })
 })

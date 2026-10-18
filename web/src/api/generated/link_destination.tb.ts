@@ -38,7 +38,7 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type LinkDestination = Static<typeof LinkDestination>;
-export const LinkDestination = Type.Object(
+export const LinkDestination = /* @__PURE__ */ (() => (Type.Object(
   {
     section_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     target: OneOf([
@@ -343,4 +343,4 @@ export const LinkDestination = Type.Object(
     },
     $id: "LinkDestination",
   }
-);
+)))();
