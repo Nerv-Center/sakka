@@ -11,6 +11,7 @@ Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +19,31 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = REPO_ROOT / "web"
+
+# These tests observe process-wide handles/recovery or require free slots in
+# the shared compiler admission budget. Builders can occupy both slots, so
+# preview admission tests must run after the independent pass has finished.
+# Keep whole namespaces exclusive, including future tests added there.
+ISOLATED_FILTERS = (
+    "compiler_process::",
+    "api::lsp::",
+    "api::rbac_http_test::build_preview::",
+    "api::pages_handler::editor::tests::sidebars::",
+)
+
+
+def run_rust_tests() -> int:
+    threads = os.environ.get("RUST_TEST_THREADS", str(min(4, os.cpu_count() or 1)))
+    command = ["cargo", "test", "--workspace", "--locked", "--"]
+    skipped = [argument for name in ISOLATED_FILTERS for argument in ("--skip", name)]
+    print(f"Running independent Rust tests ({threads} workers)...", flush=True)
+    result = subprocess.run([*command, f"--test-threads={threads}", *skipped], cwd=REPO_ROOT)
+    if result.returncode != 0:
+        return result.returncode
+
+    print("Running compiler isolation and preview admission tests (one worker)...", flush=True)
+    result = subprocess.run([*command, "--test-threads=1", *ISOLATED_FILTERS], cwd=REPO_ROOT)
+    return result.returncode
 
 
 def main() -> None:
@@ -34,11 +60,10 @@ def main() -> None:
             ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
         )
         if result.returncode == 0:
-            print("Running Rust tests (cargo test --workspace --locked)...")
-            # Native confinement tests measure process-wide handles and recovery
-            # journals. Other test workers must not change those counts mid-test.
-            result = subprocess.run(["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1"], cwd=REPO_ROOT)
-        if result.returncode != 0:
+            returncode = run_rust_tests()
+        else:
+            returncode = result.returncode
+        if returncode != 0:
             failed.append("engine")
         else:
             print("Rust tests passed.")

@@ -103,11 +103,18 @@ class TestTestsRunner(unittest.TestCase):
 
     def test_probe_is_built_before_locked_rust_tests(self):
         with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
-             mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]):
+             mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]), \
+             mock.patch.dict(_tests.os.environ, {"RUST_TEST_THREADS": "4"}):
             _tests.main()
         self.assertEqual([call.args[0] for call in run.call_args_list], [
             ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"],
-            ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1"],
+            ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=4",
+             "--skip", "compiler_process::", "--skip", "api::lsp::",
+             "--skip", "api::rbac_http_test::build_preview::",
+             "--skip", "api::pages_handler::editor::tests::sidebars::"],
+            ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1",
+             "compiler_process::", "api::lsp::", "api::rbac_http_test::build_preview::",
+             "api::pages_handler::editor::tests::sidebars::"],
         ])
 
     def test_web_suite_uses_string_command_with_shell(self):

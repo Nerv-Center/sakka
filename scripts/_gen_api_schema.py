@@ -6,7 +6,7 @@ Usage:
     python scripts/_gen_api_schema.py --check  # regenerate + fail if git-dirty
 
 The chain:
-  1. cargo test -p sakka export_ -- --ignored   (engine/schema/*.json + settings_manifest.meta.json)
+  1. cargo test --workspace --locked export_ -- --ignored   (engine/schema/*.json + settings_manifest.meta.json)
   2. pnpm gen:contracts                         (web/src/api/generated/*.tb.ts + settings-manifest.ts)
 
 Step 1 runs BOTH ignored emitter tests (`export_api_schemas` and
@@ -40,7 +40,7 @@ def run(cmd: list[str] | str, cwd: Path, shell: bool = False) -> None:
 def main() -> None:
     check = "--check" in sys.argv[1:]
 
-    run(["cargo", "test", "-p", "sakka", "export_", "--", "--ignored"], REPO_ROOT)
+    run(["cargo", "test", "--workspace", "--locked", "export_", "--", "--ignored"], REPO_ROOT)
     # String form + shell=True works on BOTH platforms (Windows needs the
     # shell to resolve pnpm.cmd; POSIX list+shell=True would drop the args).
     run("pnpm run gen:contracts", WEB_DIR, shell=True)
