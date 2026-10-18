@@ -2,6 +2,36 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.19 - 2026-10-18
+#### Bug Fixes
+- (**ci**) verify the pinned cargo-vet installer before use - (5e07217) - 0xdev
+- (**media**) publish originals safely and offload storage mutations - (b3aa865) - 0xdev
+- (**security**) enforce revocation and versioned media authority - (b001563) - 0xdev
+- (**security**) bound provider cache and amortize expiry work - (0b18793) - 0xdev
+- (**web**) resolve locale warnings and isolate frontend test effects - (b5bf6be) - 0xdev
+- (**web**) resolve test noise and frontend bundle warnings - (c6f061c) - 0xdev
+- resolve strict Python helper typing - (6e3867c) - 0xdev
+#### Performance Improvements
+- (**ci**) parallelize independent Rust tests - (7b6db2e) - 0xdev
+#### Tests
+- (**web**) keep process fixtures in the Node environment - (d2ec10b) - 0xdev
+- stabilize native publication and isolation fixtures - (ab6cac3) - 0xdev
+- select worker counts from CI resource limits - (76e03ca) - 0xdev
+- decouple pool expiry from fixture startup - (c99ebe2) - 0xdev
+- reserve independent ports for isolation probes - (3c3a372) - 0xdev
+#### Refactoring
+- (**auth**) extract transient state tests - (eb2f775) - 0xdev
+- (**content**) extract signatures blocks and space tests - (432a5f3) - 0xdev
+- (**db**) extract worker job tests - (77e498d) - 0xdev
+- (**media**) extract tool confinement tests - (bdbf26c) - 0xdev
+- (**security**) extract crawler tests and provider quotas - (ab7b9af) - 0xdev
+- separate engine rendering and test topics - (689e522) - 0xdev
+- split worker route tests by behavior - (9343438) - 0xdev
+- extract media move handler tests - (40de9a6) - 0xdev
+- extract media listing and upload handlers - (d3eb5d4) - 0xdev
+- extract authentication tests and reputation cache - (e9720fa) - 0xdev
+
+- - -
 ## 1.0.0-rc.18 - 2026-10-18
 #### Bug Fixes
 - gate server-only code and reject compiler warnings - (68d65bf) - 0xdev
