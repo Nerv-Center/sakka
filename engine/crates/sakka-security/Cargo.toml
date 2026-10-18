@@ -38,3 +38,7 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 [[bench]]
 name = "reputation_dispatch"
 harness = false
+
+[[bench]]
+name = "reputation_cache"
+harness = false
