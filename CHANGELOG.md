@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.17 - 2026-10-18
+#### Bug Fixes
+- (**release**) generate changelogs from the previous release - (880e05e) - 0xdev
+#### Tests
+- (**web**) budget the brace stress case for shared CI runners - (c2ccbe0) - 0xdev
+
+- - -
 ## 1.0.0-rc.16 - 2026-10-18
 #### Bug Fixes
 - (**web**) allow preparation of the pinned Stylelint package - (c7a9289) - 0xdev
