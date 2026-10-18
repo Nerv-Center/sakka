@@ -1,0 +1,4 @@
+# Audit the build tool independently of application-specific exceptions.
+[advisories]
+ignore = []
+informational_warnings = ["unmaintained", "unsound", "notice"]

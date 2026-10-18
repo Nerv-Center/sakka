@@ -26,7 +26,8 @@ steps:
       - event: [push, tag]
     commands:
       - cargo fetch --locked
-      - cargo install cargo-deny cargo-audit cargo-vet --locked
+      - cargo install cargo-deny cargo-audit --locked
+      - sh scripts/cargo-vet/install.sh
       - cargo deny check
       - cargo audit
       - cargo vet --locked
@@ -39,6 +40,7 @@ steps:
       - cargo check -p sakka --locked --no-default-features
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
       - python3 -m unittest discover -s scripts -p 'test_test_*.py'
+      - python3 -m unittest discover -s scripts -p 'test_cargo_vet.py'
       - python3 scripts/_tests.py engine
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
