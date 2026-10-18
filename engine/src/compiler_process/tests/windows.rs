@@ -110,14 +110,18 @@ fn windows_denies_profile_writes_with_a_real_positive_control() {
 #[test]
 fn windows_denies_loopback_tcp_udp_and_children() {
     let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = tcp.local_addr().unwrap();
-    let udp = std::net::UdpSocket::bind(address).unwrap();
+    // TCP and UDP have independent port allocations and reservations.
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     tcp.set_nonblocking(true).unwrap();
-    let input = serde_json::json!({"operation":"network", "address":address.to_string()});
+    let input = serde_json::json!({
+        "operation": "network",
+        "tcp_address": tcp.local_addr().unwrap().to_string(),
+        "udp_address": udp.local_addr().unwrap().to_string(),
+    });
     let positive = unconfined(&input);
-    assert_eq!(positive["tcp"], true);
-    assert_eq!(positive["udp"], true);
+    assert_eq!(positive["tcp"], true, "{positive}");
+    assert_eq!(positive["udp"], true, "{positive}");
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match tcp.accept() {
@@ -341,7 +345,7 @@ fn windows_enforces_cpu_limits_and_recovers_after_termination() {
             }
             if Instant::now() > deadline {
                 process.terminate_and_reap().unwrap();
-                panic!("CPU limit did not terminate the child");
+                panic!("CPU limit did not terminate the child: {outcome:?}; limit: {seconds}s");
             }
             std::thread::sleep(Duration::from_millis(20));
         };

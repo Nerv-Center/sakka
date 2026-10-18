@@ -177,19 +177,28 @@ fn probe() {
                 );
                 return;
             }
-            let address: std::net::SocketAddr = input["address"].as_str().unwrap().parse().unwrap();
+            let tcp_address: std::net::SocketAddr =
+                input["tcp_address"].as_str().unwrap().parse().unwrap();
+            let udp_address: std::net::SocketAddr =
+                input["udp_address"].as_str().unwrap().parse().unwrap();
             let tcp = std::net::TcpStream::connect_timeout(
-                &address,
+                &tcp_address,
                 std::time::Duration::from_millis(500),
-            )
-            .is_ok();
+            );
             let udp_socket = std::net::UdpSocket::bind("127.0.0.1:0");
             let udp = udp_socket
                 .as_ref()
-                .ok()
-                .is_some_and(|socket| socket.send_to(b"probe", address).is_ok());
+                .map_err(|error| error.to_string())
+                .and_then(|socket| {
+                    socket
+                        .send_to(b"probe", udp_address)
+                        .map_err(|error| error.to_string())
+                });
             std::thread::sleep(std::time::Duration::from_millis(100));
-            serde_json::json!({"tcp":tcp,"udp":udp})
+            serde_json::json!({
+                "tcp": tcp.is_ok(), "tcp_error": tcp.err().map(|error| error.to_string()),
+                "udp": udp.is_ok(), "udp_error": udp.err(),
+            })
         }
         "child" => {
             let child = std::process::Command::new(std::env::current_exe().unwrap())

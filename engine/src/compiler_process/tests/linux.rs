@@ -176,12 +176,16 @@ fn linux_starts_valid_code_and_denies_protected_files() {
 #[test]
 fn linux_denies_network_and_child_processes() {
     let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = tcp.local_addr().unwrap();
-    let udp = std::net::UdpSocket::bind(address).unwrap();
-    let input = serde_json::json!({"operation":"network", "address":address.to_string()});
+    // TCP and UDP have independent port allocations and reservations.
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let input = serde_json::json!({
+        "operation": "network",
+        "tcp_address": tcp.local_addr().unwrap().to_string(),
+        "udp_address": udp.local_addr().unwrap().to_string(),
+    });
     let control = unconfined(&input);
-    assert_eq!(control["tcp"], true);
-    assert_eq!(control["udp"], true);
+    assert_eq!(control["tcp"], true, "{control}");
+    assert_eq!(control["udp"], true, "{control}");
     tcp.accept().unwrap();
     tcp.set_nonblocking(true).unwrap();
     udp.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
