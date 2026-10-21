@@ -122,10 +122,10 @@ export interface AdminNeutrals {
  * is a pale tint of the accent, which reads on any light surface. In dark mode
  * it is the accent mixed into the surface until it stands out from it.
  *
- * admin-control-border outlines text inputs. In light mode it is the border
- * colour. In dark mode the border colour is too close to the surface to show
- * an empty input, so it is the darkest shade of the surface that keeps 3:1
- * against the page and the surface.
+ * admin-control-border outlines text inputs and, in dark mode, the off switch.
+ * In light mode it is the border colour. In dark mode the border colour is too
+ * close to the surface to show an empty input, so it is the darkest shade of
+ * the surface that keeps 3:1 against the page and the surface.
  */
 export function surfaceRelativeTokens(
   mode: 'light' | 'dark',

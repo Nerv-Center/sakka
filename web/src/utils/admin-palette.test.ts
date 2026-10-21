@@ -114,8 +114,9 @@ describe('generateAdminPalette', () => {
   })
 
   // --- Control border ---
-  // Text inputs draw their boundary with admin-control-border. In dark mode it
-  // keeps 3:1 against the page and the surface the inputs sit on.
+  // Text inputs, and the off switch in dark mode, draw their boundary with
+  // admin-control-border. In dark mode it keeps 3:1 against the page and the
+  // surface the controls sit on.
   it.each(TEST_SEEDS)('dark: admin-control-border keeps 3:1 against bg and surface for seed %s', (seed) => {
     const palette = generateAdminPalette(seed).dark
     for (const under of ['admin-bg', 'admin-surface'] as const) {

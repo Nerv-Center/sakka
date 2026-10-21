@@ -17,7 +17,7 @@ export const ADMIN_TOKEN_NAMES = [
   'admin-muted',
   // Borders
   'admin-border',
-  // Boundary of text inputs; 3:1 against bg and surface in dark mode
+  // Boundary of text inputs and the off switch; 3:1 against bg and surface in dark mode
   'admin-control-border',
   // Accent (derived from seed)
   'admin-accent',

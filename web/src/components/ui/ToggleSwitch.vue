@@ -51,13 +51,28 @@ function toggle() {
     :aria-checked="modelValue"
     :aria-label="ariaLabel"
     :disabled="disabled"
-    class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+    class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
     :class="modelValue ? colorClass[color] : 'bg-admin-border'"
     @click="toggle"
   >
     <span
-      class="pointer-events-none absolute inset-y-0 my-auto h-4 w-4 rounded-full bg-admin-surface shadow transition-transform"
+      class="toggle-switch__knob pointer-events-none absolute inset-y-0 my-auto h-4 w-4 rounded-full bg-admin-surface shadow transition-transform"
       :class="modelValue ? 'left-[calc(100%-1.125rem)]' : 'left-0.5'"
     ></span>
   </button>
 </template>
+
+<style scoped>
+/* Off, the track (--admin-border) and the knob (--admin-surface, set off by
+   its shadow) sit at about 1.2:1 against a dark card, and the shadow does not
+   show on dark. In dark mode the off switch is an outlined track on the
+   surface with a knob in the control border colour, both 3:1 against it. */
+[data-admin-theme="dark"] .toggle-switch[aria-checked="false"] {
+  background: var(--admin-surface);
+  box-shadow: inset 0 0 0 1px var(--admin-control-border);
+}
+[data-admin-theme="dark"] .toggle-switch[aria-checked="false"] .toggle-switch__knob {
+  background: var(--admin-control-border);
+  box-shadow: none;
+}
+</style>
