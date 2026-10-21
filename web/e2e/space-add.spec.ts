@@ -1,6 +1,10 @@
 import { test, expect } from './fixtures'
 
-test('rail add opens creation, cancels, and adds a new space to the rail', async ({ page }, testInfo) => {
+test('rail creation reaches the new space through search when compact shortcuts are full', async ({ page, request }, testInfo) => {
+  for (let index = 0; index < 3; index++) {
+    const existing = await request.post('/api/spaces', { data: { name: `Existing rail ${Date.now()} ${index}`, space_type: 'blog' } })
+    expect(existing.ok(), await existing.text()).toBe(true)
+  }
   await page.setViewportSize({ width: 540, height: 900 })
   await page.goto('/_kanri/admin/baitai')
   await page.getByTestId('kanri-rail-new').click()
@@ -22,10 +26,16 @@ test('rail add opens creation, cancels, and adds a new space to the rail', async
   expect(response.ok()).toBe(true)
   const space = await response.json()
   const rail = page.getByTestId(`kanri-rail-space-${space.slug}`)
-  await expect(rail).toBeVisible()
   await expect(page).toHaveURL(/admin\/spaces$/)
-  await rail.click()
+  await expect(page.locator('[data-testid^=kanri-rail-space-]')).toHaveCount(2)
+  await page.getByTestId('kanri-rail-spaces').click()
+  const picker = page.getByTestId('kanri-space-picker')
+  await picker.getByRole('combobox', { name: 'Search spaces…' }).fill(newName)
+  await picker.getByRole('option').filter({ hasText: newName }).click()
   await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/overview$`))
+  await expect(rail).toBeVisible()
+  await expect(rail).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('[data-testid^=kanri-rail-space-]')).toHaveCount(2)
 })
 
 test('failed creation preserves the draft and permits retry', async ({ page }) => {

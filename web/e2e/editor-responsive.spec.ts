@@ -1,3 +1,4 @@
+import { addPortalSection } from './_portal'
 import { finishBuild } from './_build'
 import { test, expect } from './fixtures'
 
@@ -126,15 +127,14 @@ test('portal edits survive pane switches and save on a phone', async ({ page }) 
 test('space portals share the narrow editor without losing added sections', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 840 })
   await page.goto('/_kanri/s/example/portal')
-  const switcher = page.getByRole('group', { name: 'Editor view', exact: true })
+  const switcher = page.locator('.pane-tabs')
   await expect(switcher).toBeVisible()
-  const before = await page.getByTestId('portal-section-row').count()
-  await page.getByTestId('portal-add-section').click()
-  await page.getByTestId('portal-add-posts').click()
-  await expect(page.getByTestId('portal-section-row')).toHaveCount(before + 1)
+  const before = await page.locator('.desktop-outline .section-name').count()
+  await addPortalSection(page, 'Posts')
+  await expect(page.locator('.desktop-outline .section-name')).toHaveCount(before + 1)
   await switcher.getByRole('button', { name: 'Preview', exact: true }).click()
-  await expect(page.getByTestId('editor-preview')).toBeVisible()
+  await expect(page.locator('.preview-pane')).toBeVisible()
   await switcher.getByRole('button', { name: 'Controls', exact: true }).click()
-  await expect(page.getByTestId('portal-section-row')).toHaveCount(before + 1)
-  expect(await page.getByTestId('editor-controls').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(page.locator('.desktop-outline .section-name')).toHaveCount(before + 1)
+  expect(await page.locator('.inspector').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
