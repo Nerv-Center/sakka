@@ -7,8 +7,8 @@
 
 use crate::api::settings_manifest::{
     SettingDef, SettingFlag, SettingScope, SettingType, Store, accent_color, base_url,
-    card_animation, card_label, card_source, json_array, mac_config, media_filename,
-    positive_integer, sections_shape,
+    base_url_without_trailing_slash, card_animation, card_label, card_source, json_array,
+    mac_config, media_filename, positive_integer, sections_shape,
 };
 
 /// Default field values for a one-line manifest entry — combined with
@@ -25,6 +25,7 @@ const BASE: SettingDef = SettingDef {
     legacy_field: None,
     inherits_instance: None,
     validate: None,
+    normalize: None,
 };
 
 /// The full settings manifest: every instance, space, and user setting the
@@ -62,6 +63,7 @@ pub static MANIFEST: &[SettingDef] = &[
         flags: &[SettingFlag::RestartRequired],
         store: Store::Toml,
         validate: Some(base_url),
+        normalize: Some(base_url_without_trailing_slash),
         legacy_field: Some("base_url"),
         ..BASE
     },

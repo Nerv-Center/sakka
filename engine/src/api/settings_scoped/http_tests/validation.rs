@@ -63,9 +63,9 @@ async fn patch_refuses_a_base_url_that_is_not_an_absolute_http_url() {
             "http://[::1]:4700",
             "must use a host name, not an IP address",
         ),
-        // Every consumer appends "/path", so these would break each link.
-        ("https://example.com/", "must not end with a slash"),
-        ("https://example.com/blog/", "must not end with a slash"),
+        // One trailing slash is dropped first; a second one would still
+        // double the slash in every link built from the value.
+        ("https://example.com//", "must not end with a slash"),
         (
             "https://example.com?page=2",
             "must not contain a user name, query or fragment",
@@ -84,6 +84,36 @@ async fn patch_refuses_a_base_url_that_is_not_an_absolute_http_url() {
         before,
         "a refused value must not reach sakka.toml"
     );
+}
+
+/// One trailing slash is accepted: it is dropped before the URL is checked,
+/// and sakka.toml stores the URL without it, because every consumer appends
+/// "/path" to the value.
+#[tokio::test]
+async fn patch_stores_a_base_url_without_its_trailing_slash() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+
+    for (sent, stored) in [
+        ("https://example.com/", "https://example.com"),
+        ("https://example.com/blog/", "https://example.com/blog"),
+    ] {
+        let resp = patch_instance(&state, &[("base_url", serde_json::json!(sent))]).await;
+        assert_eq!(
+            resp.settings.values["base_url"],
+            serde_json::json!(stored),
+            "{sent:?}"
+        );
+        let toml = std::fs::read_to_string(state.project_dir.join("sakka.toml")).unwrap();
+        assert!(
+            toml.contains(&format!(
+                "base_url = \"{stored}\"
+"
+            )),
+            "{sent:?}: sakka.toml must store {stored:?}:
+{toml}"
+        );
+    }
 }
 
 /// Empty stays allowed: it is the scaffold's own value and means "not set",

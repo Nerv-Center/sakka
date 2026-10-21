@@ -133,6 +133,10 @@ pub struct SettingDef {
     /// Extra validation beyond what `ty` alone expresses (e.g. "is this
     /// string valid JSON matching a particular shape").
     pub validate: Option<fn(&serde_json::Value) -> Result<(), String>>,
+    /// Rewrites an incoming value before `ty` coercion and `validate` see it,
+    /// so the rewritten value is what gets checked and stored (e.g. dropping
+    /// a trailing slash from `base_url`).
+    pub normalize: Option<fn(&serde_json::Value) -> serde_json::Value>,
 }
 
 impl SettingDef {
@@ -183,11 +187,21 @@ fn mac_config(v: &serde_json::Value) -> Result<(), String> {
         .map_err(|_| "invalid mac_config JSON".to_string())
 }
 
+/// Normalizes `base_url` (instance scope) before it is checked and stored:
+/// one trailing slash is dropped, because every consumer appends `/path`.
+fn base_url_without_trailing_slash(v: &serde_json::Value) -> serde_json::Value {
+    match v.as_str() {
+        Some(s) => serde_json::Value::String(sakka_content::config::trim_base_url(s).to_string()),
+        None => v.clone(),
+    }
+}
+
 /// Validates `base_url` (instance scope). Empty means "not set": public
 /// links stay root-relative and startup falls back to localhost for
 /// passkeys and CORS. Anything else must be an absolute `http`/`https` URL
 /// that feeds, sitemaps, social cards and page links can append `/path` to,
-/// so it may not end with a slash or carry a user name, query or fragment.
+/// so it may not carry a user name, query or fragment, nor still end with a
+/// slash once `base_url_without_trailing_slash` has dropped one.
 /// The host must be a name: startup refuses to run with an IP address here,
 /// because passkeys need a domain as their relying-party ID
 /// (`serve::bootstrap`). Spaces are checked on the raw string, because
@@ -351,9 +365,9 @@ pub use entries::MANIFEST;
 /// to `engine/schema/settings_manifest.meta.json`, and
 /// `web/scripts/gen-contracts.mjs` turns that into
 /// `web/src/api/generated/settings-manifest.ts`. Mirrors every `SettingDef`
-/// field except `validate` — a `fn` pointer can't be serialized, and its
-/// rules are enforced server-side by [`validate_patch`] regardless of what
-/// the client knows.
+/// field except `validate` and `normalize` — a `fn` pointer can't be
+/// serialized, and their rules are enforced server-side by
+/// [`validate_patch`] regardless of what the client knows.
 ///
 /// `Option` fields (`legacy_field`, `inherits_instance`, and `UInt`'s `max`
 /// when it's the unbounded sentinel below) are omitted entirely rather than
@@ -563,6 +577,8 @@ pub fn validate_patch(
             }
             return Err(format!("'{key}': null is not allowed"));
         }
+        let normalized = def.normalize.map(|normalize| normalize(value));
+        let value = normalized.as_ref().unwrap_or(value);
         let canonical = coerce(&def.ty, value)
             .ok_or_else(|| format!("'{key}': expected {}", describe_type(&def.ty)))?;
         if let Some(validate_fn) = def.validate {

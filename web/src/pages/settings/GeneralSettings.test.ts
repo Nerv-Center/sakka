@@ -45,6 +45,15 @@ describe('GeneralSettings', () => {
     expect(input.attributes('aria-invalid')).toBe('true')
     expect((input.element as HTMLInputElement).value).toBe('example.com')
   })
+  it('shows the stored base URL after saving one with a trailing slash', async () => {
+    vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: { ...VALUES, base_url: 'https://example.com' }, restart_required: ['base_url'] })
+    const w = mount(GeneralSettings); await flushPromises()
+    const input = w.get('[data-setting-id="base_url"] input')
+    await input.setValue('https://example.com/')
+    await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ base_url: 'https://example.com/' })
+    expect((input.element as HTMLInputElement).value).toBe('https://example.com')
+  })
   it('commits registration immediately and preserves invite bounds', async () => {
     const w = mount(GeneralSettings); await flushPromises()
     await w.get('[data-setting-id="registration_open"] [role="switch"]').trigger('click'); await flushPromises()

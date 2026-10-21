@@ -715,13 +715,22 @@ impl SecretsConfig {
     }
 }
 
+/// `url` without one trailing slash. Every consumer of `base_url` appends
+/// `/path` to it, so a stored trailing slash would double in each link.
+pub fn trim_base_url(url: &str) -> &str {
+    url.strip_suffix('/').unwrap_or(url)
+}
+
 impl SiteConfig {
     /// Load config from `sakka.toml`, overlaying secrets from `.secrets.toml`.
+    /// A `base_url` stored with a trailing slash is read without it (see
+    /// [`trim_base_url`]).
     pub fn load(project_dir: &Path) -> Result<Self> {
         let path = project_dir.join("sakka.toml");
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
         let mut config: SiteConfig = toml::from_str(&content)?;
+        config.base_url = trim_base_url(&config.base_url).to_string();
 
         // Overlay secrets from .secrets.toml (if it exists)
         let secrets_path = project_dir.join(".secrets.toml");

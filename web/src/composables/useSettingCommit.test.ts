@@ -43,6 +43,14 @@ describe('atomic mode', () => {
     expect(c.stored.value).toBe(true)
   })
 
+  it('keeps the value it sent, whatever the response holds for the key', async () => {
+    vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: { 'media.convert.webp': false }, restart_required: [] })
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
+    await c.commit(true)
+    expect(c.stored.value).toBe(true)
+    expect(c.value.value).toBe(true)
+  })
+
   it('reverts and exposes the server message on failure', async () => {
     fail('the server is not reachable')
     const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
@@ -148,6 +156,31 @@ describe('text mode', () => {
     expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'site.title': 'Old' })
     expect(c.stored.value).toBe('Old')
     expect(c.value.value).toBe('Old')
+  })
+
+  it('shows the value the server stored when it differs from what was typed', async () => {
+    vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: { base_url: 'https://example.com' }, restart_required: [] })
+    const onSuccess = vi.fn()
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'https://old.example', mode: 'text', onSuccess })
+    c.value.value = 'https://example.com/'
+    await c.commit('https://example.com/')
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ base_url: 'https://example.com/' })
+    expect(c.stored.value).toBe('https://example.com')
+    expect(c.value.value).toBe('https://example.com')
+    expect(onSuccess).toHaveBeenCalledWith('https://example.com')
+  })
+
+  it('keeps a newer draft over the stored value of an earlier save', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'https://old.example', mode: 'text' })
+    c.value.value = 'https://example.com/'
+    const saving = c.commit('https://example.com/')
+    c.value.value = 'https://newer.example'
+    resolve({ values: { base_url: 'https://example.com' }, restart_required: [] })
+    await saving
+    expect(c.stored.value).toBe('https://example.com')
+    expect(c.value.value).toBe('https://newer.example')
   })
 
   it('revert restores the draft to stored and idles', async () => {
