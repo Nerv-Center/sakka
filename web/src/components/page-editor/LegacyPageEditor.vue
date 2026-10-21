@@ -308,6 +308,10 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
    switch to their narrow layout at the same width. */
 .legacy-page-editor { container: page-editor / inline-size; }
 
+/* The icon classes set a width and height but no display, so an icon only takes
+   up space as the child of a flex container. */
+.back-link, .block-actions button, .link-remove { display: inline-flex; align-items: center; justify-content: center; }
+
 /* Label, URL and icon share one row on a wide block and stack on a narrow one,
    with the remove button below them. input-base sets width: 100%, which gives
    a text input no minimum width, so flex-wrap alone would never wrap them. */
@@ -328,7 +332,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
 
   /* 44px touch targets. The switch keeps its size and gets a larger hit area. */
   button:not([role="switch"]), .back-link, .spacer-option, input:not([type="radio"]), select { min-height: 44px; }
-  .back-link, .block-actions button, .link-remove { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+  .back-link, .block-actions button, .link-remove { min-width: 44px; }
   [role="switch"]::before { content: ""; position: absolute; inset: -12px -4px; }
 }
 </style>
