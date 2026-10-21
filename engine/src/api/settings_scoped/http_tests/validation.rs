@@ -34,3 +34,81 @@ async fn patch_refuses_the_removed_default_role_setting() {
         err.1
     );
 }
+
+const NOT_ABSOLUTE: &str = "must be an absolute URL that starts with http:// or https://";
+
+/// The base URL prefixes every absolute link in feeds, sitemaps and social
+/// cards, and startup takes the passkey relying party from it. A value that
+/// is not an absolute http(s) URL with a host name, or that would break the
+/// links built from it, is refused with a message the settings row shows,
+/// and sakka.toml keeps its old value.
+#[tokio::test]
+async fn patch_refuses_a_base_url_that_is_not_an_absolute_http_url() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    let before = SiteConfig::load(&state.project_dir).unwrap().base_url;
+
+    for (value, message) in [
+        ("htp//not a url", NOT_ABSOLUTE),
+        ("example.com", NOT_ABSOLUTE),
+        ("ftp://example.com", NOT_ABSOLUTE),
+        ("http://", NOT_ABSOLUTE),
+        (" https://example.com", "must not contain spaces"),
+        // Startup refuses an IP-address host: passkeys need a domain.
+        (
+            "http://192.168.1.20:4700",
+            "must use a host name, not an IP address",
+        ),
+        (
+            "http://[::1]:4700",
+            "must use a host name, not an IP address",
+        ),
+        // Every consumer appends "/path", so these would break each link.
+        ("https://example.com/", "must not end with a slash"),
+        ("https://example.com/blog/", "must not end with a slash"),
+        (
+            "https://example.com?page=2",
+            "must not contain a user name, query or fragment",
+        ),
+        (
+            "https://admin:secret@example.com",
+            "must not contain a user name, query or fragment",
+        ),
+    ] {
+        let err = patch_rejected(&state, "base_url", serde_json::json!(value)).await;
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST, "{value:?}");
+        assert_eq!(err.1, format!("'base_url': {message}"), "{value:?}");
+    }
+    assert_eq!(
+        SiteConfig::load(&state.project_dir).unwrap().base_url,
+        before,
+        "a refused value must not reach sakka.toml"
+    );
+}
+
+/// Empty stays allowed: it is the scaffold's own value and means "not set",
+/// with root-relative links and startup falling back to localhost for
+/// passkeys and CORS. Absolute URLs with a port or a path still save.
+#[tokio::test]
+async fn patch_accepts_an_empty_or_absolute_base_url() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+
+    for value in [
+        "https://example.com",
+        "http://localhost:4700",
+        "https://example.com/blog",
+        "",
+    ] {
+        let resp = patch_instance(&state, &[("base_url", serde_json::json!(value))]).await;
+        assert_eq!(
+            resp.settings.values["base_url"],
+            serde_json::json!(value),
+            "{value:?}"
+        );
+        assert_eq!(
+            SiteConfig::load(&state.project_dir).unwrap().base_url,
+            value
+        );
+    }
+}

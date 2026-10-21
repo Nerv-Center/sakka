@@ -201,6 +201,8 @@ async fn every_writable_key_round_trips_through_its_scope() {
             "card_source" => serde_json::json!("auto"),
             "card_animation" => serde_json::json!("drift"),
             "cover" | "cover_video" => serde_json::json!("photo.jpg"),
+            // `base_url` must be an absolute http(s) URL with a host name.
+            "base_url" => serde_json::json!("https://parity.example"),
             _ => match def.ty {
                 SettingType::Bool => serde_json::json!(true),
                 SettingType::UInt { .. } => serde_json::json!(1),
@@ -260,7 +262,7 @@ async fn every_writable_key_round_trips_through_its_scope() {
     // own TOML reader agrees with itself.
     let config = SiteConfig::load(&state.project_dir).unwrap();
     assert_eq!(
-        config.base_url, "x",
+        config.base_url, "https://parity.example",
         "base_url must round-trip through sakka.toml directly"
     );
     assert!(

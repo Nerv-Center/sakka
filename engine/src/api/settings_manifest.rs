@@ -182,6 +182,52 @@ fn mac_config(v: &serde_json::Value) -> Result<(), String> {
         .map_err(|_| "invalid mac_config JSON".to_string())
 }
 
+/// Validates `base_url` (instance scope). Empty means "not set": public
+/// links stay root-relative and startup falls back to localhost for
+/// passkeys and CORS. Anything else must be an absolute `http`/`https` URL
+/// that feeds, sitemaps, social cards and page links can append `/path` to,
+/// so it may not end with a slash or carry a user name, query or fragment.
+/// The host must be a name: startup refuses to run with an IP address here,
+/// because passkeys need a domain as their relying-party ID
+/// (`serve::bootstrap`). Spaces are checked on the raw string, because
+/// `Url::parse` silently drops spaces, tabs and newlines that would
+/// otherwise be stored and copied into every link.
+fn base_url(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.is_empty() {
+        return Ok(());
+    }
+    // Judge the shape without surrounding spaces, so a pasted URL with a
+    // stray space gets the space message below rather than this one.
+    let candidate = s.trim();
+    let is_http = ["http://", "https://"].iter().any(|prefix| {
+        candidate
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    });
+    let url = url::Url::parse(candidate)
+        .ok()
+        .filter(|_| is_http)
+        .ok_or("must be an absolute URL that starts with http:// or https://")?;
+    if s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("must not contain spaces".into());
+    }
+    if url.domain().is_none() {
+        return Err("must use a host name, not an IP address".into());
+    }
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("must not contain a user name, query or fragment".into());
+    }
+    if s.ends_with('/') {
+        return Err("must not end with a slash".into());
+    }
+    Ok(())
+}
+
 // ── Space-scope field validators ────────────────────────────────────────
 //
 // `spaces.rs`'s legacy `update()`/`update_settings` handlers ran these same
