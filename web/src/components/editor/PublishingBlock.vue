@@ -17,6 +17,7 @@ const { t } = useI18n()
 const visibilityOptions = computed(() => [
   { label: t('editor.publishingBlock.visibilityPublic'), value: 'public' },
   { label: t('editor.publishingBlock.visibilityUnlisted'), value: 'unlisted' },
+  { label: t('editor.publishingBlock.visibilityPrivate'), value: 'private' },
 ])
 
 const statusLabel = computed(() => {

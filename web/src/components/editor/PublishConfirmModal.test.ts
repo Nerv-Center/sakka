@@ -129,4 +129,16 @@ describe('PublishConfirmModal', () => {
     expect(w.text()).toContain('All Rights Reserved')
     expect(w.get('.row-value-default-suffix').text()).toContain('default')
   })
+
+  // An empty stored value does not limit who can read the post.
+  it.each([
+    ['public', 'Public'],
+    ['unlisted', 'Unlisted'],
+    ['private', 'Private'],
+    ['', 'Public'],
+  ])('names visibility %j as %s', (visibility, label) => {
+    const w = makeWrapper({ visibility })
+    const row = w.findAll('.row').find(r => r.get('.row-label').text() === 'Visibility')
+    expect(row?.get('.row-value').text()).toBe(label)
+  })
 })

@@ -251,7 +251,8 @@
       "url": "URL",
       "visibility": "Visibility",
       "visibilityPublic": "Public",
-      "visibilityUnlisted": "Unlisted (no feed, direct URL only)",
+      "visibilityUnlisted": "Unlisted",
+      "visibilityPrivate": "Private",
       "license": "License",
       "licenseDefault": "Site default",
       "cover": "Cover",
@@ -561,6 +562,7 @@
       "visibilityPlaceholder": "Select visibility...",
       "visibilityPublic": "Public",
       "visibilityUnlisted": "Unlisted",
+      "visibilityPrivate": "Private",
       "sticky": "Sticky (pin to top)",
       "versionNote": "Version Note",
       "versionNotePlaceholder": "Describe this change..."

@@ -48,9 +48,15 @@ const fullUrl = computed(() =>
   `/${[props.space, props.category, props.slug].filter(Boolean).join('/')}`,
 )
 
-const visibilityLabel = computed(() =>
-  props.visibility === 'unlisted' ? t('editor.publishModal.visibilityUnlisted') : t('editor.publishModal.visibilityPublic'),
-)
+// Only "private" limits who can read a post, so any value other than
+// "unlisted" or "private" is named Public.
+const visibilityLabel = computed(() => {
+  switch (props.visibility) {
+    case 'unlisted': return t('editor.publishModal.visibilityUnlisted')
+    case 'private': return t('editor.publishModal.visibilityPrivate')
+    default: return t('editor.publishModal.visibilityPublic')
+  }
+})
 
 const formattedSchedule = computed(() => {
   if (!props.publishAt) return ''
