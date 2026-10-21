@@ -8,7 +8,8 @@ The published 0.10.2 lockfile contains yanked dependencies. The pinned upstream
 commit fixes those, but still locks networking dependencies with known security
 advisories. `dependencies.patch` updates reqwest to 0.12.28 and indicatif to
 0.18.6. The accompanying lockfile also updates affected backtrace, allocation,
-compression and test dependencies, preserving unrelated versions.
+compression, TLS certificate verification and test dependencies, preserving
+unrelated versions.
 
 Run on Linux with Rust 1.94, Git and cargo-audit installed:
 
@@ -28,7 +29,7 @@ This does not change Sakka's advisory policy or its YAML exception. The tool's
 known vulnerable or unmaintained dependencies into the installer.
 
 Lockfile SHA-256:
-`93727e5710503178a593a0539637115cc4ef2ddc096fa90d8d826ab3d49895db`.
+`09f3479cb792496dd75aa92b05829cd072b6437dc0861caab7d68405fec7fcd2`.
 
 When a supported cargo-vet release includes maintained dependencies, test that
 release on Linux and Windows, audit its own lockfile without exceptions, then

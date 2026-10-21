@@ -304,6 +304,22 @@ not certify the historically exempted baseline, native crypto, other platforms
 or side-channel properties; native crypto reviews are recorded separately.
 """
 
+[[audits.rustls-webpki]]
+who = "Claude (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.103.15 -> 0.103.16"
+notes = """
+Reviewed the complete published delta. It adds a fixed list of eight
+distrusted emSign intermediate SPKIs as embedded DER files and rejects any
+chain whose current certificate or trust anchor SPKI is on that list, with a
+new CertDistrusted error ranked with the revocation errors. The check compares
+eight byte slices per path step and can only reject more chains. No new unsafe
+code, dependencies, features, build script or I/O. The added chain-building
+test covers distrusted leaf, intermediate and root certificates, an unused
+distrusted intermediate and cross-signed paths; it was read, not executed. The
+embedded SPKI files were not compared with CCADB records. The registry archive
+checksum matches the lockfile. Fixes RUSTSEC-2026-0382."""
+
 [[audits.tempfile]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -335,6 +351,31 @@ waitpid pattern; windows.rs is a WaitForSingleObject wrapper. No network, fs,
 or process spawning; all unsafe is the necessary signal/wait FFI. Already
 audited safe-to-run upstream by Google (0.2.0) and Mozilla (0.2.0 -> 0.2.1).
 """
+
+[[audits.webpki-root-certs]]
+who = "Claude (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "1.0.8 -> 1.0.10"
+notes = """
+Data-only delta with the same four roots added and two removed as
+webpki-roots 1.0.10, plus rust-version 1.71. The SHA-256 fingerprints of all
+120 embedded DER certificates equal the webpki-roots 1.0.10 set and appear in
+Mozilla's CCADB included-roots report fetched on 2026-10-21. No code changes.
+The registry archive checksum matches the lockfile. Fixes RUSTSEC-2026-0383."""
+
+[[audits.webpki-roots]]
+who = "Claude (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "1.0.8 -> 1.0.10"
+notes = """
+Data-only delta: adds Telia EC TLS Root CA v3, Telia RSA TLS Root CA v3,
+SECOM TLS RSA Root CA 2024 and SECOM TLS ECC Root CA 2024; removes emSign ECC
+Root CA - G3 and Atos TrustedRoot 2011; raises rust-version to 1.71. For all
+120 anchors, the SHA-256 of the embedded PEM matches its comment, and the
+anchor subject and SPKI bytes occur in that certificate. All 120 fingerprints
+appear in Mozilla's CCADB included-roots report fetched on 2026-10-21, and the
+four added roots carry its Websites trust bit. No code changes. The registry
+archive checksum matches the lockfile. Fixes RUSTSEC-2026-0381."""
 
 [[audits.zip]]
 who = "Codex (AI reviewer)"
