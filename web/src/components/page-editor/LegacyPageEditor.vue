@@ -206,13 +206,17 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
 
                   <!-- Links block -->
                   <template v-else-if="block.type === 'links'">
-                    <div v-for="(item, li) in ((block as any).items || [])" :key="li" class="flex flex-wrap gap-2 items-center">
-                      <input v-model="item.label" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.linkLabelPlaceholder')">
-                      <input v-model="item.url" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.linkUrlPlaceholder')">
-                      <input v-model="item.icon" type="text" class="input-base w-32 text-sm" :placeholder="t('pages.pageEditorPage.linkIconPlaceholder')">
-                      <button class="link-remove text-admin-muted hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
-                        <span class="i-carbon-close text-xs" />
-                      </button>
+                    <div class="link-list">
+                      <div v-for="(item, li) in ((block as any).items || [])" :key="li" class="link-row">
+                        <div class="link-fields">
+                          <input v-model="item.label" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkLabelPlaceholder')">
+                          <input v-model="item.url" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkUrlPlaceholder')">
+                          <input v-model="item.icon" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkIconPlaceholder')">
+                        </div>
+                        <button class="link-remove text-admin-muted hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
+                          <span class="i-carbon-close text-xs" />
+                        </button>
+                      </div>
                     </div>
                     <button class="text-xs text-admin-muted hover:text-admin-fg mt-1" @click="addLinkItem(block)">
                       {{ t('pages.pageEditorPage.addLink') }}
@@ -303,6 +307,19 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
 /* The same named container as the section page editor, so both page editors
    switch to their narrow layout at the same width. */
 .legacy-page-editor { container: page-editor / inline-size; }
+
+/* Label, URL and icon share one row on a wide block and stack on a narrow one,
+   with the remove button below them. input-base sets width: 100%, which gives
+   a text input no minimum width, so flex-wrap alone would never wrap them. */
+.link-list { container: link-list / inline-size; display: grid; gap: .5rem; }
+.link-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.link-fields { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 8rem; gap: .5rem; }
+.link-remove { margin-left: auto; }
+
+@container link-list (max-width: 30rem) {
+  .link-fields { flex-basis: 100%; grid-template-columns: minmax(0, 1fr); }
+  .link-row + .link-row { border-top: 1px solid var(--admin-border); padding-top: .5rem; }
+}
 
 @container page-editor (max-width: 800px) {
   /* Settings card below the blocks, full width, instead of beside them. */
