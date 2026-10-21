@@ -59,33 +59,27 @@ export interface SeedPostOptions {
   draft?: boolean
 }
 
-/**
- * Create a post, deleting any pre-existing row first. Retries on SQLite-busy
- * and on a 409 (re-delete + retry). Defaults to `example/general`.
- */
+/** Create an exact fixture, clearing both earlier live and trashed copies first. */
 export async function seedPost(slug: string, title: string, opts: SeedPostOptions = {}) {
   const space = opts.space ?? 'example'
   const category = opts.category ?? 'general'
   const base = `/spaces/${space}/${category}/posts`
-  await apiFetch(`${base}/${slug}`, { method: 'DELETE' }).catch(() => {})
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
-    const res = await apiFetch(base, {
-      method: 'POST',
-      body: JSON.stringify({
-        title,
-        slug,
-        body: opts.body ?? `= ${title}\n\nContent.\n`,
-        draft: opts.draft ?? false,
-      }),
-    })
-    if (res.ok) return
-    if (res.status === 409) {
-      await apiFetch(`${base}/${slug}`, { method: 'DELETE' }).catch(() => {})
-      continue
+  const trash = `/trash/${space}/${category}/${slug}`
+  // A previous trashed copy prevents soft-deleting the next live copy.
+  // Purge before and after deletion; never report a failed seed as success.
+  for (const path of [trash, `${base}/${slug}`, trash]) {
+    const removed = await apiFetch(path, { method: 'DELETE' })
+    if (!removed.ok && removed.status !== 404) {
+      throw new Error(`seedPost(${slug}) cleanup failed: ${removed.status} ${await removed.text()}`)
     }
-    if (attempt === 2) throw new Error(`seedPost(${slug}) failed: ${res.status}`)
   }
+  const response = await apiFetch(base, {
+    method: 'POST',
+    body: JSON.stringify({
+      title, slug, body: opts.body ?? `= ${title}\n\nContent.\n`, draft: opts.draft ?? false,
+    }),
+  })
+  if (!response.ok) throw new Error(`seedPost(${slug}) failed: ${response.status} ${await response.text()}`)
 }
 
 /** Delete a post and its trashed copy (best-effort; ignores errors). Defaults to `example/general`. */

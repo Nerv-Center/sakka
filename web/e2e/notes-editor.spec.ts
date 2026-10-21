@@ -202,6 +202,10 @@ test.describe.serial('Notes editor — full graph workflow', () => {
       'Overview. See [[topic-b]] for details.',
     )
 
+    const source = await request.get(`${apiBase()}/spaces/${SPACE_SLUG}/general/posts/topic-a`)
+    expect(source.ok(), await source.text()).toBe(true)
+    expect((await source.json()).body).toContain('[[topic-b]]')
+
     // The backlinks endpoint scans live content — call it for topic-b.
     const res = await request.get(`${apiBase()}/spaces/${SPACE_SLUG}/posts/topic-b/backlinks`)
     expect(res.ok()).toBe(true)
