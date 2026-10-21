@@ -614,7 +614,7 @@ pub fn run(
             .route(crawlers::HONEYPOT_PATH, axum::routing::get(honeypot_trap))
             .with_state(robots_state);
 
-        let app = Router::new()
+        let application = Router::new()
             .nest("/api", api_routes)
             .merge(crawler_routes)
             .route("/media/{*path}", axum::routing::get(serve_media).with_state(media_state))
@@ -623,41 +623,8 @@ pub fn run(
             .route("/_kanri/{*path}", axum::routing::get(serve_cms))
             // Public invite landing page — served as SPA with URL rewrite
             .route("/invite/{token}", axum::routing::get(serve_cms))
-            .fallback_service(fallback)
-            .layer(
-                CorsLayer::new()
-                    .allow_origin({
-                        let trimmed = config.base_url.trim_end_matches('/');
-                        if trimmed.is_empty() {
-                            // Dev mode: no base_url configured — allow the Vite dev server origin
-                            AllowOrigin::list([
-                                HeaderValue::from_str(&format!("http://{}:{}", bind, port))
-                                    .unwrap_or_else(|_| HeaderValue::from_static("http://localhost")),
-                                HeaderValue::from_static("http://localhost:5173"),
-                            ])
-                        } else {
-                            AllowOrigin::exact(
-                                HeaderValue::from_str(trimmed)
-                                    .unwrap_or_else(|_| {
-                                        HeaderValue::from_str(&format!("http://{}:{}", bind, port))
-                                            .unwrap_or_else(|_| HeaderValue::from_static("http://localhost"))
-                                    }),
-                            )
-                        }
-                    })
-                    .allow_methods(AllowMethods::list([
-                        Method::GET,
-                        Method::POST,
-                        Method::PUT,
-                        Method::DELETE,
-                        Method::OPTIONS,
-                    ]))
-                    .allow_headers(AllowHeaders::list([
-                        header::CONTENT_TYPE,
-                        header::AUTHORIZATION,
-                    ]))
-                    .allow_credentials(true),
-            )
+            .fallback_service(fallback.clone());
+        let app = cors::apply(application, fallback, &config.base_url, bind, port)
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
                 let hdrs = security_headers.clone();
                 let path = req.uri().path().to_owned();

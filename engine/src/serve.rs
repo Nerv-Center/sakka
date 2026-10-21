@@ -10,12 +10,11 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use axum::Router;
 use axum::extract::Request;
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use rust_embed::Embed;
 use tower_http::compression::CompressionLayer;
-use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
@@ -71,6 +70,7 @@ const IP_REP_CACHE_TTL_SECS: u64 = 3600;
 
 mod background;
 mod bootstrap;
+mod cors;
 mod handlers;
 mod policy;
 mod state;
