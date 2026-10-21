@@ -301,6 +301,7 @@ const getipintelStatus = computed(() =>
               <span v-for="bar in bars" :key="bar.hourStart" class="bar-wrap">
                 <i
                   data-testid="fw-graph-bar"
+                  :class="{ 'bar--empty': bar.total === 0 }"
                   :style="{ height: barHeightPct(bar) + '%' }"
                   :title="barTitle(bar)"
                 />
@@ -464,20 +465,27 @@ const getipintelStatus = computed(() =>
   gap: 3px;
   height: 64px;
 }
+/* Each hour takes an equal share of the graph width, so the bars span the
+   whole -24h to now axis under them at any panel width. */
 .bar-wrap {
   position: relative;
   display: flex;
   align-items: flex-end;
   height: 100%;
-  flex-shrink: 0;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .graph i {
   display: block;
-  width: 8px;
-  flex-shrink: 0;
+  width: 100%;
   background: var(--fw-data-red-soft);
   border-top: 2px solid var(--fw-data-red);
   border-radius: 2px 2px 0 0;
+}
+/* An hour with no blocks draws only the baseline, in the caption colour:
+   red is for hours that blocked someone. */
+.graph i.bar--empty {
+  border-top-color: var(--fw-cockpit-faint);
 }
 /* Per-bar hover tooltip (hour + total + per-reason split); the bar's own
    `:title` attribute is only the fallback. Pure CSS hover reveal, no JS
