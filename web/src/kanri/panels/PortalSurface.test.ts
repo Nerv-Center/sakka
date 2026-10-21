@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { routeLocationKey } from 'vue-router'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo } from '@/api/types'
 import PortalSurface from './PortalSurface.vue'
@@ -8,7 +9,7 @@ import { HttpError } from '@/api/http-error'
 
 const api = vi.hoisted(() => ({ getPortalEditor: vi.fn(), getPortalCatalog: vi.fn(), savePortalDraft: vi.fn(), publishPortal: vi.fn(), getPortalPublication: vi.fn(), previewPortal: vi.fn() }))
 vi.mock('@/api/space-portals', () => api)
-vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }))
+vi.mock('vue-router', async importOriginal => ({ ...await importOriginal<typeof import('vue-router')>(), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }))
 // A space administrator must never need an instance-wide inventory or settings request.
 vi.mock('@/api/client', () => ({}))
 const space = { slug: 'news', name: 'News', space_type: 'blog' } as SpaceInfo
@@ -29,14 +30,23 @@ afterEach(() => {
     expect(vi.mocked(console.warn).mock.calls.filter(([message]) => /Failed to resolve component: router-?link/i.test(String(message)))).toEqual([])
   } finally { vi.restoreAllMocks(); vi.clearAllMocks() }
 })
-async function render(scope = space, canCustomize = true) {
+async function render(scope = space, canCustomize = true, hash = '') {
   const wrapper = mount(PortalSurface, { props: { scope, canCustomize }, global: {
+    provide: { [routeLocationKey as symbol]: { hash, fullPath: `/s/news/portal${hash}` } },
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { SectionFields: true, BaseModal: true, RouterLink: RouterLinkStub },
   } })
   await flushPromises()
   return wrapper
 }
 describe('space Portal workspace', () => {
+  it('highlights the section workspace when opened from a field search', async () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
+    const wrapper = await render(space, true, '#sections')
+    try {
+      expect(wrapper.get('[data-setting-id=sections]').classes()).toContain('setting-highlight')
+      expect(scroll).toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
   it('saves privately and publishes the saved revision through scoped endpoints', async () => {
     const wrapper = await render()
     try {

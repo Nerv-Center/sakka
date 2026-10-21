@@ -7,6 +7,11 @@ import DocumentWorkspace from '@/components/page-editor/DocumentWorkspace.vue'
 import type { EditorAdapter } from '@/components/page-editor/editor-adapter'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { isForbidden } from '@/api/http-error'
+import { useSettingAnchor } from '@/settings/useSettingAnchor'
+
+const workspace = ref<InstanceType<typeof DocumentWorkspace> | null>(null)
+const root = computed<HTMLElement | null>(() => workspace.value?.$el instanceof HTMLElement ? workspace.value.$el : null)
+useSettingAnchor(root)
 
 const props = withDefaults(defineProps<{ scope: SpaceInfo; canCustomize?: boolean }>(), { canCustomize: false })
 const emit = defineEmits<{ 'permission-denied': [] }>()
@@ -38,5 +43,5 @@ const adapter = computed<EditorAdapter>(() => ({
     <p>{{ t('kanri.panels.portalSurface.nonBlogExplanation', { spaceType: scope.space_type }) }}</p>
   </EmptyState>
   <EmptyState v-else-if="!opened" icon="i-carbon-locked"><p>{{ t('kanri.shell.spaceView.portalAccessDenied') }}</p></EmptyState>
-  <DocumentWorkspace v-else :key="scope.slug" :adapter="adapter" :readonly="!canCustomize" data-testid="space-portal" />
+  <DocumentWorkspace v-else ref="workspace" data-setting-id="sections" :key="scope.slug" :adapter="adapter" :readonly="!canCustomize" data-testid="space-portal" />
 </template>
