@@ -314,6 +314,14 @@ describe('space scope inherit', () => {
     expect(patchSpaceSettings).toHaveBeenLastCalledWith('tech', { default_visibility: null })
   })
 
+  it('names an empty instance default instead of leaving it blank', () => {
+    const w = mountRow({
+      keyName: 'default_license', scope: spaceScope('tech'), initialValue: null,
+      instanceDefault: '', label: 'Default license', description: 'License for new posts.',
+    })
+    expect(w.get('[data-description]').text()).toContain(tr('settings.row.instanceDefault', { value: 'None' }))
+  })
+
   it('treats an empty string as an explicit override', () => {
     const w = mountRow({
       keyName: 'default_license', scope: spaceScope('tech'), initialValue: '',

@@ -1736,6 +1736,7 @@
       "override": "Override",
       "reset": "Reset to inherited",
       "instanceDefault": "Instance default: {value}",
+      "noValue": "None",
       "restart": "restart",
       "secretSet": "set",
       "secretNotSet": "not set",

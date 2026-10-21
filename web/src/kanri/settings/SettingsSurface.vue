@@ -23,7 +23,21 @@ const values = ref<Record<string, unknown>>({})
 const instanceValues = ref<Record<string, unknown>>({})
 const themes = ref<string[]>([])
 const scopeRef = computed(() => spaceScope(props.scope.slug))
-const themeOptions = computed(() => themes.value.filter(x => x.toLowerCase() !== 'vanilla-base').map(x => ({ name: x, slug: x })))
+// The published site renders with the built-in theme when the instance stores
+// no default theme (or the legacy value "default").
+const BUILTIN_THEME = 'vanilla-base'
+function effectiveDefaultTheme(stored: string | null | undefined): string {
+  return stored && stored !== 'default' ? stored : BUILTIN_THEME
+}
+// The select shows the inherited or stored theme, so both are always options,
+// even a theme that is no longer installed.
+const themeOptions = computed(() => {
+  const slugs = new Set(themes.value)
+  for (const slug of [instanceValues.value['site.default_theme'], values.value.theme]) {
+    if (typeof slug === 'string' && slug) slugs.add(slug)
+  }
+  return [...slugs].map(slug => ({ name: slug, slug }))
+})
 
 let loadVersion = 0
 async function load() {
@@ -44,7 +58,7 @@ async function load() {
       default_license: raw.default_license ?? null,
     }
     instanceValues.value = {
-      'site.default_theme': settings.config.default_theme ?? '',
+      'site.default_theme': effectiveDefaultTheme(settings.config.default_theme),
       'site.default_visibility': settings.config.default_visibility ?? 'public',
       'site.default_license': settings.config.default_license ?? '',
     }
