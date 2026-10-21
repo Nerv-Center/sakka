@@ -5,6 +5,9 @@ import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SettingsResponse } from '@/api/types'
+// Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
+// exist in its scoped style block (Happy DOM does no layout).
+import automatedSource from './AutomatedTab.vue?raw'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -369,6 +372,32 @@ describe('AutomatedTab — countries row', () => {
     const wrapper = await mountTab()
     await wrapper.find('[data-testid="fw-countries-row"]').trigger('click')
     expect(q('[data-testid="fw-countries-sheet"]')).not.toBeNull()
+  })
+
+  it('keeps the Countries label clear of its value, which wraps in the space left beside it', async () => {
+    // The value never shrank and the label could, so on a phone the label
+    // printed over "Set up in Settings › Integrations".
+    const wrapper = await mountTab()
+    const row = wrapper.get('[data-testid="fw-countries-row"]')
+    expect(row.get('.r-main').text()).toBe('Countries')
+    expect(row.get('.r-value').text()).toBe('Set up in Settings › Integrations')
+    expect(automatedSource).toMatch(/\.countries-row \.r-main\s*\{[^}]*flex:\s*none/)
+    const valueRule = automatedSource.match(/\.countries-row \.r-value\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(valueRule).toMatch(/min-width:\s*0/)
+    expect(valueRule).toMatch(/white-space:\s*normal/)
+  })
+})
+
+describe('AutomatedTab — narrow screens', () => {
+  it('wraps a long row title instead of running it under the switch beside it', () => {
+    // "VPN & datacenter IPs" needs about 150 px; a 320 px screen leaves the
+    // title about 115 px next to its switch.
+    expect(automatedSource).not.toMatch(/\.r-title\s*\{[^}]*white-space:\s*nowrap/)
+  })
+
+  it('moves a level\'s score or threshold stepper under its label when the row is too narrow for both', () => {
+    expect(automatedSource).toMatch(/\.level-row\s*\{[^}]*flex-wrap:\s*wrap/)
+    expect(automatedSource).toMatch(/\.level-row-select\s*\{[^}]*flex:\s*1 1 \d+(\.\d+)?rem/)
   })
 })
 
