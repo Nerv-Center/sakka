@@ -1,3 +1,4 @@
+import { finishBuild } from './_build'
 import { test, expect } from './fixtures'
 
 test('Branding owns navigation; a stale Portal saves only its sections', async ({ page, context }, testInfo) => {
@@ -41,7 +42,7 @@ test('Branding owns navigation; a stale Portal saves only its sections', async (
   expect(response.ok()).toBe(true)
   expect(response.request().postDataJSON()).toEqual({ 'site.nav_links': JSON.stringify([{ label: 'About us', url: '/about' }]) })
   await expect(links.getByRole('status')).toHaveText('Links saved')
-  expect((await built).ok()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await branding.reload()
   await expect(links.getByLabel('Label', { exact: true })).toHaveValue('About us')
 
@@ -51,7 +52,7 @@ test('Branding owns navigation; a stale Portal saves only its sections', async (
   const portalResponse = await saved
   expect(portalResponse.ok()).toBe(true)
   expect(Object.keys(portalResponse.request().postDataJSON())).toEqual(['sections'])
-  expect((await rebuilt).ok()).toBe(true)
+  expect((await finishBuild(page.request, await rebuilt)).status).toBe('succeeded')
   const portal = await (await page.request.get('/api/portal/config')).json()
   expect(portal.nav_links).toEqual([{ label: 'About us', url: '/about' }])
   expect(portal.sections).toHaveLength(count)

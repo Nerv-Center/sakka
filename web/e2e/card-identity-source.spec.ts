@@ -1,15 +1,6 @@
+import { rebuild as triggerBuild } from './_build'
 import { test, expect } from './fixtures'
-import type { APIRequestContext } from './fixtures'
 
-// POST /api/build with retry — same pattern as card-identity.spec.ts.
-async function triggerBuild(request: APIRequestContext) {
-  for (let i = 0; i < 5; i++) {
-    const r = await request.post('/api/build')
-    if (r.ok()) return
-    if (i < 4) await new Promise(s => setTimeout(s, 2000 * (i + 1)))
-    else throw new Error(`Build failed (${r.status()}): ${await r.text()}`)
-  }
-}
 
 test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
   test.describe.configure({ mode: 'serial' })

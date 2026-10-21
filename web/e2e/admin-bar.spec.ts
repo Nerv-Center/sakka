@@ -1,17 +1,6 @@
+import { rebuild as triggerBuild } from './_build'
 import { test, expect } from './fixtures'
-import type { APIRequestContext } from './fixtures'
 
-async function triggerBuild(request: APIRequestContext) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await request.post('/api/build')
-    if (res.ok()) return
-    if (attempt < 4) await new Promise(r => setTimeout(r, 2000 * (attempt + 1)))
-    else {
-      const body = await res.text()
-      throw new Error(`Build failed after 5 attempts (${res.status()}): ${body}`)
-    }
-  }
-}
 
 test.describe('Reader button — all visitors', () => {
   test.use({ storageState: { cookies: [], origins: [] } })

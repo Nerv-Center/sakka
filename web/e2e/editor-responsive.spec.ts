@@ -1,3 +1,4 @@
+import { finishBuild } from './_build'
 import { test, expect } from './fixtures'
 
 for (const editor of ['layout', 'portal']) {
@@ -89,8 +90,10 @@ test('layout drafts survive pane switches and resizing, then save and reload', a
   await switcher.getByRole('button', { name: 'Controls', exact: true }).click()
   await expect(sticky).toHaveAttribute('aria-checked', next)
   await expect(controls.getByText('Page width', { exact: true })).toBeVisible()
+  const build = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/build'))
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect((await finishBuild(page.request, await build)).status).toBe('succeeded')
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
   await page.getByRole('button', { name: 'Navigation & post details', exact: true }).click()
   await expect(sticky).toHaveAttribute('aria-checked', next)
@@ -115,7 +118,7 @@ test('portal edits survive pane switches and save on a phone', async ({ page }) 
   const built = page.waitForResponse(response => response.url().endsWith('/api/build') && response.request().method() === 'POST', { timeout: 60000 })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await saved).ok()).toBe(true)
-  expect((await built).ok()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
   await expect(page.getByTestId('portal-section-row')).toHaveCount(before + 1)

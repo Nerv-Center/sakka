@@ -1,3 +1,4 @@
+import { finishBuild, rebuild } from './_build'
 import { test, expect } from './fixtures'
 
 // A worker's database persists between tests; keep this suite's saved layout
@@ -6,7 +7,7 @@ test.afterEach(async ({ request }) => {
   await request.put('/api/layout', { data: { reset: [
     'max_width', 'post_width', 'post_follows_page', 'grid_min_width', 'grid_max_columns',
   ] } })
-  await request.post('/api/build')
+  await rebuild(request)
 })
 
 test('column cap fits the real grid, saves, and returns to Automatic', async ({ page }) => {
@@ -34,7 +35,7 @@ test('column cap fits the real grid, saves, and returns to Automatic', async ({ 
   // Save feedback follows the site build, not just the settings write.
   const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  expect((await built).ok()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await page.getByRole('button', { name: 'Cards', exact: true }).click()
@@ -101,7 +102,7 @@ test('body linking survives reload and regions never change geometry', async ({ 
   // Save feedback follows the site build, not just the settings write.
   const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  expect((await built).ok()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(page.getByRole('checkbox', { name: 'Body follows page' })).toBeChecked()

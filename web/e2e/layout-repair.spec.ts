@@ -1,3 +1,4 @@
+import { finishBuild } from './_build'
 import { test, expect } from './fixtures'
 
 test('manual widths below 30rem save, invalid drafts cannot save stale values', async ({ page }) => {
@@ -11,7 +12,7 @@ test('manual widths below 30rem save, invalid drafts cannot save stale values', 
   const saved = page.waitForResponse(r => r.url().endsWith('/api/layout') && r.request().method() === 'PUT')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await saved).ok()).toBe(true)
-  expect((await built).ok()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(input).toHaveValue('24')
@@ -125,7 +126,7 @@ test('keyboard save commits the focused numeric draft', async ({ page }) => {
   const response = await saved
   expect(response.ok()).toBe(true)
   expect(response.request().postDataJSON().max_width).toBe(36)
-  expect((await built).ok()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(input).toHaveValue('36')

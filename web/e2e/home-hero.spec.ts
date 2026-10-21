@@ -1,3 +1,4 @@
+import { finishBuild } from './_build'
 // E2E: catalog hero section on the instance home — configure, build, verify.
 //
 // Verifies:
@@ -14,16 +15,6 @@
 import { test, expect, type Page } from './fixtures'
 import { seedPost, deletePost } from './_helpers'
 
-// POST /api/build with retry — the static site must be rebuilt after a Portal
-// save before the public home reflects the new hero section.
-async function triggerBuild(request: Page['request']) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await request.post('/api/build')
-    if (res.ok()) return
-    if (attempt < 4) await new Promise(r => setTimeout(r, 2000 * (attempt + 1)))
-    else throw new Error(`Build failed after 5 attempts (${res.status()}): ${await res.text()}`)
-  }
-}
 
 // Instance Portal: the top-level admin atom (/admin/portal) edits the
 // home page sections via PUT /api/portal/config. Base is /_kanri/, so
@@ -43,14 +34,16 @@ async function waitForPortalLoaded(page: Page) {
   await expect(page.getByTestId('portal-add-section')).toBeVisible({ timeout: 10_000 })
 }
 
-/** Click Save and wait for the PUT /api/portal/config response to complete.
- *  The save button reverts to non-disabled once the save state clears. */
+/** Follow the save's own build instead of starting another publication. */
 async function clickSaveAndWait(page: Page) {
   const resp = page.waitForResponse(
     r => r.url().includes('/portal/config') && r.request().method() === 'PUT',
   )
+  const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await resp
+  const response = await resp
+  expect(response.ok(), await response.text()).toBe(true)
+  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
 }
 
 test.describe('Home Hero', { tag: '@heavy' }, () => {
@@ -87,12 +80,7 @@ test.describe('Home Hero', { tag: '@heavy' }, () => {
     await expect(page.getByTestId('portal-section-row').last()).toBeVisible()
     await expect(page.locator('[data-testid="portal-section-row"] .row-label', { hasText: 'Hero' }).last()).toBeVisible()
 
-    // Save → PUT /api/portal/config. The save function also internally calls
-    // POST /api/build, but we trigger a second explicit build below for safety.
     await clickSaveAndWait(page)
-
-    // Rebuild the static site so the public home reflects the saved hero section.
-    await triggerBuild(page.request)
 
     // Public home: the hero section partial (partials/hero.html) emits
     // `.hero-stage` as its root element — confirm it is present.

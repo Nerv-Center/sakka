@@ -1,3 +1,4 @@
+import { rebuild, finishBuild } from './_build'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test as base, expect, workerServer } from './fixtures'
@@ -67,8 +68,7 @@ test('API build publishes public posts and excludes draft, private and scheduled
       expect(result.ok(), await result.text()).toBe(true)
       created.push(slug)
     }
-    const built = await request.post('/api/build')
-    expect(built.ok(), await built.text()).toBe(true)
+    await rebuild(request)
     const published = await readPublic(publicPath(`${prefix}-public`))
     expect(published.status).toBe(200)
     expect(await published.text()).toContain('Publication visibility marker.')
@@ -94,8 +94,7 @@ test('failed API compilation retains the previously published public HTML', asyn
       draft: false, visibility: 'public',
     } })
     expect(created.ok(), await created.text()).toBe(true)
-    const built = await request.post('/api/build')
-    expect(built.ok(), await built.text()).toBe(true)
+    await rebuild(request)
     const beforePost = await readPublic(publicPath(slug))
     expect(beforePost.status).toBe(200)
     const postHtml = await beforePost.text()
@@ -103,9 +102,10 @@ test('failed API compilation retains the previously published public HTML', asyn
     const homeHtml = await (await readPublic('/')).text()
     const edited = await request.put(`${posts}/${slug}`, { data: { body: '#unknown_function()' } })
     expect(edited.ok(), await edited.text()).toBe(true)
-    const failed = await request.post('/api/build')
-    expect(failed.status()).toBe(500)
-    expect(await failed.json()).toEqual({ error: 'Internal server error' })
+    const failed = await finishBuild(request, await request.post('/api/build'))
+    expect(failed.status).toBe('failed')
+    expect(failed.error).toBe('Build failed. Check the server logs.')
+    expect(failed.result).toBeNull()
     const afterPost = await readPublic(publicPath(slug))
     expect(afterPost.status).toBe(200)
     expect(await afterPost.text()).toBe(postHtml)

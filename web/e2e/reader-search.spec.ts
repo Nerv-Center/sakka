@@ -1,3 +1,4 @@
+import { rebuild } from './_build'
 import { test, expect, type Page } from './fixtures'
 
 /** The E2E scaffold serves the reader (blog) on the root and the admin on /_kanri/.
@@ -44,8 +45,7 @@ test.describe('Reader Search', () => {
   test.beforeEach(async ({ page }) => {
     // Await a complete public-site build before the reader page
     // requests its deferred search script and the search index.
-    const build = await page.request.post('/api/build')
-    expect(build.ok(), await build.text()).toBe(true)
+    await rebuild(page.request)
     await page.goto('/')
   })
 
