@@ -6,7 +6,9 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createSpace, getSettings, listCategories, listSpaces } from '@/api/client'
 import en from '@/i18n/locales/en.json'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import SpacesPage from './SpacesPage.vue'
+import spacesPageSource from './SpacesPage.vue?raw'
 
 vi.mock('@/api/client', () => ({ createSpace: vi.fn(), getSettings: vi.fn(), listCategories: vi.fn(), listSpaces: vi.fn(), updateSpace: vi.fn() }))
 enableAutoUnmount(afterEach)
@@ -73,4 +75,24 @@ it('shows category counts for 300 spaces without fetching each category list', a
   expect(listCategories).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('2 categories')
   expect(wrapper.text()).toContain('0 categories')
+})
+
+it('stacks each space on a phone-width list so the theme picker cannot cover the name', async () => {
+  const name = 'Kyoto Night Market Field Notes and Collected Recipes from the Old Quarter'
+  const slug = 'kyoto-night-market-field-notes-and-collected-recipes-from-the-old-quarter'
+  vi.mocked(listSpaces).mockResolvedValue([{ ...Value.Create(SpaceInfo), slug, name, category_count: 1 }])
+  const { wrapper } = await render()
+  const row = wrapper.get('.space-row')
+  expect(row.get('.space-name').text()).toBe(`${name}${slug}`)
+  // The stacked row names the picker itself, since the column headings are hidden there.
+  expect(row.get('.space-theme-label').text()).toBe('Theme')
+  expect(row.getComponent(SearchSelect).props('fullWidth')).toBe(true)
+  expect(spacesPageSource).toMatch(/\.spaces-list\s*\{[^}]*container:\s*spaces-list\s*\/\s*inline-size/)
+  expect(spacesPageSource).toMatch(/\.space-name\s*\{[^}]*overflow-wrap:\s*anywhere/)
+  const stacked = spacesPageSource.slice(spacesPageSource.indexOf('@container spaces-list'))
+  expect(stacked).toMatch(/^@container spaces-list \(max-width: [\d.]+rem\)/)
+  expect(stacked).toMatch(/\.spaces-head\s*\{[^}]*display:\s*none/)
+  expect(stacked).toMatch(/\.space-row\s*\{[^}]*flex-direction:\s*column/)
+  expect(stacked).toMatch(/\.space-theme-label\s*\{[^}]*display:\s*block/)
+  expect(stacked).toMatch(/:deep\(\.select-trigger\)\s*\{[^}]*min-height:\s*44px/)
 })

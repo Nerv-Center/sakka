@@ -144,33 +144,53 @@ const themeOptions = computed(() => [
         <!-- Space list -->
         <SectionCard>
           <EmptyState v-if="spaces.length === 0" compact>{{ t('pages.spacesPage.empty') }}</EmptyState>
-          <template v-else>
+          <div v-else class="spaces-list">
             <!-- Column headers -->
-            <div class="flex items-center gap-3 pb-2 border-b border-admin-border text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
+            <div class="spaces-head flex items-center gap-3 pb-2 border-b border-admin-border text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
               <div class="flex-1">{{ t('pages.spacesPage.colSpace') }}</div>
               <div>{{ t('pages.spacesPage.colTheme') }}</div>
               <div class="w-20 text-right">{{ t('pages.spacesPage.colCategories') }}</div>
             </div>
             <div class="divide-y divide-admin-border">
-              <ItemRow v-for="sb in spaces" :key="sb.slug">
-                <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
+              <ItemRow v-for="sb in spaces" :key="sb.slug" class="space-row">
+                <div class="space-name flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
                   <div class="text-sm font-medium text-admin-fg hover:text-admin-accent transition-colors">{{ sb.name }}</div>
                   <div class="text-xs text-admin-muted font-mono">{{ sb.slug }}</div>
                 </div>
-                <SearchSelect
-                  :model-value="sb.theme ?? ''"
-                  :options="themeOptions"
-                  :placeholder="t('pages.spacesPage.form.siteDefault')"
-                  @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
-                />
-                <div class="w-20 text-right text-xs text-admin-muted">
+                <div class="space-theme">
+                  <span class="space-theme-label data-card-label text-xs">{{ t('pages.spacesPage.colTheme') }}</span>
+                  <SearchSelect
+                    full-width
+                    :model-value="sb.theme ?? ''"
+                    :options="themeOptions"
+                    :placeholder="t('pages.spacesPage.form.siteDefault')"
+                    @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
+                  />
+                </div>
+                <div class="space-count w-20 text-right text-xs text-admin-muted">
                   {{ t('pages.spacesPage.categoryCount', { n: sb.category_count }) }}
                 </div>
               </ItemRow>
             </div>
-          </template>
+          </div>
         </SectionCard>
       </div>
     </template>
   </div>
 </template>
+
+<style scoped>
+.spaces-list { container: spaces-list / inline-size; }
+.space-name { overflow-wrap: anywhere; }
+.space-theme { display: flex; }
+.space-theme-label { display: none; }
+@container spaces-list (max-width: 30rem) {
+  .spaces-head { display: none; }
+  .space-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .space-name { flex: none; min-height: 44px; }
+  .space-theme { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+  .space-theme-label { display: block; }
+  .space-theme :deep(.select-trigger) { min-height: 44px; }
+  .space-count { width: auto; text-align: left; }
+}
+</style>
