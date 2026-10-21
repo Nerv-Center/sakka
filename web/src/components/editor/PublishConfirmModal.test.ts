@@ -130,15 +130,31 @@ describe('PublishConfirmModal', () => {
     expect(w.get('.row-value-default-suffix').text()).toContain('default')
   })
 
-  // An empty stored value does not limit who can read the post.
+  // The engine reads any value other than public or unlisted as private.
   it.each([
     ['public', 'Public'],
     ['unlisted', 'Unlisted'],
     ['private', 'Private'],
-    ['', 'Public'],
+    ['', 'Private'],
+    ['members', 'Private'],
   ])('names visibility %j as %s', (visibility, label) => {
     const w = makeWrapper({ visibility })
     const row = w.findAll('.row').find(r => r.get('.row-label').text() === 'Visibility')
     expect(row?.get('.row-value').text()).toBe(label)
+  })
+
+  it.each([
+    ['public', 'This post will become visible to readers immediately.'],
+    ['unlisted', 'This post will become visible to readers immediately.'],
+    ['private', 'Only people with access will see this post.'],
+    ['members', 'Only people with access will see this post.'],
+  ])('notes who will see a published %j post', (visibility, note) => {
+    const w = makeWrapper({ visibility })
+    expect(w.get('.note-text').text()).toBe(note)
+  })
+
+  it('keeps the schedule note for a private post', () => {
+    const w = makeWrapper({ mode: 'schedule', visibility: 'private', publishAt: '2099-01-01T12:00:00Z' })
+    expect(w.get('.note-text').text()).toContain('will be published automatically at')
   })
 })

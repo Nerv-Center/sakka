@@ -142,6 +142,7 @@ const localPublishAt = computed({
           :options="visibilityOptions"
           label-key="label"
           value-key="value"
+          :clearable="false"
           :placeholder="t('editor.publishingBlock.visibilityPlaceholder')"
           @update:model-value="visibility = $event as string"
         />

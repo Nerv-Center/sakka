@@ -259,6 +259,7 @@
       "coverNone": "(none — social previews use default)",
       "scheduleAt": "Schedule",
       "notePublish": "This post will become visible to readers immediately.",
+      "notePublishPrivate": "Only people with access will see this post.",
       "noteSchedule": "This post will be published automatically at {at}.",
       "warnings": {
         "heading": "Heads up",

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/locales/en.json'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import PublishingBlock from './PublishingBlock.vue'
 
 const state = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
@@ -37,6 +38,20 @@ describe('visibility', () => {
     await options[2]!.trigger('click')
     expect((state.value.visibility as { value: string }).value).toBe('private')
     expect(wrapper.get('button[aria-haspopup="listbox"]').text()).toBe('Private')
+    wrapper.unmount()
+  })
+
+  it('cannot be cleared, so every change is public, unlisted or private', async () => {
+    const wrapper = mountWith('private')
+    expect(wrapper.find('button[aria-label="Clear"]').exists()).toBe(false)
+    expect(wrapper.getComponent(SearchSelect).props('clearable')).toBe(false)
+    const chosen: string[] = []
+    for (const index of [0, 1, 2]) {
+      await wrapper.get('button[aria-haspopup="listbox"]').trigger('click')
+      await wrapper.findAll('[role="option"]')[index]!.trigger('click')
+      chosen.push((state.value.visibility as { value: string }).value)
+    }
+    expect(chosen).toEqual(['public', 'unlisted', 'private'])
     wrapper.unmount()
   })
 })
