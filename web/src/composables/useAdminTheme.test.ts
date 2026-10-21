@@ -10,7 +10,8 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { useAdminTheme, syncAdminThemeFromApi } from './useAdminTheme'
-import { DEFAULT_SEED } from '@/utils/admin-tokens'
+import { BG_PRESETS, DEFAULT_SEED } from '@/utils/admin-tokens'
+import { contrastRatio } from '@/utils/admin-palette'
 import { getUserPreferences, patchUserSettings } from '@/api/client'
 
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
@@ -138,6 +139,18 @@ describe('useAdminTheme', () => {
     resetToDefaults()
     expect(seed.value).toBe(DEFAULT_SEED)
     expect(mode.value).toBe('auto')
+  })
+
+  it.each(['paper', 'slate', 'white', 'sepia'] as const)('dark tint stands out from the %s background preset surface', (preset) => {
+    const { setMode, setBgPreset } = useAdminTheme()
+    setMode('dark')
+    setBgPreset(preset)
+    const style = document.documentElement.style
+    const surface = style.getPropertyValue('--admin-surface')
+    const tint = style.getPropertyValue('--admin-accent-soft')
+    expect(surface).toBe(BG_PRESETS[preset]!.dark.surface)
+    expect(contrastRatio(tint, surface)).toBeGreaterThanOrEqual(1.3)
+    expect(contrastRatio(style.getPropertyValue('--admin-accent'), tint)).toBeGreaterThanOrEqual(3)
   })
 
   it('matchMedia listener re-runs resolution on OS preference change', () => {

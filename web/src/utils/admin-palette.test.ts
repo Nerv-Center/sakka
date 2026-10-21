@@ -84,6 +84,34 @@ describe('generateAdminPalette', () => {
     const ratio = contrastRatio(palette['admin-muted'], palette['admin-bg'])
     expect(ratio).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
   })
+
+  // --- Dark accent tint ---
+  // admin-accent-soft fills the active nav item, selected toggle-group items,
+  // bar tracks, badges and icon tiles. In dark mode it must stand out from the
+  // surface under it while the accent and muted text drawn on it stay legible.
+  // Those two ratios multiply to the text's own contrast on the surface (about
+  // 4.1:1 for the default accent), so the tint cannot reach 3:1 without making
+  // its text unreadable: 1.3:1 keeps both, and matches the high-contrast dark
+  // palette's own tint.
+  const DARK_TINT_MIN = 1.3
+
+  it.each(TEST_SEEDS)('dark: admin-accent-soft stands out from admin-surface for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    expect(contrastRatio(palette['admin-accent-soft'], palette['admin-surface'])).toBeGreaterThanOrEqual(DARK_TINT_MIN)
+    expect(contrastRatio(palette['admin-accent-soft'], palette['admin-bg'])).toBeGreaterThanOrEqual(DARK_TINT_MIN)
+  })
+
+  it.each(TEST_SEEDS)('dark: text on admin-accent-soft stays legible for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    const tint = palette['admin-accent-soft']
+    expect(contrastRatio(palette['admin-accent'], tint)).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    expect(contrastRatio(palette['admin-muted'], tint)).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    expect(contrastRatio(palette['admin-fg'], tint)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
+  })
+
+  it('light: admin-accent-soft keeps its pale accent tint', () => {
+    expect(generateAdminPalette(DEFAULT_SEED).light['admin-accent-soft']).toBe('#dfe8f6')
+  })
 })
 
 describe('contrastRatio', () => {

@@ -18,7 +18,7 @@ import {
   type AdminContrast,
   type AdminFocusRing,
 } from '@/utils/admin-tokens'
-import { generateAdminPalette } from '@/utils/admin-palette'
+import { generateAdminPalette, surfaceRelativeTokens } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { getUserPreferences } from '@/api/client'
 import {
@@ -182,12 +182,18 @@ function applyPalette() {
   // Background preset override: replaces the seed-derived neutrals on
   // bg, surface, and border with curated values. Accent + status stay
   // seed-driven; mode (light/dark) picks which triple in the preset.
+  // Tokens drawn relative to the surface are derived again from the
+  // preset's surface.
   const preset = BG_PRESETS[bgPreset.value]
   if (preset) {
     const triple = resolvedMode.value === 'dark' ? preset.dark : preset.light
     html.style.setProperty('--admin-bg', triple.bg)
     html.style.setProperty('--admin-surface', triple.surface)
     html.style.setProperty('--admin-border', triple.border)
+    const derived = surfaceRelativeTokens(resolvedMode.value, palette['admin-accent'], triple.surface)
+    for (const [name, value] of Object.entries(derived)) {
+      html.style.setProperty(`--${name}`, value)
+    }
   }
 
   // Rail-style override: when 'follow', point rail tokens at fg/bg
