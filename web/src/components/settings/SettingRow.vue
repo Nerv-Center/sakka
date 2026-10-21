@@ -131,11 +131,19 @@ const controlAttrs = computed(() => ({
   'aria-invalid': c.state.value === 'error' || inputError.value ? 'true' as const : undefined,
 }))
 
+/** The server names the key in front of a refused value's reason
+ *  (`'base_url': must …`). The row already shows which setting it is, so
+ *  its own key is left out; a prefix naming another key stays. */
+const commitError = computed(() => {
+  const ownKey = `'${props.keyName}': `
+  return c.error.value.startsWith(ownKey) ? c.error.value.slice(ownKey.length) : c.error.value
+})
+
 /** What the description line says right now, by state. */
 const descriptionText = computed(() => {
   if (props.disabledReason) return props.disabledReason
   if (inputError.value) return t('settings.row.notSaved', { message: inputError.value })
-  if (c.state.value === 'error') return t('settings.row.notSaved', { message: c.error.value })
+  if (c.state.value === 'error') return t('settings.row.notSaved', { message: commitError.value })
   if (c.state.value === 'saved') return t('settings.row.saved')
   if (inherited.value && props.instanceDefault !== undefined) return t('settings.row.instanceDefault', { value: instanceDefaultText.value })
   return baseDescription.value

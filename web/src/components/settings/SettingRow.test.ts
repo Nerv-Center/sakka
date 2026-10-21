@@ -234,10 +234,19 @@ describe('text commit', () => {
     await input.setValue(''); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
     expect((input.element as HTMLInputElement).value).toBe('')
     expect(input.attributes('aria-invalid')).toBe('true')
-    expect(w.get('[data-description]').text()).toContain("'site.title': must not be empty")
+    // The row already names its setting, so the server's own-key prefix goes.
+    expect(w.get('[data-description]').text()).toContain(tr('settings.row.notSaved', { message: 'must not be empty' }))
+    expect(w.get('[data-description]').text()).not.toContain("'site.title'")
     await w.get('[data-action="retry"]').trigger('click'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledTimes(2)
     expect(w.attributes('data-state')).toBe('saved')
+  })
+  it('keeps a message prefix that names a different setting', async () => {
+    fail("'site.description': must not be empty")
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue('New'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(w.get('[data-description]').text()).toContain(tr('settings.row.notSaved', { message: "'site.description': must not be empty" }))
   })
   it('Undo restores the previous value', async () => {
     ok(); ok()

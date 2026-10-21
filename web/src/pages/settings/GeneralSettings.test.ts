@@ -33,14 +33,15 @@ describe('GeneralSettings', () => {
     expect(w.find('[data-setting-id="export-import"]').exists()).toBe(true)
   })
   it('shows the server message when a base URL is refused', async () => {
-    const message = "'base_url': must be an absolute URL that starts with http:// or https://"
-    vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(message))
+    const reason = 'must be an absolute URL that starts with http:// or https://'
+    vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(`'base_url': ${reason}`))
     const w = mount(GeneralSettings); await flushPromises()
     const input = w.get('[data-setting-id="base_url"] input')
     await input.setValue('example.com')
     await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ base_url: 'example.com' })
-    expect(w.get('[data-setting-id="base_url"] [data-description]').text()).toContain(`Not saved: ${message}`)
+    expect(w.get('[data-setting-id="base_url"] [data-description]').text()).toContain(`Not saved: ${reason}`)
+    expect(w.get('[data-setting-id="base_url"] [data-description]').text()).not.toContain("'base_url'")
     expect(input.attributes('aria-invalid')).toBe('true')
     expect((input.element as HTMLInputElement).value).toBe('example.com')
   })
