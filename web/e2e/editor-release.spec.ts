@@ -36,7 +36,7 @@ test('Duplicate opens a private draft without changing the published source', as
   }
 })
 
-test('post create, read, list and update agree on modification milliseconds', async ({ request }) => {
+test('post create, read, list, update and rename agree on modification milliseconds', async ({ request }) => {
   const slug = `timestamp-${Date.now()}`
   const posts = '/api/spaces/example/general/posts'
   const before = Date.now() - 1000
@@ -57,8 +57,17 @@ test('post create, read, list and update agree on modification milliseconds', as
     expect(saved.modified).toBeLessThanOrEqual(Date.now() + 1000)
     const nextList = await (await request.get('/api/spaces/example/posts')).json()
     expect(nextList.find((post: { slug: string }) => post.slug === slug).modified).toBe(saved.modified)
+    const renamed = await request.put(`${posts}/${slug}`, { data: { slug: `${slug}-renamed` } })
+    expect(renamed.ok(), await renamed.text()).toBe(true)
+    const moved = await renamed.json()
+    const movedRead = await (await request.get(`${posts}/${slug}-renamed`)).json()
+    const movedList = await (await request.get('/api/spaces/example/posts')).json()
+    expect(movedRead.modified).toBe(moved.modified)
+    expect(movedList.find((post: { slug: string }) => post.slug === `${slug}-renamed`).modified).toBe(moved.modified)
+
   } finally {
     await deletePost(slug)
+    await deletePost(`${slug}-renamed`)
   }
 })
 

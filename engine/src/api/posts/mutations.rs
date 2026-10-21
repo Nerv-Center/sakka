@@ -493,7 +493,20 @@ pub async fn update(
             })?;
             return Err(error.into());
         }
-        if let Err(error) = tx.commit().await {
+        let committed = async {
+            sakka_db::posts::update_file_mtime_in(
+                &mut tx,
+                &space,
+                &category,
+                &new_slug,
+                sakka_db::posts::file_mtime_ms(&new_path)?,
+            )
+            .await?;
+            tx.commit().await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        if let Err(error) = committed {
             write_new_source(&path, raw.as_bytes()).map_err(|undo| {
                 ApiError::internal(format!(
                     "Rename commit failed: {error}; source restoration failed: {undo:?}"
@@ -521,7 +534,20 @@ pub async fn update(
             })?;
             return Err(error.into());
         }
-        if let Err(error) = tx.commit().await {
+        let committed = async {
+            sakka_db::posts::update_file_mtime_in(
+                &mut tx,
+                &space,
+                &category,
+                &slug,
+                sakka_db::posts::file_mtime_ms(&path)?,
+            )
+            .await?;
+            tx.commit().await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        if let Err(error) = committed {
             std::fs::write(&path, &raw).map_err(|undo| {
                 ApiError::internal(format!(
                     "Save commit failed: {error}; source restoration failed: {undo}"

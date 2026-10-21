@@ -48,7 +48,9 @@ pub(crate) use mutations::rename_category_in;
 pub use mutations::{
     delete, move_category_posts, relocate, rename_category, restore, trash, upsert,
 };
-pub use mutations::{forget_trashed_in, relocate_in, remove_in, restore_in, upsert_in};
+pub use mutations::{
+    forget_trashed_in, relocate_in, remove_in, restore_in, update_file_mtime_in, upsert_in,
+};
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(

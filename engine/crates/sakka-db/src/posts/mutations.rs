@@ -13,6 +13,30 @@ pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
     Ok(())
 }
 
+/// Record the source timestamp after a successful write, within its post transaction.
+pub async fn update_file_mtime_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    file_mtime: i64,
+) -> Result<()> {
+    let updated = sqlx::query(sq(
+        "UPDATE posts SET file_mtime=$1 WHERE space=$2 AND category=$3 AND slug=$4",
+    ))
+    .bind(file_mtime)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(conn)
+    .await?;
+    ensure!(
+        updated.rows_affected() == 1,
+        "Post disappeared during source write"
+    );
+    Ok(())
+}
+
 pub async fn delete(pool: &Pool, space: &str, category: &str, slug: &str) -> Result<()> {
     remove(pool, space, category, slug, ReferenceState::Deleted).await
 }
