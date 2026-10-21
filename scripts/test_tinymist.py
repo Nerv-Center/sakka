@@ -92,6 +92,16 @@ class TinymistInstallTests(unittest.TestCase):
             with mock.patch.object(installer.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output, "")):
                 self.assertFalse(installer.is_compatible(Path("tinymist")))
 
+    def test_offline_binary_must_identify_the_verified_source_revision(self):
+        for revision, expected in [(installer.TINYMIST_COMMIT, True),
+                                   ("VERGEN_IDEMPOTENT_OUTPUT", False),
+                                   ("0" * 40, False), ("", False)]:
+            output = f"tinymist 0.14.10\nsakka-offline: 1\nCommit SHA:          {revision}\n"
+            with self.subTest(revision=revision), mock.patch.object(
+                installer.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output, ""),
+            ):
+                self.assertEqual(installer.is_compatible(Path("tinymist")), expected)
+
     def test_failed_verification_preserves_installed_binary(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

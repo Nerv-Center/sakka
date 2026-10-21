@@ -24,7 +24,7 @@ TINYMIST_COMMIT = "49b196973d949ab5c4586d879f30d613c3ed076a"
 SOURCE_SHA256 = "55973a932f766ecd75569e7702b2ba324473e3d4aad4882e0254c69f9a64f566"
 OFFLINE_MARKER = "sakka-offline: 1"
 ROOT = Path(__file__).resolve().parents[1]
-PATCH = ROOT / "scripts/tinymist/offline.patch"
+PATCHES = [ROOT / "scripts/tinymist/offline.patch", ROOT / "scripts/tinymist/build.patch"]
 MAX_ARCHIVE = 8 * 1024 * 1024
 MAX_SOURCE = 100 * 1024 * 1024
 
@@ -77,7 +77,9 @@ def is_compatible(binary: Path) -> bool:
             [str(binary), "--version"], capture_output=True, text=True, timeout=10,
         )
         return (result.returncode == 0 and OFFLINE_MARKER in result.stdout.splitlines()
-                and f"tinymist {TINYMIST_VERSION}" in result.stdout.splitlines())
+                and f"tinymist {TINYMIST_VERSION}" in result.stdout.splitlines()
+                and any(line.split() == ["Commit", "SHA:", TINYMIST_COMMIT]
+                        for line in result.stdout.splitlines()))
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -118,17 +120,23 @@ def build(work: Path, output: Path) -> None:
     # Do not inherit a surrounding checkout's Git root when applying the patch.
     env = os.environ.copy()
     env["GIT_CEILING_DIRECTORIES"] = str(work)
-    check = subprocess.run(["git", "apply", "--reverse", "--check", str(PATCH)], cwd=source, env=env,
-                           capture_output=True)
-    if check.returncode:
-        subprocess.run(["git", "apply", "--check", str(PATCH)], cwd=source, env=env, check=True)
-        subprocess.run(["git", "apply", str(PATCH)], cwd=source, env=env, check=True)
+    for patch in PATCHES:
+        check = subprocess.run(["git", "apply", "--reverse", "--check", str(patch)], cwd=source, env=env,
+                               capture_output=True)
+        if check.returncode:
+            subprocess.run(["git", "apply", "--check", str(patch)], cwd=source, env=env, check=True)
+            subprocess.run(["git", "apply", str(patch)], cwd=source, env=env, check=True)
     # Resolve the already-active host toolchain before entering upstream's
     # checkout, whose rust-toolchain.toml would silently install another one.
     toolchain = subprocess.run(["rustup", "show", "active-toolchain"], cwd=ROOT,
                                check=True, capture_output=True, text=True).stdout.split()[0]
     env.update(RUSTUP_TOOLCHAIN=toolchain, CARGO_TARGET_DIR=str(work / "target"),
-               CARGO_BUILD_JOBS="4", SAKKA_TINYMIST_OFFLINE="1")
+               CARGO_BUILD_JOBS="4", SAKKA_TINYMIST_OFFLINE="1",
+               SAKKA_TINYMIST_SOURCE_REVISION=TINYMIST_COMMIT)
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        env["CARGO_ENCODED_RUSTFLAGS"] += "\x1f-Dwarnings"
+    else:
+        env["RUSTFLAGS"] = f"{env.get('RUSTFLAGS', '')} -Dwarnings".strip()
     host = subprocess.run(["rustc", "-vV"], env=env, check=True, capture_output=True, text=True)
     triple = next(line.removeprefix("host: ") for line in host.stdout.splitlines() if line.startswith("host: "))
     env["CARGO_BUILD_TARGET"] = triple

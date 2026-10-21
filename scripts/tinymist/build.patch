@@ -1,0 +1,39 @@
+--- a/crates/tinymist/build.rs
++++ b/crates/tinymist/build.rs
+@@ -4,13 +4,17 @@
+ use vergen::EmitBuilder;
+ 
+ fn main() -> Result<()> {
+-    // Emit the instructions
++    // The verified source archive has no Git repository. Use its pinned
++    // revision instead of discovering metadata from a surrounding checkout.
++    let revision = std::env::var("SAKKA_TINYMIST_SOURCE_REVISION")?;
++    println!("cargo:rerun-if-env-changed=SAKKA_TINYMIST_SOURCE_REVISION");
++    println!("cargo:rustc-env=VERGEN_GIT_SHA={revision}");
++    println!("cargo:rustc-env=VERGEN_GIT_DESCRIBE=sakka-offline-{revision}");
+     EmitBuilder::builder()
+         .all_cargo()
+         .build_timestamp()
+-        .git_sha(false)
+-        .git_describe(true, true, None)
+         .all_rustc()
++        .fail_on_error()
+         .emit()?;
+ 
+     let metadata = cargo_metadata::MetadataCommand::new().exec().unwrap();
+--- a/crates/tinymist/src/input/watch.rs
++++ b/crates/tinymist/src/input/watch.rs
+@@ -118,13 +118,6 @@
+     }
+ }
+ 
+-/// The file content request for the client.
+-#[derive(Debug, Clone, Serialize, Deserialize)]
+-pub struct DelegateFileContent {
+-    // default encoding is base64
+-    content: String,
+-}
+-
+ /// The file system watch request for the client.
+ /// This is used to watch the file content from the client.
+ #[derive(Debug, Serialize, Deserialize)]

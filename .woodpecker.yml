@@ -91,6 +91,7 @@ steps:
       - event: tag
     commands:
       - apt-get update -qq && apt-get install -yqq python3 git
+      - python3 -m unittest discover -s scripts -p 'test_tinymist.py'
       - python3 scripts/_tinymist.py --output dist/tinymist-sakka
       - python3 scripts/_tinymist.py --output dist/tinymist-sakka --check
     depends_on: [test-engine]
