@@ -115,7 +115,6 @@ function cancelImport() {
 
       <SectionCard :title="t('settings.generalSettings.registration.title')" class="mt-5">
         <SettingRow key-name="registration_open" :scope="INSTANCE_SCOPE" :initial-value="values['registration_open']" />
-        <SettingRow key-name="default_role" :scope="INSTANCE_SCOPE" :initial-value="values['default_role']" />
         <SettingRow key-name="invite_ttl_hours" :scope="INSTANCE_SCOPE" :initial-value="values['invite_ttl_hours']" :numeric-min="1" :numeric-max="8760" />
       </SectionCard>
 

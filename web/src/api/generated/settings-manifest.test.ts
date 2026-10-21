@@ -73,10 +73,15 @@ describe('SETTINGS_MANIFEST (generated from the engine settings manifest)', () =
   })
 
   it('supports enumerating enum-typed entries and their allowed values', () => {
-    const roles = SETTINGS_MANIFEST.find(e => e.key === 'default_role')
-    expect(roles?.type.kind).toBe('enum')
-    expect(roles?.type.allowed).toContain('admin')
-    expect(roles?.type.allowed?.includes('root')).toBe(false)
+    const style = SETTINGS_MANIFEST.find(e => e.key === 'site.admin_bar_style')
+    expect(style?.type.kind).toBe('enum')
+    expect(style?.type.allowed).toContain('floating')
+    expect(style?.type.allowed?.includes('root')).toBe(false)
+  })
+
+  it('no longer declares the removed default_role setting', () => {
+    const keys: readonly string[] = SETTINGS_MANIFEST.map(e => e.key)
+    expect(keys).not.toContain('default_role')
   })
 
   it('supports filtering the 3 space keys that inherit an instance default', () => {

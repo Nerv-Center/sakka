@@ -79,23 +79,6 @@
     "flags": [
       "admin_private"
     ],
-    "key": "default_role",
-    "legacy_field": "default_role",
-    "scope": "instance",
-    "section": "registration",
-    "type": {
-      "allowed": [
-        "admin",
-        "editor",
-        "author"
-      ],
-      "kind": "enum"
-    }
-  },
-  {
-    "flags": [
-      "admin_private"
-    ],
     "key": "invite_ttl_hours",
     "legacy_field": "invite_ttl_hours",
     "scope": "instance",

@@ -1926,15 +1926,6 @@
         "label": "Open registration",
         "description": "When off, new users join by invitation."
       },
-      "default_role": {
-        "label": "Default Role",
-        "description": "Role granted to newly registered users",
-        "options": {
-          "author": "Author",
-          "editor": "Editor",
-          "admin": "Admin"
-        }
-      },
       "invite_ttl_hours": {
         "label": "Invite Lifetime (hours)",
         "description": "How long invitation links stay valid"

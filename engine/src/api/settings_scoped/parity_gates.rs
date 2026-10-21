@@ -5,8 +5,10 @@ use crate::api::settings::tests_support::admin_state;
 
 /// Frozen copy of `UpdateSettings`' serde field names at the moment its
 /// fields moved into the settings manifest. If a field existed on the
-/// legacy struct, the manifest must carry it forever — dropping one
-/// here would silently un-migrate a setting no admin could then change.
+/// legacy struct, the manifest must carry it until the setting itself is
+/// removed — dropping one here by accident would silently un-migrate a
+/// setting no admin could then change. Removed on purpose since:
+/// `default_role` (self-registered accounts are always regular users).
 const LEGACY_UPDATE_SETTINGS_FIELDS: &[&str] = &[
     "title",
     "description",
@@ -19,7 +21,6 @@ const LEGACY_UPDATE_SETTINGS_FIELDS: &[&str] = &[
     "base_url",
     "editor_tinymist_lsp",
     "registration_open",
-    "default_role",
     "invite_ttl_hours",
     "admin_bar_style",
     "show_license_footer",
@@ -231,8 +232,8 @@ async fn every_writable_key_round_trips_through_its_scope() {
 
     let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
     assert_eq!(
-        total_keys, 96,
-        "round-trip coverage drifted from 96 keys (57 instance + 15 space + 24 user); \
+        total_keys, 95,
+        "round-trip coverage drifted from 95 keys (56 instance + 15 space + 24 user); \
          a manifest key was added or removed — update this pin once the new count is confirmed intentional",
     );
 

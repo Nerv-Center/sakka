@@ -83,16 +83,6 @@ pub static MANIFEST: &[SettingDef] = &[
         ..BASE
     },
     SettingDef {
-        key: "default_role",
-        section: "registration",
-        ty: SettingType::Enum {
-            allowed: &["admin", "editor", "author"],
-        },
-        flags: &[SettingFlag::AdminPrivate],
-        legacy_field: Some("default_role"),
-        ..BASE
-    },
-    SettingDef {
         key: "invite_ttl_hours",
         section: "registration",
         ty: SettingType::UInt { max: u64::MAX },
@@ -413,7 +403,7 @@ pub static MANIFEST: &[SettingDef] = &[
     // `security.mac_config` is a POLICY DOCUMENT (which network zones may
     // log in, whether MFA is required) — not a credential. An admin must be
     // able to read the current policy back, the same as `registration_open`/
-    // `default_role` above. It used to be `Secret`-flagged, which meant
+    // `invite_ttl_hours` above. It used to be `Secret`-flagged, which meant
     // every read handler stripped it unconditionally: `SecuritySettings.vue`
     // always loaded `undefined` for it, silently rendered the page's
     // built-in default policy over whatever was actually stored, and a save

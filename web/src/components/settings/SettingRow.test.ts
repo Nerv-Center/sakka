@@ -63,9 +63,9 @@ describe('control derivation', () => {
   // Every key used in this file has its strings from the general + media
   // sections; other pages' keys get theirs with their own page.
   it('enum with <= 3 values renders a radiogroup', () => {
-    const w = mountRow({ keyName: 'default_role', initialValue: 'author' })
+    const w = mountRow({ keyName: 'site.default_visibility', initialValue: 'unlisted' })
     expect(w.findAll('[role="radio"]').length).toBe(3)
-    expect(w.text()).toContain(tr('settings.fields.default_role.options.author'))
+    expect(w.text()).toContain(tr('settings.fields.site.default_visibility.options.unlisted'))
   })
   it('uint renders a stepper (two step buttons)', () => {
     const w = mountRow({ keyName: 'invite_ttl_hours', initialValue: 72 })
@@ -279,19 +279,19 @@ describe('rebuild and confirm', () => {
   it('confirmWhen opens ConfirmModal; cancel restores; confirm sends', async () => {
     ok()
     const w = mountRow({
-      keyName: 'default_role', initialValue: 'author',
-      confirmWhen: (next: unknown) => next === 'admin' ? { title: 'Really?', message: 'New accounts become admins' } : null,
+      keyName: 'site.default_visibility', initialValue: 'unlisted',
+      confirmWhen: (next: unknown) => next === 'public' ? { title: 'Make new posts public', message: 'New posts will be public.' } : null,
     })
-    // Manifest order for default_role is admin, editor, author.
-    const admin = w.findAll('[role="radio"]')[0]!
-    await admin.trigger('click'); await flushPromises()
-    expect(document.body.textContent).toContain('Really?')
+    // Manifest order for site.default_visibility is public, unlisted, ''.
+    const publicOption = w.findAll('[role="radio"]')[0]!
+    await publicOption.trigger('click'); await flushPromises()
+    expect(document.body.textContent).toContain('Make new posts public')
     await clickInBody('[data-testid="confirm-modal-cancel"]')
     expect(patchInstanceSettings).not.toHaveBeenCalled()
-    expect(w.findAll('[role="radio"]')[2]!.attributes('aria-checked')).toBe('true')
-    await admin.trigger('click'); await flushPromises()
+    expect(w.findAll('[role="radio"]')[1]!.attributes('aria-checked')).toBe('true')
+    await publicOption.trigger('click'); await flushPromises()
     await clickInBody('[data-testid="confirm-modal-confirm"]')
-    expect(patchInstanceSettings).toHaveBeenCalledWith({ default_role: 'admin' })
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.default_visibility': 'public' })
   })
 })
 

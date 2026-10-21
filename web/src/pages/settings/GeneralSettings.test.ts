@@ -12,7 +12,7 @@ vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
   triggerBuild: vi.fn(async () => ({})), exportSettings: vi.fn(), importSettings: vi.fn(), lastRestartRequired: { value: [] },
 }))
-const VALUES = { 'site.title': 'Test Blog', base_url: 'http://localhost:4700', 'site.description': 'A test site', 'site.locale': '', 'site.date_format': 'short', registration_open: false, default_role: 'author', invite_ttl_hours: 72 }
+const VALUES = { 'site.title': 'Test Blog', base_url: 'http://localhost:4700', 'site.description': 'A test site', 'site.locale': '', 'site.date_format': 'short', registration_open: false, invite_ttl_hours: 72 }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
@@ -26,7 +26,8 @@ describe('GeneralSettings', () => {
   })
   it('keeps deployment and registration fields with export/import', async () => {
     const w = mount(GeneralSettings); await flushPromises()
-    for (const key of ['base_url', 'registration_open', 'default_role', 'invite_ttl_hours']) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    for (const key of ['base_url', 'registration_open', 'invite_ttl_hours']) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    expect(w.find('[data-setting-id="default_role"]').exists()).toBe(false)
     expect(w.find('[data-setting-id="site.title"]').exists()).toBe(false)
     expect(w.find('[data-setting-id="export-import"]').exists()).toBe(true)
   })

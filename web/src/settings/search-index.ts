@@ -130,7 +130,6 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'site.locale', sectionId: 'identity', label: t('settings.fields.site.locale.label'), description: t('settings.fields.site.locale.description'), covers: ['site.locale'] },
     { id: 'site.date_format', sectionId: 'identity', label: t('settings.fields.site.date_format.label'), description: t('settings.fields.site.date_format.description'), covers: ['site.date_format'] },
     { id: 'registration_open', sectionId: 'general', label: t('settings.fields.registration_open.label'), description: t('settings.fields.registration_open.description'), typeChip: chipFor('registration_open'), covers: ['registration_open'] },
-    { id: 'default_role', sectionId: 'general', label: t('settings.fields.default_role.label'), description: t('settings.fields.default_role.description'), typeChip: chipFor('default_role'), covers: ['default_role'] },
     { id: 'invite_ttl_hours', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), description: t('settings.fields.invite_ttl_hours.description'), typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
     { id: 'export-import', sectionId: 'general', label: t('settings.generalSettings.exportImport.title'), description: t('settings.generalSettings.exportImport.hint'), keywords: ['backup', 'restore', 'json'], covers: [] },
 

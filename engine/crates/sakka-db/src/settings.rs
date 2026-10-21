@@ -7,7 +7,6 @@ use anyhow::{Context, Result};
 pub use sakka_content::config::SiteOverrides;
 
 pub const REGISTRATION_OPEN: &str = "registration_open";
-pub const DEFAULT_ROLE: &str = "default_role";
 pub const INVITE_TTL_HOURS: &str = "invite_ttl_hours";
 
 // Invite-policy cascade keys (global defaults). Per-space overrides use the
@@ -287,12 +286,6 @@ pub async fn registration_open(pool: &Pool) -> Result<bool> {
     Ok(val.trim() == "true")
 }
 
-pub async fn default_role(pool: &Pool) -> Result<String> {
-    Ok(get(pool, DEFAULT_ROLE)
-        .await?
-        .unwrap_or_else(|| "author".to_string()))
-}
-
 pub async fn invite_ttl_hours(pool: &Pool) -> Result<u64> {
     let val = get(pool, INVITE_TTL_HOURS)
         .await?
@@ -566,8 +559,16 @@ mod tests {
             all.get(REGISTRATION_OPEN).map(|s| s.as_str()),
             Some("false")
         );
-        assert_eq!(all.get(DEFAULT_ROLE).map(|s| s.as_str()), Some("author"));
         assert_eq!(all.get(INVITE_TTL_HOURS).map(|s| s.as_str()), Some("72"));
+    }
+
+    /// Self-registered accounts are always regular users, so the
+    /// `default_role` setting was removed. A migration deletes the row the
+    /// settings seed created, so no database keeps a value nothing reads.
+    #[tokio::test]
+    async fn migrations_leave_no_default_role_row() {
+        let pool = test_database().await;
+        assert_eq!(get(&pool, "default_role").await.unwrap(), None);
     }
 
     #[tokio::test]

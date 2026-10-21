@@ -145,10 +145,21 @@ fn internal_key_rejected() {
     assert!(err.contains("not writable"), "{err}");
 }
 
+/// Self-registered accounts are always regular users, so the old
+/// `default_role` setting is gone: a PATCH that still sets it is refused
+/// like any other unknown key.
+#[test]
+fn removed_default_role_is_an_unknown_key() {
+    let mut m = serde_json::Map::new();
+    m.insert("default_role".into(), serde_json::json!("admin"));
+    let err = validate_patch(SettingScope::Instance, &m).unwrap_err();
+    assert!(err.contains("unknown setting 'default_role'"), "{err}");
+}
+
 #[test]
 fn enum_and_uint_bounds_enforced() {
     let mut m = serde_json::Map::new();
-    m.insert("default_role".into(), serde_json::json!("root"));
+    m.insert("site.admin_bar_style".into(), serde_json::json!("root"));
     assert!(validate_patch(SettingScope::Instance, &m).is_err());
 
     m.clear();

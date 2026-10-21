@@ -24,11 +24,10 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
 ];
 
 /// Operational/posture keys that are admin-only — registration policy,
-/// default role assignment, invite TTL, the MAC access-control policy
-/// document, and the firewall's own IP-reputation/GeoIP posture (master
-/// switch, confidence threshold, Tor/VPN blocking, the CrowdSec LAPI URL,
-/// the GeoIP database's host filesystem path, and the blocked/allowed
-/// country lists). Returning them anonymously fingerprints the deployment's
+/// invite TTL, the MAC access-control policy document, and the firewall's
+/// own IP-reputation/GeoIP posture (master switch, confidence threshold,
+/// Tor/VPN blocking, the CrowdSec LAPI URL, the GeoIP database's host
+/// filesystem path, and the blocked/allowed country lists). Returning them anonymously fingerprints the deployment's
 /// auth *and* firewall posture for free — e.g. `"security.block_tor":
 /// "false"` tells a scanner Tor exits aren't filtered here, and
 /// `geoip.mmdb_path` leaks a host filesystem path, the same disclosure
@@ -47,7 +46,6 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
 /// does.
 const PRIVATE_RUNTIME_KEYS: &[&str] = &[
     "registration_open",
-    "default_role",
     "invite_ttl_hours",
     "security.mac_config",
     "security.ip_reputation_enabled",
@@ -88,7 +86,7 @@ pub struct SettingsResponse {
     /// the only legitimate consumer (the editor) is always authenticated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_root_uri: Option<String>,
-    /// Runtime settings stored in the DB (e.g. `registration_open`, `default_role`).
+    /// Runtime settings stored in the DB (e.g. `registration_open`, `invite_ttl_hours`).
     pub runtime_settings: std::collections::HashMap<String, String>,
 }
 
@@ -626,11 +624,11 @@ mod project_root_uri_tests;
 
 // ── /api/settings: private runtime keys are admin-readable only ─────────
 //
-// Registration policy (`registration_open`, `default_role`,
-// `invite_ttl_hours`) is hidden from anonymous and non-admin callers
-// (fingerprints the deployment's auth posture) but MUST be returned to an
-// authenticated admin — the settings UI reads current values back. True
-// secrets (API keys) are stripped for everyone, admins included.
+// Registration policy (`registration_open`, `invite_ttl_hours`) is hidden
+// from anonymous and non-admin callers (fingerprints the deployment's auth
+// posture) but MUST be returned to an authenticated admin — the settings
+// UI reads current values back. True secrets (API keys) are stripped for
+// everyone, admins included.
 
 #[cfg(test)]
 mod private_runtime_keys_tests;
