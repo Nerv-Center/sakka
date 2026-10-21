@@ -16,6 +16,10 @@ const { t } = useI18n()
 const values = ref<Record<string, unknown>>({})
 const error = ref('')
 
+// No style is stored until an admin picks one; the public site then shows the
+// floating bar, so the row selects it instead of leaving both options blank.
+const adminBarStyle = computed(() => values.value['site.admin_bar_style'] || 'floating')
+
 const LOGO_SIZE_OPTIONS = computed(() => [
   { value: 'small', label: t('settings.fields.header.logo_size.options.small') },
   { value: 'medium', label: t('settings.fields.header.logo_size.options.medium') },
@@ -48,7 +52,7 @@ const { loading } = usePageLoad(loadSettings, error)
         </SettingRow>
         <SettingRow key-name="header.show_title" :scope="INSTANCE_SCOPE" :initial-value="values['header.show_title']" rebuild />
         <SettingRow key-name="site.footer_text" :scope="INSTANCE_SCOPE" :initial-value="values['site.footer_text']" rebuild />
-        <SettingRow key-name="site.admin_bar_style" :scope="INSTANCE_SCOPE" :initial-value="values['site.admin_bar_style']" rebuild />
+        <SettingRow key-name="site.admin_bar_style" :scope="INSTANCE_SCOPE" :initial-value="adminBarStyle" rebuild />
       </SectionCard>
 
       <NavigationLinksSettings :initial-value="values['site.nav_links']" class="mt-5" />
