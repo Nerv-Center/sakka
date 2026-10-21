@@ -121,7 +121,7 @@ async function remove() {
     <BaseModal v-if="newOpen" :title="t('newPage')" width="480px" :dismissible="!creating" @close="newOpen = false">
       <form id="new-space-page" class="new-form" @submit.prevent="create">
         <label>{{ t('title') }}<input v-model="title" class="input-base" maxlength="256" required autofocus :disabled="creating"></label>
-        <label>{{ t('urlPath') }}<span class="url-input"><span>{{ base }}</span><input v-model="slug" class="input-base" maxlength="128" required pattern="[A-Za-z0-9_-]+" :disabled="creating" @input="slugEdited = true"></span></label>
+        <label>{{ t('urlPath') }}<span class="url-input"><span>{{ base }}</span><input v-model="slug" class="input-base" maxlength="128" required pattern="[A-Za-z0-9_\-]+" :disabled="creating" @input="slugEdited = true"></span></label>
         <label v-if="!copyFrom">{{ t('startWith') }}<select v-model="template" class="input-base" :disabled="templatesLoading || creating"><option v-for="entry in templates" :key="entry.id" :value="entry.id">{{ entry.name }}</option></select></label>
         <ErrorBanner v-if="modalError" :message="modalError" /><button v-if="!copyFrom && !templates.length && !templatesLoading" type="button" class="btn-secondary" @click="loadTemplates">{{ t('retry') }}</button>
       </form>
