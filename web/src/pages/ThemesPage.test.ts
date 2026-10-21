@@ -1,31 +1,40 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import ThemesPage from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import { getThemeAssignments, listAdminSpaces } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
   getThemeAssignments: vi.fn(async () => [['default', 'vanilla-base']]),
+  listAdminSpaces: vi.fn(async () => ['example', 'kyoto', 'release-notes', 'team-handbook'].map(slug => ({ slug, name: slug }))),
   createTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), exportTheme: vi.fn(), setThemeAssignment: vi.fn(),
 }))
 enableAutoUnmount(afterEach)
 
-function mountPage() {
-  return mount(ThemesPage, { global: {
+async function render() {
+  const wrapper = mount(ThemesPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
     stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
   } })
+  await flushPromises()
+  return wrapper
+}
+
+function card(wrapper: VueWrapper, slug: string) {
+  const match = wrapper.findAll('.theme-card').find(c => c.get('.theme-name').text() === slug)
+  expect(match, `${slug} card`).toBeDefined()
+  return match!
 }
 
 describe('theme gallery header', () => {
   // On a 390 px phone the header row has about 270 px for the title, the
   // count and both buttons, so the buttons must move to a row of their own.
   it('wraps the header and keeps Import and New Theme together on their own row', async () => {
-    const wrapper = mountPage()
-    await flushPromises()
+    const wrapper = await render()
     expect(wrapper.getComponent(PageHeader).classes()).toContain('flex-wrap')
     const buttons = wrapper.findAll('button')
     const importButton = buttons.find(b => b.text() === 'Import')
@@ -40,8 +49,7 @@ describe('theme gallery header', () => {
 
 describe('theme gallery search', () => {
   it('uses the shared FilterBar and keeps filtering case-insensitive and trimmed', async () => {
-    const wrapper = mountPage()
-    await flushPromises()
+    const wrapper = await render()
     const filter = wrapper.getComponent(FilterBar)
     expect(filter.props('expandable')).toBe('never')
     const input = filter.get('input')
@@ -52,5 +60,32 @@ describe('theme gallery search', () => {
     expect(wrapper.text()).toContain('No themes matching "nothing"')
     await input.setValue('')
     expect(wrapper.findAll('.theme-card')).toHaveLength(4)
+  })
+})
+
+describe('theme space usage', () => {
+  it('counts the spaces that use the default theme without their own assignment', async () => {
+    const wrapper = await render()
+    const defaultCard = card(wrapper, 'vanilla-base')
+    expect(defaultCard.get('.theme-spaces').text()).toBe('4 spaces, by default')
+    expect(defaultCard.get('.theme-meta').text()).toContain('4 spaces')
+    expect(card(wrapper, 'codex').get('.theme-spaces').text()).toBe('No spaces')
+  })
+
+  it('separates assigned spaces from spaces on the default theme', async () => {
+    vi.mocked(getThemeAssignments).mockResolvedValueOnce([
+      ['default', 'vanilla-base'], ['space.example', 'terminal'], ['space.release-notes', 'vanilla-base'],
+    ])
+    const wrapper = await render()
+    const defaultCard = card(wrapper, 'vanilla-base')
+    expect(defaultCard.get('.theme-spaces').text()).toBe('3 spaces, 2 by default')
+    expect(defaultCard.get('.theme-meta').text()).toContain('3 spaces')
+    expect(card(wrapper, 'terminal').get('.theme-spaces').text()).toBe('example')
+  })
+
+  it('names a single space on the default theme in the singular', async () => {
+    vi.mocked(listAdminSpaces).mockResolvedValueOnce([{ slug: 'solo', name: 'Solo' }])
+    const wrapper = await render()
+    expect(card(wrapper, 'vanilla-base').get('.theme-spaces').text()).toBe('1 space, by default')
   })
 })

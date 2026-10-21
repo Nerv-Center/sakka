@@ -2673,6 +2673,8 @@
       "badgeBuiltin": "Built-in",
       "templateCount": "{n} templates",
       "spaceCount": "{n} spaces | {n} space | {n} spaces",
+      "spacesByDefault": "{n} spaces, by default | {n} space, by default | {n} spaces, by default",
+      "spacesPartlyByDefault": "{total} spaces, {n} by default",
       "homepageTheme": "Homepage theme",
       "noSpaces": "No spaces",
       "makeDefault": "Make Default",
