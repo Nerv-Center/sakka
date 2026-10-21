@@ -1,6 +1,19 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, presetWind, presetIcons, presetAttributify } from 'unocss'
 import { icons as carbonIcons } from '@iconify-json/carbon'
 import { icons as simpleIcons } from '@iconify-json/simple-icons'
+
+// ComponentsPage.vue applies each component's icon from /api/components
+// through a dynamic :class, so no scanned source contains those names. Read
+// them from the engine's registry, so a component added there gets its icon
+// rule without an edit here.
+const componentRegistry = resolve(dirname(fileURLToPath(import.meta.url)), '../engine/src/api/components.rs')
+const componentRegistryIcons = Array.from(
+  readFileSync(componentRegistry, 'utf8').matchAll(/\bicon:\s*"(i-[^"]+)"/g),
+  (match) => match[1]!,
+)
 
 export default defineConfig({
   content: {
@@ -53,8 +66,7 @@ export default defineConfig({
     'i-carbon-tag',
     'i-carbon-send',
     // Component registry icons (applied via dynamic :class from API)
-    'i-carbon-view-off',
-    'i-carbon-compare',
+    ...componentRegistryIcons,
     // Built-in snippet icons (rendered dynamically from /api/snippets)
     'i-carbon-table',
     'i-carbon-list',
