@@ -74,6 +74,13 @@ describe('space Portal workspace', () => {
       expect(wrapper.get('[role="alert"]').text()).toContain('Restricted')
     } finally { wrapper.unmount() }
   })
+  it('names the instance policy when a space admin may not customize the Portal', async () => {
+    const wrapper = await render(space, false)
+    try {
+      expect(wrapper.text()).toContain('Customization is managed by the instance administrator.')
+      expect(wrapper.text()).not.toContain('You need space-admin access')
+    } finally { wrapper.unmount() }
+  })
   it('does not fetch a locked or non-blog Portal', async () => {
     for (const [scope, allowed] of [[space, false], [{ ...space, space_type: 'wiki' }, true]] as const) {
       const wrapper = await render(scope, allowed)

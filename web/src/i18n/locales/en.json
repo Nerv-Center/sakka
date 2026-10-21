@@ -1045,6 +1045,10 @@
   },
   "kanri": {
     "settings": {
+      "customizationNotice": {
+        "locked": "Customization is managed by the instance administrator.",
+        "viewOnly": "You can view this space’s appearance here."
+      },
       "inheritIndicator": {
         "inherited": "Inherited · {val}",
         "default": "(default)",
