@@ -45,11 +45,17 @@ describe('SETTINGS_MANIFEST (generated from the engine settings manifest)', () =
     expect(entry?.legacy_field).toBe('title')
   })
 
-  it('omits max for the u64::MAX-bounded invite_ttl_hours', () => {
-    const entry = SETTINGS_MANIFEST.find(e => e.key === 'invite_ttl_hours')
+  it('omits max for the u64::MAX-bounded site.posts_per_page, and a zero min', () => {
+    const entry = SETTINGS_MANIFEST.find(e => e.key === 'site.posts_per_page')
     expect(entry).toBeDefined()
     expect(entry?.type.kind).toBe('uint')
     expect(entry?.type.max).toBeUndefined()
+    expect(entry?.type.min).toBeUndefined()
+  })
+
+  it('bounds invite_ttl_hours to 1 through 8760 hours', () => {
+    const entry = SETTINGS_MANIFEST.find(e => e.key === 'invite_ttl_hours')
+    expect(entry?.type).toEqual({ kind: 'uint', min: 1, max: 8760 })
   })
 
   it('keeps both bounds for the split-ratio float', () => {

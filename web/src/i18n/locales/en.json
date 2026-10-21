@@ -1747,6 +1747,8 @@
       "retry": "Retry",
       "notSaved": "Not saved: {message}",
       "couldNotSave": "the server did not answer",
+      "wholeNumberRange": "enter a whole number from {min} to {max}",
+      "numberRange": "enter a number from {min} to {max}",
       "inherited": "Inherited",
       "overridden": "Overridden",
       "override": "Override",

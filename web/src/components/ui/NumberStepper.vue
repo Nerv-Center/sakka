@@ -12,7 +12,8 @@
  * The displayed value is directly editable (typing, arrow keys), not just
  * via the +/- buttons: input is parsed and clamped to [min, max] as you
  * type and finalized on blur, falling back to the last valid value (or
- * min) instead of ever emitting NaN.
+ * min) instead of ever emitting NaN. With `strict`, typed input is checked
+ * on Enter or blur instead of being clamped (see the prop).
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -46,6 +47,14 @@ const props = withDefaults(defineProps<{
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
+  /** Check typed input instead of clamping it. Typing emits nothing; Enter
+   *  or blur emits the typed number when it lies within [min, max], and
+   *  otherwise emits `invalid` with the typed text, which stays in the box
+   *  so it can be corrected. Clearing the text restores the current value.
+   *  The buttons and arrow keys still step and clamp. While nothing is
+   *  being typed, the box follows `modelValue` even when focused, so after
+   *  a save it shows the saved value. */
+  strict?: boolean
 }>(), {
   min: 0,
   max: 999,
@@ -53,8 +62,9 @@ const props = withDefaults(defineProps<{
   placeholder: undefined,
   showReset: true,
   disabled: false,
+  strict: false,
 })
-const emit = defineEmits<{ 'update:modelValue': [number | null] }>()
+const emit = defineEmits<{ 'update:modelValue': [number | null]; invalid: [text: string] }>()
 const { t } = useI18n()
 
 const isSet = computed(() => typeof props.modelValue === 'number')
@@ -69,12 +79,13 @@ const display = computed(() =>
 // diverges it from the (read-only) computed; `dirty` marks that divergence
 // so blur knows whether to parse/commit or leave things alone. Resyncs
 // from `display` whenever the value changes externally and the field
-// isn't focused (e.g. after a +/- click or a parent-driven update).
+// isn't focused (e.g. after a +/- click or a parent-driven update); in
+// strict mode whenever nothing is being typed, focused or not.
 const draft = ref(display.value)
 const focused = ref(false)
 const dirty = ref(false)
 watch(display, (v) => {
-  if (!focused.value) {
+  if (props.strict ? !dirty.value : !focused.value) {
     draft.value = v
     dirty.value = false
   }
@@ -101,6 +112,8 @@ function onInput(event: Event) {
   const raw = (event.target as HTMLInputElement).value
   draft.value = raw
   dirty.value = true
+  // Strict mode checks typed text on Enter or blur only.
+  if (props.strict) return
   const trimmed = raw.trim()
   const parsed = Number(trimmed)
   // Empty/non-numeric input while typing is left uncommitted (no emit) so
@@ -119,6 +132,26 @@ function onKeydown(event: KeyboardEvent) {
   } else if (event.key === 'ArrowDown') {
     event.preventDefault()
     stepBy(-1)
+  } else if (event.key === 'Enter' && props.strict && dirty.value) {
+    event.preventDefault()
+    commitTyped()
+  }
+}
+
+/** Strict mode: emit the typed number when it lies within [min, max],
+ *  otherwise report the typed text. Empty text restores the current value. */
+function commitTyped() {
+  const typed = draft.value.trim()
+  const parsed = Number(typed)
+  if (typed === '') {
+    draft.value = display.value
+    dirty.value = false
+  } else if (Number.isFinite(parsed) && parsed >= props.min && parsed <= props.max) {
+    draft.value = String(parsed)
+    dirty.value = false
+    emit('update:modelValue', parsed)
+  } else {
+    emit('invalid', typed)
   }
 }
 
@@ -127,6 +160,10 @@ function onBlur() {
   focused.value = false
   if (props.disabled) return
   if (!dirty.value) return // untouched (e.g. tab-through) — don't emit
+  if (props.strict) {
+    commitTyped()
+    return
+  }
   const trimmed = draft.value.trim()
   const parsed = Number(trimmed)
   const next = trimmed !== '' && Number.isFinite(parsed) ? clamp(parsed) : effective.value

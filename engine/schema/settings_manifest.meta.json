@@ -84,7 +84,9 @@
     "scope": "instance",
     "section": "registration",
     "type": {
-      "kind": "uint"
+      "kind": "uint",
+      "max": 8760,
+      "min": 1
     }
   },
   {

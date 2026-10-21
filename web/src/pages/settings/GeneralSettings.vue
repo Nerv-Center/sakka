@@ -115,7 +115,7 @@ function cancelImport() {
 
       <SectionCard :title="t('settings.generalSettings.registration.title')" class="mt-5">
         <SettingRow key-name="registration_open" :scope="INSTANCE_SCOPE" :initial-value="values['registration_open']" />
-        <SettingRow key-name="invite_ttl_hours" :scope="INSTANCE_SCOPE" :initial-value="values['invite_ttl_hours']" :numeric-min="1" :numeric-max="8760" />
+        <SettingRow key-name="invite_ttl_hours" :scope="INSTANCE_SCOPE" :initial-value="values['invite_ttl_hours']" numeric-strict />
       </SectionCard>
 
       <SectionCard data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" :description="t('settings.generalSettings.exportImport.hint')" class="mt-5">

@@ -86,7 +86,8 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "invite_ttl_hours",
         section: "registration",
-        ty: SettingType::UInt { max: u64::MAX },
+        // One hour to one year.
+        ty: SettingType::UInt { min: 1, max: 8760 },
         flags: &[SettingFlag::AdminPrivate],
         legacy_field: Some("invite_ttl_hours"),
         ..BASE
@@ -101,7 +102,10 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "site.posts_per_page",
         section: "content",
-        ty: SettingType::UInt { max: u64::MAX },
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
         legacy_field: Some("posts_per_page"),
         ..BASE
     },
@@ -218,7 +222,10 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "crawler.observation_requests",
         section: "crawler",
-        ty: SettingType::UInt { max: 100000 },
+        ty: SettingType::UInt {
+            min: 0,
+            max: 100000,
+        },
         flags: &[SettingFlag::AdminPrivate],
         validate: Some(positive_integer),
         ..BASE
@@ -226,7 +233,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "crawler.observation_documents",
         section: "crawler",
-        ty: SettingType::UInt { max: 500 },
+        ty: SettingType::UInt { min: 0, max: 500 },
         flags: &[SettingFlag::AdminPrivate],
         validate: Some(positive_integer),
         ..BASE
@@ -234,7 +241,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "crawler.observation_mib",
         section: "crawler",
-        ty: SettingType::UInt { max: 1024 },
+        ty: SettingType::UInt { min: 0, max: 1024 },
         flags: &[SettingFlag::AdminPrivate],
         validate: Some(positive_integer),
         ..BASE
@@ -242,7 +249,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "crawler.observation_concurrent",
         section: "crawler",
-        ty: SettingType::UInt { max: 128 },
+        ty: SettingType::UInt { min: 0, max: 128 },
         flags: &[SettingFlag::AdminPrivate],
         validate: Some(positive_integer),
         ..BASE
@@ -315,7 +322,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "security.ip_reputation_threshold",
         section: "integrations",
-        ty: SettingType::UInt { max: 255 },
+        ty: SettingType::UInt { min: 0, max: 255 },
         legacy_field: Some("ip_reputation_threshold"),
         ..BASE
     },
@@ -371,14 +378,20 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "security.abuseipdb_daily_quota",
         section: "integrations",
-        ty: SettingType::UInt { max: 10_000_000 },
+        ty: SettingType::UInt {
+            min: 0,
+            max: 10_000_000,
+        },
         flags: &[SettingFlag::AdminPrivate],
         ..BASE
     },
     SettingDef {
         key: "security.getipintel_minute_quota",
         section: "integrations",
-        ty: SettingType::UInt { max: 100_000 },
+        ty: SettingType::UInt {
+            min: 0,
+            max: 100_000,
+        },
         flags: &[SettingFlag::AdminPrivate],
         ..BASE
     },
@@ -457,7 +470,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "media.convert.quality",
         section: "media",
-        ty: SettingType::UInt { max: 255 },
+        ty: SettingType::UInt { min: 0, max: 255 },
         legacy_field: Some("media_convert_quality"),
         ..BASE
     },
@@ -485,7 +498,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "media.convert.video.crf",
         section: "media",
-        ty: SettingType::UInt { max: 255 },
+        ty: SettingType::UInt { min: 0, max: 255 },
         legacy_field: Some("media_convert_video_crf"),
         ..BASE
     },
@@ -500,6 +513,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "media.convert.video.max_height",
         section: "media",
         ty: SettingType::UInt {
+            min: 0,
             max: u32::MAX as u64,
         },
         legacy_field: Some("media_convert_video_max_height"),
@@ -728,7 +742,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "font-size",
         scope: SettingScope::User,
         section: "editor",
-        ty: SettingType::UInt { max: 255 },
+        ty: SettingType::UInt { min: 0, max: 255 },
         store: Store::UserPref,
         ..BASE
     },
@@ -744,7 +758,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "tab-size",
         scope: SettingScope::User,
         section: "editor",
-        ty: SettingType::UInt { max: 255 },
+        ty: SettingType::UInt { min: 0, max: 255 },
         store: Store::UserPref,
         ..BASE
     },
@@ -776,7 +790,10 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "autosave-interval",
         scope: SettingScope::User,
         section: "editor",
-        ty: SettingType::UInt { max: u64::MAX },
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
         store: Store::UserPref,
         ..BASE
     },

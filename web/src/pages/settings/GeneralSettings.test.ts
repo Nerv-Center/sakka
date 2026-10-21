@@ -3,6 +3,7 @@ import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getInstanceSettings, importSettings, patchInstanceSettings } from '@/api/client'
+import type { PatchSettingsResponse } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import GeneralSettings from './GeneralSettings.vue'
@@ -48,6 +49,32 @@ describe('GeneralSettings', () => {
     await w.get('[data-setting-id="registration_open"] [role="switch"]').trigger('click'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ registration_open: true })
     expect(w.get('[data-setting-id="invite_ttl_hours"]').findComponent(NumberStepper).props()).toMatchObject({ min: 1, max: 8760 })
+  })
+  it('saves the whole typed invite lifetime and then shows the saved value', async () => {
+    let resolve!: (v: PatchSettingsResponse) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise<PatchSettingsResponse>(r => { resolve = r }))
+    const w = mount(GeneralSettings); await flushPromises()
+    const input = w.get('[data-setting-id="invite_ttl_hours"] [data-testid="stepper-value"]')
+    await input.trigger('focus')
+    for (const typed of ['1', '16', '168']) await input.setValue(typed)
+    await input.trigger('keydown', { key: 'Enter' })
+    resolve({ values: { ...VALUES, invite_ttl_hours: 168 }, restart_required: [] })
+    await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ invite_ttl_hours: 168 })
+    expect((input.element as HTMLInputElement).value).toBe('168')
+  })
+  it.each(['0', '-5', 'abc', '100000', '1.5'])('shows an error and saves nothing for invite lifetime %s', async (typed) => {
+    const w = mount(GeneralSettings); await flushPromises()
+    const row = w.get('[data-setting-id="invite_ttl_hours"]')
+    const input = row.get('[data-testid="stepper-value"]')
+    await input.trigger('focus')
+    await input.setValue(typed)
+    await input.trigger('blur'); await flushPromises()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(row.get('[data-description]').text()).toBe('Not saved: enter a whole number from 1 to 8760')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect((input.element as HTMLInputElement).value).toBe(typed)
   })
   it('refreshes a mounted row when import restores its original value', async () => {
     let stored = false

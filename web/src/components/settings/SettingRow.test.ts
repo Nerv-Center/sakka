@@ -119,6 +119,51 @@ describe('control derivation', () => {
   })
 })
 
+describe('strict numbers', () => {
+  const stepperValue = (w: ReturnType<typeof mountRow>) => w.get('[data-testid="stepper-value"]')
+  const refused = (min: number, max: number, key = 'settings.row.wholeNumberRange') =>
+    tr('settings.row.notSaved', { message: tr(key, { min, max }) })
+
+  it('shows an error and saves nothing for a number outside the bounds or not whole', async () => {
+    const w = mountRow({ keyName: 'invite_ttl_hours', initialValue: 72, numericStrict: true })
+    const input = stepperValue(w)
+    for (const typed of ['0', '9000', '2.5', 'x']) {
+      await input.setValue(typed); await input.trigger('blur'); await flushPromises()
+      expect(w.get('[data-description]').text(), typed).toBe(refused(1, 8760))
+      expect(input.attributes('aria-invalid'), typed).toBe('true')
+      expect(w.find('[data-action="retry"]').exists(), typed).toBe(false)
+    }
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+  it('clears the error and saves once a valid number is entered', async () => {
+    ok()
+    const w = mountRow({ keyName: 'invite_ttl_hours', initialValue: 72, numericStrict: true })
+    const input = stepperValue(w)
+    await input.setValue('0'); await input.trigger('blur'); await flushPromises()
+    await input.setValue('168'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ invite_ttl_hours: 168 })
+    expect(w.get('[data-description]').text()).toBe(tr('settings.fields.invite_ttl_hours.description'))
+    expect(input.attributes('aria-invalid')).toBeUndefined()
+    expect((input.element as HTMLInputElement).value).toBe('168')
+  })
+  it('names the range without "whole" for a decimal setting', async () => {
+    const w = mountRow({
+      keyName: 'split-ratio', initialValue: 50, numericStrict: true,
+      label: 'Split ratio', description: 'Editor split.',
+    })
+    const input = stepperValue(w)
+    await input.setValue('150'); await input.trigger('blur'); await flushPromises()
+    expect(w.get('[data-description]').text()).toBe(refused(0, 100, 'settings.row.numberRange'))
+  })
+  it('keeps clamping without numericStrict', async () => {
+    ok()
+    const w = mountRow({ keyName: 'invite_ttl_hours', initialValue: 72 })
+    await stepperValue(w).setValue('100000'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ invite_ttl_hours: 8760 })
+  })
+})
+
 describe('badges', () => {
   it('restart_required shows the restart badge', () => {
     expect(mountRow({ keyName: 'base_url', initialValue: 'http://x' }).text()).toContain(tr('settings.row.restart'))

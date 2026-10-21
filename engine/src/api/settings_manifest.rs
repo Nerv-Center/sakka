@@ -47,8 +47,9 @@ pub enum Store {
 #[derive(Debug, Clone, Copy)]
 pub enum SettingType {
     Bool,
-    /// Unsigned integer; inclusive upper bound (lower bound is always 0).
+    /// Unsigned integer; inclusive bounds on both ends.
     UInt {
+        min: u64,
         max: u64,
     },
     Int,
@@ -357,7 +358,8 @@ pub use entries::MANIFEST;
 /// `Option` fields (`legacy_field`, `inherits_instance`, and `UInt`'s `max`
 /// when it's the unbounded sentinel below) are omitted entirely rather than
 /// emitted as `null`, so the generated TS type marks them optional
-/// (`field?: T`) instead of nullable.
+/// (`field?: T`) instead of nullable. `UInt`'s `min` is omitted when it is
+/// 0, the type's own floor, so only a real lower bound reaches the client.
 ///
 /// `UInt { max: u64::MAX }` is this manifest's spelling of "no upper bound"
 /// (see [`SettingType::UInt`]). But every consumer of this JSON is a JS/TS
@@ -390,9 +392,12 @@ pub fn manifest_meta_json() -> serde_json::Value {
     fn type_json(ty: &SettingType) -> serde_json::Value {
         match *ty {
             SettingType::Bool => serde_json::json!({ "kind": "bool" }),
-            SettingType::UInt { max } => {
+            SettingType::UInt { min, max } => {
                 let mut obj = serde_json::Map::new();
                 obj.insert("kind".into(), "uint".into());
+                if min != 0 {
+                    obj.insert("min".into(), min.into());
+                }
                 if max != u64::MAX {
                     obj.insert("max".into(), max.into());
                 }
@@ -453,7 +458,7 @@ pub struct ValidatedEntry {
 fn describe_type(ty: &SettingType) -> String {
     match ty {
         SettingType::Bool => "bool".to_string(),
-        SettingType::UInt { max } => format!("uint (0..={max})"),
+        SettingType::UInt { min, max } => format!("uint ({min}..={max})"),
         SettingType::Int => "int".to_string(),
         SettingType::Float { min, max } => format!("float ({min}..={max})"),
         SettingType::Str => "string".to_string(),
@@ -496,13 +501,13 @@ fn coerce(ty: &SettingType, value: &serde_json::Value) -> Option<String> {
             serde_json::Value::String(s) if s == "1" || s == "0" => Some(s.clone()),
             _ => None,
         },
-        SettingType::UInt { max } => {
+        SettingType::UInt { min, max } => {
             let n = match value {
                 serde_json::Value::Number(n) => n.as_u64(),
                 serde_json::Value::String(s) => s.parse::<u64>().ok(),
                 _ => None,
             }?;
-            (n <= *max).then(|| n.to_string())
+            (*min..=*max).contains(&n).then(|| n.to_string())
         }
         SettingType::Int => {
             let n = match value {

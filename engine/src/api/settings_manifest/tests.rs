@@ -472,16 +472,32 @@ fn manifest_meta_json_roundtrips() {
     );
 
     // u64::MAX is the "unbounded" sentinel - it must NOT round-trip as a
-    // JSON number (see manifest_meta_json's doc comment).
+    // JSON number (see manifest_meta_json's doc comment). A zero `min` is
+    // the type's own floor and is omitted too.
+    let posts_per_page = entries
+        .iter()
+        .find(|e| e["key"] == "site.posts_per_page")
+        .expect("site.posts_per_page present");
+    assert_eq!(posts_per_page["type"]["kind"], "uint");
+    assert!(
+        posts_per_page["type"].get("max").is_none(),
+        "u64::MAX bound must be omitted, got {:?}",
+        posts_per_page["type"]
+    );
+    assert!(
+        posts_per_page["type"].get("min").is_none(),
+        "a zero min must be omitted, got {:?}",
+        posts_per_page["type"]
+    );
+
+    // A real lower bound is kept, so the client can name the range.
     let invite_ttl = entries
         .iter()
         .find(|e| e["key"] == "invite_ttl_hours")
         .expect("invite_ttl_hours present");
-    assert_eq!(invite_ttl["type"]["kind"], "uint");
-    assert!(
-        invite_ttl["type"].get("max").is_none(),
-        "u64::MAX bound must be omitted, got {:?}",
-        invite_ttl["type"]
+    assert_eq!(
+        invite_ttl["type"],
+        serde_json::json!({ "kind": "uint", "min": 1, "max": 8760 })
     );
 
     // A real (non-sentinel) bound is always kept, including u32::MAX -
@@ -523,12 +539,13 @@ fn uint_max_is_f64_exact_or_sentinel() {
     // either be the omitted u64::MAX sentinel or fit in that exact range.
     const MAX_SAFE_INTEGER: u64 = 1 << 53;
     for d in MANIFEST {
-        if let SettingType::UInt { max } = d.ty {
+        if let SettingType::UInt { min, max } = d.ty {
             assert!(
                 max == u64::MAX || max <= MAX_SAFE_INTEGER,
                 "{}: UInt max {max} is neither the u64::MAX sentinel nor <= 2^53 (f64-exact)",
                 d.key
             );
+            assert!(min <= max, "{}: UInt min {min} is above max {max}", d.key);
         }
     }
 }

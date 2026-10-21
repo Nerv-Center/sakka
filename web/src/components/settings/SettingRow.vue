@@ -43,8 +43,12 @@ const props = withDefaults(defineProps<{
   numericMin?: number
   numericMax?: number
   numericStep?: number
+  /** Check a typed number on Enter or blur and show an error for one
+   *  outside the bounds, or not whole for an integer setting, instead of
+   *  saving a clamped value. */
+  numericStrict?: boolean
   control?: 'text' | 'textarea' | 'toggle'
-}>(), { multiline: false, disabled: false, rebuild: false })
+}>(), { multiline: false, disabled: false, rebuild: false, numericStrict: false })
 
 const emit = defineEmits<{ committed: [next: unknown]; failed: [cause: unknown] }>()
 const { t, te } = useI18n()
@@ -59,6 +63,9 @@ const allowed = computed(() => (entry.value ? enumOptions(entry.value) : []))
 const numMin = computed(() => props.numericMin ?? entry.value?.type.min ?? 0)
 const numMax = computed(() => props.numericMax ?? entry.value?.type.max ?? 999999)
 const numStep = computed(() => props.numericStep ?? (entry.value?.type.kind === 'float' ? 0.1 : 1))
+const wholeNumbers = computed(() => entry.value?.type.kind === 'uint' || entry.value?.type.kind === 'int')
+/** A typed number `numericStrict` refused; nothing was sent for it. */
+const inputError = ref('')
 const mode = computed<CommitMode>(() => props.commitMode ?? ((control.value === 'text' || control.value === 'textarea') ? 'text' : 'atomic'))
 const isSpace = computed(() => props.scope.kind === 'space')
 const inheritsFrom = computed(() => props.inheritsFrom ?? entry.value?.inherits_instance)
@@ -121,12 +128,13 @@ const controlAttrs = computed(() => ({
   'aria-label': labelText.value,
   'aria-describedby': descriptionId,
   'aria-busy': c.busy.value ? 'true' as const : undefined,
-  'aria-invalid': c.state.value === 'error' ? 'true' as const : undefined,
+  'aria-invalid': c.state.value === 'error' || inputError.value ? 'true' as const : undefined,
 }))
 
 /** What the description line says right now, by state. */
 const descriptionText = computed(() => {
   if (props.disabledReason) return props.disabledReason
+  if (inputError.value) return t('settings.row.notSaved', { message: inputError.value })
   if (c.state.value === 'error') return t('settings.row.notSaved', { message: c.error.value })
   if (c.state.value === 'saved') return t('settings.row.saved')
   if (inherited.value && props.instanceDefault !== undefined) return t('settings.row.instanceDefault', { value: instanceDefaultText.value })
@@ -156,7 +164,20 @@ function onTextInput(e: Event) {
   if (c.state.value === 'error') c.clear()
 }
 function onTextBlur() { if (c.state.value !== 'error') void c.commit(c.value.value) }
-function commitNumber(v: number | null) { void c.commit(v ?? numMin.value) }
+function rejectNumber() {
+  const range = { min: numMin.value, max: numMax.value }
+  inputError.value = t(wholeNumbers.value ? 'settings.row.wholeNumberRange' : 'settings.row.numberRange', range)
+}
+function commitNumber(v: number | null) {
+  if (props.numericStrict && v !== null) {
+    if (wholeNumbers.value && !Number.isInteger(v)) {
+      rejectNumber()
+      return
+    }
+    inputError.value = ''
+  }
+  void c.commit(v ?? numMin.value)
+}
 function overrideNow() { void c.commit(props.instanceDefault ?? '') }
 function resetToInherit() { void c.commit(null) }
 </script>
@@ -181,7 +202,7 @@ function resetToInherit() { void c.commit(null) }
       </div>
       <div
         class="grid text-xs min-h-[1lh] mt-0.5"
-        :class="c.state.value === 'error' ? 'text-admin-danger' : c.state.value === 'saved' ? 'text-admin-success' : 'text-admin-muted'"
+        :class="c.state.value === 'error' || inputError ? 'text-admin-danger' : c.state.value === 'saved' ? 'text-admin-success' : 'text-admin-muted'"
       >
         <span aria-hidden="true" class="invisible col-start-1 row-start-1">{{ baseDescription }}</span>
         <span :id="descriptionId" data-description aria-live="polite" class="col-start-1 row-start-1">
@@ -189,7 +210,7 @@ function resetToInherit() { void c.commit(null) }
         <template v-if="c.state.value === 'saved'">
           · <button type="button" class="link-inline" data-action="undo" :disabled="disabled" @click="c.undo()">{{ t('settings.row.undo') }}</button>
         </template>
-        <template v-else-if="c.state.value === 'error'">
+        <template v-else-if="c.state.value === 'error' && !inputError">
           <button type="button" class="link-inline ml-1" data-action="retry" :disabled="disabled" @click="c.retry()">{{ t('settings.row.retry') }}</button>
         </template>
         <template v-if="inheritable && !disabled">
@@ -236,12 +257,14 @@ function resetToInherit() { void c.commit(null) }
           :max="numMax"
           :step="numStep"
           :show-reset="false"
+          :strict="numericStrict"
           :disabled="controlDisabled"
           :aria-label="labelText"
           :aria-describedby="descriptionId"
           :aria-busy="c.busy.value ? 'true' : undefined"
-          :aria-invalid="c.state.value === 'error' ? 'true' : undefined"
+          :aria-invalid="c.state.value === 'error' || inputError ? 'true' : undefined"
           @update:model-value="commitNumber"
+          @invalid="rejectNumber"
         />
         <div v-else class="relative" :class="stacked ? 'w-full' : 'w-80 max-w-full'">
           <textarea

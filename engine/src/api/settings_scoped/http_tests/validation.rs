@@ -112,3 +112,36 @@ async fn patch_accepts_an_empty_or_absolute_base_url() {
         );
     }
 }
+
+/// Invite links stay valid for 1 to 8760 hours (one year). Zero and
+/// anything above a year are refused and the stored lifetime is kept; both
+/// ends of the range save.
+#[tokio::test]
+async fn patch_bounds_invite_lifetime_to_one_hour_through_one_year() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+
+    for value in [0, 8761] {
+        let err = patch_rejected(&state, "invite_ttl_hours", serde_json::json!(value)).await;
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST, "{value}");
+        assert_eq!(
+            err.1, "'invite_ttl_hours': expected uint (1..=8760)",
+            "{value}"
+        );
+    }
+    assert_eq!(
+        sakka_db::settings::invite_ttl_hours(&state.pool)
+            .await
+            .unwrap(),
+        72,
+        "a refused value must not be stored"
+    );
+
+    for value in [1, 8760] {
+        let resp = patch_instance(&state, &[("invite_ttl_hours", serde_json::json!(value))]).await;
+        assert_eq!(
+            resp.settings.values["invite_ttl_hours"],
+            serde_json::json!(value)
+        );
+    }
+}
