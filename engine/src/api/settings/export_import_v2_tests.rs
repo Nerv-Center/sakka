@@ -177,6 +177,61 @@ async fn v2_import_round_trips_kv_and_toml_values() {
     );
 }
 
+/// `default_role` was removed, but every v2 export made before then lists
+/// it under `settings`. Such a backup still restores: the retired key is
+/// skipped and everything else is written.
+#[tokio::test]
+async fn v2_import_restores_an_old_export_that_lists_default_role() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    sakka_db::settings::set(&state.pool, "site.title", "Backed Up Title")
+        .await
+        .unwrap();
+    let mut export = export_settings(axum::extract::State(state.clone()))
+        .await
+        .unwrap()
+        .0;
+    export
+        .settings
+        .insert("default_role".to_string(), "author".to_string());
+    sakka_db::settings::set(&state.pool, "site.title", "Changed Since")
+        .await
+        .unwrap();
+
+    let result = import_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(SettingsImport {
+            version: EXPORT_VERSION,
+            settings: export.settings.clone(),
+            infra: export.infra.clone(),
+            extra: export.extra.clone(),
+        }),
+    )
+    .await
+    .expect("an old export that lists default_role must restore");
+    assert_eq!(
+        result.0.imported,
+        export.settings.len() - 1 + export.infra.len() + export.extra.len(),
+        "the retired key is not counted as imported"
+    );
+
+    assert_eq!(
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Backed Up Title")
+    );
+    assert_eq!(
+        sakka_db::settings::get(&state.pool, "default_role")
+            .await
+            .unwrap(),
+        None,
+        "the retired key must not be written back"
+    );
+}
+
 #[tokio::test]
 async fn v2_import_rejects_unknown_key_and_writes_nothing() {
     let tmp = tempfile::TempDir::new().unwrap();

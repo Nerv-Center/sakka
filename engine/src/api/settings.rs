@@ -462,6 +462,11 @@ async fn import_v1(
     })
 }
 
+/// Settings removed on purpose. A v2 export made before a removal still
+/// lists the key under `settings`, so `import_v2` skips it instead of
+/// refusing the whole file as unknown.
+const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
+
 /// v2 import: validate `settings`/`infra` against the manifest before
 /// writing anything. An unknown key, a `Secret`/`Internal` key, or a
 /// `settings` key that's actually `Store::Toml`-backed (it belongs in
@@ -481,12 +486,23 @@ async fn import_v1(
 /// strict validation of `settings`/`infra` still runs — and can still
 /// reject the whole request — before `extra` is touched, so a rejected
 /// import writes nothing from any of the three maps.
+///
+/// A key in [`RETIRED_SETTING_KEYS`] is dropped from `settings` before any
+/// of that, and logged: exports made before the setting was removed still
+/// list it, and those backups must restore.
 async fn import_v2(
     state: &AppState,
-    settings: HashMap<String, String>,
+    mut settings: HashMap<String, String>,
     infra: HashMap<String, String>,
     extra: HashMap<String, String>,
 ) -> Result<ImportResult, ApiError> {
+    settings.retain(|key, _| {
+        let retired = RETIRED_SETTING_KEYS.contains(&key.as_str());
+        if retired {
+            tracing::info!(%key, "settings import skipped a retired setting");
+        }
+        !retired
+    });
     if settings.is_empty() && infra.is_empty() && extra.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
     }
