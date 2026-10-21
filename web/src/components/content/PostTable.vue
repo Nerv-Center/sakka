@@ -48,6 +48,7 @@ const publicationNow = usePublicationClock(() => props.posts)
 const isVisible = (key: PostColumn) => props.columns.includes(key)
 const columnCount = computed(() => 3 + props.columns.filter(key => key !== 'title').length)
 const locationLabel = computed(() => t(props.hideSpace ? 'content.postTable.columnCategory' : 'content.postTable.columnLocation'))
+const postLocation = (post: PostEntry) => props.hideSpace ? post.category : `${post.space}/${post.category}`
 const statusLabels = computed(() => ({ draft: t('content.postTable.statusDraft'), scheduled: t('content.postTable.statusScheduled'), published: t('content.postTable.statusPublished') }))
 function modifiedDate(post: PostEntry) {
   return post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—'
@@ -307,7 +308,7 @@ onMounted(() => { if (props.tree) expandAll() })
         </select>
       </div>
       <div class="post-table-scroll">
-        <table role="table" :aria-label="t('content.postTable.posts')" :class="{ 'has-published': isVisible('date') }">
+        <table role="table" :aria-label="t('content.postTable.posts')" :class="{ 'has-published': isVisible('date'), 'category-only': hideSpace }">
           <thead><tr>
             <th class="select-cell"><label class="check-hit"><input type="checkbox" :aria-label="t('content.postTable.selectAllPosts')" :checked="allSelected" :indeterminate="selected.size > 0 && !allSelected" @change="toggleSelectAll"></label></th>
             <th v-for="column in sortColumns" :key="column.key" :class="`${column.key}-cell`" scope="col" :aria-sort="sortLabel(column.key)">
@@ -331,13 +332,13 @@ onMounted(() => { if (props.tree) expandAll() })
                     </div>
                   </div>
                 </td>
-                <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><span class="post-category">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></td>
+                <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><div class="post-location"><span class="post-category" :title="postLocation(post)">{{ postLocation(post) }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></div></td>
                 <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time>{{ modifiedDate(post) }}</time></td>
                 <td v-if="isVisible('date')" class="date-cell"><time>{{ post.draft ? '—' : formatDate(post.date) }}</time></td>
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
                     <Badge dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
-                    <span class="mobile-category">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</span>
+                    <span class="mobile-category">{{ postLocation(post) }}</span>
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
                     <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs">{{ t('content.postTable.unlisted') }}</Badge>
@@ -376,7 +377,8 @@ td { padding: 14px 10px; vertical-align: middle; }
 .post-row { border-top: 1px solid var(--admin-border); }
 .post-row:hover, .post-row--selected, .post-row--editing { background: var(--admin-accent-soft); }
 .select-cell { width: 40px; padding: 0; }
-.location-cell { width: 90px; overflow-wrap: anywhere; }
+.location-cell { width: clamp(140px, 18cqi, 240px); }
+.category-only .location-cell { width: clamp(100px, 12cqi, 180px); }
 .modified-cell, .date-cell { width: 110px; color: var(--admin-muted); font-size: 12px; white-space: nowrap; }
 .status-cell { width: 112px; }
 .tags-cell { width: 114px; }
@@ -391,7 +393,8 @@ input[type=checkbox] { accent-color: var(--admin-accent); width: 14px; height: 1
 .post-title { color: var(--admin-fg); text-decoration: none; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .post-title:hover { color: var(--admin-accent); }
 .post-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--admin-muted); }
-.post-category { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--admin-muted); }
+.post-location { display: flex; align-items: center; gap: 5px; }
+.post-category { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); font-size: 11px; color: var(--admin-muted); }
 .post-status, .post-tags { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .post-license { display: inline-flex; align-items: center; gap: 3px; color: var(--admin-muted); font-size: 10px; }
 .post-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-accent-soft); font-size: 12px; }

@@ -3,6 +3,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import PostTable from './PostTable.vue'
+import postTableSource from './PostTable.vue?raw'
 import type { PostEntry } from '@/api/types'
 
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
@@ -77,6 +78,26 @@ describe('PostTable interactions', () => {
     expect(w.findAll('tbody > tr')).toHaveLength(1)
     await w.get('button[aria-label="Expand Parent"]').trigger('click')
     expect(w.findAll('tbody > tr')).toHaveLength(2)
+  })
+  it('shows a long location on one cut line with the full path in its title', () => {
+    const space = 'kyoto-night-market-field-notes-and-collected-recipes-from-the-old-quarter'
+    const w = render(undefined, { posts: [{ ...first, space }] })
+    const location = w.get('td.location-cell .post-category')
+    expect(location.text()).toBe(`${space}/general`)
+    expect(location.attributes('title')).toBe(`${space}/general`)
+    expect(postTableSource).toMatch(/\.post-category\s*\{[^}]*white-space:\s*nowrap/)
+    expect(postTableSource).toMatch(/\.post-category\s*\{[^}]*overflow:\s*hidden/)
+    expect(postTableSource).toMatch(/\.post-category\s*\{[^}]*text-overflow:\s*ellipsis/)
+    // A bounded column: wide enough for a short path, never wider than the
+    // maximum, and the Title column (no width) takes the rest.
+    expect(postTableSource).toMatch(/\.location-cell\s*\{[^}]*width:\s*clamp\(\d+px,\s*[\d.]+cqi,\s*\d+px\)/)
+    expect(postTableSource).not.toMatch(/\.location-cell\s*\{[^}]*overflow-wrap/)
+  })
+  it('names only the category in the space view, in a narrower column', () => {
+    const w = render(undefined, { posts: [first], hideSpace: true })
+    expect(w.get('td.location-cell .post-category').attributes('title')).toBe('general')
+    expect(w.get('table').classes()).toContain('category-only')
+    expect(postTableSource).toMatch(/\.category-only \.location-cell\s*\{[^}]*width:\s*clamp\(\d+px,\s*[\d.]+cqi,\s*\d+px\)/)
   })
 })
 
