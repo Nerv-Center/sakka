@@ -229,7 +229,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
           <div v-else class="space-y-1">
             <div v-for="slug in usageMap[selectedId]!.spaces" :key="slug" class="text-xs text-admin-muted">
               <span class="i-carbon-folder text-admin-muted mr-1" />
-              <router-link :to="`/spaces/${slug}`" class="hover:text-admin-fg">{{ slug }}</router-link>
+              <router-link :to="`/s/${slug}`" class="hover:text-admin-fg">{{ slug }}</router-link>
             </div>
           </div>
         </SectionCard>

@@ -444,7 +444,7 @@ const groupedResults = computed((): GroupedResult[] => {
         label: s.name,
         description: s.slug,
         icon: 'i-carbon-categories',
-        action: () => router.push(`/spaces/${s.slug}`),
+        action: () => router.push(`/s/${s.slug}`),
       }))
     if (spaceItems.length) {
       results.push({ label: t('palette.groups.spaces'), startIndex: idx, items: spaceItems })

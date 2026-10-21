@@ -85,3 +85,11 @@ describe('image remix editor colours', () => {
     expect(fixedColours(chromeOf(wrapper))).toEqual([])
   })
 })
+
+describe('image remix usage list', () => {
+  it('links each space to its home page, /s/<slug>', async () => {
+    const wrapper = await render()
+    const links = wrapper.findAll('a').filter(a => a.text() === 'example')
+    expect(links.map(a => a.attributes('href'))).toEqual(['/s/example'])
+  })
+})

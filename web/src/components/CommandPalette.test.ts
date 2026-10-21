@@ -639,4 +639,26 @@ describe('CommandPalette', () => {
     const text = wrapper.text()
     expect(text).not.toContain("Today's note")
   })
+
+  // ── Space command ────────────────────────────────────────────────────────
+
+  it('opens a space on its home page, /s/<slug>, when its command is chosen', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    // Space commands are listed in the same pass as the post results, so the
+    // palette needs one post to search.
+    const post: PostEntry = {
+      slug: 'hello', title: 'Hello', date: '2026-01-01', tags: [], draft: false, content_type: 'typst',
+      visibility: 'public', sticky: false, space: 'blog', category: 'general',
+    }
+    const wrapper = mountPalette([blogSpace], [post])
+    await flushPromises()
+
+    await wrapper.find('input').setValue('my blog')
+    await nextTick()
+
+    const spaceBtn = wrapper.findAll('button').find(b => b.text().includes('My Blog'))
+    expect(spaceBtn).toBeDefined()
+    await spaceBtn!.trigger('mousedown')
+    expect(mockPush).toHaveBeenCalledWith('/s/blog')
+  })
 })

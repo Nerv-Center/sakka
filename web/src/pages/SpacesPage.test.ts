@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.mocked(listCategories).mockResolvedValue([])
 })
 async function render(query = '') {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/spaces', component: SpacesPage }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/spaces', component: SpacesPage }, { path: '/s/:space/:view?', component: { template: '<div />' } }] })
   await router.push(`/admin/spaces${query}`)
   const wrapper = mount(SpacesPage, { attachTo: document.body, global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   await flushPromises()
@@ -95,4 +95,12 @@ it('stacks each space on a phone-width list so the theme picker cannot cover the
   expect(stacked).toMatch(/\.space-row\s*\{[^}]*flex-direction:\s*column/)
   expect(stacked).toMatch(/\.space-theme-label\s*\{[^}]*display:\s*block/)
   expect(stacked).toMatch(/:deep\(\.select-trigger\)\s*\{[^}]*min-height:\s*44px/)
+})
+
+it('opens a space on its home page when its name is clicked', async () => {
+  vi.mocked(listSpaces).mockResolvedValue([{ ...Value.Create(SpaceInfo), slug: 'kyoto', name: 'Kyoto', category_count: 1 }])
+  const { wrapper, router } = await render()
+  await wrapper.get('.space-name').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/s/kyoto')
 })
