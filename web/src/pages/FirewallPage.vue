@@ -79,11 +79,13 @@ function tabDomId(id: FwTab): string {
   border-bottom: 1px solid var(--admin-border);
   padding: 0 32px;
   display: flex;
-  gap: 4px;
+  /* A 320 px screen has no room for all three tabs at this padding; the
+     last one moves to a second row instead of being cut off. */
+  flex-wrap: wrap;
+  column-gap: 26px;
 }
 .fw-tab {
   padding: 10px 4px 9px;
-  margin-right: 22px;
   color: var(--admin-muted);
   border-bottom: 2px solid transparent;
   text-decoration: none;
