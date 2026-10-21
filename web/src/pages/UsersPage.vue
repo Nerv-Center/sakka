@@ -289,12 +289,12 @@ function formatDate(ts: number): string {
         </template>
 
         <template #card="{ row }">
-          <div class="flex items-center justify-between mb-1.5">
-            <div>
-              <div class="font-medium text-sm text-admin-fg">{{ row.username }}</div>
-              <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <div class="min-w-0">
+              <div class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</div>
+              <div v-if="row.display_name" class="text-xs text-admin-muted truncate">{{ row.display_name }}</div>
             </div>
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
+            <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
           </div>
           <div class="data-card-field">
             <span class="data-card-label">Email</span>
@@ -309,7 +309,7 @@ function formatDate(ts: number): string {
             <span class="data-card-label">Created</span>
             <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
           </div>
-          <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
+          <div class="flex flex-wrap gap-2 mt-2.5 pt-2 border-t border-admin-border">
             <select
               :value="row.role"
               class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
