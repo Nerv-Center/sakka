@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, provide, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, provide, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import type { PageEditorCatalog } from '@/api/page-editor'
 import type { SidebarTargetChoice, SidebarPreviewRoute } from '@/api/sidebars'
 import type { PostEntry } from '@/api/types'
+import type { SectionTypeDef } from '@/api/generated'
 import type { EditorAdapter, EditorDraft, EditorSpace } from './editor-adapter'
 import { destinationOwner } from '@/components/navigation/destination-context'
 import { usePageEditor } from '@/composables/usePageEditor'
@@ -64,6 +65,7 @@ const pane = ref<'controls' | 'preview'>('controls')
 const viewport = ref<'desktop' | 'mobile'>('desktop')
 const frame = ref<HTMLIFrameElement | null>(null)
 const inspector = ref<HTMLElement | null>(null)
+const sectionName = ref<HTMLInputElement | null>(null)
 const previewReady = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 const theme = computed(() => draft.value?.document.theme ?? spaces.value.find(space => space.slug === draft.value?.document.space)?.theme ?? defaultTheme.value)
@@ -101,6 +103,17 @@ function requestPreview(scripts = false) {
   return editor.refreshPreview(scripts)
 }
 function select(id: string) { editor.select(id); frame.value?.contentWindow?.postMessage({ type: 'sakka:select-section', id }, '*') }
+async function addSection(type: SectionTypeDef) {
+  const previousId = selectedId.value
+  editor.add(type)
+  addModal.value = false
+  directoryOpen.value = false
+  await nextTick()
+  if (selectedId.value !== previousId) {
+    sectionName.value?.focus({ preventScroll: true })
+    sectionName.value?.scrollIntoView({ block: 'nearest' })
+  }
+}
 function onPreviewMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || !event.data || event.data.type !== 'sakka:page-section' || typeof event.data.id !== 'string') return
   if (!editor.entries.value.some(entry => entry.section.id === event.data.id)) return
@@ -171,7 +184,7 @@ onUnmounted(() => { clearTimeout(timer); editor.dispose(); window.removeEventLis
               <button type="button" :aria-label="t('moveUp')" :title="t('moveUp')" :disabled="selectedIndex <= 0" @click="editor.move(-1)"><span class="i-carbon-chevron-up" aria-hidden="true" /></button>
               <button type="button" :aria-label="t('moveDown')" :title="t('moveDown')" :disabled="selectedIndex >= siblingCount - 1" @click="editor.move(1)"><span class="i-carbon-chevron-down" aria-hidden="true" /></button>
             </div></div>
-            <label class="field"><span>{{ t('name') }}</span><input :value="selected.name" @input="editor.updateSection(selected.id, { name: ($event.target as HTMLInputElement).value })"></label>
+            <label class="field"><span>{{ t('name') }}</span><input ref="sectionName" :value="selected.name" @input="editor.updateSection(selected.id, { name: ($event.target as HTMLInputElement).value })"></label>
             <label v-if="sidebar" class="field"><span>{{ t('showOn') }}</span><select :value="selected.show_on ?? 'all'" @change="editor.updateSection(selected.id, { show_on: ($event.target as HTMLSelectElement).value })"><option value="all">{{ t('allPages') }}</option><option value="articles">{{ t('articles') }}</option><option value="pages">{{ t('archivesAndPages') }}</option></select></label>
             <SectionFields :key="selected.id" :section="selected" :default-space="adapter.owner?.slug ?? (portal ? slug : undefined)" :definition="definition" :theme="theme" :posts="posts" :spaces="spaces" :categories="catalog?.categories ?? []" :bylines="catalog?.bylines ?? []" :types="catalog?.types ?? []" :depth="editor.selectedEntry.value?.depth ?? 0" :section-count="editor.entries.value.length" @select="select" @update="editor.updateSection(selected.id, $event)" />
             <button type="button" class="advanced-entry" :disabled="!catalog" @click="advanced = true">{{ t('advanced') }}<span class="i-carbon-chevron-right" aria-hidden="true" /></button>
@@ -215,7 +228,7 @@ onUnmounted(() => { clearTimeout(timer); editor.dispose(); window.removeEventLis
       </section>
     </div>
     <BaseModal v-if="addModal && catalog" :title="t('add')" width="520px" @close="addModal = false">
-      <div class="type-picker"><button v-for="type in catalog.types" :key="type.name" type="button" @click="editor.add(type); addModal = false">{{ type.label }}</button></div>
+      <div class="type-picker"><button v-for="type in catalog.types" :key="type.name" type="button" @click="addSection(type)">{{ type.label }}</button></div>
     </BaseModal>
   </div>
 </template>
@@ -223,6 +236,9 @@ onUnmounted(() => { clearTimeout(timer); editor.dispose(); window.removeEventLis
 <style scoped>
 .owned-url { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }.owned-url input { flex: 1; min-width: 80px; }
 .editing-controls { margin: 0; padding: 0; border: 0; min-width: 0; }
+.inspector { scroll-padding-top: 84px; }
+.inspector-head { position: sticky; top: -16px; z-index: 2; padding: 12px 0; background: var(--admin-surface); border-bottom: 1px solid var(--admin-border); }
+.inspector-head button { min-height: 44px; }
 .used-on { display: flex; gap: 10px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--admin-border); font-size: 12px; }.used-on span { flex: 1; overflow-wrap: anywhere; }.route-picker { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--admin-surface); border-bottom: 1px solid var(--admin-border); font-size: 12px; }.route-picker select { min-width: 0; flex: 1; min-height: 36px; color: var(--admin-fg); background: var(--admin-bg); border: 1px solid var(--admin-border); border-radius: 5px; padding: 6px; }
 .section-editor { container: page-editor / inline-size; height: 100%; display: flex; flex-direction: column; min-height: 0; color: var(--admin-fg); background: var(--admin-bg); }
 .publication-error { padding: 12px 16px; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); font-size: 13px; }.publication-error p { margin: 0 0 8px; }.publication-error details { margin-top: 10px; }.publication-error summary { cursor: pointer; }
