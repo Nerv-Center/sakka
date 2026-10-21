@@ -260,14 +260,14 @@ async function executeDestroy() {
                 :title="t('pages.trashPage.restore')"
                 @click="restoreOne(row)"
               >
-                <div class="i-carbon-undo text-sm"></div>
+                <div class="i-carbon-undo block text-sm"></div>
               </button>
               <button
                 class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
                 :title="t('pages.trashPage.deletePermanently')"
                 @click.stop="askDestroyOne(row)"
               >
-                <div class="i-carbon-close text-sm"></div>
+                <div class="i-carbon-close block text-sm"></div>
               </button>
             </div>
           </td>

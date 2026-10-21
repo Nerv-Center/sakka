@@ -137,7 +137,7 @@ function insertExport(mod: LibModule, exportName: string) {
               :title="t('editor.libraryBlock.insertImport')"
               @click="insertExport(mod, exp)"
             >
-              <div class="i-carbon-add text-xs"></div>
+              <div class="i-carbon-add block text-xs"></div>
             </button>
           </div>
         </div>

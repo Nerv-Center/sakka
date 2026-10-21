@@ -54,7 +54,7 @@ defineEmits<{
           :title="bundle.frozen ? t('library.bundleCard.unfreezeTitle') : t('library.bundleCard.freezeTitle')"
           @click="$emit('freeze', bundle, !bundle.frozen)"
         >
-          <div :class="bundle.frozen ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="text-sm"></div>
+          <div :class="bundle.frozen ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="block text-sm"></div>
         </button>
         <!-- Install / Update / Installed state -->
         <button

@@ -59,7 +59,7 @@ function resetVar(v: BaseCssVar) {
               @mousedown.stop
               @click="resetVar(v)"
             >
-              <div class="i-carbon-undo text-xs"></div>
+              <div class="i-carbon-undo block text-xs"></div>
             </button>
           </div>
 

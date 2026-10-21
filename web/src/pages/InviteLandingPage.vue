@@ -93,7 +93,7 @@ onMounted(async () => {
 
     <!-- Error -->
     <template v-else-if="error">
-      <div class="i-carbon-warning-alt text-4xl mx-auto" style="color: var(--accent); opacity: 0.5" />
+      <div class="i-carbon-warning-alt block text-4xl mx-auto" style="color: var(--accent); opacity: 0.5" />
       <div class="brand" style="margin-top: 0.5rem">{{ t('pages.inviteLandingPage.invalidInvitation') }}</div>
       <div class="note">{{ error }}</div>
     </template>

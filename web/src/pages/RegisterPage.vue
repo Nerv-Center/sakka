@@ -57,7 +57,7 @@ async function onRegister() {
     <!-- No invitation token -->
     <template v-if="!token">
       <div class="role-section" style="text-align: center">
-        <div class="i-carbon-warning text-3xl mx-auto" style="color: var(--accent)" />
+        <div class="i-carbon-warning block text-3xl mx-auto" style="color: var(--accent)" />
         <p class="note" style="margin-top: 0.5rem; color: var(--fg); font-weight: 500">{{ t('pages.registerPage.invitationRequired') }}</p>
         <p class="note" style="margin-top: 0.25rem">
           {{ t('pages.registerPage.invitationNote') }}

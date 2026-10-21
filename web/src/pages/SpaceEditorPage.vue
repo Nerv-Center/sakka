@@ -604,7 +604,7 @@ async function handleDeleteCategory(
                 :title="t('pages.spaceEditorPage.titleDeleteCategory')"
                 @click="startDelete(cat)"
               >
-                <div class="i-carbon-trash-can text-sm"></div>
+                <div class="i-carbon-trash-can block text-sm"></div>
               </button>
             </div>
           </div>

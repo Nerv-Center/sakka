@@ -29,7 +29,7 @@ const { t } = useI18n()
         @click="emit('navigate', -1)"
         :title="t('editor.diffBanner.newerVersion')"
       >
-        <div class="i-carbon-chevron-up text-sm"></div>
+        <div class="i-carbon-chevron-up block text-sm"></div>
       </button>
       <button
         class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
@@ -37,7 +37,7 @@ const { t } = useI18n()
         @click="emit('navigate', 1)"
         :title="t('editor.diffBanner.olderVersion')"
       >
-        <div class="i-carbon-chevron-down text-sm"></div>
+        <div class="i-carbon-chevron-down block text-sm"></div>
       </button>
 
       <div class="text-sm text-admin-muted truncate flex-1">
@@ -58,7 +58,7 @@ const { t } = useI18n()
         @click="emit('swap')"
         :title="t('editor.diffBanner.swapSides')"
       >
-        <div class="i-carbon-arrows-horizontal text-sm"></div>
+        <div class="i-carbon-arrows-horizontal block text-sm"></div>
       </button>
 
       <button
@@ -66,7 +66,7 @@ const { t } = useI18n()
         @click="emit('close')"
         :title="t('editor.diffBanner.closeDiff')"
       >
-        <div class="i-carbon-close text-sm"></div>
+        <div class="i-carbon-close block text-sm"></div>
       </button>
     </div>
 

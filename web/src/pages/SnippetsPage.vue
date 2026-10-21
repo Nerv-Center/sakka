@@ -249,7 +249,7 @@ function save() {
 
         <!-- Empty state -->
         <div v-else class="text-center py-10 text-admin-muted">
-          <div class="i-carbon-code text-3xl mx-auto mb-2 opacity-40"></div>
+          <div class="i-carbon-code block text-3xl mx-auto mb-2 opacity-40"></div>
           <p class="text-sm">{{ filterType === 'all' ? t('pages.snippetsPage.emptyAll') : t('pages.snippetsPage.emptyType', { type: filterType.toUpperCase() }) }}</p>
           <p class="text-xs mt-1">{{ t('pages.snippetsPage.emptyHint') }}</p>
         </div>
