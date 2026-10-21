@@ -117,11 +117,15 @@ pub type Row = sqlx::sqlite::SqliteRow;
 #[cfg(feature = "postgres")]
 pub type Row = sqlx::postgres::PgRow;
 
+/// File name of the SQLite content database inside the project directory.
+#[cfg(feature = "sqlite")]
+const DATABASE_FILE: &str = "sakka.sqlite";
+
 /// Initialise the main content database.
 pub async fn init(project_dir: &Path) -> Result<Pool> {
     #[cfg(feature = "sqlite")]
     {
-        let db_path = project_dir.join("sakka.sqlite");
+        let db_path = project_dir.join(DATABASE_FILE);
         let options = SqliteConnectOptions::new()
             .filename(&db_path)
             .create_if_missing(true)
@@ -179,6 +183,34 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
     }
 }
 
+/// Bytes the content database occupies on disk: the SQLite file plus its
+/// write-ahead log and shared-memory index, which hold recent writes until a
+/// checkpoint. `None` when a size cannot be read, which includes every
+/// PostgreSQL deployment: its files live on the database server.
+pub fn disk_bytes(project_dir: &Path) -> Option<u64> {
+    #[cfg(feature = "sqlite")]
+    {
+        let database = project_dir.join(DATABASE_FILE);
+        let mut total = std::fs::metadata(&database).ok()?.len();
+        for suffix in ["-wal", "-shm"] {
+            let mut companion = database.clone().into_os_string();
+            companion.push(suffix);
+            match std::fs::metadata(&companion) {
+                Ok(meta) => total += meta.len(),
+                // SQLite deletes both once the last connection closes.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return None,
+            }
+        }
+        Some(total)
+    }
+    #[cfg(feature = "postgres")]
+    {
+        let _ = project_dir;
+        None
+    }
+}
+
 /// In-memory pool for unit tests (migrations still applied).
 /// Public so external test crates can use it.
 #[cfg(feature = "sqlite")]
@@ -195,4 +227,27 @@ pub async fn init_in_memory() -> Result<Pool> {
     posts::backfill_date_order(&pool).await?;
 
     Ok(pool)
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod disk_bytes_tests {
+    use super::*;
+
+    #[test]
+    fn counts_the_database_with_its_write_ahead_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sakka.sqlite"), [0u8; 4096]).unwrap();
+        assert_eq!(disk_bytes(dir.path()), Some(4096));
+
+        std::fs::write(dir.path().join("sakka.sqlite-wal"), [0u8; 1000]).unwrap();
+        std::fs::write(dir.path().join("sakka.sqlite-shm"), [0u8; 32]).unwrap();
+        assert_eq!(disk_bytes(dir.path()), Some(5128));
+    }
+
+    #[test]
+    fn a_missing_database_is_not_measured() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sakka.sqlite-wal"), [0u8; 1000]).unwrap();
+        assert_eq!(disk_bytes(dir.path()), None);
+    }
 }

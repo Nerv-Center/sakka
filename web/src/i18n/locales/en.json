@@ -3636,6 +3636,7 @@
       "ofTotal": "of {size} total",
       "diskFree": "{size} free",
       "pctUsed": "{pct}% used",
+      "notMeasured": "Not measured",
       "showing": "Showing",
       "current": "Current",
       "byLocation": "By location",

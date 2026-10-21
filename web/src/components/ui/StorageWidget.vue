@@ -48,6 +48,15 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
+/** A size the server could not read (null) is labelled, never shown as 0 B. */
+function sizeLabel(bytes: number | null): string {
+  return bytes === null ? t('ui.storageWidget.notMeasured') : formatSize(bytes)
+}
+
+function barWidth(seg: Segment): string {
+  return seg.bytes === null ? '0%' : `${Math.max(seg.pct, 0.5)}%`
+}
+
 const capacity = computed(() => {
   const d = props.stats.disk
   if (d.quota > 0) return d.quota
@@ -71,12 +80,14 @@ const warning = computed(() => {
   return 'ok'
 })
 
-interface Segment { label: string; bytes: number; pct: number; color: string }
+interface Segment { label: string; bytes: number | null; pct: number; color: string }
 
 const segments = computed<Segment[]>(() => {
   const d = props.stats.disk
   const x = props.stats.media_types
   const total = usedBytes.value || 1
+  const dbBytes = d.db_bytes ?? null
+  const dbPct = (dbBytes ?? 0) / total * 100
 
   if (groupMode.value === 'location') {
     if (sizeMode.value === 'current') {
@@ -89,7 +100,7 @@ const segments = computed<Segment[]>(() => {
       { label: t('ui.storageWidget.segments.media'), bytes: d.media_bytes, pct: d.media_bytes / total * 100, color: 'bg-indigo-500' },
       { label: t('ui.storageWidget.segments.content'), bytes: d.content_bytes, pct: d.content_bytes / total * 100, color: 'bg-emerald-500' },
       { label: t('ui.storageWidget.segments.build'), bytes: d.output_bytes, pct: d.output_bytes / total * 100, color: 'bg-amber-500' },
-      { label: t('ui.storageWidget.segments.database'), bytes: d.db_bytes, pct: d.db_bytes / total * 100, color: 'bg-gray-400' },
+      { label: t('ui.storageWidget.segments.database'), bytes: dbBytes, pct: dbPct, color: 'bg-gray-400' },
     ]
   }
 
@@ -103,7 +114,7 @@ const segments = computed<Segment[]>(() => {
     segs.push(
       { label: t('ui.storageWidget.segments.posts'), bytes: d.content_bytes, pct: d.content_bytes / total * 100, color: 'bg-blue-400' },
       { label: t('ui.storageWidget.segments.build'), bytes: d.output_bytes, pct: d.output_bytes / total * 100, color: 'bg-amber-400' },
-      { label: t('ui.storageWidget.segments.system'), bytes: d.db_bytes, pct: d.db_bytes / total * 100, color: 'bg-gray-400' },
+      { label: t('ui.storageWidget.segments.system'), bytes: dbBytes, pct: dbPct, color: 'bg-gray-400' },
     )
   } else {
     segs.push(
@@ -154,7 +165,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
           class="font-bold"
           :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-red-600' : warning === 'warning' ? 'text-amber-600' : '']"
         >
-          {{ formatSize(filteredSeg ? filteredSeg.bytes : usedBytes) }}
+          {{ filteredSeg ? sizeLabel(filteredSeg.bytes) : formatSize(usedBytes) }}
           <span class="text-sm font-normal text-admin-muted" v-if="!filteredSeg">
             / {{ formatSize(capacity) }}
           </span>
@@ -164,7 +175,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         </div>
       </div>
       <div class="text-xs text-admin-muted">
-        <template v-if="filteredSeg">{{ Math.round(filteredSeg.pct) }}%</template>
+        <template v-if="filteredSeg"><template v-if="filteredSeg.bytes !== null">{{ Math.round(filteredSeg.pct) }}%</template></template>
         <template v-else-if="stats.disk.disk_free > 0 && stats.disk.quota === 0">{{ t('ui.storageWidget.diskFree', { size: formatSize(stats.disk.disk_free) }) }}</template>
         <template v-else-if="stats.disk.quota > 0">{{ t('ui.storageWidget.pctUsed', { pct: Math.round(usedPct) }) }}</template>
       </div>
@@ -211,7 +222,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         v-for="seg in segments"
         :key="seg.label"
         :class="[seg.color, activeFilter && activeFilter !== seg.label ? 'opacity-20' : '']"
-        :style="{ width: Math.max(seg.pct, 0.5) + '%' }"
+        :style="{ width: barWidth(seg) }"
         class="h-full transition-opacity cursor-pointer"
         @click="toggleFilter(seg.label)"
       ></div>
@@ -227,7 +238,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         @click="toggleFilter(seg.label)"
       >
         <div class="w-1.5 h-1.5 rounded-sm" :class="seg.color"></div>
-        {{ seg.label }} {{ formatSize(seg.bytes) }}
+        {{ seg.label }} {{ sizeLabel(seg.bytes) }}
       </div>
     </div>
 
@@ -248,10 +259,10 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
           {{ seg.label }}
         </div>
         <div class="flex-1 h-1 bg-admin-accent-soft rounded-full overflow-hidden">
-          <div class="h-full rounded-full" :class="seg.color" :style="{ width: Math.max(seg.pct, 0.5) + '%' }"></div>
+          <div class="h-full rounded-full" :class="seg.color" :style="{ width: barWidth(seg) }"></div>
         </div>
         <div class="text-xs tabular-nums min-w-16 text-right" :class="activeFilter === seg.label ? 'text-admin-fg font-semibold' : 'text-admin-muted'">
-          {{ formatSize(seg.bytes) }}
+          {{ sizeLabel(seg.bytes) }}
         </div>
       </div>
       <div class="flex items-center gap-2 pt-2 mt-1 border-t border-admin-border">
@@ -278,10 +289,10 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
           {{ seg.label }}
         </div>
         <div class="flex-1 h-1 bg-admin-accent-soft rounded-full overflow-hidden">
-          <div class="h-full rounded-full" :class="seg.color" :style="{ width: Math.max(seg.pct, 0.5) + '%' }"></div>
+          <div class="h-full rounded-full" :class="seg.color" :style="{ width: barWidth(seg) }"></div>
         </div>
         <div class="text-xs tabular-nums min-w-14 text-right" :class="activeFilter === seg.label ? 'text-admin-fg font-semibold' : 'text-admin-muted'">
-          {{ formatSize(seg.bytes) }}
+          {{ sizeLabel(seg.bytes) }}
         </div>
       </div>
     </div>

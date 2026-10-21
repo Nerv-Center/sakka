@@ -105,6 +105,9 @@ describe('StatsResponse (getStats)', () => {
   it('rejects a malformed nested disk object (the TypeBox fidelity win)', () => {
     expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, quota: 'unlimited' } })).toBe(false)
   })
+  it('accepts a database size that was not measured (null)', () => {
+    expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, db_bytes: null } })).toBe(true)
+  })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(StatsResponse, { ...valid, new_backend_field: 42 })).toBe(true)
   })
