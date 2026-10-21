@@ -22,4 +22,8 @@ describe('FilterBar', () => {
     const w = mount(FilterBar, { props: { search: 'Hello' }, global })
     expect(w.get('input').classes()).toContain('text-admin-fg')
   })
+  it('outlines the search field with the control border', () => {
+    const w = mount(FilterBar, { props: { search: '' }, global })
+    expect(w.get('input').classes()).toContain('ring-admin-control-border')
+  })
 })

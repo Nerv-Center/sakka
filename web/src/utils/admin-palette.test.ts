@@ -1,7 +1,7 @@
 // web/src/utils/admin-palette.test.ts
 import { describe, it, expect } from 'vitest'
 import { generateAdminPalette, contrastRatio } from './admin-palette'
-import { DEFAULT_SEED, RAIL_BG_DARK, STATUS_DANGER } from './admin-tokens'
+import { ADMIN_TOKEN_NAMES, DEFAULT_SEED, HIGH_CONTRAST_PALETTE, RAIL_BG_DARK, STATUS_DANGER } from './admin-tokens'
 
 describe('generateAdminPalette', () => {
   it('returns both light and dark palettes', () => {
@@ -10,10 +10,10 @@ describe('generateAdminPalette', () => {
     expect(pair.dark).toBeDefined()
   })
 
-  it('produces all 13 admin token keys in each palette', () => {
+  it('produces every admin token key in each palette', () => {
     const pair = generateAdminPalette(DEFAULT_SEED)
-    expect(Object.keys(pair.light)).toHaveLength(13)
-    expect(Object.keys(pair.dark)).toHaveLength(13)
+    expect(Object.keys(pair.light).sort()).toEqual([...ADMIN_TOKEN_NAMES].sort())
+    expect(Object.keys(pair.dark).sort()).toEqual([...ADMIN_TOKEN_NAMES].sort())
   })
 
   it('rail tokens are mode-independent constants', () => {
@@ -111,6 +111,27 @@ describe('generateAdminPalette', () => {
 
   it('light: admin-accent-soft keeps its pale accent tint', () => {
     expect(generateAdminPalette(DEFAULT_SEED).light['admin-accent-soft']).toBe('#dfe8f6')
+  })
+
+  // --- Control border ---
+  // Text inputs draw their boundary with admin-control-border. In dark mode it
+  // keeps 3:1 against the page and the surface the inputs sit on.
+  it.each(TEST_SEEDS)('dark: admin-control-border keeps 3:1 against bg and surface for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    for (const under of ['admin-bg', 'admin-surface'] as const) {
+      expect(contrastRatio(palette['admin-control-border'], palette[under]), under).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    }
+  })
+
+  it.each(TEST_SEEDS)('light: admin-control-border is the light border for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).light
+    expect(palette['admin-control-border']).toBe(palette['admin-border'])
+  })
+
+  it('high contrast: admin-control-border keeps 3:1 against the surface', () => {
+    for (const palette of [HIGH_CONTRAST_PALETTE.light, HIGH_CONTRAST_PALETTE.dark]) {
+      expect(contrastRatio(palette['admin-control-border'], palette['admin-surface'])).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    }
   })
 })
 

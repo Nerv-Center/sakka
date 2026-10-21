@@ -153,6 +153,24 @@ describe('useAdminTheme', () => {
     expect(contrastRatio(style.getPropertyValue('--admin-accent'), tint)).toBeGreaterThanOrEqual(3)
   })
 
+  it.each(['paper', 'slate', 'white', 'sepia'] as const)('control border keeps 3:1 on the %s background preset in dark mode', (preset) => {
+    const { setMode, setBgPreset } = useAdminTheme()
+    setMode('dark')
+    setBgPreset(preset)
+    const controlBorder = document.documentElement.style.getPropertyValue('--admin-control-border')
+    const { bg, surface } = BG_PRESETS[preset]!.dark
+    for (const under of [bg, surface]) {
+      expect(contrastRatio(controlBorder, under)).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('control border is the preset border in light mode', () => {
+    const { setMode, setBgPreset } = useAdminTheme()
+    setMode('light')
+    setBgPreset('sepia')
+    expect(document.documentElement.style.getPropertyValue('--admin-control-border')).toBe(BG_PRESETS.sepia!.light.border)
+  })
+
   it('matchMedia listener re-runs resolution on OS preference change', () => {
     const { mql, listeners } = mockMatchMedia(false)
     const { mode, resolvedMode } = useAdminTheme()

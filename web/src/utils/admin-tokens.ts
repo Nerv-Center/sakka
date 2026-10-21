@@ -17,6 +17,8 @@ export const ADMIN_TOKEN_NAMES = [
   'admin-muted',
   // Borders
   'admin-border',
+  // Boundary of text inputs; 3:1 against bg and surface in dark mode
+  'admin-control-border',
   // Accent (derived from seed)
   'admin-accent',
   'admin-accent-soft',
@@ -115,6 +117,7 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-fg':           '#000000',
     'admin-muted':        '#3a3a3a',
     'admin-border':       '#000000',
+    'admin-control-border': '#000000',
     'admin-accent':       '#0050b0',
     'admin-accent-soft':  '#e6eef9',
     'admin-accent-fg':    '#ffffff',
@@ -130,6 +133,7 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-fg':           '#ffffff',
     'admin-muted':        '#d0d0d0',
     'admin-border':       '#ffffff',
+    'admin-control-border': '#ffffff',
     'admin-accent':       '#7fd5ff',
     'admin-accent-soft':  '#0e2738',
     'admin-accent-fg':    '#000000',

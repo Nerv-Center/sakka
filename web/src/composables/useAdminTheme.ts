@@ -182,15 +182,15 @@ function applyPalette() {
   // Background preset override: replaces the seed-derived neutrals on
   // bg, surface, and border with curated values. Accent + status stay
   // seed-driven; mode (light/dark) picks which triple in the preset.
-  // Tokens drawn relative to the surface are derived again from the
-  // preset's surface.
+  // The tint and the control border are drawn relative to these
+  // neutrals, so they are derived again from the preset's.
   const preset = BG_PRESETS[bgPreset.value]
   if (preset) {
     const triple = resolvedMode.value === 'dark' ? preset.dark : preset.light
     html.style.setProperty('--admin-bg', triple.bg)
     html.style.setProperty('--admin-surface', triple.surface)
     html.style.setProperty('--admin-border', triple.border)
-    const derived = surfaceRelativeTokens(resolvedMode.value, palette['admin-accent'], triple.surface)
+    const derived = surfaceRelativeTokens(resolvedMode.value, palette['admin-accent'], triple)
     for (const [name, value] of Object.entries(derived)) {
       html.style.setProperty(`--${name}`, value)
     }

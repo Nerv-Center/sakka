@@ -113,7 +113,7 @@ const searchWrapClasses = computed(() => {
       <input
         v-model="search"
         type="text"
-        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"
+        class="w-full rounded-md border-none ring-1 ring-admin-control-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"
         :aria-label="placeholder || t('ui.filterBar.searchPlaceholder')"
