@@ -30,11 +30,9 @@ describe('resolveNav (house level)', () => {
 })
 
 describe('every admin-bundle atom has a shell nav home', () => {
-  // Atoms intentionally NOT surfaced in the house shell nav. 'components' edits
-  // a theme's component configs — it belongs under the theme workspace
-  // (/admin/themes/:slug/components), not as a global rail entry. The
-  // /admin/components route still resolves; it is just no longer in the rail.
-  const NAV_EXCLUDED = new Set<string>(['components', 'settings'])
+  // Atoms intentionally NOT surfaced in the house shell nav. The settings
+  // sections under /admin/settings have nav entries of their own.
+  const NAV_EXCLUDED = new Set<string>(['settings'])
 
   const navIds = new Set(
     HOUSE_DOMAINS.flatMap(d => d.groups.flatMap(g => g.views.map(v => v.id))),

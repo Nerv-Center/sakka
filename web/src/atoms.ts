@@ -101,19 +101,6 @@ export const atoms: Atom[] = [
     },
   },
   {
-    // Top-level entry for the default theme's component configs; the same page
-    // also mounts per-theme inside the theme workspace.
-    id: 'components',
-    label: 'nav.components',
-    icon: 'i-carbon-cube',
-    category: 'appearance',
-    requiredRole: 'admin',
-    ownScroll: true,
-    views: {
-      admin: () => import('@/pages/ComponentsPage.vue'),
-    },
-  },
-  {
     // Top-level entry for the default theme's portal (home sections, nav
     // links); also mounts per-theme in the workspace. Logo/footer/admin-bar
     // fields moved to Settings -> Branding; this page keeps a read-only

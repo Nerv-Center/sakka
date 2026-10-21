@@ -15,7 +15,7 @@ const { t } = useI18n()
 
 const route = useRoute()
 const componentName = route.params.name as string
-const themeSlug = computed(() => (route.params.slug as string) || 'vanilla-base')
+const themeSlug = computed(() => route.params.slug as string)
 const editor = EDITORS[componentName]
 
 // --- State ---
@@ -38,13 +38,8 @@ const fixtureUrl = computed(() => `/api/components/${componentName}/fixture`)
 const componentLabel = computed(() =>
   componentName.charAt(0).toUpperCase() + componentName.slice(1)
 )
-// Back to wherever this editor was opened from: the per-theme workspace list
-// when mounted under /admin/themes/{slug}/components/*, else the first-class
-// /admin/components list (NOT /themes — that was the pre-first-class target,
-// which dumped the no-slug case on the themes page).
-const backTo = computed(() =>
-  route.params.slug ? `/admin/themes/${route.params.slug}/components` : '/admin/components'
-)
+// Back to the theme workspace's component list.
+const backTo = computed(() => `/admin/themes/${themeSlug.value}/components`)
 
 // --- Load ---
 function applyState(st: ComponentConfigState) {

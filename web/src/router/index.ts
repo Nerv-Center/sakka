@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { getSettings } from '@/api/client'
 import { settingsSections } from '@/pages/settings/sections'
 import { instanceFieldDestination, spaceFieldDestination } from '@/settings/field-destination'
 import { useAuth } from '@/composables/useAuth'
@@ -131,6 +132,19 @@ const atomSubRoutes: RouteRecordRaw[] = [
     name: 'library-editor',
     component: () => import('../pages/LibraryEditorPage.vue'),
     meta: { requiredRole: 'admin', ownScroll: true },
+  },
+  // The default theme's components. Redirect into that theme's workspace, so
+  // the URL names the theme being edited and the shell highlights Themes.
+  {
+    path: '/admin/components',
+    // vue-router requires a component; the guard below always redirects.
+    component: () => import('../pages/ComponentsPage.vue'),
+    meta: { requiredRole: 'admin' },
+    beforeEnter: async () => {
+      const settings = await getSettings().catch(() => null)
+      if (!settings) return '/admin/themes'
+      return `/admin/themes/${settings.config.default_theme ?? 'vanilla-base'}/components`
+    },
   },
   // Admin theme workspace
   {
@@ -300,8 +314,9 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/bot-protection', redirect: '/admin/settings/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
   { path: '/audit', redirect: '/admin/logs' },
-  // /components and /home-sections are first-class admin pages again (the
-  // default theme's); the workspace-relative mounts remain under /admin/themes.
+  // /home-sections is a first-class admin page again (the default theme's
+  // portal). /components opens the default theme's components through
+  // /admin/components.
   { path: '/home-sections', redirect: '/admin/portal' },
   { path: '/components', redirect: '/admin/components' },
   // Sub-paths too: /pages/:slug and /library/:name -> /admin/... so the page
