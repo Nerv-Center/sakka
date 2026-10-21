@@ -171,6 +171,10 @@ function applyPalette() {
 
   const html = document.documentElement
   html.setAttribute('data-admin-theme', resolvedMode.value)
+  // Native controls (checkboxes, radios, selects, date pickers, scrollbars)
+  // draw in the document's colour scheme. Follow the resolved admin mode,
+  // including an explicit preference that differs from the OS.
+  html.style.setProperty('color-scheme', resolvedMode.value)
 
   const pair = generateAdminPalette(seed.value)
   const palette = resolvedMode.value === 'dark' ? pair.dark : pair.light

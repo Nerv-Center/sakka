@@ -107,6 +107,22 @@ describe('useAdminTheme', () => {
     expect(document.documentElement.getAttribute('data-admin-theme')).toBe('light')
   })
 
+  it('sets the document colour scheme to the chosen mode, so native controls follow it', () => {
+    mockMatchMedia(true)
+    const { setMode } = useAdminTheme()
+    setMode('dark')
+    expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('dark')
+    setMode('light')
+    expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('light')
+  })
+
+  it('sets the document colour scheme from the OS in auto mode', () => {
+    mockMatchMedia(true)
+    const { mode } = useAdminTheme()
+    expect(mode.value).toBe('auto')
+    expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('dark')
+  })
+
   it('setSeed("#a04848") sets the --admin-accent CSS variable on :root', () => {
     mockMatchMedia(false)
     const { setSeed } = useAdminTheme()
