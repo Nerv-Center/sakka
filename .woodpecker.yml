@@ -77,9 +77,9 @@ steps:
       - event: tag
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
-      - cargo install cargo-cyclonedx --locked
+      - sh scripts/cargo-cyclonedx/install.sh
       - cargo build --release --locked --features s3,analytics,monitor
-      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json
+      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/release/sakka dist/sakka-linux-x86_64
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true

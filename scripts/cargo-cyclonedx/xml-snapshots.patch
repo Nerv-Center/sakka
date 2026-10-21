@@ -1,0 +1,2009 @@
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__advisory__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__advisory__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 215
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <advisories>
+   <advisory>
+     <title>title</title>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__attached_text__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__attached_text__test__it_should_write_xml_full.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/attached_text.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <text content-type="content type" encoding="encoding">content</text>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__attached_text__test__it_should_write_xml_no_attributes.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__attached_text__test__it_should_write_xml_no_attributes.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/attached_text.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <text>content</text>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_3__test__it_should_serialize_a_complex_example_to_xml.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_3__test__it_should_serialize_a_complex_example_to_xml.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 612
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="fake-uuid" version="1">
+   <metadata>
+     <timestamp>timestamp</timestamp>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_3__test__it_should_serialize_to_xml.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_3__test__it_should_serialize_to_xml.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/bom.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="fake-uuid" version="1" />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_4__test__it_should_serialize_a_complex_example_to_xml.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_4__test__it_should_serialize_a_complex_example_to_xml.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 660
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="fake-uuid" version="1">
+   <metadata>
+     <timestamp>timestamp</timestamp>
+@@ -440,7 +440,7 @@
+               <status>unaffected</status>
+             </version>
+             <version>
+-              <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++              <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+               <status>affected</status>
+             </version>
+           </versions>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_4__test__it_should_serialize_to_xml.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_4__test__it_should_serialize_to_xml.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/bom.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="fake-uuid" version="1" />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_5__test__it_should_serialize_a_complex_example_to_xml.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_5__test__it_should_serialize_a_complex_example_to_xml.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 660
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="fake-uuid" version="1">
+   <metadata>
+     <timestamp>timestamp</timestamp>
+@@ -608,7 +608,7 @@
+               <status>unaffected</status>
+             </version>
+             <version>
+-              <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++              <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+               <status>affected</status>
+             </version>
+           </versions>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_5__test__it_should_serialize_to_xml.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__bom__v1_5__test__it_should_serialize_to_xml.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/bom.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="fake-uuid" version="1" />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__code__test__it_should_write_commits_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__code__test__it_should_write_commits_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/code.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <commits>
+   <commit>
+     <uid>uid</uid>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__code__test__it_should_write_patches_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__code__test__it_should_write_patches_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/code.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <patches>
+   <patch type="patch type">
+     <diff>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__component__v1_3__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__component__v1_3__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/component.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <components>
+   <component type="component type" mime-type="mime type" bom-ref="bom ref">
+     <supplier>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__component__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__component__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 1490
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <components>
+   <component type="component type" mime-type="mime type" bom-ref="bom ref">
+     <supplier>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__component__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__component__v1_5__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/component.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <components>
+   <component type="component type" mime-type="mime type" bom-ref="bom ref">
+     <supplier>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__composition__v1_3__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__composition__v1_3__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 361
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <compositions>
+   <composition>
+     <aggregate>aggregate</aggregate>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__composition__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__composition__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 361
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <compositions>
+   <composition>
+     <aggregate>aggregate</aggregate>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__composition__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__composition__v1_5__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 374
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <compositions>
+   <composition bom-ref="composition-ref">
+     <aggregate>aggregate</aggregate>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__dependency__test__it_should_write_xml_dependencies_with_no_children.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__dependency__test__it_should_write_xml_dependencies_with_no_children.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/dependency.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <dependencies>
+   <dependency ref="dependency" />
+ </dependencies>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__dependency__test__it_should_write_xml_empty_dependencies.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__dependency__test__it_should_write_xml_empty_dependencies.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/dependency.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <dependencies />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__dependency__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__dependency__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/dependency.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <dependencies>
+   <dependency ref="ref">
+     <dependency ref="depends on" />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__external_reference__v1_3__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__external_reference__v1_3__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/external_reference.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <externalReferences>
+   <reference type="external reference type">
+     <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__external_reference__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__external_reference__v1_4__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/external_reference.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <externalReferences>
+   <reference type="external reference type">
+     <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__external_reference__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__external_reference__v1_5__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/external_reference.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <externalReferences>
+   <reference type="external reference type">
+     <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__hash__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__hash__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/hash.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <hashes>
+   <hash alg="algorithm">hash value</hash>
+ </hashes>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_3__test__it_should_write_licenses_without_license_choices_correctly.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_3__test__it_should_write_licenses_without_license_choices_correctly.snap
+@@ -3,5 +3,5 @@
+ assertion_line: 650
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_3__test__it_should_write_xml_full_license_choice_expressions.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_3__test__it_should_write_xml_full_license_choice_expressions.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 685
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses>
+   <expression>expression</expression>
+   <expression>expression</expression>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_3__test__it_should_write_xml_full_license_choice_licenses.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_3__test__it_should_write_xml_full_license_choice_licenses.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 676
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses>
+   <license>
+     <id>spdx id</id>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_4__test__it_should_write_licenses_without_license_choices_correctly.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_4__test__it_should_write_licenses_without_license_choices_correctly.snap
+@@ -3,5 +3,5 @@
+ assertion_line: 650
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_4__test__it_should_write_xml_full_license_choice_expressions.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_4__test__it_should_write_xml_full_license_choice_expressions.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 685
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses>
+   <expression>expression</expression>
+   <expression>expression</expression>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_4__test__it_should_write_xml_full_license_choice_licenses.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_4__test__it_should_write_xml_full_license_choice_licenses.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 676
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses>
+   <license>
+     <id>spdx id</id>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_5__test__it_should_write_licenses_without_license_choices_correctly.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_5__test__it_should_write_licenses_without_license_choices_correctly.snap
+@@ -3,5 +3,5 @@
+ assertion_line: 650
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_5__test__it_should_write_xml_full_license_choice_expressions.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_5__test__it_should_write_xml_full_license_choice_expressions.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 685
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses>
+   <expression>expression</expression>
+   <expression>expression</expression>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_5__test__it_should_write_xml_full_license_choice_licenses.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__license__v1_5__test__it_should_write_xml_full_license_choice_licenses.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 762
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licenses>
+   <license bom-ref="license-id">
+     <id>spdx id</id>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__metadata__v1_3__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__metadata__v1_3__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/metadata.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <metadata>
+   <timestamp>timestamp</timestamp>
+   <tools>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__metadata__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__metadata__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 387
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <metadata>
+   <timestamp>timestamp</timestamp>
+   <tools>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__metadata__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__metadata__v1_5__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 387
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <metadata>
+   <timestamp>timestamp</timestamp>
+   <tools>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__organization__test__it_should_not_write_xml_empty_contacts.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__organization__test__it_should_not_write_xml_empty_contacts.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 398
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <supplier bom-ref="Supplier">
+   <name>name</name>
+   <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__organization__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__organization__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/organization.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <supplier>
+   <name>name</name>
+   <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__organization__test__it_should_write_xml_multiple_urls_contacts.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__organization__test__it_should_write_xml_multiple_urls_contacts.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 412
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <supplier bom-ref="Supplier">
+   <name>name</name>
+   <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__property__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__property__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/property.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <properties>
+   <property name="name">value</property>
+ </properties>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__property__test__it_should_write_xml_properties_with_no_children.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__property__test__it_should_write_xml_properties_with_no_children.snap
+@@ -2,5 +2,5 @@
+ source: cyclonedx-bom/src/specs/common/property.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <properties />
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__service__v1_3__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__service__v1_3__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/service.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <services>
+   <service bom-ref="bom-ref">
+     <provider>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__service__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__service__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 671
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <services>
+   <service bom-ref="bom-ref">
+     <provider>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__service__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__service__v1_5__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 951
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <services>
+   <service bom-ref="bom-ref">
+     <provider>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__tool__v1_3__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__tool__v1_3__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/tool.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <tools>
+   <tool>
+     <vendor>vendor</vendor>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__tool__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__tool__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 474
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <tools>
+   <tool>
+     <vendor>vendor</vendor>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__tool__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__tool__v1_5__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 474
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <tools>
+   <tool>
+     <vendor>vendor</vendor>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 758
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <vulnerabilities>
+   <vulnerability bom-ref="bom-ref">
+     <id>id</id>
+@@ -106,7 +106,7 @@
+             <status>unaffected</status>
+           </version>
+           <version>
+-            <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++            <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+             <status>affected</status>
+           </version>
+         </versions>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability__v1_5__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 758
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <vulnerabilities>
+   <vulnerability bom-ref="bom-ref">
+     <id>id</id>
+@@ -109,7 +109,7 @@
+             <status>unaffected</status>
+           </version>
+           <version>
+-            <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++            <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+             <status>affected</status>
+           </version>
+         </versions>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_analysis__v1_4__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_analysis__v1_4__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 361
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <analysis>
+   <state>not_affected</state>
+   <justification>code_not_reachable</justification>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_analysis__v1_5__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_analysis__v1_5__test__it_should_write_xml_full.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 361
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <analysis>
+   <state>not_affected</state>
+   <justification>code_not_reachable</justification>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_credits__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_credits__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/vulnerability_credits.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <credits>
+   <organizations>
+     <organization>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_rating__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_rating__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/vulnerability_rating.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <ratings>
+   <rating>
+     <source>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_reference__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_reference__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/vulnerability_reference.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <references>
+   <reference>
+     <id>id</id>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_source__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_source__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/vulnerability_source.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <source>
+   <name>name</name>
+   <url>url</url>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_target__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_target__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/common/vulnerability_target.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <affects>
+   <target>
+     <ref>ref</ref>
+@@ -12,7 +12,7 @@
+         <status>unaffected</status>
+       </version>
+       <version>
+-        <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++        <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+         <status>affected</status>
+       </version>
+     </versions>
+--- a/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_target__test__write_xml_versions_defined.snap
++++ b/cyclonedx-bom/src/specs/common/snapshots/cyclonedx_bom__specs__common__vulnerability_target__test__write_xml_versions_defined.snap
+@@ -2,14 +2,14 @@
+ source: cyclonedx-bom/src/specs/common/vulnerability_target.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <versions>
+   <version>
+     <version>5.0.0</version>
+     <status>affected</status>
+   </version>
+   <version>
+-    <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++    <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+     <status>affected</status>
+   </version>
+   <version>
+@@ -17,7 +17,7 @@
+     <status>unaffected</status>
+   </version>
+   <version>
+-    <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++    <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+     <status>unaffected</status>
+   </version>
+   <version>
+@@ -25,7 +25,7 @@
+     <status>unknown</status>
+   </version>
+   <version>
+-    <range>vers:npm/1.2.3|>=2.0.0|&lt;5.0.0</range>
++    <range>vers:npm/1.2.3|&gt;=2.0.0|&lt;5.0.0</range>
+     <status>unknown</status>
+   </version>
+ </versions>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/snapshots/cyclonedx_bom__specs__v1_5__formulation__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/snapshots/cyclonedx_bom__specs__v1_5__formulation__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/mod.rs
+ expression: xml_input
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <formula bom-ref="formula-1">
+   <components>
+     <component type="platform" bom-ref="component-1">
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__input__tests__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__input__tests__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/input.rs
+ expression: xml_input
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <input>
+   <resource>
+     <ref>component-10</ref>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__output__tests__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__output__tests__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/output.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <output>
+   <resource>
+     <ref>component-14</ref>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__resource_reference__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__resource_reference__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/resource_reference.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <resourceReferences>
+   <resourceReference>
+     <ref>component-a</ref>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__step__tests__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__step__tests__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/step.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <step>
+   <commands>
+     <command>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/mod.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <workflow bom-ref="workflow-1">
+   <uid>8edb2b08-e2c7-11ed-b5ea-0242ac120002</uid>
+   <name>My workflow</name>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__trigger__tests__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__trigger__tests__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/trigger.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <trigger bom-ref="trigger-2">
+   <uid>trigger-uid-1</uid>
+   <name>My trigger</name>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/workspace/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__workspace__tests__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/workspace/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__workspace__tests__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/workspace/mod.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <workspace bom-ref="workspace-2">
+   <uid>workspace-1</uid>
+   <name>My workspace</name>
+--- a/cyclonedx-bom/src/specs/v1_5/formulation/workflow/workspace/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__workspace__volume__test__it_should_write_xml_full.snap
++++ b/cyclonedx-bom/src/specs/v1_5/formulation/workflow/workspace/snapshots/cyclonedx_bom__specs__v1_5__formulation__workflow__workspace__volume__test__it_should_write_xml_full.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/formulation/workflow/workspace/volume.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <volume>
+   <uid>volume-1</uid>
+   <name>My volume</name>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__annotation__test__it_should_write_xml_full_annotations.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__annotation__test__it_should_write_xml_full_annotations.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/annotation.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <annotations>
+   <annotation bom-ref="annotation-1">
+     <subjects>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__evidence__test__it_should_write_xml_callstack.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__evidence__test__it_should_write_xml_callstack.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 909
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <callstack>
+   <frames>
+     <frame>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__evidence__test__it_should_write_xml_identity.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__evidence__test__it_should_write_xml_identity.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 1124
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <identity>
+   <field>group</field>
+   <confidence>0.5</confidence>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__evidence__test__it_should_write_xml_occurrences.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__evidence__test__it_should_write_xml_occurrences.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 485
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <occurrences>
+   <occurrence bom-ref="occurrence-1">
+     <location>location-1</location>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__licensing__test__it_should_write_xml_licensing.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__licensing__test__it_should_write_xml_licensing.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 508
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licensing>
+   <altIds>
+     <altId>alt-id</altId>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__licensing__test__it_should_write_xml_named_license_contact.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__licensing__test__it_should_write_xml_named_license_contact.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 503
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <licensor>
+   <organization>
+     <name>Acme Inc</name>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__lifecycles__test__it_should_write_xml_multiple_lifecycles.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__lifecycles__test__it_should_write_xml_multiple_lifecycles.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 313
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <lifecycles>
+   <lifecycle>
+     <phase>build</phase>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__modelcard__test__it_should_write_xml_data_governance.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__modelcard__test__it_should_write_xml_data_governance.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 2121
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <governance>
+   <owners>
+     <owner>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__modelcard__test__it_should_write_xml_model_card.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__modelcard__test__it_should_write_xml_model_card.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/modelcard.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <modelCard bom-ref="modelcard-1">
+   <modelParameters>
+     <approach>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__modelcard__test__it_should_write_xml_model_parameters.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__modelcard__test__it_should_write_xml_model_parameters.snap
+@@ -2,7 +2,7 @@
+ source: cyclonedx-bom/src/specs/v1_5/modelcard.rs
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <modelParameters>
+   <approach>
+     <type>supervised</type>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__proof_of_concept__test__it_should_write_xml.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__proof_of_concept__test__it_should_write_xml.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 197
+ expression: xml_output
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <proofOfConcept>
+   <reproductionSteps>reproduction steps</reproductionSteps>
+   <environment>production</environment>
+--- a/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__service_data__test__it_should_write_xml_15_service_data.snap
++++ b/cyclonedx-bom/src/specs/v1_5/snapshots/cyclonedx_bom__specs__v1_5__service_data__test__it_should_write_xml_15_service_data.snap
+@@ -3,7 +3,7 @@
+ assertion_line: 217
+ expression: write_element_to_string(actual)
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <dataflow name="Consumer to Price" name="Consumer to Price description">
+   <classification flow="data flow">bi-directional</classification>
+   <governance>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-assembly-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-assembly-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-assembly-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-bom-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-bom-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-bom-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2020-04-07T07:01:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-hashes-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-hashes-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-component-hashes-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-ref-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-ref-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-component-ref-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="123">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-component-swid-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-full-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-full-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-component-swid-full-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-types-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-component-types-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-component-types-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-compositions-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-compositions-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-compositions-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <component type="application" bom-ref="acme-application-1.0">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-dependency-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-dependency-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-dependency-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="library-a">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-empty-components-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-empty-components-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-empty-components-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components />
+ </bom>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-evidence-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-evidence-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-evidence-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-external-elements-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-external-elements-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-external-elements-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-external-reference-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-external-reference-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-external-reference-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-license-expression-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-license-expression-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-license-expression-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-license-id-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-license-id-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-license-id-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-license-name-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-license-name-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-license-name-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-author-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-author-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-metadata-author-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <authors>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-license-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-license-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-metadata-license-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <licenses>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-manufacture-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-manufacture-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-metadata-manufacture-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <manufacture>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-supplier-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-supplier-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-metadata-supplier-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <supplier>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-timestamp-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-timestamp-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-metadata-timestamp-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2020-04-07T07:01:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-metadata-tool-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <tools>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-minimal-viable-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-minimal-viable-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-minimal-viable-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-patch-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-patch-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-patch-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-properties-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-properties-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-properties-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <properties>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-random-attributes-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-random-attributes-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-random-attributes-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-service-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-service-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-service-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="pkg:maven/com.acme/stock-java-client@1.0.12">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-description-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-description-1.3.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.3/valid-service-empty-description-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="pkg:maven/com.acme/stock-java-client@1.0.12">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-objects-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-objects-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.3/valid-service-empty-objects-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <services>
+     <service bom-ref="b2a46a4b-8367-4bae-9820-95557cfe03a8">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-xml-signature-1.3.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.3/it_should_parse_all_of_the_valid_xml_specifications@valid-xml-signature-1.3.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.3/valid-xml-signature-1.3.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.3" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-assembly-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-assembly-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-assembly-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-bom-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-bom-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-bom-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2020-04-07T07:01:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-hashes-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-hashes-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-component-hashes-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-ref-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-ref-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-component-ref-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="123">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-component-swid-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-full-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-full-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-component-swid-full-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-types-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-component-types-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-component-types-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-compositions-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-compositions-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-compositions-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <component type="application" bom-ref="acme-application-1.0">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-dependency-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-dependency-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-dependency-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="library-a">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-empty-components-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-empty-components-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-empty-components-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components />
+ </bom>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-evidence-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-evidence-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-evidence-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-external-elements-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-external-elements-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-external-elements-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-external-reference-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-external-reference-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-external-reference-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-license-expression-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-license-expression-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-license-expression-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-license-id-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-license-id-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-license-id-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-license-name-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-license-name-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-license-name-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-author-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-author-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-metadata-author-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <authors>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-license-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-license-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-metadata-license-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <licenses>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-manufacture-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-manufacture-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-metadata-manufacture-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <manufacture>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-supplier-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-supplier-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-metadata-supplier-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <supplier>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-timestamp-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-timestamp-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-metadata-timestamp-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2020-04-07T07:01:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-metadata-tool-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <tools>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-minimal-viable-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-minimal-viable-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.4/valid-minimal-viable-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-patch-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-patch-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.4/valid-patch-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-properties-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-properties-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-properties-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <properties>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-random-attributes-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-random-attributes-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-random-attributes-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-release-notes-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-release-notes-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-release-notes-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-service-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-service-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-service-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="pkg:maven/com.acme/stock-java-client@1.0.12">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-objects-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-objects-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-service-empty-objects-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <services>
+     <service bom-ref="b2a46a4b-8367-4bae-9820-95557cfe03a8">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-vulnerability-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-vulnerability-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.4/valid-vulnerability-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.9.4">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-xml-signature-1.4.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.4/it_should_parse_all_of_the_valid_xml_specifications@valid-xml-signature-1.4.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/data/1.4/valid-xml-signature-1.4.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.4" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-annotation-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-annotation-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-annotation-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="component-a">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-assembly-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-assembly-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-assembly-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-bom-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-bom-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-bom-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2020-04-07T07:01:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-hashes-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-hashes-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-component-hashes-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-ref-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-ref-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-component-ref-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="123">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-component-swid-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-full-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-swid-full-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-component-swid-full-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-types-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-component-types-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-component-types-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-compositions-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-compositions-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-compositions-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <component type="application" bom-ref="acme-application-1.0">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-dependency-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-dependency-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-dependency-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="library-a">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-empty-components-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-empty-components-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-empty-components-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components />
+ </bom>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-evidence-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-evidence-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-evidence-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-external-elements-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-external-elements-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-external-elements-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-external-reference-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-external-reference-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-external-reference-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-formulation-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-formulation-1.5.xml.snap
+@@ -3,7 +3,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-formulation-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-expression-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-expression-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-license-expression-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-id-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-id-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-license-id-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-licensing-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-licensing-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-license-licensing-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-name-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-license-name-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-license-name-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-machine-learning-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-machine-learning-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-machine-learning-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="machine-learning-model" bom-ref="component-a">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-author-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-author-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-author-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <authors>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-license-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-license-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-license-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <licenses>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-lifecycle-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-lifecycle-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-lifecycle-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <lifecycles>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-manufacture-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-manufacture-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-manufacture-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <manufacture bom-ref="manufacturer-1">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-supplier-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-supplier-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-supplier-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <supplier bom-ref="supplier-1">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-timestamp-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-timestamp-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-timestamp-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2020-04-07T07:01:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-tool-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <tools>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-deprecated-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-deprecated-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-tool-deprecated-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <tools>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-legacy-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-metadata-tool-legacy-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-metadata-tool-legacy-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <tools>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-minimal-viable-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-minimal-viable-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-minimal-viable-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-patch-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-patch-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-patch-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-properties-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-properties-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-properties-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <properties>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-random-attributes-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-random-attributes-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-random-attributes-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-release-notes-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-release-notes-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-release-notes-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-saasbom-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-saasbom-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <metadata>
+     <timestamp>2021-01-10T12:00:00Z</timestamp>
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-service-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-service-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-service-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="pkg:maven/com.acme/stock-java-client@1.0.12">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-objects-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-service-empty-objects-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-service-empty-objects-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <services>
+     <service bom-ref="b2a46a4b-8367-4bae-9820-95557cfe03a8">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-vulnerability-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-vulnerability-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-vulnerability-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="library" bom-ref="pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.9.4">
+--- a/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-xml-signature-1.5.xml.snap
++++ b/cyclonedx-bom/tests/spec/snapshots/1.5/it_should_parse_all_of_the_valid_xml_specifications@valid-xml-signature-1.5.xml.snap
+@@ -4,7 +4,7 @@
+ expression: bom_output
+ input_file: cyclonedx-bom/tests/spec/1.5/valid-xml-signature-1.5.xml
+ ---
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="1">
+   <components>
+     <component type="application">

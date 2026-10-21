@@ -12,6 +12,7 @@ minisign.key
 # Ignore lock files in sub-directories (engine/, engine/fuzz/).
 **/Cargo.lock
 !scripts/cargo-vet/Cargo.lock
+!scripts/cargo-cyclonedx/Cargo.lock
 
 # Build output
 /public

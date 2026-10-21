@@ -1,0 +1,12 @@
+--- a/cargo-cyclonedx/Cargo.toml
++++ b/cargo-cyclonedx/Cargo.toml
+@@ -16,9 +16,6 @@
+ [[bin]]
+ name = "cargo-cyclonedx"
+ path = "src/main.rs"
+-
+-[profile.release]
+-lto = "thin"
+ 
+ [dependencies]
+ anyhow = "1.0.75"
