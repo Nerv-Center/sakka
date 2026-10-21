@@ -2,6 +2,27 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.20 - 2026-10-21
+#### Bug Fixes
+- (**deps**) update rustls-webpki and webpki root certificates - (396e256) - 0xdev
+- (**engine**) index post timestamps after the source write - (f4318a0) - 0xdev
+- (**web**) focus a new section's name in the page editor - (a0464b2) - 0xdev
+- (**web**) highlight the space Portal from settings search - (acdbb81) - 0xdev
+#### Tests
+- (**web**) update stale selectors and expectations - (9939bdb) - 0xdev
+- (**web**) cover space-level media privacy - (5adfe68) - 0xdev
+- (**web**) follow the shared Portal editor in browser tests - (e77416e) - 0xdev
+- (**web**) make seeded posts exact - (788baeb) - 0xdev
+- (**web**) wait for asynchronous builds in browser tests - (4755ba4) - 0xdev
+#### Build system
+- (**ci**) build cargo-cyclonedx from pinned, patched source - (3a31774) - 0xdev
+- verify the offline Tinymist source revision - (8b5a594) - 0xdev
+#### Refactoring
+- (**web**) separate editor picker browser tests - (f677e43) - 0xdev
+#### Miscellaneous Chores
+- update shared monodev tooling - (bd37a29) - 0xdev
+
+- - -
 ## 1.0.0-rc.19 - 2026-10-18
 #### Bug Fixes
 - (**ci**) verify the pinned cargo-vet installer before use - (5e07217) - 0xdev
