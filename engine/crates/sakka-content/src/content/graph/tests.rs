@@ -154,6 +154,42 @@ fn load_cached_reuses_until_content_changes() {
     std::fs::remove_dir_all(&tmp).ok();
 }
 
+/// The homepage previews load space metadata from the database on every edit.
+/// Database rows can change without a file edit, so a graph built from them is
+/// reused only while that metadata is unchanged.
+#[test]
+fn load_cached_reuses_a_database_backed_graph_until_its_metadata_changes() {
+    let tmp = std::env::temp_dir().join(format!("sakka-graph-cache-db-{}", std::process::id()));
+    std::fs::remove_dir_all(&tmp).ok();
+    write_min_site(&tmp);
+    let config = SiteConfig::load(&tmp).unwrap();
+    let mut preloaded = PreloadedConfig {
+        spaces: HashMap::from([("space".into(), toml::from_str("name = \"Space\"").unwrap())]),
+        categories: HashMap::new(),
+        structure_by_theme: HashMap::new(),
+    };
+
+    let g1 = ContentGraph::load_cached(&tmp, config.clone(), false, Some(&preloaded)).unwrap();
+    let g2 = ContentGraph::load_cached(&tmp, config.clone(), false, Some(&preloaded)).unwrap();
+    assert!(Arc::ptr_eq(&g1, &g2), "unchanged metadata reuses the graph");
+
+    preloaded.spaces.get_mut("space").unwrap().name = "Renamed".into();
+    let g3 = ContentGraph::load_cached(&tmp, config.clone(), false, Some(&preloaded)).unwrap();
+    assert!(
+        !Arc::ptr_eq(&g1, &g3),
+        "changed metadata rebuilds the graph"
+    );
+    assert_eq!(g3.spaces()[0].1.config.name, "Renamed");
+
+    let from_files = ContentGraph::load_cached(&tmp, config, false, None).unwrap();
+    assert!(
+        !Arc::ptr_eq(&g3, &from_files),
+        "a file-backed load never serves the database-backed graph"
+    );
+
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
 #[test]
 fn load_cached_invalidates_on_config_change() {
     let tmp = std::env::temp_dir().join(format!("sakka-graph-cache-config-{}", std::process::id()));

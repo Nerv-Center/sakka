@@ -454,6 +454,65 @@ async fn home_previews_leave_out_the_new_post_button() {
     }
 }
 
+/// Spaces created in the admin exist only as database rows. The previews read
+/// `_space.toml` files instead of the rows the published homepage is built
+/// from, so they showed slugs as names, badged every space a blog and listed
+/// private spaces.
+#[tokio::test]
+async fn home_previews_list_spaces_as_the_published_homepage_does() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::init(tmp.path(), Some("Preview Test".into())).unwrap();
+    std::fs::create_dir_all(tmp.path().join("public")).unwrap();
+    let state = make_state(tmp.path()).await;
+    for (slug, name, space_type, visibility) in [
+        ("release-notes", "Release notes", "blog", "public"),
+        ("field-guide", "Field guide", "wiki", "public"),
+        ("team-handbook", "Team handbook", "wiki", "private"),
+    ] {
+        std::fs::create_dir_all(tmp.path().join("content").join(slug).join("general")).unwrap();
+        sakka_db::spaces::insert(
+            &state.pool,
+            &sakka_db::spaces::SpaceRow {
+                slug: slug.into(),
+                name: name.into(),
+                description: None,
+                theme: None,
+                space_type: space_type.into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: visibility.into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    for html in home_previews(&state, vec![serde_json::json!({ "type": "spaces" })]).await {
+        assert!(html.contains(">Release notes<"), "display name:\n{html}");
+        assert!(!html.contains(">release-notes<"), "slug as name:\n{html}");
+        assert!(
+            html.contains(r#"href="/wikis/field-guide/""#),
+            "a wiki is listed as a wiki:\n{html}"
+        );
+        assert!(
+            !html.contains("team-handbook") && !html.contains("Team handbook"),
+            "a private space is listed:\n{html}"
+        );
+    }
+}
+
 #[test]
 fn validate_rejects_malformed_bg_color() {
     let bad = vec![serde_json::json!({"type":"spaces","bg_color":"red;position:fixed"})];

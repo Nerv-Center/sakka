@@ -124,6 +124,7 @@ pub struct ContentGraph {
 
 /// Pre-loaded space/category metadata from DB.
 /// When provided to `load()`, TOML files are not read for metadata.
+#[derive(Clone, PartialEq)]
 pub struct PreloadedConfig {
     /// space slug → SpaceConfig
     pub spaces: HashMap<String, SpaceConfig>,
@@ -441,9 +442,10 @@ impl ContentGraph {
     /// is derived as `project_dir/content`, matching every caller. The build path
     /// keeps using [`load`](Self::load) (one-shot, always fresh).
     ///
-    /// A DB-backed graph (`preloaded = Some`) is **never** cached: DB rows can
-    /// change with no file-mtime change, so a file signature can't prove its
-    /// freshness. That case falls through to a fresh [`load`](Self::load).
+    /// A DB-backed graph (`preloaded = Some`) is cached apart from the file-based
+    /// one and also validated against the metadata it was built from: DB rows
+    /// can change with no file-mtime change, so the file signature alone can't
+    /// prove its freshness. The caller loads that metadata on each call.
     pub fn load_cached(
         project_dir: &Path,
         config: SiteConfig,
@@ -451,31 +453,25 @@ impl ContentGraph {
         preloaded: Option<&PreloadedConfig>,
     ) -> Result<Arc<Self>> {
         let content_dir = project_dir.join("content");
-
-        // A preloaded graph is built from DB rows, not files — a file signature
-        // can't detect DB changes, so never store it in (or serve it from) the
-        // file-keyed cache. Load fresh instead.
-        if preloaded.is_some() {
-            return Ok(Arc::new(Self::load(
-                &content_dir,
-                config,
-                include_drafts,
-                preloaded,
-            )?));
-        }
-
-        let key = format!("{}\0{}", content_dir.display(), include_drafts);
+        let key = format!(
+            "{}\0{}\0{}",
+            content_dir.display(),
+            include_drafts,
+            preloaded.is_some()
+        );
         let sig = content_signature(&content_dir, project_dir);
         if let Some(c) = GRAPH_CACHE.lock().unwrap().get(&key)
             && c.signature == sig
+            && c.preloaded.as_ref() == preloaded
         {
             return Ok(Arc::clone(&c.graph));
         }
-        let graph = Arc::new(Self::load(&content_dir, config, include_drafts, None)?);
+        let graph = Arc::new(Self::load(&content_dir, config, include_drafts, preloaded)?);
         GRAPH_CACHE.lock().unwrap().insert(
             key,
             CachedGraph {
                 signature: sig,
+                preloaded: preloaded.cloned(),
                 graph: Arc::clone(&graph),
             },
         );
@@ -910,15 +906,18 @@ impl ContentGraph {
 
 // ── Content-graph load cache (home-preview hot path) ────────────────────────
 
-/// One cached, fully-built content graph plus the signature it was valid for.
+/// One cached, fully-built content graph plus the file signature and database
+/// metadata it was built from.
 struct CachedGraph {
     signature: u64,
+    preloaded: Option<PreloadedConfig>,
     graph: Arc<ContentGraph>,
 }
 
 /// Cache of built graphs for [`ContentGraph::load_cached`], keyed by
-/// `content_dir` + `include_drafts` so distinct sites (or test temp dirs) and
-/// the drafts / no-drafts views never collide.
+/// `content_dir` + `include_drafts` + whether metadata came from the database,
+/// so distinct sites (or test temp dirs), the drafts / no-drafts views and the
+/// file- / database-backed graphs never collide.
 static GRAPH_CACHE: LazyLock<Mutex<HashMap<String, CachedGraph>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ApiError;
 use super::components::ThemeQuery;
+use super::pages_handler::editor::preview::context as preview_context;
 use super::responses::OkResponse;
 use crate::serve::AppState;
 
@@ -599,6 +600,8 @@ pub async fn preview_home(
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
 
     let project_dir = state.project_dir.clone();
+    // Space names, kinds and visibility live in the database, as for the build.
+    let preloaded = preview_context::preload(&state).await?;
 
     let html = tokio::task::spawn_blocking(move || {
         use sakka_content::config::SiteConfig;
@@ -609,11 +612,11 @@ pub async fn preview_home(
         let config = SiteConfig::load(&project_dir)?;
         let themes_dir = project_dir.join("themes");
 
-        // Reuse the cached graph while content + config are unchanged: this
-        // "server preview" fires on demand, but the per-keystroke render endpoint
-        // below shares the same cache, so neither re-walks + re-parses every
-        // `.typ` across all spaces on each call.
-        let graph = ContentGraph::load_cached(&project_dir, config, false, None)?;
+        // Reuse the cached graph while content, config and space metadata are
+        // unchanged: this "server preview" fires on demand, but the
+        // per-keystroke render endpoint below shares the same cache, so neither
+        // re-walks + re-parses every `.typ` across all spaces on each call.
+        let graph = ContentGraph::load_cached(&project_dir, config, false, Some(&preloaded))?;
         // The home render only ever renders `home.html` (+ its inherited base)
         // through the HOME theme's own engine — card data and the catalog
         // read manifests directly, not the TemplateEngine (see
@@ -711,6 +714,8 @@ pub async fn render_home_endpoint(
     };
     let mode = if body.mode == "dark" { "dark" } else { "light" }.to_string();
     let project_dir = state.project_dir.clone();
+    // Space names, kinds and visibility live in the database, as for the build.
+    let preloaded = preview_context::preload(&state).await?;
 
     let html = tokio::task::spawn_blocking(move || {
         use sakka_content::config::SiteConfig;
@@ -721,10 +726,11 @@ pub async fn render_home_endpoint(
         let config = SiteConfig::load(&project_dir)?;
         let themes_dir = project_dir.join("themes");
         // This endpoint fires on every debounced editor keystroke. Reuse the
-        // cached graph while content + config are unchanged so a preview render
-        // is no longer O(posts) disk reads + frontmatter parses per keystroke —
-        // it mirrors the cached TemplateEngine used just below.
-        let graph = ContentGraph::load_cached(&project_dir, config, false, None)?;
+        // cached graph while content, config and space metadata are unchanged
+        // so a preview render is no longer O(posts) disk reads + frontmatter
+        // parses per keystroke — it mirrors the cached TemplateEngine used
+        // just below.
+        let graph = ContentGraph::load_cached(&project_dir, config, false, Some(&preloaded))?;
         // The home render only touches one theme (home.html + its inherited
         // base); card data and the catalog read manifests directly, not the
         // engine. Use the cached engine so per-keystroke previews reuse the

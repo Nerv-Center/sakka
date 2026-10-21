@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
 pub struct SpaceConfig {
     pub name: String,
     pub description: Option<String>,
@@ -174,7 +174,7 @@ fn default_space_type() -> String {
 
 /// A typed section block with configurable props.
 /// Sections compose a space's index page layout.
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
 pub struct Section {
     #[serde(rename = "type")]
     pub section_type: String,
