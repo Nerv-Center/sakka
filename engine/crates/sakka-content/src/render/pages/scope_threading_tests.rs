@@ -509,7 +509,7 @@ fn render_card_style_preview_emits_the_styled_card() {
     // not-yet-built / just-edited theme still styles correctly. The class appears
     // both on the card element and in the inlined rules.
     assert!(
-        !html.contains("/static/themes/"),
+        !html.contains("<link"),
         "preview is self-contained (no static link)"
     );
     assert!(
@@ -576,7 +576,7 @@ fn render_card_preview_adhoc_uses_given_spec_and_inlines_css() {
         "renders the sample card content"
     );
     assert!(
-        !html.contains("/static/themes/"),
+        !html.contains("<link"),
         "self-contained (no external static link)"
     );
     // The goo filter is present for the `custom`-style effect path.
@@ -660,7 +660,7 @@ fn render_section_preview_adhoc_uses_given_spec_and_inlines_css() {
     );
     // The preview is self-contained — no links to the static build output.
     assert!(
-        !html.contains("/static/themes/"),
+        !html.contains("<link"),
         "self-contained (no external static link)"
     );
     // The goo filter is defined for styles that use the goo effect.

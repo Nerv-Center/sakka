@@ -1,6 +1,8 @@
 //! Isolated previews for theme cards, sections and hero styles.
 use super::*;
 
+mod css_urls;
+
 /// A self-contained sample cover (an inline gradient) so preview tiles need no
 /// media fixture and every theme renders comparably.
 pub(super) const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
@@ -103,13 +105,33 @@ pub(super) fn wrap_card_preview_page(
 
 /// Read a theme's source `style.css` + `card-animations.css` for inlining into a
 /// preview page. Missing files yield empty strings (an unbuilt/partial theme
-/// still previews, just without those rules).
+/// still previews, just without those rules). Relative URLs are rebased with
+/// [`rebase_theme_css`].
 pub(super) fn read_theme_preview_css(themes_dir: &Path, theme: &str) -> (String, String) {
-    let theme_dir = themes_dir.join(theme);
-    let style_css = std::fs::read_to_string(theme_dir.join("static/style.css")).unwrap_or_default();
-    let anim_css =
-        std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
-    (style_css, anim_css)
+    let static_dir = themes_dir.join(theme).join("static");
+    let read = |name: &str| {
+        std::fs::read_to_string(static_dir.join(name))
+            .map(|css| rebase_theme_css(&css, theme))
+            .unwrap_or_default()
+    };
+    (read("style.css"), read("card-animations.css"))
+}
+
+/// Point the relative URLs of CSS written for `theme`'s `static/` directory at
+/// the path the build publishes that directory under. Inlined into a preview,
+/// they would otherwise resolve against the preview's own URL.
+pub(super) fn rebase_theme_css(css: &str, theme: &str) -> String {
+    let mut directory = String::from("/static/themes/");
+    // Percent-encoded, so no theme name can end the CSS token it is written into.
+    for byte in theme.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            directory.push(char::from(byte));
+        } else {
+            directory.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    directory.push('/');
+    css_urls::rebase(css, &directory)
 }
 
 /// Render one sample card in `style` for the CMS picker's live preview tile: the
@@ -173,9 +195,11 @@ pub fn render_card_preview_adhoc(
 
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
     // Append the in-progress card CSS after the theme's saved CSS so it overrides
-    // any saved `.space-card--<key>` rules for the same style.
+    // any saved `.space-card--<key>` rules for the same style. Saving writes it
+    // into the theme's stylesheet, so its URLs are rebased the same way.
+    let card_css = rebase_theme_css(card_css, theme);
     Ok(wrap_card_preview_page(
-        key, &card_html, &style_css, &anim_css, card_css,
+        key, &card_html, &style_css, &anim_css, &card_css,
     ))
 }
 
@@ -318,12 +342,14 @@ pub fn render_section_preview_adhoc(
 
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
     // Append the in-progress section CSS after the theme's saved CSS so it
-    // overrides any saved `.section--<key>` rules for the same style.
+    // overrides any saved `.section--<key>` rules for the same style. Saving
+    // writes it into the theme's stylesheet, so its URLs are rebased the same way.
+    let section_css = rebase_theme_css(section_css, theme);
     Ok(wrap_preview_page(
         &section_html,
         &style_css,
         &anim_css,
-        section_css,
+        &section_css,
     ))
 }
 
@@ -528,3 +554,6 @@ pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<Stri
 
     engine.render(theme, "partials/home_spaces.html", &ctx)
 }
+
+#[cfg(test)]
+mod tests;
