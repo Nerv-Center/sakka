@@ -225,7 +225,10 @@ async fn read_user(state: &AppState, user_id: i64) -> Result<ScopeSettings, ApiE
 /// data that doesn't parse as `ty` expects (legacy data predating a type
 /// tightening, or a write that bypassed validation) passes through as a
 /// JSON string rather than erroring the whole scope out.
-fn decode(ty: &SettingType, raw: &str) -> serde_json::Value {
+///
+/// `pub(crate)`: settings imports use it to turn an exported string into
+/// the JSON value a PATCH would carry before checking it.
+pub(crate) fn decode(ty: &SettingType, raw: &str) -> serde_json::Value {
     match ty {
         SettingType::Bool => match raw {
             "true" => serde_json::Value::Bool(true),

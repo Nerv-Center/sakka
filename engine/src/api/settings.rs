@@ -11,8 +11,8 @@ use crate::serve::AppState;
 use sakka_content::config::{SiteConfig, SiteConfigPublic};
 
 use super::ApiError;
-use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find};
-use super::settings_scoped::{apply_toml_field, rebuild_ip_reputation, toml_field};
+use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find, validate_patch};
+use super::settings_scoped::{apply_toml_field, decode, rebuild_ip_reputation, toml_field};
 
 /// Key prefixes that contain secrets and must never appear in the
 /// unauthenticated `GET /settings` response.
@@ -436,7 +436,8 @@ pub async fn import_settings(
 /// defense against a key that's removed from the manifest, or renamed
 /// there, without the prefix list being updated to match. A key neither
 /// check catches still passes through unfiltered (legacy tolerance: inert
-/// data, not a disclosure risk).
+/// data, not a disclosure risk). Values of keys the manifest declares get
+/// the same checks as PATCH ([`check_import_values`]).
 async fn import_v1(
     state: &AppState,
     settings: HashMap<String, String>,
@@ -446,20 +447,65 @@ async fn import_v1(
     }
 
     let mut skipped_secrets = 0usize;
-    let mut entries: Vec<(&str, &str)> = Vec::with_capacity(settings.len());
-    for (key, value) in &settings {
-        if is_secret_or_internal(key) || is_legacy_secret_prefixed(key) {
+    let mut kept = HashMap::with_capacity(settings.len());
+    for (key, value) in settings {
+        if is_secret_or_internal(&key) || is_legacy_secret_prefixed(&key) {
             skipped_secrets += 1;
         } else {
-            entries.push((key.as_str(), value.as_str()));
+            kept.insert(key, value);
         }
     }
+    let (kept, refused) = check_import_values(kept);
+    refuse_invalid_values(refused)?;
 
+    let entries: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
     Ok(ImportResult {
         imported,
         skipped_secrets,
     })
+}
+
+/// Checks imported instance-setting values the way `PATCH
+/// /settings/instance` does. Each value of a key the manifest declares is
+/// decoded to the JSON a PATCH would carry and run through
+/// [`validate_patch`], and comes back in the form PATCH stores (e.g. a base
+/// URL without its trailing slash). An empty value is kept unchecked:
+/// exports carry it for a setting that was never set (migrations seed
+/// `site.posts_per_page` empty), and writing it back restores "not set".
+/// Keys the manifest does not declare come back unchanged. Returns the
+/// values and, for each refused one, `'key': reason`.
+fn check_import_values(values: HashMap<String, String>) -> (HashMap<String, String>, Vec<String>) {
+    let mut checked = HashMap::with_capacity(values.len());
+    let mut refused = Vec::new();
+    for (key, raw) in values {
+        let Some(def) = find(SettingScope::Instance, &key).filter(|_| !raw.is_empty()) else {
+            checked.insert(key, raw);
+            continue;
+        };
+        let patch = serde_json::Map::from_iter([(key.clone(), decode(&def.ty, &raw))]);
+        match validate_patch(SettingScope::Instance, &patch) {
+            Ok(entries) => {
+                let stored = entries.into_iter().find_map(|entry| entry.value);
+                checked.insert(key, stored.unwrap_or(raw));
+            }
+            Err(reason) => refused.push(reason),
+        }
+    }
+    (checked, refused)
+}
+
+/// Refuses an import if [`check_import_values`] refused any value, naming
+/// each key with its reason.
+fn refuse_invalid_values(mut refused: Vec<String>) -> Result<(), ApiError> {
+    if refused.is_empty() {
+        return Ok(());
+    }
+    refused.sort_unstable();
+    Err(ApiError::bad_request(format!(
+        "invalid setting value(s): {}",
+        refused.join("; ")
+    )))
 }
 
 /// Settings removed on purpose. A v2 export made before a removal still
@@ -473,7 +519,9 @@ const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
 /// `infra`, not `settings` — writing it here would land an inert orphan KV
 /// row `export_settings` never reads back) rejects the whole request with a
 /// 400 naming every offender, rather than silently dropping it (v1's
-/// tolerance) or partially applying the good keys.
+/// tolerance) or partially applying the good keys. Their values then get
+/// the same checks as PATCH ([`check_import_values`]), and one refused
+/// value refuses the whole request the same way.
 ///
 /// `extra` sits outside that strict loop entirely — it's never checked
 /// against the manifest (doing so would reject it wholesale, since by
@@ -565,6 +613,13 @@ async fn import_v2(
             unknown_infra.join(", "),
         )));
     }
+
+    // Values get the same checks as PATCH; one refused value refuses the
+    // whole request before anything is written.
+    let (settings, mut refused) = check_import_values(settings);
+    let (infra, refused_infra) = check_import_values(infra);
+    refused.extend(refused_infra);
+    refuse_invalid_values(refused)?;
 
     // `extra`'s stripping pass — computed before any write, but it never
     // rejects the request by itself, so it doesn't need to run before the

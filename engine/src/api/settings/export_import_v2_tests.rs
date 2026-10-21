@@ -232,6 +232,169 @@ async fn v2_import_restores_an_old_export_that_lists_default_role() {
     );
 }
 
+/// Imported values get the same checks as `PATCH /settings/instance`. A
+/// refused value refuses the whole import: the error names each key with
+/// its reason, and neither the settings table nor sakka.toml changes.
+#[tokio::test]
+async fn v2_import_refuses_invalid_values_and_changes_nothing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    let mut export = export_settings(axum::extract::State(state.clone()))
+        .await
+        .unwrap()
+        .0;
+    export
+        .settings
+        .insert("invite_ttl_hours".to_string(), "0".to_string());
+    export
+        .settings
+        .insert("site.title".to_string(), "Should Not Persist".to_string());
+    export
+        .infra
+        .insert("base_url".to_string(), "example.com".to_string());
+    let kv_before = sakka_db::settings::get_all(&state.pool).await.unwrap();
+    let base_url_before = SiteConfig::load(&state.project_dir).unwrap().base_url;
+
+    let err = import_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(SettingsImport {
+            version: EXPORT_VERSION,
+            settings: export.settings,
+            infra: export.infra,
+            extra: export.extra,
+        }),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    let base_url = "'base_url': must be an absolute URL that starts with http:// or https://";
+    let invite_ttl = "'invite_ttl_hours': expected uint (1..=8760)";
+    assert_eq!(
+        err.1,
+        format!("invalid setting value(s): {base_url}; {invite_ttl}")
+    );
+    assert_eq!(
+        sakka_db::settings::get_all(&state.pool).await.unwrap(),
+        kv_before,
+        "a refused import must not write any setting"
+    );
+    assert_eq!(
+        SiteConfig::load(&state.project_dir).unwrap().base_url,
+        base_url_before,
+        "a refused import must not touch sakka.toml"
+    );
+}
+
+/// An empty value is written back unchecked: exports carry it for a setting
+/// that was never set (`site.posts_per_page` is seeded empty), and writing
+/// it back restores "not set".
+#[tokio::test]
+async fn v2_import_writes_an_empty_value_back_unchecked() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    sakka_db::settings::set(&state.pool, "site.posts_per_page", "25")
+        .await
+        .unwrap();
+    let mut settings = HashMap::new();
+    settings.insert("site.posts_per_page".to_string(), String::new());
+
+    let result = import_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(SettingsImport {
+            version: EXPORT_VERSION,
+            settings,
+            infra: HashMap::new(),
+            extra: HashMap::new(),
+        }),
+    )
+    .await
+    .expect("an empty value restores \"not set\"");
+    assert_eq!(result.0.imported, 1);
+
+    assert_eq!(
+        sakka_db::settings::get(&state.pool, "site.posts_per_page")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+}
+
+/// An imported value is stored in the form PATCH would store it, e.g. a
+/// base URL without its trailing slash.
+#[tokio::test]
+async fn v2_import_stores_values_the_way_patch_does() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    let mut infra = HashMap::new();
+    infra.insert(
+        "base_url".to_string(),
+        "https://restored.example/".to_string(),
+    );
+
+    let result = import_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(SettingsImport {
+            version: EXPORT_VERSION,
+            settings: HashMap::new(),
+            infra,
+            extra: HashMap::new(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.0.imported, 1);
+
+    let toml = std::fs::read_to_string(state.project_dir.join("sakka.toml")).unwrap();
+    assert!(
+        toml.contains(
+            "base_url = \"https://restored.example\"
+"
+        ),
+        "sakka.toml must store the URL without its trailing slash:
+{toml}"
+    );
+}
+
+/// v1 files get the same value checks for the settings the manifest
+/// declares; keys it does not declare still pass through.
+#[tokio::test]
+async fn v1_import_refuses_an_invalid_value_of_a_known_setting() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    let kv_before = sakka_db::settings::get_all(&state.pool).await.unwrap();
+    let mut settings = HashMap::new();
+    settings.insert("invite_ttl_hours".to_string(), "0".to_string());
+    settings.insert("site.title".to_string(), "Should Not Persist".to_string());
+
+    let err = import_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(SettingsImport {
+            version: 1,
+            settings,
+            infra: HashMap::new(),
+            extra: HashMap::new(),
+        }),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(
+        err.1,
+        "invalid setting value(s): 'invite_ttl_hours': expected uint (1..=8760)"
+    );
+    assert_eq!(
+        sakka_db::settings::get_all(&state.pool).await.unwrap(),
+        kv_before
+    );
+}
+
 #[tokio::test]
 async fn v2_import_rejects_unknown_key_and_writes_nothing() {
     let tmp = tempfile::TempDir::new().unwrap();
