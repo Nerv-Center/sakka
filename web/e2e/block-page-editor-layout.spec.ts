@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures'
+import { blankIcons } from './_helpers'
 
 // A block-mode page with one block of every type and the nav-order field shown,
 // so every control of the block page editor is on screen.
@@ -63,13 +64,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(offscreen, `${width}px: elements past the right edge`).toEqual([])
         await expect(page.getByRole('button', { name: 'Save & Build', exact: true })).toBeInViewport({ ratio: 1 })
 
-        // Every icon is drawn. The icon classes set no display, so an icon that
-        // is not the child of a flex container has no size.
-        const blankIcons = await page.locator('.legacy-page-editor').evaluate(root =>
-          [...root.querySelectorAll('[class^="i-"], [class*=" i-"]')]
-            .filter(icon => { const box = icon.getBoundingClientRect(); return box.width === 0 || box.height === 0 })
-            .map(icon => `${icon.parentElement?.tagName.toLowerCase()} > ${icon.className}`))
-        expect(blankIcons, `${width}px: icons with no size`).toEqual([])
+        // Every icon is drawn.
+        expect(await blankIcons(page.locator('.legacy-page-editor')), `${width}px: icons with no size`).toEqual([])
 
         // Settings sit beside the blocks on a wide screen and below them on a
         // phone, never on top of the add-block buttons.

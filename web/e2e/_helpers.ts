@@ -6,7 +6,7 @@
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
 import { dirname, join } from 'path'
-import { workerServer } from './fixtures'
+import { workerServer, type Locator } from './fixtures'
 
 /**
  * Raise a space's delegation ceiling so a grant above the default 'editor'
@@ -91,6 +91,19 @@ export async function deletePost(
   const category = opts.category ?? 'general'
   await apiFetch(`/spaces/${space}/${category}/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
   await apiFetch(`/trash/${space}/${category}/${slug}`, { method: 'DELETE' }).catch(() => {})
+}
+
+/**
+ * Icons inside `root` that are displayed but have no size, as `parent > classes`.
+ * An icon class draws its icon as a mask over the element's own box, so an icon
+ * with no size draws nothing. Icons hidden with display: none are left out.
+ */
+export async function blankIcons(root: Locator): Promise<string[]> {
+  return root.evaluate(el =>
+    [...el.querySelectorAll('[class^="i-"], [class*=" i-"]')]
+      .filter(icon => icon.checkVisibility())
+      .filter(icon => { const box = icon.getBoundingClientRect(); return box.width === 0 || box.height === 0 })
+      .map(icon => `${icon.parentElement?.tagName.toLowerCase()} > ${icon.className}`))
 }
 
 /** Grant a per-space role to a user (a system-admin action). Defaults to `example`. */
