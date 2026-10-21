@@ -1419,6 +1419,14 @@
       },
       "challengeHint": "The JavaScript check runs on initial public-page visits, with exceptions for feeds and assets. A pass lasts one day.",
       "searchWarning": "Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.",
+      "lockdownConfirm": {
+        "title": "Turn on Lockdown?",
+        "confirm": "Turn on Lockdown"
+      },
+      "indexingOffConfirm": {
+        "title": "Turn off search indexing?",
+        "confirm": "Turn off search indexing"
+      },
       "viewActivity": "View activity in Logs",
       "tarpitInactive": "No crawler block is enabled for the tarpit to delay. The JavaScript check is still active.",
       "tools": "Tools",

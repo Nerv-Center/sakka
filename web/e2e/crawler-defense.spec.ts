@@ -40,10 +40,14 @@ test.describe('Bot Protection Settings', () => {
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
   })
 
-  test('lockdown warning follows the selected policy', async ({ page }) => {
+  test('lockdown asks first and the warning follows the selected policy', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/bot-protection')
     await expect(page.getByText(/Known search crawlers cannot access pages/)).not.toBeVisible()
     await page.getByTestId('radio-card-lockdown').click()
+    const dialog = page.getByRole('dialog', { name: 'Turn on Lockdown?' })
+    await expect(dialog).toContainText(/Known search crawlers cannot access pages/)
+    await dialog.getByRole('button', { name: 'Turn on Lockdown', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
     await expect(page.getByText(/Known search crawlers cannot access pages/)).toBeVisible()
     await page.getByTestId('radio-card-open').click()
     await expect(page.getByText(/Known search crawlers cannot access pages/)).not.toBeVisible()
