@@ -288,10 +288,16 @@ pub async fn create(
     // Validate max_uses
     let max_uses = payload.max_uses.unwrap_or(1).max(1);
 
+    // A lifetime stored before the 1-8760 hour bound existed is clamped, so
+    // an invitation is never created expired and the expiry cannot overflow.
     let ttl_hours = sakka_db::settings::invite_ttl_hours(&state.pool)
         .await
-        .unwrap_or(72);
-    let ttl_secs = (ttl_hours as i64) * 3600;
+        .unwrap_or(72)
+        .clamp(
+            sakka_db::settings::INVITE_TTL_HOURS_MIN,
+            sakka_db::settings::INVITE_TTL_HOURS_MAX,
+        );
+    let ttl_secs = ttl_hours as i64 * 3600;
 
     let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
     let token_hash = sha256_hex(&raw_token);

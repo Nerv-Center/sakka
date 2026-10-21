@@ -88,8 +88,10 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "invite_ttl_hours",
         section: "registration",
-        // One hour to one year.
-        ty: SettingType::UInt { min: 1, max: 8760 },
+        ty: SettingType::UInt {
+            min: sakka_db::settings::INVITE_TTL_HOURS_MIN,
+            max: sakka_db::settings::INVITE_TTL_HOURS_MAX,
+        },
         flags: &[SettingFlag::AdminPrivate],
         legacy_field: Some("invite_ttl_hours"),
         ..BASE

@@ -8,6 +8,9 @@ pub use sakka_content::config::SiteOverrides;
 
 pub const REGISTRATION_OPEN: &str = "registration_open";
 pub const INVITE_TTL_HOURS: &str = "invite_ttl_hours";
+/// Invite links stay valid for one hour to one year.
+pub const INVITE_TTL_HOURS_MIN: u64 = 1;
+pub const INVITE_TTL_HOURS_MAX: u64 = 8760;
 
 // Invite-policy cascade keys (global defaults). Per-space overrides use the
 // namespaced key built by `space_invite_key(slug, leaf)`. Resolution order is
