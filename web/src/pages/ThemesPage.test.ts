@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import ThemesPage from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
@@ -12,12 +13,34 @@ vi.mock('@/api/client', () => ({
 }))
 enableAutoUnmount(afterEach)
 
+function mountPage() {
+  return mount(ThemesPage, { global: {
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
+  } })
+}
+
+describe('theme gallery header', () => {
+  // On a 390 px phone the header row has about 270 px for the title, the
+  // count and both buttons, so the buttons must move to a row of their own.
+  it('wraps the header and keeps Import and New Theme together on their own row', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.getComponent(PageHeader).classes()).toContain('flex-wrap')
+    const buttons = wrapper.findAll('button')
+    const importButton = buttons.find(b => b.text() === 'Import')
+    const newThemeButton = buttons.find(b => b.text() === 'New Theme')
+    expect(importButton).toBeDefined()
+    expect(newThemeButton).toBeDefined()
+    const actions = importButton!.element.parentElement!
+    expect(newThemeButton!.element.parentElement).toBe(actions)
+    expect(actions.classList).toContain('flex-wrap')
+  })
+})
+
 describe('theme gallery search', () => {
   it('uses the shared FilterBar and keeps filtering case-insensitive and trimmed', async () => {
-    const wrapper = mount(ThemesPage, { global: {
-      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-      stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
-    } })
+    const wrapper = mountPage()
     await flushPromises()
     const filter = wrapper.getComponent(FilterBar)
     expect(filter.props('expandable')).toBe('never')

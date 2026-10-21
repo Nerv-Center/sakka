@@ -168,30 +168,32 @@ const themeFromOptions = computed(() => [
 </script>
 
 <template>
-  <PageHeader :title="t('pages.themesPage.title')" :count="t('pages.themesPage.count', { n: themeList.length })">
+  <PageHeader class="flex-wrap" :title="t('pages.themesPage.title')" :count="t('pages.themesPage.count', { n: themeList.length })">
     <template #actions>
-      <input
-        ref="fileInput"
-        type="file"
-        accept=".zip"
-        class="hidden"
-        @change="handleImportFile"
-      >
-      <button
-        class="btn-secondary flex items-center gap-1.5"
-        :disabled="importing"
-        @click="fileInput?.click()"
-      >
-        <div class="i-carbon-upload text-base"></div>
-        {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
-      </button>
-      <button
-        class="btn-primary flex items-center gap-1.5"
-        @click="showNewTheme = !showNewTheme"
-      >
-        <div class="i-carbon-add text-base"></div>
-        {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
-      </button>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".zip"
+          class="hidden"
+          @change="handleImportFile"
+        >
+        <button
+          class="btn-secondary flex items-center gap-1.5"
+          :disabled="importing"
+          @click="fileInput?.click()"
+        >
+          <div class="i-carbon-upload text-base"></div>
+          {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
+        </button>
+        <button
+          class="btn-primary flex items-center gap-1.5"
+          @click="showNewTheme = !showNewTheme"
+        >
+          <div class="i-carbon-add text-base"></div>
+          {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
+        </button>
+      </div>
     </template>
   </PageHeader>
 
