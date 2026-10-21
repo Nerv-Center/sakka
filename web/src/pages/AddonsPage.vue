@@ -224,18 +224,19 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
             <div class="effect-head">
               <span class="ename">{{ displayName(p.addon_id) }}</span>
               <span class="eon">{{ t('pages.addonsPage.on') }} <b>{{ slotLabel(p.slot_id) }}</b></span>
-              <span class="spacer"></span>
-              <span class="scan" :class="scanState(p)">
-                <span v-if="scanState(p) === 'ok'" class="i-carbon-checkmark-filled"></span>
-                <span v-else-if="scanState(p) === 'warn'" class="i-carbon-warning-alt-filled"></span>
-                <span v-else class="i-carbon-close-filled"></span>
-                {{ scanState(p) === 'ok' ? t('pages.addonsPage.scanClean') : scanState(p) === 'warn' ? t('pages.addonsPage.scanWarnings', { n: warnCount(p) }) : t('pages.addonsPage.scanRejected') }}
-              </span>
-              <IconButton :icon="expanded === key(p.slot_id, p.addon_id) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'"
-                :label="t('pages.addonsPage.configure')" size="sm"
-                @click="expanded = expanded === key(p.slot_id, p.addon_id) ? null : key(p.slot_id, p.addon_id)" />
-              <IconButton icon="i-carbon-trash-can" :label="t('pages.addonsPage.remove')" variant="danger" size="sm"
-                :disabled="busy === key(p.slot_id, p.addon_id)" @click="removeAddon(p)" />
+              <div class="effect-actions">
+                <span class="scan" :class="scanState(p)">
+                  <span v-if="scanState(p) === 'ok'" class="i-carbon-checkmark-filled"></span>
+                  <span v-else-if="scanState(p) === 'warn'" class="i-carbon-warning-alt-filled"></span>
+                  <span v-else class="i-carbon-close-filled"></span>
+                  {{ scanState(p) === 'ok' ? t('pages.addonsPage.scanClean') : scanState(p) === 'warn' ? t('pages.addonsPage.scanWarnings', { n: warnCount(p) }) : t('pages.addonsPage.scanRejected') }}
+                </span>
+                <IconButton :icon="expanded === key(p.slot_id, p.addon_id) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'"
+                  :label="t('pages.addonsPage.configure')" size="sm"
+                  @click="expanded = expanded === key(p.slot_id, p.addon_id) ? null : key(p.slot_id, p.addon_id)" />
+                <IconButton icon="i-carbon-trash-can" :label="t('pages.addonsPage.remove')" variant="danger" size="sm"
+                  :disabled="busy === key(p.slot_id, p.addon_id)" @click="removeAddon(p)" />
+              </div>
             </div>
 
             <div v-if="expanded === key(p.slot_id, p.addon_id)" class="drawer">
@@ -323,10 +324,12 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 .crumb { font-size: .78rem; color: var(--admin-muted); margin-bottom: .9rem; display: flex; gap: .45rem; }
 .crumb a { color: var(--admin-muted); text-decoration: none; }
 .crumb b { color: var(--admin-fg); }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .4rem; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: .4rem; }
 .head h1 { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: .55rem; }
 .head h1 span { color: var(--admin-accent); }
-.scope-sel { min-width: 240px; }
+/* Sized by their trigger, so the clear button stays inside it; never wider
+   than the row on a phone. */
+.scope-sel, .region-sel { max-width: 100%; }
 .lede { font-size: .85rem; color: var(--admin-muted); max-width: 70ch; line-height: 1.55; margin: .3rem 0 1.4rem; }
 .lede b { color: var(--admin-fg); }
 
@@ -339,10 +342,10 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 
 /* Placed effect cards */
 .effect { background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 12px; margin-bottom: .9rem; overflow: hidden; }
-.effect-head { display: flex; align-items: center; gap: .6rem; padding: .8rem 1rem; }
+.effect-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .8rem 1rem; }
 .ename { font-weight: 600; font-size: .92rem; }
 .eon { font-size: .73rem; color: var(--admin-muted); } .eon b { color: var(--admin-muted); font-weight: 600; }
-.spacer { flex: 1; }
+.effect-actions { display: flex; align-items: center; gap: .6rem; margin-left: auto; }
 .scan { display: inline-flex; align-items: center; gap: .35rem; font-size: .74rem; font-weight: 600; padding: .22rem .55rem; border-radius: 999px; }
 .scan.ok { background: #ecfdf5; color: #047857; }
 .scan.warn { background: #fffbeb; color: #b45309; }
@@ -356,8 +359,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 .report.blocked { border-color: #fecaca; color: #b91c1c; }
 
 /* Picker gallery */
-.picker-bar { display: flex; align-items: center; gap: .8rem; margin-bottom: .8rem; }
-.region-sel { min-width: 200px; }
+.picker-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-bottom: .8rem; }
 .picker-count { font-size: .76rem; color: var(--admin-muted); }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: .9rem; }
 .tile-card { background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; transition: box-shadow .15s, border-color .15s; }

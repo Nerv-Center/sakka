@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import type { AddonPlacement, AddonSlot, AddonType } from '@/api/client'
+// Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
+// exist in its scoped style block (Happy DOM does no layout).
+import addonsSource from './AddonsPage.vue?raw'
+
+const slots: AddonSlot[] = [{ id: 'site-header', label: 'Site header', container: '.site-header', description: '' }]
+const types: AddonType[] = [{
+  id: 'header-accent',
+  manifest: { name: 'Header Accent', slots: ['site-header'], params: {} },
+  preview_class: 'sakka-fx-header-accent',
+  preview_slot: 'site-header',
+}]
+const placements: AddonPlacement[] = [{
+  slot_id: 'site-header',
+  addon_id: 'header-accent',
+  params: {},
+  scan: { rejected: false, findings: [] },
+}]
+
+vi.mock('@/api/client', () => ({
+  getAddonSlots: vi.fn(async () => slots),
+  getAddonTypes: vi.fn(async () => types),
+  getAddonPlacements: vi.fn(async () => placements),
+  putAddonPlacement: vi.fn(),
+  deleteAddonPlacement: vi.fn(),
+  previewAddons: vi.fn(async () => ({ css: '' })),
+  listSpaces: vi.fn(async () => []),
+}))
+
+import AddonsPage from './AddonsPage.vue'
+
+enableAutoUnmount(afterEach)
+
+function mountPage() {
+  return mount(AddonsPage, { global: {
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+    stubs: { FixturePreview: true, RouterLink: { template: '<a><slot /></a>' } },
+  } })
+}
+
+describe('addons page on narrow screens', () => {
+  it('moves the scope selector under the heading instead of past the screen edge', () => {
+    expect(addonsSource).toMatch(/\.head\s*\{[^}]*flex-wrap:\s*wrap/)
+    // A minimum width on the selector's outer box made it wider than a
+    // phone row and parked its clear button away from the trigger.
+    expect(addonsSource).not.toMatch(/\.scope-sel\s*\{[^}]*min-width/)
+    expect(addonsSource).toMatch(/\.scope-sel[^{]*\{[^}]*max-width:\s*100%/)
+  })
+
+  it('lets the region picker and its effect count wrap', () => {
+    expect(addonsSource).toMatch(/\.picker-bar\s*\{[^}]*flex-wrap:\s*wrap/)
+    expect(addonsSource).not.toMatch(/\.region-sel\s*\{[^}]*min-width/)
+    expect(addonsSource).toMatch(/\.region-sel[^{]*\{[^}]*max-width:\s*100%/)
+  })
+
+  it('keeps a placed effect\'s scan result and buttons in one group that can take its own row', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const head = wrapper.get('.effect-head')
+    expect(head.text()).toContain('Header Accent')
+    const actions = head.get('.effect-actions')
+    expect(actions.get('.scan').text()).toContain('Clean')
+    expect(actions.get('button[aria-label="Configure"]').exists()).toBe(true)
+    expect(actions.get('button[aria-label="Remove"]').exists()).toBe(true)
+    expect(addonsSource).toMatch(/\.effect-head\s*\{[^}]*flex-wrap:\s*wrap/)
+    expect(addonsSource).toMatch(/\.effect-actions\s*\{[^}]*margin-left:\s*auto/)
+  })
+})
