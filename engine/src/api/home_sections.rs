@@ -614,7 +614,7 @@ pub async fn preview_home(
         // below shares the same cache, so neither re-walks + re-parses every
         // `.typ` across all spaces on each call.
         let graph = ContentGraph::load_cached(&project_dir, config, false, None)?;
-        // `render_home` only ever renders `home.html` (+ its inherited base)
+        // The home render only ever renders `home.html` (+ its inherited base)
         // through the HOME theme's own engine — card data and the catalog
         // read manifests directly, not the TemplateEngine (see
         // `render_home_endpoint` below, which makes the same observation).
@@ -626,7 +626,7 @@ pub async fn preview_home(
         let theme = graph.config().home_theme().to_string();
         let templates = TemplateEngine::load(&themes_dir, &[theme.as_str()])?;
 
-        pages::render_home(&templates, &graph, &themes_dir, &sections_json)
+        pages::render_home_sections_preview(&templates, &graph, &themes_dir, &sections_json)
     })
     .await
     .map_err(|e| ApiError::internal(format!("Preview task failed: {}", e)))?

@@ -309,7 +309,7 @@ pub struct PreviewChrome {
     pub show_title: bool,
 }
 
-/// Shared body for [`render_home`] and [`render_home_preview`].
+/// Shared body for [`render_home`] and its previews.
 ///
 /// When `chrome` is `Some`, the six editable site-chrome fields are overridden
 /// with the editor's unsaved values (the rest of `SiteView` — title, base_url,
@@ -318,6 +318,9 @@ pub struct PreviewChrome {
 /// When `mode` is `Some`, a `data-theme`-forcing `<script>` is appended before
 /// `</body>` so the admin's chosen light/dark preference wins over any stored
 /// visitor preference.
+///
+/// When `preview` is true, controls that only work on the published site, such
+/// as the new-post button, are left out.
 pub(super) fn render_home_inner(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -325,10 +328,12 @@ pub(super) fn render_home_inner(
     sections_json: &str,
     chrome: Option<&PreviewChrome>,
     mode: Option<&str>,
+    preview: bool,
 ) -> Result<String> {
     let theme = graph.config().home_theme();
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, "homepage");
+    ctx.insert("editor_preview", &preview);
     // Override the chrome fields with the editor's UNSAVED values (the rest of
     // SiteView — title/base_url/license — stays as the saved site identity).
     if let Some(chrome) = chrome {
@@ -412,19 +417,32 @@ pub fn render_home_preview(
         sections_json,
         Some(chrome),
         Some(mode),
+        true,
     )
 }
 
+/// Render the home page from unsaved sections with the saved chrome, for the
+/// server-side Portal preview. Mirrors `render_home` minus the controls that
+/// only work on the published site.
+pub fn render_home_sections_preview(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+    sections_json: &str,
+) -> Result<String> {
+    render_home_inner(engine, graph, themes_dir, sections_json, None, None, true)
+}
+
 /// Render the homepage. Always the production `home.html` template — the
-/// server-side Portal preview renders this same entry point so a preview is
-/// exactly what visitors see.
+/// Portal previews render through the same body so a preview is exactly what
+/// visitors see.
 pub fn render_home(
     engine: &TemplateEngine,
     graph: &ContentGraph,
     themes_dir: &Path,
     sections_json: &str,
 ) -> Result<String> {
-    render_home_inner(engine, graph, themes_dir, sections_json, None, None)
+    render_home_inner(engine, graph, themes_dir, sections_json, None, None, false)
 }
 
 /// Convert toml::Value props to serde_json::Value for Tera context.
@@ -562,3 +580,6 @@ pub(super) fn take_posts<T>(posts: &mut Vec<T>, demand: Option<usize>) -> Vec<T>
         None => std::mem::take(posts),
     }
 }
+
+#[cfg(test)]
+mod tests;

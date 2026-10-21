@@ -408,6 +408,52 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
     );
 }
 
+/// Render both homepage previews of `sections` and return their HTML: the
+/// Portal editor's live frame and the server preview it opens in a tab.
+async fn home_previews(state: &Arc<AppState>, sections: Vec<serde_json::Value>) -> [String; 2] {
+    let Json(server) = preview_home(
+        State(state.clone()),
+        theme_q(None),
+        Json(UpdateSections {
+            sections: sections.clone(),
+        }),
+    )
+    .await
+    .expect("server preview renders");
+    let Json(live) = render_home_endpoint(
+        State(state.clone()),
+        Json(RenderHome {
+            sections,
+            nav_links: vec![],
+            header: serde_json::Value::Null,
+            footer: serde_json::Value::Null,
+            theme: String::new(),
+            mode: "light".into(),
+        }),
+    )
+    .await
+    .expect("live preview renders");
+    [
+        preview_html(state.clone(), live.token).await,
+        preview_html(state.clone(), server.token).await,
+    ]
+}
+
+/// Previews run with an opaque origin, where the new-post button can only
+/// fail: it called the API from origin `null`.
+#[tokio::test]
+async fn home_previews_leave_out_the_new_post_button() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::init(tmp.path(), Some("Preview Test".into())).unwrap();
+    std::fs::create_dir_all(tmp.path().join("public")).unwrap();
+    let state = make_state(tmp.path()).await;
+
+    for html in home_previews(&state, vec![serde_json::json!({ "type": "spaces" })]).await {
+        assert!(html.contains(r#"data-scope="homepage""#));
+        assert!(!html.contains("sakka-fab.js"), "{html}");
+    }
+}
+
 #[test]
 fn validate_rejects_malformed_bg_color() {
     let bad = vec![serde_json::json!({"type":"spaces","bg_color":"red;position:fixed"})];

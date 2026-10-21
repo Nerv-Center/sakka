@@ -153,6 +153,7 @@ pub(super) fn render(
     let mut ctx = ctx.clone();
     ctx.insert("shared_sidebar", &content);
     ctx.insert("page_editor_preview", &registry.preview);
+    ctx.insert("editor_preview", &registry.preview);
     let html = engine.render(theme, template, &ctx)?;
     let mut html = html.replacen(
         "</head>",

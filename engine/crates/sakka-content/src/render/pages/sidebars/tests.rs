@@ -345,3 +345,51 @@ fn shared_sidebar_supports_new_catalog_collections_and_masthead() {
     assert!(html.contains("News sidebar"));
     assert!(html.contains("sidebar-news-section-features"));
 }
+
+/// Sidebar previews of archives and articles render through this wrapper, so
+/// it marks the page as an editor preview for controls such as the new-post
+/// button that only work on the published site.
+#[test]
+fn sidebar_previews_mark_the_page_as_an_editor_preview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("test");
+    std::fs::create_dir(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), "[regions]\nsidebar=true\n").unwrap();
+    std::fs::write(
+        theme.join("page.html"),
+        "<html><head></head><body>{{ shared_sidebar | safe }}<i>{{ editor_preview | default(value=false) }}</i></body></html>",
+    )
+    .unwrap();
+    for preview in [true, false] {
+        let draft = SidebarDraft { title:"Links".into(), document: serde_json::from_value(serde_json::json!({"theme":"test","sections":[{"id":"links","name":"Links","type":"text","body":"Links"}]})).unwrap(), targets:vec![SidebarTarget::Page{slug:"news".into()}] };
+        let registry = std::sync::Arc::new(
+            SharedSidebars::new(
+                vec![SidebarSnapshot {
+                    slug: "links".into(),
+                    draft,
+                }],
+                vec![],
+                false,
+                preview,
+            )
+            .unwrap(),
+        );
+        let engine = TemplateEngine::load(tmp.path(), &["test"])
+            .unwrap()
+            .with_sidebars(registry)
+            .unwrap();
+        let page = render(
+            &engine,
+            &build_test_graph(),
+            "test",
+            "page.html",
+            &Context::new(),
+            SidebarRoute::Page {
+                slug: "news",
+                space: None,
+            },
+        )
+        .unwrap();
+        assert!(page.contains(&format!("<i>{preview}</i>")), "{page}");
+    }
+}

@@ -50,7 +50,7 @@ pub use previews::{
 };
 
 mod home;
-pub use home::{PreviewChrome, render_home, render_home_preview};
+pub use home::{PreviewChrome, render_home, render_home_preview, render_home_sections_preview};
 use home::{
     allocate_posts_to_sections, build_spaces_list, find_post_by_path, resolve_hero,
     resolve_home_sections,

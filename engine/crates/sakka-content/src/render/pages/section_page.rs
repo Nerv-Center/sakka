@@ -307,6 +307,7 @@ impl<'a> SectionPageRenderer<'a> {
             &pagination::url(&self.owner.public_base(graph), page),
         );
         ctx.insert("page_editor_preview", &preview);
+        ctx.insert("editor_preview", &preview);
         if let Some((id, data)) = space {
             let base_path = format!("/{}/{}", type_prefix(&data.config.space_type), data.slug);
             ctx.insert("space", &serde_json::json!({"name":data.config.name,"slug":data.slug,"description":data.config.description.clone().unwrap_or_default(),"base_path":base_path,"post_count":graph.post_count_for_space(id),"space_type":data.config.space_type}));

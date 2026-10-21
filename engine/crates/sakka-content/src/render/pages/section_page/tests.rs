@@ -414,3 +414,29 @@ fn archive_pages_slice_posts_and_keep_non_paginated_sections() {
         );
     }
 }
+
+/// The new-post button only works on the published site. In a preview it
+/// broke the restricted script policy and called the API from the sandbox.
+#[test]
+fn new_post_button_is_left_out_of_editor_previews() {
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
+    let graph = build_test_graph();
+    let document: PageDocument = serde_json::from_value(json!({"sections":[]})).unwrap();
+    let page = |preview| {
+        render_section_page(
+            &engine,
+            &graph,
+            &themes,
+            "About",
+            "about",
+            &document,
+            &[],
+            false,
+            preview,
+        )
+        .unwrap()
+    };
+    assert!(!page(true).contains("sakka-fab.js"), "editor preview");
+    assert!(page(false).contains("sakka-fab.js"), "published page");
+}
