@@ -70,3 +70,15 @@ describe('addons page on narrow screens', () => {
     expect(addonsSource).toMatch(/\.effect-actions\s*\{[^}]*margin-left:\s*auto/)
   })
 })
+
+describe('addons scope selector', () => {
+  // A cleared scope was empty, so effects added after that were saved under a
+  // scope no page renders.
+  it('offers no way to clear the scope', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const scope = wrapper.get('.scope-sel')
+    expect(scope.text()).toContain('Site-wide')
+    expect(scope.find('button[aria-label="Clear"]').exists()).toBe(false)
+  })
+})
