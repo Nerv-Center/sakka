@@ -113,6 +113,26 @@ async function deleteMedia(storedPath: string): Promise<void> {
   await apiFetch(`/media/${encodeURIComponent(storedPath)}`, { method: 'DELETE' }).catch(() => {})
 }
 
+/** The upload's background variants briefly hold its filename claim. */
+async function setVisibility(storedPath: string, isPrivate: boolean): Promise<void> {
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const response = await apiFetch(`/media/visibility/${storedPath}`, {
+      method: 'PUT', body: JSON.stringify({ is_private: isPrivate }),
+    })
+    const body = await response.json() as { is_private?: boolean; error?: string }
+    // Retry only the documented busy claim. Permission failures, missing files,
+    // uncertain storage and all other errors fail immediately with their body.
+    if (response.status === 409 && body.error === 'file has an active operation or another owner' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      continue
+    }
+    expect(response.status, JSON.stringify(body)).toBe(200)
+    expect(body.is_private).toBe(isPrivate)
+    return
+  }
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 test.describe('Media privacy gate', () => {
@@ -161,38 +181,36 @@ test.describe('Media privacy gate', () => {
     }
   })
 
+  test('a public file flag cannot expose media from a private space', async () => {
+    const storedPath = await uploadToSpace(PRIVATE_SPACE_SLUG, `privacy-override-${SUFFIX}.png`)
+    try {
+      await setVisibility(storedPath, false)
+      expect((await fetch(`${siteBase()}/media/${storedPath}`)).status).toBe(404)
+      expect((await fetch(`${siteBase()}/media/${storedPath}`, { headers: { Cookie: cookie() } })).status).toBe(200)
+    } finally { await deleteMedia(storedPath) }
+  })
+
   // ── Scenario 3: toggle round-trip ────────────────────────────────────────
 
   test('PUT visibility=false makes private file public; PUT visibility=true re-blocks it', async () => {
     const filename = `privacy-test-toggle-${SUFFIX}.png`
-    const storedPath = await uploadToSpace(PRIVATE_SPACE_SLUG, filename)
+    const storedPath = await uploadToSpace(PUBLIC_SPACE_SLUG, filename)
 
     try {
-      // Starting state: private space → is_private=true → 404 for anon.
+      // Per-file privacy remains effective inside a public space.
+      await setVisibility(storedPath, true)
       const anonBefore = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonBefore.status).toBe(404)
 
       // Toggle to public.
-      const togglePublic = await apiFetch(`/media/visibility/${storedPath}`, {
-        method: 'PUT',
-        body: JSON.stringify({ is_private: false }),
-      })
-      expect(togglePublic.status).toBe(200)
-      const togglePublicBody = await togglePublic.json() as { is_private: boolean }
-      expect(togglePublicBody.is_private).toBe(false)
+      await setVisibility(storedPath, false)
 
       // Now the file is reachable anonymously.
       const anonAfterPublic = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonAfterPublic.status).toBe(200)
 
       // Toggle back to private.
-      const togglePrivate = await apiFetch(`/media/visibility/${storedPath}`, {
-        method: 'PUT',
-        body: JSON.stringify({ is_private: true }),
-      })
-      expect(togglePrivate.status).toBe(200)
-      const togglePrivateBody = await togglePrivate.json() as { is_private: boolean }
-      expect(togglePrivateBody.is_private).toBe(true)
+      await setVisibility(storedPath, true)
 
       // Anonymous is blocked again.
       const anonAfterPrivate = await fetch(`${siteBase()}/media/${storedPath}`)
