@@ -589,6 +589,56 @@ async fn space_create_clamps_max_uses_and_ttl_to_caps() {
     assert!(ttl > 23 * 3600, "TTL should be near the cap, got {ttl}s");
 }
 
+/// A stored invite lifetime too large for `i64` (saved before the 1-8760
+/// hour bound existed) gives a space invitation the space's cap, instead of
+/// wrapping negative and leaving it one hour.
+#[tokio::test]
+async fn space_invitation_with_a_huge_stored_lifetime_gets_the_cap() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let sa = space_member(&state, "sa", "tech", "space-admin").await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::INVITE_TTL_HOURS,
+        &u64::MAX.to_string(),
+    )
+    .await
+    .unwrap();
+    sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_TTL_CAP_HOURS, "48")
+        .await
+        .unwrap();
+
+    let before = chrono::Utc::now().timestamp();
+    let Json(resp) = create_for_space(
+        State(state.clone()),
+        Extension(member_user(sa)),
+        Path("tech".to_string()),
+        Json(CreateInvitation {
+            email: None,
+            role: Some("author".into()),
+            identity_type: None,
+            identity_value: None,
+            scope_type: None,
+            scope_value: None,
+            max_uses: None,
+            theme: None,
+            message: None,
+        }),
+    )
+    .await
+    .unwrap();
+    let after = chrono::Utc::now().timestamp();
+
+    let cap = 48 * 3600;
+    assert!(
+        (before + cap..=after + cap).contains(&resp.expires_at),
+        "expires_at {} is not the 48-hour cap from now ({}..={})",
+        resp.expires_at,
+        before + cap,
+        after + cap
+    );
+}
+
 #[tokio::test]
 async fn space_list_returns_only_this_space() {
     let tmp = TempDir::new().unwrap();
