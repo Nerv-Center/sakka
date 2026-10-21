@@ -155,11 +155,8 @@ test.describe('Standalone Pages', () => {
     const res = await page.request.get(`/api/admin/pages/templates`)
     expect(res.ok()).toBe(true)
     const templates = await res.json()
-    expect(templates).toHaveLength(3)
     const ids = templates.map((t: { id: string }) => t.id)
-    expect(ids).toContain('blank-block')
-    expect(ids).toContain('blank-code')
-    expect(ids).toContain('contacts')
+    expect(ids.sort()).toEqual(['blank-block', 'blank-code', 'blank-sections', 'contacts', 'game-release'])
   })
 
   test('API rejects reserved slug', async ({ page }) => {

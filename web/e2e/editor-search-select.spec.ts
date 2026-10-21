@@ -13,15 +13,15 @@ test.describe('New-post modal SearchSelect', () => {
   test('opens dropdown and shows options', async ({ page }) => {
     await openModal(page)
     // The space trigger button shows the pre-selected "Example"; open it.
-    await page.getByRole('button', { name: 'Example' }).click()
+    await page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
     const searchInput = page.getByPlaceholder('Search...')
     await expect(searchInput).toBeVisible({ timeout: 3_000 })
-    await expect(page.locator('.max-h-48 > div').first()).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('option').first()).toBeVisible()
   })
 
   test('filters options by typing (No results)', async ({ page }) => {
     await openModal(page)
-    await page.getByRole('button', { name: 'Example' }).click()
+    await page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
     await page.getByPlaceholder('Search...').fill('zzz_nonexistent')
     await expect(page.getByText('No results')).toBeVisible()
   })
@@ -34,7 +34,7 @@ test.describe('New-post modal SearchSelect', () => {
 
   test('Escape closes the dropdown without selecting', async ({ page }) => {
     await openModal(page)
-    await page.getByRole('button', { name: 'Example' }).click()
+    await page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
     const searchInput = page.getByPlaceholder('Search...')
     await expect(searchInput).toBeVisible({ timeout: 3_000 })
     await searchInput.press('Escape')

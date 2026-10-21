@@ -286,7 +286,7 @@ test.describe('Publishing settings', () => {
 
       await openSettings(page, 'publishing')
       // Change visibility Public -> Unlisted via the SearchSelect.
-      await page.getByText('Public').first().click()
+      await page.getByRole('button', { name: 'Public', exact: true }).click()
       await page.getByPlaceholder('Search...').fill('Unlisted')
       await page.locator('.max-h-48 > div').filter({ hasText: 'Unlisted' }).first().click()
 
