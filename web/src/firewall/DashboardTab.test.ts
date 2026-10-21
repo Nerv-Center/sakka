@@ -327,6 +327,24 @@ describe('DashboardTab — layers grid', () => {
     expect(wrapper.find('[data-testid="fw-layer-reputation"]').attributes('href')).toBe('/admin/firewall/automated')
     expect(wrapper.find('[data-testid="fw-layer-geo"]').attributes('href')).toBe('/admin/firewall/automated')
   })
+
+  it('wraps the five layer cells into rows on a narrow screen instead of squeezing five columns', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus())
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+
+    const wrapper = await mountTab()
+    const cells = ['manual', 'reputation', 'tor', 'vpn', 'geo'].map(id => wrapper.get(`[data-testid="fw-layer-${id}"]`))
+    const container = cells[0]!.element.parentElement!
+    expect(container.classList).toContain('flex-wrap')
+    expect(container.classList).not.toContain('grid-cols-5')
+    for (const cell of cells) {
+      expect(cell.element.parentElement).toBe(container)
+      // A cell keeps 7.5rem, enough for "Reputation" and "Not configured";
+      // the last cell of a row grows to fill it.
+      expect(cell.classes()).toContain('flex-[1_1_7.5rem]')
+    }
+  })
 })
 
 describe('DashboardTab — cockpit telemetry', () => {
@@ -382,6 +400,15 @@ describe('DashboardTab — cockpit telemetry', () => {
     expect(bars.at(-1)!.classes()).not.toContain('bar--empty')
     const emptyRule = dashboardSource.match(/\.bar--empty\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(emptyRule).toMatch(/border-top-color:\s*var\(--fw-cockpit-faint\)/)
+  })
+
+  it('moves the 24h totals under the graph when the panel is too narrow for both', () => {
+    // A grid with an auto-width totals column left the graph about 50 px
+    // on a phone, so the axis caption ran together as "-24h-12hnow".
+    expect(dashboardSource).toMatch(/\.ck-body\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/)
+    expect(dashboardSource).toMatch(/\.ck-graph-col\s*\{[^}]*flex:\s*1 1 \d+(\.\d+)?rem/)
+    expect(dashboardSource).toMatch(/\.ck-nums\s*\{[^}]*margin-left:\s*auto/)
+    expect(dashboardSource).not.toMatch(/\.num-split\s*\{[^}]*white-space:\s*nowrap/)
   })
 
   it('gives each hour an equal share of the axis width instead of a fixed bar width', () => {

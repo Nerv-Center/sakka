@@ -353,11 +353,14 @@ const getipintelStatus = computed(() =>
         {{ t('pages.firewallPage.layersTitle') }}
       </div>
       <div class="rounded-lg border border-admin-border bg-admin-surface overflow-hidden">
-        <div class="grid grid-cols-5 divide-x divide-admin-border">
+        <!-- Five cells side by side when they fit; on a phone they wrap into
+             rows, and the 1px gap over the border colour draws the dividers
+             in either arrangement. -->
+        <div class="flex flex-wrap gap-px bg-admin-border">
           <RouterLink
             to="/admin/firewall/rules"
             data-testid="fw-layer-manual"
-            class="block px-3.5 py-2.5 no-underline text-admin-fg hover:bg-admin-bg transition-colors"
+            class="flex-[1_1_7.5rem] block px-3.5 py-2.5 no-underline text-admin-fg bg-admin-surface hover:bg-admin-bg transition-colors"
           >
             <div class="text-[10px] font-bold uppercase tracking-wide text-admin-muted">{{ t('pages.firewallPage.layerManual') }}</div>
             <div class="text-[13px] font-semibold text-admin-fg mt-0.5 tabular-nums">{{ t('pages.firewallPage.manualRulesCount', { n: manualTotal }) }}</div>
@@ -367,7 +370,7 @@ const getipintelStatus = computed(() =>
             v-for="cell in layerCells" :key="cell.id"
             to="/admin/firewall/automated"
             :data-testid="`fw-layer-${cell.id}`"
-            class="block px-3.5 py-2.5 no-underline text-admin-fg hover:bg-admin-bg transition-colors"
+            class="flex-[1_1_7.5rem] block px-3.5 py-2.5 no-underline text-admin-fg bg-admin-surface hover:bg-admin-bg transition-colors"
           >
             <div class="text-[10px] font-bold uppercase tracking-wide text-admin-muted">{{ t(cell.nameKey) }}</div>
             <div
@@ -448,15 +451,18 @@ const getipintelStatus = computed(() =>
   margin-top: 1px;
 }
 .ck-body {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 18px;
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 18px;
   margin-top: 14px;
   padding-top: 13px;
   border-top: 0.5px solid var(--fw-cockpit-border);
 }
+/* The graph keeps at least 15rem beside the 24h totals; on a narrower
+   panel the totals move under it instead of squeezing the hour axis. */
 .ck-graph-col {
+  flex: 1 1 15rem;
   min-width: 0;
 }
 .graph {
@@ -531,6 +537,7 @@ const getipintelStatus = computed(() =>
   letter-spacing: 0.05em;
 }
 .ck-nums {
+  margin-left: auto;
   text-align: right;
 }
 .big-num {
@@ -539,7 +546,6 @@ const getipintelStatus = computed(() =>
   font-weight: 700;
   line-height: 1;
   color: var(--fw-cockpit-fg-emphasis);
-  white-space: nowrap;
 }
 .big-num small {
   font-size: 0.62rem;
@@ -554,7 +560,6 @@ const getipintelStatus = computed(() =>
   font-size: 0.66rem;
   color: var(--fw-cockpit-subtle);
   margin-top: 6px;
-  white-space: nowrap;
 }
 .num-split b {
   color: var(--fw-cockpit-subtle-strong);
