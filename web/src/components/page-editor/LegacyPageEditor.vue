@@ -122,22 +122,22 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
 </script>
 
 <template>
-  <div class="h-full flex flex-col">
+  <div class="legacy-page-editor h-full flex flex-col">
     <!-- Top bar -->
-    <div class="flex items-center justify-between px-4 py-2.5 border-b border-white/10 flex-shrink-0">
-      <div class="flex items-center gap-3">
-        <router-link to="/pages" class="text-white/40 hover:text-white/70 transition-colors">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-admin-border flex-shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
+        <router-link to="/pages" class="back-link text-admin-muted hover:text-admin-fg transition-colors">
           <span class="i-carbon-arrow-left text-lg" />
         </router-link>
         <input
           v-model="title"
           type="text"
-          class="bg-transparent border-none text-base font-medium focus:outline-none text-white/90 w-64"
+          class="bg-transparent border-none text-base font-medium focus:outline-none text-admin-fg w-64 min-w-0"
           :placeholder="t('pages.pageEditorPage.titlePlaceholder')"
         >
-        <span class="text-xs text-white/30">/{{ slug }}</span>
+        <span class="text-xs text-admin-muted shrink-0 max-w-1/2 break-all">/{{ slug }}</span>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 ml-auto">
         <button class="btn-primary text-xs" :disabled="saving" @click="save">
           {{ saveLabel }}
         </button>
@@ -150,7 +150,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
     </div>
 
     <div v-else class="flex-1 overflow-y-auto">
-      <div class="flex gap-6 p-6 max-w-4xl mx-auto">
+      <div class="editor-layout flex gap-6 p-6 max-w-4xl mx-auto">
         <!-- Main editor area -->
         <div class="flex-1 min-w-0">
           <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" class="mb-4" />
@@ -158,20 +158,20 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
           <!-- Block mode editor -->
           <template v-if="mode === 'block'">
             <div v-for="(block, i) in blocks" :key="i" class="mb-3">
-              <div class="rounded-lg border border-white/10 bg-white/3 overflow-hidden">
+              <div class="rounded-lg border border-admin-border bg-admin-surface overflow-hidden">
                 <!-- Block header -->
-                <div class="flex items-center justify-between px-3 py-1.5 bg-white/3 border-b border-white/5">
-                  <span class="text-[10px] uppercase tracking-wider text-white/30 font-medium">
+                <div class="flex items-center justify-between px-3 py-1.5 bg-admin-bg border-b border-admin-border">
+                  <span class="text-[10px] uppercase tracking-wider text-admin-muted font-medium">
                     {{ block.type }}
                   </span>
-                  <div class="flex items-center gap-0.5">
-                    <button class="p-1 text-white/20 hover:text-white/60" :disabled="i === 0" @click="moveBlock(i, -1)">
+                  <div class="block-actions flex items-center gap-0.5">
+                    <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === 0" @click="moveBlock(i, -1)">
                       <span class="i-carbon-chevron-up text-xs" />
                     </button>
-                    <button class="p-1 text-white/20 hover:text-white/60" :disabled="i === blocks.length - 1" @click="moveBlock(i, 1)">
+                    <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === blocks.length - 1" @click="moveBlock(i, 1)">
                       <span class="i-carbon-chevron-down text-xs" />
                     </button>
-                    <button class="p-1 text-white/20 hover:text-red-400" @click="removeBlock(i)">
+                    <button class="p-1 text-admin-muted hover:text-red-400" @click="removeBlock(i)">
                       <span class="i-carbon-close text-xs" />
                     </button>
                   </div>
@@ -197,7 +197,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                   <!-- Image block -->
                   <template v-else-if="block.type === 'image'">
                     <input v-model="(block as any).src" type="text" class="input-base w-full text-sm" :placeholder="t('pages.pageEditorPage.imageFilenamePlaceholder')">
-                    <div class="flex gap-2">
+                    <div class="flex flex-wrap gap-2">
                       <input v-model="(block as any).alt" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.altTextPlaceholder')">
                       <input v-model="(block as any).width" type="text" class="input-base w-24 text-sm" :placeholder="t('pages.pageEditorPage.widthPlaceholder')">
                     </div>
@@ -206,15 +206,15 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
 
                   <!-- Links block -->
                   <template v-else-if="block.type === 'links'">
-                    <div v-for="(item, li) in ((block as any).items || [])" :key="li" class="flex gap-2 items-center">
+                    <div v-for="(item, li) in ((block as any).items || [])" :key="li" class="flex flex-wrap gap-2 items-center">
                       <input v-model="item.label" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.linkLabelPlaceholder')">
                       <input v-model="item.url" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.linkUrlPlaceholder')">
                       <input v-model="item.icon" type="text" class="input-base w-32 text-sm" :placeholder="t('pages.pageEditorPage.linkIconPlaceholder')">
-                      <button class="text-white/20 hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
+                      <button class="link-remove text-admin-muted hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
                         <span class="i-carbon-close text-xs" />
                       </button>
                     </div>
-                    <button class="text-xs text-white/40 hover:text-white/70 mt-1" @click="addLinkItem(block)">
+                    <button class="text-xs text-admin-muted hover:text-admin-fg mt-1" @click="addLinkItem(block)">
                       {{ t('pages.pageEditorPage.addLink') }}
                     </button>
                   </template>
@@ -222,7 +222,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                   <!-- Spacer block -->
                   <template v-else-if="block.type === 'spacer'">
                     <div class="flex gap-2">
-                      <label v-for="s in ['sm', 'md', 'lg']" :key="s" class="flex items-center gap-1.5 text-sm text-white/60 cursor-pointer">
+                      <label v-for="s in ['sm', 'md', 'lg']" :key="s" class="spacer-option flex items-center gap-1.5 text-sm text-admin-fg cursor-pointer">
                         <input type="radio" :value="s" v-model="(block as any).size" class="accent-admin-accent">
                         {{ s }}
                       </label>
@@ -245,7 +245,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
             <div class="flex flex-wrap gap-2 mt-4">
               <button
                 v-for="bt in blockTypes" :key="bt.type"
-                class="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/10 text-xs text-white/40 hover:text-white/70 hover:border-white/20 transition-colors"
+                class="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-admin-border text-xs text-admin-muted hover:text-admin-fg hover:border-admin-muted transition-colors"
                 @click="addBlock(bt.type)"
               >
                 <span :class="bt.icon" class="text-sm" />
@@ -266,29 +266,29 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
         </div>
 
         <!-- Settings sidebar -->
-        <div class="w-56 flex-shrink-0">
+        <div class="editor-settings w-56 flex-shrink-0" data-testid="page-settings">
           <SectionCard :title="t('pages.pageEditorPage.settingsTitle')">
             <div class="space-y-3 text-sm">
               <div>
-                <label class="block text-xs text-white/40 mb-1">{{ t('pages.pageEditorPage.modeLabel') }}</label>
+                <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pageEditorPage.modeLabel') }}</label>
                 <select v-model="mode" class="input-base w-full text-sm">
                   <option value="block">{{ t('pages.pageEditorPage.modeBlock') }}</option>
                   <option value="code">{{ t('pages.pageEditorPage.modeCode') }}</option>
                 </select>
               </div>
               <div>
-                <label class="block text-xs text-white/40 mb-1">{{ t('pages.pageEditorPage.layoutLabel') }}</label>
+                <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pageEditorPage.layoutLabel') }}</label>
                 <select v-model="layout" class="input-base w-full text-sm">
                   <option value="default">{{ t('pages.pageEditorPage.layoutDefault') }}</option>
                   <option value="blank">{{ t('pages.pageEditorPage.layoutBlank') }}</option>
                 </select>
               </div>
               <div class="flex items-center justify-between">
-                <label class="text-xs text-white/40">{{ t('pages.pageEditorPage.showInNav') }}</label>
+                <label class="text-xs text-admin-muted">{{ t('pages.pageEditorPage.showInNav') }}</label>
                 <ToggleSwitch v-model="inNav" />
               </div>
               <div v-if="inNav">
-                <label class="block text-xs text-white/40 mb-1">{{ t('pages.pageEditorPage.navOrder') }}</label>
+                <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pageEditorPage.navOrder') }}</label>
                 <input v-model.number="navOrder" type="number" class="input-base w-full text-sm" min="0">
               </div>
             </div>
@@ -298,3 +298,20 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The same named container as the section page editor, so both page editors
+   switch to their narrow layout at the same width. */
+.legacy-page-editor { container: page-editor / inline-size; }
+
+@container page-editor (max-width: 800px) {
+  /* Settings card below the blocks, full width, instead of beside them. */
+  .editor-layout { flex-direction: column; }
+  .editor-settings { width: auto; }
+
+  /* 44px touch targets. The switch keeps its size and gets a larger hit area. */
+  button:not([role="switch"]), .back-link, .spacer-option, input:not([type="radio"]), select { min-height: 44px; }
+  .back-link, .block-actions button, .link-remove { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+  [role="switch"]::before { content: ""; position: absolute; inset: -12px -4px; }
+}
+</style>
