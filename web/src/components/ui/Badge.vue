@@ -24,9 +24,9 @@ const props = defineProps<{
 const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block'])
 const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 
-// theme-palette-file: the remaining named variants are self-contained light
-// pills (bg-*-50 + text-*-NNN) — deliberate content/colour palettes, not
-// adapting chrome.
+// theme-palette-file: the remaining named variants are content/colour
+// palettes, not admin chrome: light pills (bg-*-50 + text-*-NNN) here, with
+// their dark-mode pills in <style> below.
 const variantClasses: Record<string, string> = {
   pinned:   'bg-indigo-50 text-indigo-600',
   unlisted: 'bg-admin-accent-soft text-admin-muted',
@@ -50,7 +50,8 @@ const variantClasses: Record<string, string> = {
     class="inline-flex items-center gap-1 rounded-full font-medium align-middle"
     :class="[
       size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs',
-      isTokenDriven ? `badge--${variant}` : (variantClasses[variant] ?? 'bg-admin-accent-soft text-admin-muted'),
+      `badge--${variant}`,
+      isTokenDriven ? null : (variantClasses[variant] ?? 'bg-admin-accent-soft text-admin-muted'),
     ]"
   >
     <span v-if="dot" class="badge-dot" />
@@ -70,4 +71,21 @@ const variantClasses: Record<string, string> = {
 .badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success); }
 .badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger);  }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* Dark mode: the named colour variants are light pills (bg-*-50 with
+   text-*-600) that stay pastel on a dark surface. Give them a translucent
+   fill of their hue and its 300 shade as text, at least 5:1 on every dark
+   admin surface. */
+[data-admin-theme="dark"] .badge--indigo,
+[data-admin-theme="dark"] .badge--pinned  { background: color-mix(in srgb, #6366f1 20%, transparent); color: #a5b4fc; }
+[data-admin-theme="dark"] .badge--blue,
+[data-admin-theme="dark"] .badge--wiki    { background: color-mix(in srgb, #3b82f6 20%, transparent); color: #93c5fd; }
+[data-admin-theme="dark"] .badge--amber,
+[data-admin-theme="dark"] .badge--notes   { background: color-mix(in srgb, #f59e0b 20%, transparent); color: #fcd34d; }
+[data-admin-theme="dark"] .badge--emerald { background: color-mix(in srgb, #10b981 20%, transparent); color: #6ee7b7; }
+[data-admin-theme="dark"] .badge--red     { background: color-mix(in srgb, #ef4444 20%, transparent); color: #fca5a5; }
+[data-admin-theme="dark"] .badge--orange  { background: color-mix(in srgb, #f97316 20%, transparent); color: #fdba74; }
+[data-admin-theme="dark"] .badge--purple  { background: color-mix(in srgb, #a855f7 20%, transparent); color: #d8b4fe; }
+[data-admin-theme="dark"] .badge--rose    { background: color-mix(in srgb, #f43f5e 20%, transparent); color: #fda4af; }
+[data-admin-theme="dark"] .badge--violet  { background: color-mix(in srgb, #8b5cf6 20%, transparent); color: #c4b5fd; }
 </style>

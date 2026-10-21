@@ -19,6 +19,18 @@ describe('Badge', () => {
     expect(w.classes()).toContain('text-orange-600')
   })
 
+  it('tags the named colour variants with the badge--variant class that carries their dark style', () => {
+    for (const variant of ['indigo', 'red', 'emerald', 'amber', 'violet', 'rose', 'pinned', 'wiki', 'notes']) {
+      const w = mount(Badge, { props: { variant }, slots: { default: variant } })
+      expect(w.classes(), variant).toContain(`badge--${variant}`)
+    }
+  })
+
+  it('keeps the light pill classes for the named colour variants', () => {
+    const w = mount(Badge, { props: { variant: 'indigo' }, slots: { default: 'User' } })
+    expect(w.classes()).toEqual(expect.arrayContaining(['bg-indigo-50', 'text-indigo-600']))
+  })
+
   it('renders the allow/block firewall-verdict variants via the token-driven classes', () => {
     const allow = mount(Badge, { props: { variant: 'allow' }, slots: { default: 'Allow' } })
     expect(allow.classes()).toContain('badge--allow')
