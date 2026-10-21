@@ -103,3 +103,27 @@ test.describe('Members surface', () => {
     }, { timeout: 5_000 }).toBe(false)
   })
 })
+
+test('invite controls wrap onto a second row and stay on screen on phones', async ({ page }, testInfo) => {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(`/_kanri/s/${SPACE_SLUG}/members`)
+    await expect(page.getByTestId('members-title')).toBeVisible()
+    const box = async (testId: string) => {
+      const bounds = await page.getByTestId(testId).boundingBox()
+      expect(bounds, `${testId} at ${width}px`).not.toBeNull()
+      return bounds!
+    }
+    const field = await box('invite-username')
+    const role = await box('invite-role')
+    const add = await box('invite-add')
+    for (const [name, bounds] of [['username field', field], ['role select', role], ['Add', add]] as const) {
+      expect(bounds.x, `${name} left edge at ${width}px`).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width, `${name} right edge at ${width}px`).toBeLessThanOrEqual(width)
+      expect(bounds.height, `${name} touch target at ${width}px`).toBeGreaterThanOrEqual(44)
+    }
+    expect(role.y, 'the role select starts below the username field').toBeGreaterThanOrEqual(field.y + field.height)
+    expect(Math.abs(add.y - role.y), 'Add shares the role select row').toBeLessThan(1)
+    await page.screenshot({ path: testInfo.outputPath(`members-invite-${width}.png`) })
+  }
+})
