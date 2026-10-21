@@ -30,6 +30,7 @@ const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 const variantClasses: Record<string, string> = {
   pinned:   'bg-indigo-50 text-indigo-600',
   unlisted: 'bg-admin-accent-soft text-admin-muted',
+  private:  'bg-admin-border text-admin-fg',
   wiki:     'bg-blue-50 text-blue-600',
   notes:    'bg-amber-50 text-amber-600',
   gray:     'bg-admin-accent-soft text-admin-muted',

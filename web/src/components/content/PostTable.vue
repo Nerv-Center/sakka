@@ -342,6 +342,7 @@ onMounted(() => { if (props.tree) expandAll() })
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
                     <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs">{{ t('content.postTable.unlisted') }}</Badge>
+                    <Badge v-if="post.visibility === 'private'" variant="private" size="xs">{{ t('content.postTable.private') }}</Badge>
                     <span v-if="post.license" class="post-license" :title="post.license"><span class="i-carbon-license" aria-hidden="true" />{{ licenseName(post.license) }}</span>
                   </div>
                 </td>

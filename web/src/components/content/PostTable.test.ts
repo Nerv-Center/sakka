@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import PostTable from './PostTable.vue'
 import postTableSource from './PostTable.vue?raw'
+import Badge from '@/components/ui/Badge.vue'
 import type { PostEntry } from '@/api/types'
 
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
@@ -98,6 +99,19 @@ describe('PostTable interactions', () => {
     expect(w.get('td.location-cell .post-category').attributes('title')).toBe('general')
     expect(w.get('table').classes()).toContain('category-only')
     expect(postTableSource).toMatch(/\.category-only \.location-cell\s*\{[^}]*width:\s*clamp\(\d+px,\s*[\d.]+cqi,\s*\d+px\)/)
+  })
+  it('marks private and unlisted posts beside their status', () => {
+    const third = post('Third', 3000)
+    const w = render(undefined, { posts: [{ ...first, visibility: 'private' }, { ...second, visibility: 'unlisted' }, third] })
+    const status = (title: string) => w.findAll('tbody > tr').find(row => row.text().includes(title))!.get('.status-cell')
+    const badge = (title: string, text: string) => w.findAllComponents(Badge)
+      .find(b => status(title).element.contains(b.element) && b.text() === text)
+    expect(status('First').text()).toContain('Published')
+    expect(badge('First', 'Private')?.props('variant')).toBe('private')
+    expect(status('First').text()).not.toContain('Unlisted')
+    expect(badge('Second', 'Unlisted')?.props('variant')).toBe('unlisted')
+    expect(status('Second').text()).not.toContain('Private')
+    expect(status('Third').text()).not.toMatch(/Private|Unlisted/)
   })
 })
 
