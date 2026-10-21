@@ -126,12 +126,12 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
 <template>
   <div class="h-full flex flex-col">
     <!-- Top bar -->
-    <div class="flex items-center justify-between px-4 py-2.5 border-b border-white/10 flex-shrink-0">
+    <div class="flex items-center justify-between px-4 py-2.5 border-b border-admin-border flex-shrink-0">
       <div class="flex items-center gap-3">
-        <router-link to="/media" class="text-white/40 hover:text-white/70 transition-colors">
+        <router-link to="/media" class="text-admin-muted hover:text-admin-fg transition-colors">
           <span class="i-carbon-arrow-left text-lg" />
         </router-link>
-        <span class="text-sm font-medium text-white/90">{{ t('pages.remixEditorPage.topBarTitle', { filename }) }}</span>
+        <span class="text-sm font-medium text-admin-fg">{{ t('pages.remixEditorPage.topBarTitle', { filename }) }}</span>
       </div>
       <div class="flex items-center gap-2">
         <button class="btn-secondary text-xs" @click="createNew">
@@ -152,7 +152,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
       <div class="flex-1 overflow-y-auto p-6 flex items-start justify-center">
         <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" class="mb-4 w-full max-w-xl" />
 
-        <div v-if="!selectedId" class="text-center text-white/40 mt-20">
+        <div v-if="!selectedId" class="text-center text-admin-muted mt-20">
           <p class="text-sm">{{ t('pages.remixEditorPage.noRemixesYet') }}</p>
           <button class="btn-primary text-xs mt-3" @click="createNew">{{ t('pages.remixEditorPage.createFirstRemix') }}</button>
         </div>
@@ -185,18 +185,18 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
       </div>
 
       <!-- Sidebar: remix list + settings -->
-      <div class="w-64 flex-shrink-0 border-l border-white/10 overflow-y-auto p-4 space-y-4">
+      <div class="w-64 flex-shrink-0 border-l border-admin-border overflow-y-auto p-4 space-y-4">
         <SectionCard title="Remixes">
           <div class="space-y-1">
             <div
               v-for="remix in remixes" :key="remix.id"
               class="flex items-center justify-between px-2 py-1.5 rounded cursor-pointer text-sm transition-colors"
-              :class="remix.id === selectedId ? 'bg-admin-rail-accent-soft text-white' : 'text-white/60 hover:text-white/80 hover:bg-white/5'"
+              :class="remix.id === selectedId ? 'bg-admin-rail-accent-soft text-admin-fg' : 'text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="selectRemix(remix)"
             >
               <span class="truncate">{{ remix.label || t('pages.remixEditorPage.untitled') }}</span>
               <button
-                class="text-white/20 hover:text-red-400 p-0.5 flex-shrink-0"
+                class="text-admin-muted hover:text-red-400 p-0.5 flex-shrink-0"
                 @click.stop="deleteAction.request(remix)"
               >
                 <span class="i-carbon-close text-xs" />
@@ -208,14 +208,14 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
         <SectionCard v-if="selectedId" title="Settings">
           <div class="space-y-3 text-sm">
             <div>
-              <label class="block text-xs text-white/40 mb-1">{{ t('pages.remixEditorPage.labelLabel') }}</label>
+              <label class="block text-xs text-admin-muted mb-1">{{ t('pages.remixEditorPage.labelLabel') }}</label>
               <input v-model="editLabel" type="text" class="input-base w-full text-sm" :placeholder="t('pages.remixEditorPage.placeholderLabel')">
             </div>
             <div>
-              <label class="block text-xs text-white/40 mb-1">{{ t('pages.remixEditorPage.labelFocalPoint') }}</label>
-              <div class="text-xs text-white/60 font-mono">{{ editFocal }}</div>
+              <label class="block text-xs text-admin-muted mb-1">{{ t('pages.remixEditorPage.labelFocalPoint') }}</label>
+              <div class="text-xs text-admin-fg font-mono">{{ editFocal }}</div>
               <button
-                class="text-xs text-white/40 hover:text-white/70 mt-1"
+                class="text-xs text-admin-muted hover:text-admin-fg mt-1"
                 @click="editFocal = '50% 50%'"
               >{{ t('pages.remixEditorPage.resetToCenter') }}</button>
             </div>
@@ -223,13 +223,13 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
         </SectionCard>
 
         <SectionCard v-if="selectedId && usageMap[selectedId]" title="Used by">
-          <div v-if="usageMap[selectedId]!.spaces.length === 0" class="text-xs text-white/40">
+          <div v-if="usageMap[selectedId]!.spaces.length === 0" class="text-xs text-admin-muted">
             {{ t('pages.remixEditorPage.notUsedByAnySpace') }}
           </div>
           <div v-else class="space-y-1">
-            <div v-for="slug in usageMap[selectedId]!.spaces" :key="slug" class="text-xs text-white/60">
-              <span class="i-carbon-folder text-white/30 mr-1" />
-              <router-link :to="`/spaces/${slug}`" class="hover:text-white">{{ slug }}</router-link>
+            <div v-for="slug in usageMap[selectedId]!.spaces" :key="slug" class="text-xs text-admin-muted">
+              <span class="i-carbon-folder text-admin-muted mr-1" />
+              <router-link :to="`/spaces/${slug}`" class="hover:text-admin-fg">{{ slug }}</router-link>
             </div>
           </div>
         </SectionCard>

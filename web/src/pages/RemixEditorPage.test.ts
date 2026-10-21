@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import type { Remix } from '@/api/types'
+import RemixEditorPage from './RemixEditorPage.vue'
+
+const api = vi.hoisted(() => ({
+  listRemixesForFile: vi.fn(), createRemix: vi.fn(), updateRemix: vi.fn(), deleteRemix: vi.fn(), getRemixUsage: vi.fn(),
+}))
+vi.mock('@/api/client', () => api)
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { filename: 'photo.jpg' } }) }))
+
+enableAutoUnmount(afterEach)
+
+function remix(id: number, label: string): Remix {
+  return { id, filename: 'photo.jpg', label, transforms: '{"focal":"30% 40%"}', created_at: 0, updated_at: 0 }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.listRemixesForFile.mockResolvedValue([remix(1, 'Face crop'), remix(2, 'Banner')])
+  api.getRemixUsage.mockImplementation(async (id: number) => ({ spaces: id === 1 ? ['example'] : [] }))
+})
+
+async function render() {
+  const wrapper = mount(RemixEditorPage, { global: {
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+    stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' } },
+  } })
+  await flushPromises()
+  return wrapper
+}
+
+// A fixed white or black colour utility (`text-white/40`, `border-white/10`,
+// `hover:bg-white/5`, ...) ignores the admin colour scheme: on the light admin
+// surface it draws white on near-white.
+const FIXED_COLOUR = /(^|:)(text|bg|border|ring|divide)-(white|black)(\/\d+)?$/
+
+// The focal-point circle and guide lines are drawn over the photo, so they
+// stay white. Everything else sits on an admin surface.
+function chromeOf(wrapper: VueWrapper) {
+  const overlay = wrapper.find('img').exists() ? wrapper.get('img').element.parentElement! : null
+  return wrapper.findAll('*').filter(el => !overlay?.contains(el.element))
+}
+
+function fixedColours(elements: ReturnType<typeof chromeOf>) {
+  return elements.flatMap(el =>
+    el.classes().filter(c => FIXED_COLOUR.test(c)).map(c => `<${el.element.tagName.toLowerCase()}> ${c}`))
+}
+
+describe('image remix editor colours', () => {
+  it('colours its chrome with admin tokens so both colour schemes are readable', async () => {
+    const wrapper = await render()
+    // Sanity: the page loaded with the first remix selected and its usage listed.
+    expect(wrapper.text()).toContain('Remix: photo.jpg')
+    expect(wrapper.text()).toContain('Face crop')
+    expect(wrapper.text()).toContain('Used by')
+    expect(wrapper.text()).toContain('30% 40%')
+
+    expect(fixedColours(chromeOf(wrapper))).toEqual([])
+  })
+
+  it('reads the selected remix against its tint and keeps the rest muted', async () => {
+    const wrapper = await render()
+    const row = (label: string) => wrapper.findAll('span.truncate').find(s => s.text() === label)!.element.parentElement!
+    expect(Array.from(row('Face crop').classList)).toEqual(expect.arrayContaining(['bg-admin-rail-accent-soft', 'text-admin-fg']))
+    expect(Array.from(row('Banner').classList)).toContain('text-admin-muted')
+    expect(Array.from(row('Banner').classList)).toContain('hover:text-admin-fg')
+  })
+
+  it('keeps the focal point and guide lines white so they show over the photo', async () => {
+    const wrapper = await render()
+    const overlay = wrapper.get('img').element.parentElement!
+    const classes = Array.from(overlay.querySelectorAll('*')).flatMap(el => Array.from(el.classList))
+    expect(classes).toContain('border-white')
+    expect(classes.filter(c => c === 'bg-white/30')).toHaveLength(2)
+  })
+
+  it('colours the empty state with admin tokens', async () => {
+    api.listRemixesForFile.mockResolvedValue([])
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('No remixes yet.')
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(fixedColours(chromeOf(wrapper))).toEqual([])
+  })
+})
