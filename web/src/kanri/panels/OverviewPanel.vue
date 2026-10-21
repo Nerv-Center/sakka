@@ -10,6 +10,8 @@ import { useI18n } from 'vue-i18n'
 import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { usePublicationClock } from '@/composables/usePublicationClock'
+import { postStatus, type PostStatus } from '@/utils/post-status'
 import StatCard from '@/components/ui/StatCard.vue'
 import Badge from '@/components/ui/Badge.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -29,6 +31,14 @@ async function load() {
   finally { loading.value = false }
 }
 onMounted(load)
+
+const publicationNow = usePublicationClock(() => posts.value)
+const statusLabels = computed<Record<PostStatus, string>>(() => ({
+  draft: t('kanri.panels.overviewPanel.draft'),
+  scheduled: t('content.postTable.statusScheduled'),
+  published: t('kanri.panels.overviewPanel.published'),
+}))
+const statusOf = (post: PostEntry) => postStatus(post, publicationNow.value)
 
 const postCount = computed(() => posts.value.length)
 const draftCount = computed(() => posts.value.filter(p => p.draft).length)
@@ -74,7 +84,7 @@ function handleNewPostConfirm(space: string, category: string) {
           <span class="row-title">{{ p.title || p.slug }}</span>
           <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
         </span>
-        <Badge :variant="p.draft ? 'draft' : 'published'" class="shrink-0">{{ p.draft ? t('kanri.panels.overviewPanel.draft') : t('kanri.panels.overviewPanel.published') }}</Badge>
+        <Badge :variant="statusOf(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
       </button>
     </section>
 

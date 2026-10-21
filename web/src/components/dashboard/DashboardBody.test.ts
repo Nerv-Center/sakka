@@ -58,4 +58,17 @@ describe('DashboardBody post counts', () => {
     expect(badge.props('variant')).toBe('scheduled')
     expect(badge.text()).toBe('Scheduled')
   })
+
+  it('labels a draft, a scheduled post and a published post in the recent list', () => {
+    const w = render([
+      post('draft', { draft: true }),
+      post('scheduled', { publish_at: '2099-01-01T00:00:00Z' }),
+      post('published'),
+    ])
+    expect(w.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])).toEqual([
+      ['draft', 'Draft'],
+      ['scheduled', 'Scheduled'],
+      ['published', 'Published'],
+    ])
+  })
 })
