@@ -667,6 +667,7 @@
       "pinnedTitle": "Pinned",
       "unlisted": "Unlisted",
       "unlistedTitle": "Unlisted",
+      "private": "Private",
       "quickEditTitle": "Quick edit",
       "moveTitle": "Move",
       "trashTitle": "Move to Trash",
@@ -1045,6 +1046,10 @@
   },
   "kanri": {
     "settings": {
+      "customizationNotice": {
+        "locked": "Customization is managed by the instance administrator.",
+        "viewOnly": "You can view this space’s appearance here."
+      },
       "inheritIndicator": {
         "inherited": "Inherited · {val}",
         "default": "(default)",
@@ -1736,6 +1741,7 @@
       "override": "Override",
       "reset": "Reset to inherited",
       "instanceDefault": "Instance default: {value}",
+      "noValue": "None",
       "restart": "restart",
       "secretSet": "set",
       "secretNotSet": "not set",
@@ -2667,6 +2673,8 @@
       "badgeBuiltin": "Built-in",
       "templateCount": "{n} templates",
       "spaceCount": "{n} spaces | {n} space | {n} spaces",
+      "spacesByDefault": "{n} spaces, by default | {n} space, by default | {n} spaces, by default",
+      "spacesPartlyByDefault": "{total} spaces, {n} by default",
       "homepageTheme": "Homepage theme",
       "noSpaces": "No spaces",
       "makeDefault": "Make Default",
@@ -3523,6 +3531,7 @@
       "loading": "Loading...",
       "totalPosts": "Total Posts",
       "published": "Published",
+      "scheduled": "Scheduled",
       "drafts": "Drafts",
       "spaces": "Spaces",
       "recentPosts": "Recent Posts",
@@ -3629,6 +3638,7 @@
       "ofTotal": "of {size} total",
       "diskFree": "{size} free",
       "pctUsed": "{pct}% used",
+      "notMeasured": "Not measured",
       "showing": "Showing",
       "current": "Current",
       "byLocation": "By location",

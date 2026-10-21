@@ -851,6 +851,7 @@ impl ContentGraph {
 
     // --- Post counts ---
 
+    /// Posts the space's listings show. See [`Self::post_count_for_category`].
     pub fn post_count_for_space(&self, space: SpaceId) -> usize {
         self.categories_of(space)
             .iter()
@@ -858,8 +859,15 @@ impl ContentGraph {
             .sum()
     }
 
+    /// Posts the category's listings show: those with public visibility,
+    /// the filter the archive listings apply. The graph keeps unlisted posts
+    /// because they still get pages; a public build's graph never holds
+    /// drafts, private posts or posts scheduled for the future.
     pub fn post_count_for_category(&self, category: CategoryId) -> usize {
-        self.contents_of(category).len()
+        self.contents_of(category)
+            .iter()
+            .filter(|(_, data)| data.frontmatter.visibility == "public")
+            .count()
     }
 
     // --- Graph-powered queries ---

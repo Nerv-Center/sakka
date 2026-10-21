@@ -65,14 +65,6 @@ function mapToAdminTokens(
   // still using the brightened variant in dark mode for legibility.
   const accent = mode === 'light' ? seedHex : generic['accent']!
 
-  // accent-soft: a very light tint of the accent for use as a hover or
-  // selection background. In light mode we lighten significantly; in dark
-  // mode we use the card-bg as a close approximation.
-  const accentSoft =
-    mode === 'light'
-      ? adjustLightness(accent, 92)
-      : (generic['card-bg'] ?? generic['bg']!)
-
   // accent-fg: pick the foreground color (black or white) with better
   // contrast against the accent swatch.
   const accentFg = contrastingFg(accent)
@@ -86,21 +78,112 @@ function mapToAdminTokens(
   // Use it directly; the fallback to fg is a last-resort only.
   const muted = generic['muted'] ?? generic['fg']!
 
+  const bg = generic['bg']!
+  const border = generic['border'] ?? muted
+
   return {
-    'admin-bg':          generic['bg']!,
+    'admin-bg':          bg,
     'admin-surface':     surface,
     'admin-rail-bg':     RAIL_BG_DARK,
     'admin-rail-fg':     RAIL_FG_LIGHT,
     'admin-fg':          generic['fg']!,
     'admin-muted':       muted,
-    'admin-border':      generic['border'] ?? muted,
+    'admin-border':      border,
     'admin-accent':      accent,
-    'admin-accent-soft': accentSoft,
     'admin-accent-fg':   accentFg,
     'admin-danger':      STATUS_DANGER,
     'admin-warning':     STATUS_WARNING,
     'admin-success':     STATUS_SUCCESS,
+    ...surfaceRelativeTokens(mode, accent, { bg, surface, border }),
   }
+}
+
+/** Contrast the dark-mode accent tint keeps against the surface under it.
+ *  Text drawn on the tint (accent labels, muted badge text) loses the same
+ *  factor of contrast, so a stronger tint would take that text below 3:1. */
+const DARK_TINT_CONTRAST = 1.3
+
+/** Contrast a control's boundary keeps against what it sits on in dark mode
+ *  (WCAG 1.4.11 non-text contrast). */
+const CONTROL_BORDER_CONTRAST = 3
+
+/** The page, surface and border colours a palette or background preset sets. */
+export interface AdminNeutrals {
+  bg: string
+  surface: string
+  border: string
+}
+
+/**
+ * Tokens defined relative to the neutrals they sit on. A background preset
+ * replaces the neutrals, so useAdminTheme derives these again from the preset.
+ *
+ * admin-accent-soft marks hover, selected and active items. In light mode it
+ * is a pale tint of the accent, which reads on any light surface. In dark mode
+ * it is the accent mixed into the surface until it stands out from it.
+ *
+ * admin-control-border outlines text inputs and, in dark mode, the off switch.
+ * In light mode it is the border colour. In dark mode the border colour is too
+ * close to the surface to show an empty input, so it is the darkest shade of
+ * the surface that keeps 3:1 against the page and the surface.
+ */
+export function surfaceRelativeTokens(
+  mode: 'light' | 'dark',
+  accent: string,
+  neutrals: AdminNeutrals,
+): Pick<AdminPalette, 'admin-accent-soft' | 'admin-control-border'> {
+  if (mode === 'light') {
+    return {
+      'admin-accent-soft': adjustLightness(accent, 92),
+      'admin-control-border': neutrals.border,
+    }
+  }
+  return {
+    'admin-accent-soft': darkAccentTint(accent, neutrals.surface),
+    'admin-control-border': darkControlBorder(neutrals),
+  }
+}
+
+/**
+ * The darkest shade of the surface (same hue and saturation) that keeps
+ * CONTROL_BORDER_CONTRAST against the lighter of the page and the surface.
+ */
+function darkControlBorder({ bg, surface }: AdminNeutrals): string {
+  const under = relativeLuminance(bg) > relativeLuminance(surface) ? bg : surface
+  const reaches = (shade: string) =>
+    relativeLuminance(shade) > relativeLuminance(under) && contrastRatio(shade, under) >= CONTROL_BORDER_CONTRAST
+  let lo = 0
+  let hi = 100
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2
+    if (reaches(adjustLightness(surface, mid))) hi = mid
+    else lo = mid
+  }
+  return adjustLightness(surface, hi)
+}
+
+/**
+ * The least amount of `accent` mixed into `surface` (as CSS
+ * `color-mix(in srgb, ...)` mixes) that reaches DARK_TINT_CONTRAST against it.
+ */
+function darkAccentTint(accent: string, surface: string): string {
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2
+    if (contrastRatio(mixHex(accent, surface, mid), surface) >= DARK_TINT_CONTRAST) hi = mid
+    else lo = mid
+  }
+  return mixHex(accent, surface, hi)
+}
+
+/** Mix `a` into `b` by `t` (0 to 1) per sRGB channel. */
+function mixHex(a: string, b: string, t: number): string {
+  const ca = hexToRgb(a)
+  const cb = hexToRgb(b)
+  return '#' + ca
+    .map((v, i) => Math.round(v * t + cb[i]! * (1 - t)).toString(16).padStart(2, '0'))
+    .join('')
 }
 
 /**

@@ -4,6 +4,9 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
+// Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
+// exist in its scoped style block (Happy DOM does no layout).
+import dashboardSource from './DashboardTab.vue?raw'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -324,6 +327,24 @@ describe('DashboardTab — layers grid', () => {
     expect(wrapper.find('[data-testid="fw-layer-reputation"]').attributes('href')).toBe('/admin/firewall/automated')
     expect(wrapper.find('[data-testid="fw-layer-geo"]').attributes('href')).toBe('/admin/firewall/automated')
   })
+
+  it('wraps the five layer cells into rows on a narrow screen instead of squeezing five columns', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus())
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+
+    const wrapper = await mountTab()
+    const cells = ['manual', 'reputation', 'tor', 'vpn', 'geo'].map(id => wrapper.get(`[data-testid="fw-layer-${id}"]`))
+    const container = cells[0]!.element.parentElement!
+    expect(container.classList).toContain('flex-wrap')
+    expect(container.classList).not.toContain('grid-cols-5')
+    for (const cell of cells) {
+      expect(cell.element.parentElement).toBe(container)
+      // A cell keeps 7.5rem, enough for "Reputation" and "Not configured";
+      // the last cell of a row grows to fill it.
+      expect(cell.classes()).toContain('flex-[1_1_7.5rem]')
+    }
+  })
 })
 
 describe('DashboardTab — cockpit telemetry', () => {
@@ -364,6 +385,38 @@ describe('DashboardTab — cockpit telemetry', () => {
     // missing hours must render zero-height, not a fudged minimum).
     const zeroHeightBars = bars.filter(b => (b.attributes('style') ?? '').includes('height: 0%'))
     expect(zeroHeightBars.length).toBe(23)
+  })
+
+  it('draws an hour with no blocks as a neutral baseline, keeping red for hours that blocked someone', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      hourly_blocks: [{ hour_start: Math.floor(Date.now() / 1000 / 3600) * 3600, reputation: 0, tor: 2, vpn: 0, geo: 0 }],
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+
+    const wrapper = await mountTab()
+    const bars = wrapper.findAll('[data-testid="fw-graph-bar"]')
+    expect(bars.filter(b => b.classes('bar--empty'))).toHaveLength(23)
+    expect(bars.at(-1)!.classes()).not.toContain('bar--empty')
+    const emptyRule = dashboardSource.match(/\.bar--empty\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(emptyRule).toMatch(/border-top-color:\s*var\(--fw-cockpit-faint\)/)
+  })
+
+  it('moves the 24h totals under the graph when the panel is too narrow for both', () => {
+    // A grid with an auto-width totals column left the graph about 50 px
+    // on a phone, so the axis caption ran together as "-24h-12hnow".
+    expect(dashboardSource).toMatch(/\.ck-body\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/)
+    expect(dashboardSource).toMatch(/\.ck-graph-col\s*\{[^}]*flex:\s*1 1 \d+(\.\d+)?rem/)
+    expect(dashboardSource).toMatch(/\.ck-nums\s*\{[^}]*margin-left:\s*auto/)
+    expect(dashboardSource).not.toMatch(/\.num-split\s*\{[^}]*white-space:\s*nowrap/)
+  })
+
+  it('gives each hour an equal share of the axis width instead of a fixed bar width', () => {
+    // Fixed 8 px bars covered under a third of a wide axis and ran past the
+    // panel on a phone.
+    expect(dashboardSource).toMatch(/\.bar-wrap\s*\{[^}]*flex:\s*1 1 0/)
+    expect(dashboardSource).toMatch(/\.graph i\s*\{[^}]*width:\s*100%/)
+    expect(dashboardSource).not.toMatch(/\.graph i\s*\{[^}]*width:\s*\d+px/)
   })
 
   it('each bar carries a hover tooltip with the per-reason split, beyond the bare title fallback', async () => {

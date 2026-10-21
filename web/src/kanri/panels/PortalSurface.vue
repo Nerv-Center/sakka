@@ -42,6 +42,8 @@ const adapter = computed<EditorAdapter>(() => ({
   <EmptyState v-if="scope.space_type !== 'blog'" icon="i-carbon-template" data-testid="portal-non-blog">
     <p>{{ t('kanri.panels.portalSurface.nonBlogExplanation', { spaceType: scope.space_type }) }}</p>
   </EmptyState>
-  <EmptyState v-else-if="!opened" icon="i-carbon-locked"><p>{{ t('kanri.shell.spaceView.portalAccessDenied') }}</p></EmptyState>
+  <!-- SpaceView mounts this surface only for space managers, so a closed
+       Portal here means the instance turned customization off. -->
+  <EmptyState v-else-if="!opened" icon="i-carbon-locked" data-testid="portal-locked"><p>{{ t('kanri.settings.customizationNotice.locked') }}</p></EmptyState>
   <DocumentWorkspace v-else ref="workspace" data-setting-id="sections" :key="scope.slug" :adapter="adapter" :readonly="!canCustomize" data-testid="space-portal" />
 </template>

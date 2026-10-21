@@ -425,7 +425,6 @@ function commitAllowedCountries(next: string[]) {
   font-size: 0.84rem;
   font-weight: 500;
   color: var(--admin-fg);
-  white-space: nowrap;
 }
 .r-hint {
   font-size: 0.72rem;
@@ -487,12 +486,17 @@ function commitAllowedCountries(next: string[]) {
    (System Settings row affordance). The trailing value/stepper sits OUTSIDE
    the label as a row sibling, never nested inside it — so NumberStepper's
    own +/- buttons never interact with the label's native click-forwarding
-   behavior. */
+   behavior. On a narrow screen that value or stepper moves under the label
+   instead of leaving the label too little room for its hint. */
+.level-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
 .level-row-select {
   display: flex;
   align-items: center;
   gap: 14px;
-  flex: 1;
+  flex: 1 1 7rem;
   min-width: 0;
   cursor: pointer;
   position: relative;
@@ -551,6 +555,18 @@ function commitAllowedCountries(next: string[]) {
      line. Without this, "Countries" (the plain title) would render
      underlined too, not just the intentionally-link-styled value text. */
   text-decoration: none;
+}
+/* The label keeps its own width; the value takes the rest of the row,
+   right-aligned, and wraps there instead of running over the label. */
+.countries-row .r-main {
+  flex: none;
+}
+.countries-row .r-value {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+  text-align: right;
+  white-space: normal;
 }
 
 .sources {

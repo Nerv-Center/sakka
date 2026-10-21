@@ -18,8 +18,26 @@ describe('FilterBar', () => {
     await w.setProps({ compact: true })
     expect(w.findComponent(FilterSheet).exists()).toBe(true)
   })
+  it('gives the search its own row on narrow widths when actions share the bar', async () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList)
+    const w = mount(FilterBar, { props: { search: '' }, slots: { filters: '<button>Role</button>', actions: '<a>Invite user</a>' }, global })
+    await flushPromises()
+    expect(w.get('input').element.parentElement!.classList).toContain('basis-full')
+  })
+  it('keeps the search beside the filter button on narrow widths without actions', async () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList)
+    const w = mount(FilterBar, { props: { search: '' }, slots: { filters: '<button>Role</button>' }, global })
+    await flushPromises()
+    const wrap = w.get('input').element.parentElement!.classList
+    expect(wrap).toContain('flex-1')
+    expect(wrap).not.toContain('basis-full')
+  })
   it('gives typed search text the admin foreground color', () => {
     const w = mount(FilterBar, { props: { search: 'Hello' }, global })
     expect(w.get('input').classes()).toContain('text-admin-fg')
+  })
+  it('outlines the search field with the control border', () => {
+    const w = mount(FilterBar, { props: { search: '' }, global })
+    expect(w.get('input').classes()).toContain('ring-admin-control-border')
   })
 })

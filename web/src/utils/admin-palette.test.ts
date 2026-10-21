@@ -1,7 +1,7 @@
 // web/src/utils/admin-palette.test.ts
 import { describe, it, expect } from 'vitest'
 import { generateAdminPalette, contrastRatio } from './admin-palette'
-import { DEFAULT_SEED, RAIL_BG_DARK, STATUS_DANGER } from './admin-tokens'
+import { ADMIN_TOKEN_NAMES, DEFAULT_SEED, HIGH_CONTRAST_PALETTE, RAIL_BG_DARK, STATUS_DANGER } from './admin-tokens'
 
 describe('generateAdminPalette', () => {
   it('returns both light and dark palettes', () => {
@@ -10,10 +10,10 @@ describe('generateAdminPalette', () => {
     expect(pair.dark).toBeDefined()
   })
 
-  it('produces all 13 admin token keys in each palette', () => {
+  it('produces every admin token key in each palette', () => {
     const pair = generateAdminPalette(DEFAULT_SEED)
-    expect(Object.keys(pair.light)).toHaveLength(13)
-    expect(Object.keys(pair.dark)).toHaveLength(13)
+    expect(Object.keys(pair.light).sort()).toEqual([...ADMIN_TOKEN_NAMES].sort())
+    expect(Object.keys(pair.dark).sort()).toEqual([...ADMIN_TOKEN_NAMES].sort())
   })
 
   it('rail tokens are mode-independent constants', () => {
@@ -83,6 +83,56 @@ describe('generateAdminPalette', () => {
     const palette = generateAdminPalette(seed).light
     const ratio = contrastRatio(palette['admin-muted'], palette['admin-bg'])
     expect(ratio).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+  })
+
+  // --- Dark accent tint ---
+  // admin-accent-soft fills the active nav item, selected toggle-group items,
+  // bar tracks, badges and icon tiles. In dark mode it must stand out from the
+  // surface under it while the accent and muted text drawn on it stay legible.
+  // Those two ratios multiply to the text's own contrast on the surface (about
+  // 4.1:1 for the default accent), so the tint cannot reach 3:1 without making
+  // its text unreadable: 1.3:1 keeps both, and matches the high-contrast dark
+  // palette's own tint.
+  const DARK_TINT_MIN = 1.3
+
+  it.each(TEST_SEEDS)('dark: admin-accent-soft stands out from admin-surface for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    expect(contrastRatio(palette['admin-accent-soft'], palette['admin-surface'])).toBeGreaterThanOrEqual(DARK_TINT_MIN)
+    expect(contrastRatio(palette['admin-accent-soft'], palette['admin-bg'])).toBeGreaterThanOrEqual(DARK_TINT_MIN)
+  })
+
+  it.each(TEST_SEEDS)('dark: text on admin-accent-soft stays legible for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    const tint = palette['admin-accent-soft']
+    expect(contrastRatio(palette['admin-accent'], tint)).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    expect(contrastRatio(palette['admin-muted'], tint)).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    expect(contrastRatio(palette['admin-fg'], tint)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
+  })
+
+  it('light: admin-accent-soft keeps its pale accent tint', () => {
+    expect(generateAdminPalette(DEFAULT_SEED).light['admin-accent-soft']).toBe('#dfe8f6')
+  })
+
+  // --- Control border ---
+  // Text inputs, and the off switch in dark mode, draw their boundary with
+  // admin-control-border. In dark mode it keeps 3:1 against the page and the
+  // surface the controls sit on.
+  it.each(TEST_SEEDS)('dark: admin-control-border keeps 3:1 against bg and surface for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    for (const under of ['admin-bg', 'admin-surface'] as const) {
+      expect(contrastRatio(palette['admin-control-border'], palette[under]), under).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    }
+  })
+
+  it.each(TEST_SEEDS)('light: admin-control-border is the light border for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).light
+    expect(palette['admin-control-border']).toBe(palette['admin-border'])
+  })
+
+  it('high contrast: admin-control-border keeps 3:1 against the surface', () => {
+    for (const palette of [HIGH_CONTRAST_PALETTE.light, HIGH_CONTRAST_PALETTE.dark]) {
+      expect(contrastRatio(palette['admin-control-border'], palette['admin-surface'])).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+    }
   })
 })
 

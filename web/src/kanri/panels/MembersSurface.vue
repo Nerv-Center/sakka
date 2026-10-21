@@ -229,9 +229,11 @@ async function invite() {
 .members-head { margin-bottom: 16px; }
 .members-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--admin-fg); }
 .members-sub { font-size: 12px; color: var(--admin-muted); margin-top: 2px; }
-.invite-row { display: flex; gap: 8px; margin-bottom: 8px; }
+/* The row wraps instead of pushing Add past the edge: a text input never
+   shrinks below its intrinsic width on its own. */
+.invite-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .invite-input {
-  flex: 1; font-size: 13px; border: 1px solid var(--admin-border); border-radius: 8px;
+  flex: 1 1 14rem; min-width: 0; font-size: 13px; border: 1px solid var(--admin-border); border-radius: 8px;
   padding: 7px 12px; background: var(--admin-surface); color: var(--admin-fg);
 }
 .invite-input:focus { outline: none; border-color: var(--admin-accent); }
@@ -246,4 +248,11 @@ async function invite() {
 }
 .invite-btn:disabled { opacity: .5; cursor: not-allowed; }
 .invite-note { font-size: 12px; color: var(--admin-muted); margin: 0 0 14px; line-height: 1.6; }
+/* Phone: the username field on its own row, the role select and Add below it. */
+@media (max-width: 600px) {
+  .invite-input { flex-basis: 100%; }
+  .invite-select { flex: 1 1 0; min-width: 0; }
+  .invite-input, .invite-select, .invite-btn { min-height: 44px; }
+  .invite-input, .invite-select { font-size: 16px; }
+}
 </style>

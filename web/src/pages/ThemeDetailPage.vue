@@ -199,7 +199,7 @@ async function doDelete() {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto p-8">
+  <div class="theme-workspace flex-1 overflow-y-auto p-8">
     <LoadingPlaceholder v-if="loading" :text="t('pages.themeDetailPage.loading')" />
 
     <template v-else>
@@ -336,6 +336,7 @@ async function doDelete() {
 </template>
 
 <style scoped>
+.theme-workspace { container: theme-workspace / inline-size; }
 .mono { font-family: ui-monospace, monospace; }
 .crumb { font-size: 0.78rem; color: var(--admin-muted); margin-bottom: 0.9rem; display: flex; align-items: center; gap: 0.45rem; }
 .crumb a { color: var(--admin-muted); text-decoration: none; }
@@ -354,15 +355,15 @@ async function doDelete() {
 .thumb-body .tl { height: 4px; border-radius: 2px; margin-bottom: 5px; opacity: 0.8; }
 
 .ident-main { flex: 1; min-width: 0; }
-.ident-name { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.55rem; }
+.ident-name { font-size: 1.5rem; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; overflow-wrap: anywhere; }
 .badge { font-size: 0.58rem; font-weight: 600; padding: 0.12rem 0.45rem; border-radius: 10px; }
 .badge.token { color: var(--admin-accent); background: var(--admin-accent-soft); }
 .badge.builtin { color: var(--admin-muted); background: var(--admin-bg); }
 .badge.default { color: var(--admin-accent); background: var(--admin-accent-soft); }
 .ident-sub { font-size: 0.74rem; color: var(--admin-muted); margin-top: 0.2rem; }
-.palette { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
+.palette { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
 .palette .lab { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--admin-muted); font-weight: 700; }
-.palette .sw { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(0,0,0,.1); }
+.palette .sw { width: 22px; height: 22px; flex-shrink: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.1); }
 
 .ident-actions { display: flex; align-items: center; gap: 0.4rem; align-self: flex-start; }
 .ibtn { width: 32px; height: 32px; border-radius: 7px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
@@ -404,7 +405,7 @@ async function doDelete() {
 .chrome-row { display: flex; align-items: center; gap: 0.6rem; font-size: 0.78rem; padding: 0.25rem 0; }
 .chrome-name { color: var(--admin-accent, #4f46e5); text-decoration: none; font-weight: 600; min-width: 6rem; }
 .chrome-keys { color: var(--admin-muted); font-family: ui-monospace, monospace; font-size: 0.7rem; flex: 1; }
-.tools { display: flex; gap: 0.5rem; margin-top: 0.65rem; }
+.tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.65rem; }
 .tool {
   display: inline-flex; align-items: center; gap: 0.35rem;
   font-size: 0.78rem; color: var(--admin-fg, #374151); text-decoration: none;
@@ -425,4 +426,20 @@ async function doDelete() {
 
 .filenote { padding: 1.4rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .filenote p { font-size: 0.8rem; color: var(--admin-muted); }
+
+/* Narrow panes and phones: the identity card stacks (preview, name and
+   details, actions) and rows wrap instead of running past the edge. */
+@container theme-workspace (max-width: 42rem) {
+  .ident { flex-direction: column; align-items: stretch; }
+  .thumb { max-width: 100%; }
+  .ident-actions { align-self: auto; flex-wrap: wrap; }
+  .sec-head, .row, .chrome-row, .filenote { flex-wrap: wrap; }
+  .sec-head { gap: 0.5rem; }
+  .row-id { width: 100%; min-width: 0; }
+  .devs { flex: 1 1 12rem; }
+  .row-actions { margin-left: auto; }
+  .ibtn { width: 44px; height: 44px; }
+  .tool, .assign-btn, .edit, .ghost { min-height: 44px; }
+  .crumb a, .chrome-name { display: inline-flex; align-items: center; min-height: 44px; }
+}
 </style>

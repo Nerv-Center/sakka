@@ -28,6 +28,9 @@
 
   /* Borders */
   --admin-border: #ece8db;
+  /* Boundary of text inputs and the off switch: 3:1 against bg and surface
+     in dark mode, where --admin-border is too faint to show an empty input. */
+  --admin-control-border: #ece8db;
 
   /* Accent — default Hokusai blue (matches Phase 3 hardcoded design) */
   --admin-accent: #1e3d6f;
@@ -91,6 +94,7 @@
 
   /* Borders */
   --admin-border: #2a2a3e;
+  --admin-control-border: #6c7086;
 
   /* Accent — lighter Hokusai for dark mode */
   --admin-accent: #89b4fa;

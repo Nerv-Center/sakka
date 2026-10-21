@@ -13,6 +13,8 @@ import StorageWidget from '@/components/ui/StorageWidget.vue'
 import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useLocale } from '@/composables/useLocale'
+import { usePublicationClock } from '@/composables/usePublicationClock'
+import { postStatus, type PostStatus } from '@/utils/post-status'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -28,9 +30,18 @@ const emit = defineEmits<{ open: [post: PostEntry]; viewAll: [] }>()
 const { formatDate } = useLocale()
 const { t } = useI18n()
 
+const publicationNow = usePublicationClock(() => props.posts)
 const totalPosts = computed(() => props.posts.length)
-const publishedCount = computed(() => props.posts.filter(p => !p.draft).length)
-const draftCount = computed(() => props.posts.filter(p => p.draft).length)
+const statusCounts = computed(() => {
+  const counts: Record<PostStatus, number> = { published: 0, scheduled: 0, draft: 0 }
+  for (const post of props.posts) counts[postStatus(post, publicationNow.value)]++
+  return counts
+})
+const statusLabels = computed<Record<PostStatus, string>>(() => ({
+  published: t('dashboard.dashboardBody.published'),
+  scheduled: t('dashboard.dashboardBody.scheduled'),
+  draft: t('dashboard.dashboardBody.draft'),
+}))
 const spaceCount = computed(() => props.spaces.length)
 const recentPosts = computed(() => props.posts.slice(0, 5))
 </script>
@@ -39,10 +50,11 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
   <LoadingPlaceholder v-if="loading" :text="t('dashboard.dashboardBody.loading')" />
   <template v-else>
     <!-- Stats -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 sm:mb-8">
       <StatCard :label="t('dashboard.dashboardBody.totalPosts')" :value="totalPosts" />
-      <StatCard :label="t('dashboard.dashboardBody.published')" :value="publishedCount" value-class="text-emerald-600" />
-      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="draftCount" value-class="text-amber-600" />
+      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-emerald-600" />
+      <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
+      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-amber-600" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 
@@ -82,8 +94,8 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
             <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
             <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
           </div>
-          <Badge :variant="post.draft ? 'draft' : 'published'" class="shrink-0 hidden sm:inline-flex">
-            {{ post.draft ? t('dashboard.dashboardBody.draft') : t('dashboard.dashboardBody.published') }}
+          <Badge :variant="postStatus(post, publicationNow)" class="shrink-0 hidden sm:inline-flex">
+            {{ statusLabels[postStatus(post, publicationNow)] }}
           </Badge>
           <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>
         </div>

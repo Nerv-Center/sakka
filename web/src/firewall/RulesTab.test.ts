@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { AllowEntry, BlocklistEntry } from '@/api/types'
+// Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
+// exist in its scoped style block (Happy DOM does no layout).
+import rulesTabSource from './RulesTab.vue?raw'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -126,6 +129,30 @@ describe('RulesTab — rendering', () => {
     const removeBtn = wrapper.find('[data-testid="fw-rule-remove"]')
     expect(removeBtn.exists()).toBe(true)
     expect(removeBtn.attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('RulesTab — narrow screens', () => {
+  it('wraps the toolbar instead of squeezing the search to its icon and cutting off the verdict filter', () => {
+    expect(rulesTabSource).toMatch(/\.rules-head\s*\{[^}]*flex-wrap:\s*wrap/)
+    // A zero flex basis let the search shrink to nothing before the row
+    // would wrap; a real basis makes it take a row of its own instead.
+    expect(rulesTabSource).toMatch(/\.rules-search\s*\{[^}]*flex:\s*1 1 \d+(\.\d+)?rem/)
+  })
+
+  it('keeps a rule\'s verdict and remove buttons together, moving them under an address that needs the room', async () => {
+    vi.mocked(client.listBlocklist).mockResolvedValue({
+      entries: [blockEntry({ ip: '2001:0db8:85a3:0000:0000:8a2e:0370:7334' })], total: 1,
+    })
+    const wrapper = await mountTab()
+    const row = wrapper.get('[data-testid="fw-rule-row"]')
+    const actions = row.get('.rule-actions')
+    expect(actions.find('[data-testid="fw-rule-verdict"]').exists()).toBe(true)
+    expect(actions.find('[data-testid="fw-rule-remove"]').exists()).toBe(true)
+    expect(rulesTabSource).toMatch(/\.rule-row\s*\{[^}]*flex-wrap:\s*wrap/)
+    expect(rulesTabSource).toMatch(/\.rule-actions\s*\{[^}]*margin-left:\s*auto/)
+    // A full IPv6 address has no break opportunity of its own.
+    expect(rulesTabSource).toMatch(/\.r-main\s*\{[^}]*overflow-wrap:\s*anywhere/)
   })
 })
 

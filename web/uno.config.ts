@@ -322,7 +322,7 @@ export default defineConfig({
     'data-card-field': 'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs',
     'data-card-label': 'text-admin-muted font-medium whitespace-nowrap',
     'data-card-value': 'text-admin-fg',
-    'input-base': 'w-full px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-admin-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent',
+    'input-base': 'w-full px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-admin-control-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent',
     'btn-primary': 'px-3 py-1.5 text-sm rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer no-underline',
     'btn-secondary': 'px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-admin-border text-admin-fg bg-admin-surface hover:bg-admin-accent-soft transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer no-underline',
     'btn-danger': 'px-3 py-1.5 text-sm rounded-md bg-red-500 text-white hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer no-underline',
@@ -351,6 +351,7 @@ export default defineConfig({
         fg: 'var(--admin-fg)',
         muted: 'var(--admin-muted)',
         border: 'var(--admin-border)',
+        'control-border': 'var(--admin-control-border)',
         accent: {
           DEFAULT: 'var(--admin-accent)',
           soft: 'var(--admin-accent-soft)',

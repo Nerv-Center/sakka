@@ -312,31 +312,33 @@ async function commitAdd() {
               <div class="rule-note">{{ rule.note }}</div>
             </div>
 
-            <button
-              type="button"
-              class="verdict-btn"
-              data-testid="fw-rule-verdict"
-              :disabled="pendingIps.has(rule.ip)"
-              :aria-label="t('pages.firewallPage.rules.verdictAriaLabel', { verdict: verdictLabel(rule.verdict) })"
-              @click="onFlip(rule)"
-            >
-              <Badge :variant="rule.verdict">
-                {{ verdictLabel(rule.verdict) }}
-                <span class="i-carbon-chevron-down vc" aria-hidden="true" />
-              </Badge>
-            </button>
-
-            <span class="rule-rm">
-              <IconButton
-                icon="i-carbon-close"
-                data-testid="fw-rule-remove"
-                :label="t('pages.firewallPage.rules.removeLabel')"
-                variant="danger"
-                size="sm"
+            <div class="rule-actions">
+              <button
+                type="button"
+                class="verdict-btn"
+                data-testid="fw-rule-verdict"
                 :disabled="pendingIps.has(rule.ip)"
-                @click="onRemove(rule)"
-              />
-            </span>
+                :aria-label="t('pages.firewallPage.rules.verdictAriaLabel', { verdict: verdictLabel(rule.verdict) })"
+                @click="onFlip(rule)"
+              >
+                <Badge :variant="rule.verdict">
+                  {{ verdictLabel(rule.verdict) }}
+                  <span class="i-carbon-chevron-down vc" aria-hidden="true" />
+                </Badge>
+              </button>
+
+              <span class="rule-rm">
+                <IconButton
+                  icon="i-carbon-close"
+                  data-testid="fw-rule-remove"
+                  :label="t('pages.firewallPage.rules.removeLabel')"
+                  variant="danger"
+                  size="sm"
+                  :disabled="pendingIps.has(rule.ip)"
+                  @click="onRemove(rule)"
+                />
+              </span>
+            </div>
           </div>
 
           <div v-if="!exhausted" ref="sentinelEl" class="load-more" data-testid="fw-rules-loaded">
@@ -490,8 +492,12 @@ async function commitAdd() {
   max-height: calc(100vh - 320px);
 }
 
+/* Wraps on a narrow card. The search's basis makes it move to a row of its
+   own rather than shrink to its icon, and the verdict filter moves down
+   instead of being cut off. */
 .rules-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
@@ -507,7 +513,7 @@ async function commitAdd() {
 }
 
 .rules-search {
-  flex: 1;
+  flex: 1 1 8rem;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -549,10 +555,13 @@ async function commitAdd() {
   min-height: 0;
 }
 
+/* The verdict and remove buttons move under the address together when the
+   row is too narrow to give the address a readable width beside them. */
 .rule-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 6px 14px;
   padding: 12px 16px;
   min-height: 46px;
   border-bottom: 1px solid var(--admin-border);
@@ -562,8 +571,15 @@ async function commitAdd() {
 }
 
 .r-main {
-  flex: 1;
+  flex: 1 1 7rem;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
 }
 .rule-ip {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;

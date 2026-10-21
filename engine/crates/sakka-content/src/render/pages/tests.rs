@@ -593,6 +593,41 @@ fn home_hero_feed_recent_excludes_private_posts_and_posts_in_hidden_blogs() {
     );
 }
 
+/// Regression: the space card counted every post in the public build's graph,
+/// which keeps unlisted posts (they have pages), so the card promised one
+/// more post than the space's listing showed.
+#[test]
+fn space_card_counts_only_the_posts_its_listing_shows() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("sakka.toml"), "title='Test'\nbase_url=''\n").unwrap();
+    let category = tmp.path().join("content/example/general");
+    std::fs::create_dir_all(&category).unwrap();
+    for (slug, fields) in [
+        ("live", ""),
+        ("unlisted", "visibility='unlisted'\n"),
+        ("private", "visibility='private'\n"),
+        ("draft", "draft=true\n"),
+        ("scheduled", "publish_at='2099-01-01T00:00:00Z'\n"),
+    ] {
+        std::fs::write(
+            category.join(format!("{slug}.typ")),
+            format!("---\ntitle='{slug}'\ndate='2026-01-01'\n{fields}---\nBody"),
+        )
+        .unwrap();
+    }
+    let config = crate::config::SiteConfig::load(tmp.path()).unwrap();
+    let graph = ContentGraph::load(&tmp.path().join("content"), config, false, None).unwrap();
+
+    let listed: Vec<_> = all_public_posts(&graph)
+        .into_iter()
+        .map(|id| graph.content(id).slug.as_str())
+        .collect();
+    assert_eq!(listed, ["live"]);
+    let cards = build_spaces_list(&graph);
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].post_count, listed.len());
+}
+
 #[test]
 fn home_hero_feed_respects_limit_and_unknown_source_is_empty() {
     let graph = crate::content::graph::build_visibility_test_graph();

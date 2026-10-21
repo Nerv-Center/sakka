@@ -104,8 +104,13 @@ const searchWrapClasses = computed(() => {
   <div class="flex flex-wrap items-center" :class="sz.bar">
     <slot name="prepend" />
 
-    <!-- Search -->
-    <div class="relative flex items-center transition-all duration-250" :class="isMobile ? 'flex-1' : searchWrapClasses">
+    <!-- Search. On narrow widths it fills the row; when actions share the bar
+         it takes a row of its own, so the filter button and the actions wrap
+         below it instead of squeezing it. -->
+    <div
+      class="relative flex items-center transition-all duration-250"
+      :class="isMobile ? (slots.actions ? 'basis-full' : 'flex-1') : searchWrapClasses"
+    >
       <div
         class="i-carbon-search absolute pointer-events-none"
         :class="[sz.searchIcon, searchFocused ? 'text-admin-accent' : 'text-admin-muted']"
@@ -113,7 +118,7 @@ const searchWrapClasses = computed(() => {
       <input
         v-model="search"
         type="text"
-        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"
+        class="w-full rounded-md border-none ring-1 ring-admin-control-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"
         :aria-label="placeholder || t('ui.filterBar.searchPlaceholder')"

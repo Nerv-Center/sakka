@@ -10,7 +10,8 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { useAdminTheme, syncAdminThemeFromApi } from './useAdminTheme'
-import { DEFAULT_SEED } from '@/utils/admin-tokens'
+import { BG_PRESETS, DEFAULT_SEED } from '@/utils/admin-tokens'
+import { contrastRatio } from '@/utils/admin-palette'
 import { getUserPreferences, patchUserSettings } from '@/api/client'
 
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
@@ -106,6 +107,22 @@ describe('useAdminTheme', () => {
     expect(document.documentElement.getAttribute('data-admin-theme')).toBe('light')
   })
 
+  it('sets the document colour scheme to the chosen mode, so native controls follow it', () => {
+    mockMatchMedia(true)
+    const { setMode } = useAdminTheme()
+    setMode('dark')
+    expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('dark')
+    setMode('light')
+    expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('light')
+  })
+
+  it('sets the document colour scheme from the OS in auto mode', () => {
+    mockMatchMedia(true)
+    const { mode } = useAdminTheme()
+    expect(mode.value).toBe('auto')
+    expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('dark')
+  })
+
   it('setSeed("#a04848") sets the --admin-accent CSS variable on :root', () => {
     mockMatchMedia(false)
     const { setSeed } = useAdminTheme()
@@ -138,6 +155,36 @@ describe('useAdminTheme', () => {
     resetToDefaults()
     expect(seed.value).toBe(DEFAULT_SEED)
     expect(mode.value).toBe('auto')
+  })
+
+  it.each(['paper', 'slate', 'white', 'sepia'] as const)('dark tint stands out from the %s background preset surface', (preset) => {
+    const { setMode, setBgPreset } = useAdminTheme()
+    setMode('dark')
+    setBgPreset(preset)
+    const style = document.documentElement.style
+    const surface = style.getPropertyValue('--admin-surface')
+    const tint = style.getPropertyValue('--admin-accent-soft')
+    expect(surface).toBe(BG_PRESETS[preset]!.dark.surface)
+    expect(contrastRatio(tint, surface)).toBeGreaterThanOrEqual(1.3)
+    expect(contrastRatio(style.getPropertyValue('--admin-accent'), tint)).toBeGreaterThanOrEqual(3)
+  })
+
+  it.each(['paper', 'slate', 'white', 'sepia'] as const)('control border keeps 3:1 on the %s background preset in dark mode', (preset) => {
+    const { setMode, setBgPreset } = useAdminTheme()
+    setMode('dark')
+    setBgPreset(preset)
+    const controlBorder = document.documentElement.style.getPropertyValue('--admin-control-border')
+    const { bg, surface } = BG_PRESETS[preset]!.dark
+    for (const under of [bg, surface]) {
+      expect(contrastRatio(controlBorder, under)).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('control border is the preset border in light mode', () => {
+    const { setMode, setBgPreset } = useAdminTheme()
+    setMode('light')
+    setBgPreset('sepia')
+    expect(document.documentElement.style.getPropertyValue('--admin-control-border')).toBe(BG_PRESETS.sepia!.light.border)
   })
 
   it('matchMedia listener re-runs resolution on OS preference change', () => {

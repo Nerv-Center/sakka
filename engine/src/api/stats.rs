@@ -17,9 +17,9 @@ pub struct DiskUsage {
     pub content_bytes: u64,
     /// Size of the build output directory in bytes.
     pub output_bytes: u64,
-    /// Size of the database file in bytes.
-    pub db_bytes: u64,
-    /// Total of all tracked directories.
+    /// Size of the database files in bytes; null when it could not be read.
+    pub db_bytes: Option<u64>,
+    /// Total of the measured sizes; a database that was not measured is left out.
     pub total_bytes: u64,
     /// Free space on the disk volume (0 if unavailable).
     pub disk_free: u64,
@@ -59,10 +59,8 @@ pub async fn get_stats(
     let media_bytes = dir_size(&project_dir.join("media"));
     let content_bytes = dir_size(&project_dir.join("content"));
     let output_bytes = dir_size(&state.output_dir);
-    let db_bytes = std::fs::metadata(project_dir.join("sakka.db"))
-        .map(|m| m.len())
-        .unwrap_or(0);
-    let total_bytes = media_bytes + content_bytes + output_bytes + db_bytes;
+    let db_bytes = sakka_db::disk_bytes(project_dir);
+    let total_bytes = media_bytes + content_bytes + output_bytes + db_bytes.unwrap_or(0);
 
     // Free disk space via fs2
     let disk_free = available_space(project_dir).unwrap_or(0);
@@ -157,4 +155,47 @@ fn dir_size(path: &Path) -> u64 {
         }
     }
     total
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn file_len(path: &Path) -> u64 {
+        std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+    }
+
+    /// Regression: the storage endpoint measured `sakka.db`, a file the
+    /// database stopped using, so a populated instance reported 0 B.
+    #[tokio::test]
+    async fn stats_measure_the_database_files_the_server_opens() {
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init(tmp.path()).await.unwrap();
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+
+        let wal = file_len(&tmp.path().join("sakka.sqlite-wal"));
+        assert!(
+            wal > 0,
+            "an open WAL-mode database keeps recent writes in -wal"
+        );
+        let expected = file_len(&tmp.path().join("sakka.sqlite"))
+            + wal
+            + file_len(&tmp.path().join("sakka.sqlite-shm"));
+
+        let Json(stats) = get_stats(State(state)).await.unwrap();
+        assert_eq!(stats.disk.db_bytes, Some(expected));
+    }
+
+    #[tokio::test]
+    async fn stats_report_an_unreadable_database_as_not_measured() {
+        let tmp = TempDir::new().unwrap();
+        // An in-memory pool leaves no database file in the project directory.
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+
+        let Json(stats) = get_stats(State(state)).await.unwrap();
+        let json = serde_json::to_value(&stats).unwrap();
+        assert_eq!(json["disk"]["db_bytes"], serde_json::Value::Null);
+    }
 }

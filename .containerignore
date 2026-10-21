@@ -8,6 +8,7 @@ scripts/*
 !scripts/tinymist
 scripts/tinymist/*
 !scripts/tinymist/offline.patch
+!scripts/tinymist/build.patch
 !dist
 dist/*
 !dist/sakka-linux-*

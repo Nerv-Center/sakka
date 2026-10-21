@@ -109,6 +109,9 @@ const inherited = computed(() => inheritable.value && (c.value.value === null ||
 const disabled = computed(() => props.disabled || !!props.disabledReason)
 watch(disabled, (locked) => { if (locked && c.pendingConfirm.value) c.confirmCancel() })
 const effectiveValue = computed(() => inherited.value && props.instanceDefault !== undefined ? props.instanceDefault : c.value.value)
+/** An instance default with no value reads as None rather than a blank. */
+const instanceDefaultText = computed(() =>
+  props.instanceDefault === '' || props.instanceDefault === null ? t('settings.row.noValue') : String(props.instanceDefault))
 const controlDisabled = computed(() => disabled.value || inherited.value || c.busy.value)
 const restart = computed(() => flags.value.includes('restart_required'))
 const secret = computed(() => flags.value.includes('secret'))
@@ -126,7 +129,7 @@ const descriptionText = computed(() => {
   if (props.disabledReason) return props.disabledReason
   if (c.state.value === 'error') return t('settings.row.notSaved', { message: c.error.value })
   if (c.state.value === 'saved') return t('settings.row.saved')
-  if (inherited.value && props.instanceDefault !== undefined) return t('settings.row.instanceDefault', { value: String(props.instanceDefault) })
+  if (inherited.value && props.instanceDefault !== undefined) return t('settings.row.instanceDefault', { value: instanceDefaultText.value })
   return baseDescription.value
 })
 

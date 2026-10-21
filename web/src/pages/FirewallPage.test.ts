@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
+// Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
+// exist in its scoped style block (Happy DOM does no layout).
+import firewallPageSource from './FirewallPage.vue?raw'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -156,6 +159,14 @@ describe('FirewallPage — shell', () => {
   it('never renders SaveFooter — every control on this page commits instantly', async () => {
     const { wrapper } = await mountPage('/admin/firewall')
     expect(wrapper.findAll('button').some(button => /^(Save|Discard)$/.test(button.text()))).toBe(false)
+  })
+
+  it('wraps the tab strip on a narrow screen instead of cutting off the last tab', () => {
+    expect(firewallPageSource).toMatch(/\.fw-tabs\s*\{[^}]*flex-wrap:\s*wrap/)
+    // The space between tabs is the strip's column gap: a right margin on
+    // every tab would also count after the last one and wrap it early.
+    expect(firewallPageSource).toMatch(/\.fw-tabs\s*\{[^}]*column-gap:/)
+    expect(firewallPageSource).not.toMatch(/\.fw-tab\s*\{[^}]*margin-right/)
   })
 })
 

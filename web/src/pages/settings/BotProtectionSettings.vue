@@ -182,7 +182,15 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
 .policy-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; width: 100%; margin: 0; padding: 0; border: 0; min-width: 0; }
 .policy-option { display: flex; flex-direction: column; min-width: 0; padding: .75rem .625rem; border: 1px solid var(--admin-border); border-radius: .4rem; cursor: pointer; }
 .policy-option.selected { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
-.policy-option input { margin: 0; accent-color: var(--admin-accent); }
+/* Drawn from admin tokens: the platform radio paints a white disc in the dark
+   theme, which reads as selected. The state lives in the border width, so it
+   survives forced colours too. */
+.policy-option input {
+  appearance: none; flex-shrink: 0; width: 14px; height: 14px; margin: 0;
+  border: 1px solid var(--admin-muted); border-radius: 50%; background: transparent; cursor: inherit;
+}
+.policy-option input:checked { border: 4px solid var(--admin-accent); background: var(--admin-accent-fg); }
+.policy-option input:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .policy-options:disabled .policy-option { cursor: not-allowed; opacity: .6; }
 .setting-warning { color: var(--admin-warning); background: color-mix(in srgb, var(--admin-warning) 10%, var(--admin-surface)); }
 .flag-control { cursor: pointer; }

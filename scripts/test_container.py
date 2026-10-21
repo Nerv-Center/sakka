@@ -107,6 +107,21 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0
             )
             self.assertNotEqual(result.returncode, 0, "Media installation errors were swallowed")
 
+    def test_tinymist_stage_receives_every_patch_the_installer_applies(self):
+        # The image's tinymist-build stage runs scripts/_tinymist.py, which applies
+        # every patch in PATCHES. Each one must pass the context allow-lists and be
+        # copied into that stage, or the image build fails on a missing file.
+        import _tinymist as installer
+
+        containerfile = (ROOT / "Containerfile").read_text()
+        stage = containerfile.split(" AS tinymist-build", 1)[1].split("\nFROM ", 1)[0]
+        for patch in installer.PATCHES:
+            relative = patch.relative_to(ROOT).as_posix()
+            with self.subTest(patch=relative):
+                self.assertIn(f"COPY {relative} {relative}", stage)
+                for ignore in [".containerignore", ".dockerignore"]:
+                    self.assertIn(f"!{relative}", (ROOT / ignore).read_text().splitlines(), ignore)
+
     @unittest.skipUnless(os.environ.get("SAKKA_CONTAINER_TESTS") == "1", "set SAKKA_CONTAINER_TESTS=1 for Podman")
     def test_build_context_contains_only_runtime_assembly_inputs(self):
         for ignore in [".containerignore", ".dockerignore"]:
@@ -115,6 +130,7 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0
                 shutil.copyfile(ROOT / ignore, context / ignore)
                 allowed = {
                     "Containerfile", "scripts/_tinymist.py", "scripts/tinymist/offline.patch",
+                    "scripts/tinymist/build.patch",
                     "dist/sakka-linux-x86_64", "dist/sakka-linux-aarch64",
                 }
                 excluded = {

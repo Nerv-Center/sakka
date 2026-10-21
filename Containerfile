@@ -50,6 +50,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 git
 WORKDIR /build
 COPY scripts/_tinymist.py scripts/_tinymist.py
 COPY scripts/tinymist/offline.patch scripts/tinymist/offline.patch
+COPY scripts/tinymist/build.patch scripts/tinymist/build.patch
 RUN python3 scripts/_tinymist.py --build-dir /build/tinymist --output /out/tinymist-sakka
 
 # ── Runtime (AlmaLinux — RHEL-compatible, small, security-patched) ──────────

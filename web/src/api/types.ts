@@ -787,7 +787,9 @@ export interface DiskUsage {
   media_bytes: number
   content_bytes: number
   output_bytes: number
-  db_bytes: number
+  /** Size of the database files; null when it could not be read. */
+  db_bytes?: number | null
+  /** Total of the measured sizes; leaves out a database that was not measured. */
   total_bytes: number
   /** Free space on the disk volume (0 if unavailable). */
   disk_free: number

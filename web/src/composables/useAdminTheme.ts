@@ -18,7 +18,7 @@ import {
   type AdminContrast,
   type AdminFocusRing,
 } from '@/utils/admin-tokens'
-import { generateAdminPalette } from '@/utils/admin-palette'
+import { generateAdminPalette, surfaceRelativeTokens } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { getUserPreferences } from '@/api/client'
 import {
@@ -171,6 +171,10 @@ function applyPalette() {
 
   const html = document.documentElement
   html.setAttribute('data-admin-theme', resolvedMode.value)
+  // Native controls (checkboxes, radios, selects, date pickers, scrollbars)
+  // draw in the document's colour scheme. Follow the resolved admin mode,
+  // including an explicit preference that differs from the OS.
+  html.style.setProperty('color-scheme', resolvedMode.value)
 
   const pair = generateAdminPalette(seed.value)
   const palette = resolvedMode.value === 'dark' ? pair.dark : pair.light
@@ -182,12 +186,18 @@ function applyPalette() {
   // Background preset override: replaces the seed-derived neutrals on
   // bg, surface, and border with curated values. Accent + status stay
   // seed-driven; mode (light/dark) picks which triple in the preset.
+  // The tint and the control border are drawn relative to these
+  // neutrals, so they are derived again from the preset's.
   const preset = BG_PRESETS[bgPreset.value]
   if (preset) {
     const triple = resolvedMode.value === 'dark' ? preset.dark : preset.light
     html.style.setProperty('--admin-bg', triple.bg)
     html.style.setProperty('--admin-surface', triple.surface)
     html.style.setProperty('--admin-border', triple.border)
+    const derived = surfaceRelativeTokens(resolvedMode.value, palette['admin-accent'], triple)
+    for (const [name, value] of Object.entries(derived)) {
+      html.style.setProperty(`--${name}`, value)
+    }
   }
 
   // Rail-style override: when 'follow', point rail tokens at fg/bg

@@ -33,11 +33,22 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
         format: "uint64",
         minimum: 0,
       }),
-      db_bytes: Type.Number({
-        description: "Size of the database file in bytes.",
-        format: "uint64",
-        minimum: 0,
-      }),
+      db_bytes: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description:
+              "Size of the database files in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description:
+              "Size of the database files in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
       disk_free: Type.Number({
         description: "Free space on the disk volume (0 if unavailable).",
         format: "uint64",
@@ -59,7 +70,8 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
         minimum: 0,
       }),
       total_bytes: Type.Number({
-        description: "Total of all tracked directories.",
+        description:
+          "Total of the measured sizes; a database that was not measured is left out.",
         format: "uint64",
         minimum: 0,
       }),
@@ -94,8 +106,9 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
             minimum: 0,
           },
           db_bytes: {
-            description: "Size of the database file in bytes.",
-            type: "integer",
+            description:
+              "Size of the database files in bytes; null when it could not be read.",
+            type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
@@ -124,7 +137,8 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
             minimum: 0,
           },
           total_bytes: {
-            description: "Total of all tracked directories.",
+            description:
+              "Total of the measured sizes; a database that was not measured is left out.",
             type: "integer",
             format: "uint64",
             minimum: 0,
@@ -134,7 +148,6 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
           "media_bytes",
           "content_bytes",
           "output_bytes",
-          "db_bytes",
           "total_bytes",
           "disk_free",
           "quota",

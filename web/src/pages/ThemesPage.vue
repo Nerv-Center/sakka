@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
-  getThemeAssignments, setThemeAssignment,
+  getThemeAssignments, setThemeAssignment, listAdminSpaces,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -21,6 +21,7 @@ const { t } = useI18n()
 
 const themeList = ref<ThemeInfo[]>([])
 const assignments = ref<[string, string][]>([])
+const spaceSlugs = ref<string[]>([])
 
 const showNewTheme = ref(false)
 const newThemeName = ref('')
@@ -35,11 +36,12 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref('')
 
 const { loading } = usePageLoad(async () => {
-  const [thms, assigns] = await Promise.all([
-    listThemes(), getThemeAssignments(),
+  const [thms, assigns, spaces] = await Promise.all([
+    listThemes(), getThemeAssignments(), listAdminSpaces(),
   ])
   themeList.value = thms
   assignments.value = assigns
+  spaceSlugs.value = spaces.map(space => space.slug)
 }, error)
 
 async function reloadAssignments() {
@@ -57,12 +59,32 @@ function themeChips(slug: string): string[] {
   return chips
 }
 
+// A space without its own assignment renders with the site default theme,
+// which falls back to vanilla-base when no default is assigned.
+const defaultTheme = computed(() => assignments.value.find(([scope]) => scope === 'default')?.[1] ?? 'vanilla-base')
+const spacesOnDefault = computed(() => {
+  const assigned = new Set(assignments.value.filter(([scope]) => scope.startsWith('space.')).map(([scope]) => scope.slice(6)))
+  return spaceSlugs.value.filter(slug => !assigned.has(slug)).length
+})
+
 function themeUsage(slug: string) {
   const chips = themeChips(slug)
   const isDefault = chips.includes('Default')
   const isHomepage = chips.includes('Homepage')
   const usedBy = chips.filter(c => c !== 'Default' && c !== 'Homepage')
-  return { inUse: chips.length > 0, isDefault, isHomepage, usedBy }
+  const byDefault = slug === defaultTheme.value ? spacesOnDefault.value : 0
+  return { inUse: chips.length > 0, isDefault, isHomepage, usedBy, byDefault, spaceCount: usedBy.length + byDefault }
+}
+
+function spacesLabel(slug: string): string {
+  const { isHomepage, usedBy, byDefault, spaceCount } = themeUsage(slug)
+  if (isHomepage) return t('pages.themesPage.homepageTheme')
+  if (byDefault > 0) {
+    return usedBy.length > 0
+      ? t('pages.themesPage.spacesPartlyByDefault', { total: spaceCount, n: byDefault })
+      : t('pages.themesPage.spacesByDefault', { n: byDefault })
+  }
+  return usedBy.length > 0 ? usedBy.join(', ') : t('pages.themesPage.noSpaces')
 }
 
 async function makeDefault(slug: string) {
@@ -168,30 +190,32 @@ const themeFromOptions = computed(() => [
 </script>
 
 <template>
-  <PageHeader :title="t('pages.themesPage.title')" :count="t('pages.themesPage.count', { n: themeList.length })">
+  <PageHeader class="flex-wrap" :title="t('pages.themesPage.title')" :count="t('pages.themesPage.count', { n: themeList.length })">
     <template #actions>
-      <input
-        ref="fileInput"
-        type="file"
-        accept=".zip"
-        class="hidden"
-        @change="handleImportFile"
-      >
-      <button
-        class="btn-secondary flex items-center gap-1.5"
-        :disabled="importing"
-        @click="fileInput?.click()"
-      >
-        <div class="i-carbon-upload text-base"></div>
-        {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
-      </button>
-      <button
-        class="btn-primary flex items-center gap-1.5"
-        @click="showNewTheme = !showNewTheme"
-      >
-        <div class="i-carbon-add text-base"></div>
-        {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
-      </button>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".zip"
+          class="hidden"
+          @change="handleImportFile"
+        >
+        <button
+          class="btn-secondary flex items-center gap-1.5"
+          :disabled="importing"
+          @click="fileInput?.click()"
+        >
+          <div class="i-carbon-upload text-base"></div>
+          {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
+        </button>
+        <button
+          class="btn-primary flex items-center gap-1.5"
+          @click="showNewTheme = !showNewTheme"
+        >
+          <div class="i-carbon-add text-base"></div>
+          {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
+        </button>
+      </div>
     </template>
   </PageHeader>
 
@@ -239,9 +263,9 @@ const themeFromOptions = computed(() => [
               <div class="theme-name">{{ thm.slug }}</div>
               <div class="theme-meta">
                 <span>{{ t('pages.themesPage.templateCount', { n: thm.templates.length }) }}</span>
-                <template v-if="themeUsage(thm.slug).usedBy.length > 0">
+                <template v-if="themeUsage(thm.slug).spaceCount > 0">
                   <span class="text-admin-muted">&middot;</span>
-                  <span>{{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).usedBy.length }) }}</span>
+                  <span>{{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).spaceCount }) }}</span>
                 </template>
               </div>
             </div>
@@ -249,7 +273,7 @@ const themeFromOptions = computed(() => [
             <!-- Footer -->
             <div class="theme-footer">
               <span class="theme-spaces">
-                {{ themeUsage(thm.slug).isHomepage ? t('pages.themesPage.homepageTheme') : themeUsage(thm.slug).usedBy.length > 0 ? themeUsage(thm.slug).usedBy.join(', ') : t('pages.themesPage.noSpaces') }}
+                {{ spacesLabel(thm.slug) }}
               </span>
               <div class="theme-actions" @click.prevent.stop>
                 <button

@@ -37,4 +37,13 @@ describe('BrandingSettings', () => {
     await w.get('[data-setting-id="header.show_title"] [role="switch"]').trigger('click'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ 'header.show_title': false })
   })
+  it('selects the floating admin bar the site uses when no style is stored', async () => {
+    const { 'site.admin_bar_style': _unset, ...stored } = VALUES
+    vi.mocked(getInstanceSettings).mockResolvedValue({ values: stored, secrets_set: {} })
+    const w = mountPage(); await flushPromises()
+    const row = w.get('[data-setting-id="site.admin_bar_style"]')
+    expect(row.findAll('[role="radio"][aria-checked="true"]').map(option => option.text())).toEqual(['Floating'])
+    await row.findAll('[role="radio"]').find(option => option.text() === 'Strip')!.trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.admin_bar_style': 'strip' })
+  })
 })

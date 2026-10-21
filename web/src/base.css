@@ -67,11 +67,6 @@ input, select, textarea, button {
   background-color: var(--admin-surface);
 }
 
-/* Keep the platform picker aligned with the app's resolved theme, including
-   an explicit user preference that differs from the operating system. */
-:where([data-admin-theme="dark"] select) { color-scheme: dark; }
-:where([data-admin-theme="light"] select) { color-scheme: light; }
-
 /* Button focus — components use focus-visible ring classes for accessible
    focus indicators, so hide the default outline on mouse click. */
 
