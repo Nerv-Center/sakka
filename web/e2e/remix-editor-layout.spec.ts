@@ -105,7 +105,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const fg = await tokenColour(page, '--admin-fg')
     const muted = await tokenColour(page, '--admin-muted')
     await expect(page.getByText(`Remix: ${stored}`, { exact: true })).toHaveCSS('color', fg)
-    await expect(page.locator('.kanri-surface a[href$="/media"]')).toHaveCSS('color', muted)
+    // The back link holds only an icon, so it needs a name of its own.
+    const back = page.getByRole('link', { name: 'Back to media', exact: true })
+    await expect(back).toHaveAttribute('href', /\/media$/)
+    await expect(back).toHaveCSS('color', muted)
     for (const label of ['Label', 'Focal point']) await expect(page.getByText(label, { exact: true })).toHaveCSS('color', muted)
     await expect(page.getByText('50% 40%', { exact: true })).toHaveCSS('color', fg)
     await expect(page.getByRole('button', { name: 'Reset to center', exact: true })).toHaveCSS('color', muted)
@@ -121,7 +124,7 @@ test('remix editor top bar keeps its buttons whole on a phone', async ({ page },
   // the top bar's full width.
   const stored = await openRemixEditor(page, `2026-10-21-autumn-market-stall-front-view-${process.pid}.png`)
   const title = page.getByText(`Remix: ${stored}`, { exact: true })
-  const back = page.locator('.kanri-surface a[href$="/media"]')
+  const back = page.getByRole('link', { name: 'Back to media', exact: true })
   const buttons = [page.getByRole('button', { name: 'New Remix', exact: true }), page.getByRole('button', { name: 'Save', exact: true })]
 
   for (const width of [1280, 390, 320]) {

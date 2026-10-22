@@ -3304,6 +3304,7 @@
     },
     "remixEditorPage": {
       "topBarTitle": "Remix: {filename}",
+      "backToMedia": "Back to media",
       "newRemix": "New Remix",
       "saving": "Saving...",
       "saved": "Saved",
