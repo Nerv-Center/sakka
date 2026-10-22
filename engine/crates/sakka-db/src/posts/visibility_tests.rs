@@ -261,11 +261,12 @@ async fn upgrade_makes_unrecognized_rows_private_until_their_file_is_reread() {
     cleanup(pool).await;
 }
 
-/// Posts are listed publicly only from spaces readable without a role, public
-/// and unlisted ones. A space visibility that is empty or not public, unlisted
-/// or private counts as private.
+/// Posts and tags are listed publicly only from public spaces. An unlisted
+/// space is readable by anyone with its address but left out of listings, and
+/// a space visibility that is empty or not public, unlisted or private counts
+/// as private.
 #[tokio::test]
-async fn public_listings_leave_out_spaces_that_need_a_role() {
+async fn public_listings_show_only_public_spaces() {
     let pool = test_database().await;
     for (space, stored) in [
         ("open", "public"),
@@ -313,7 +314,7 @@ async fn public_listings_leave_out_spaces_that_need_a_role() {
 
     assert_eq!(
         slugs(list_public(&pool, 100, 0).await.unwrap()),
-        ["in-hidden", "in-open"]
+        ["in-open"]
     );
     let tags: Vec<String> = list_tags_public(&pool)
         .await
@@ -321,6 +322,6 @@ async fn public_listings_leave_out_spaces_that_need_a_role() {
         .into_iter()
         .map(|(tag, _)| tag)
         .collect();
-    assert_eq!(tags, ["hidden", "open"]);
+    assert_eq!(tags, ["open"]);
     cleanup(pool).await;
 }

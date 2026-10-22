@@ -23,7 +23,8 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     Arc::new(crate::serve::test_app_state(tmp, pool).await)
 }
 
-/// One space per entry of [`STORED`], each holding one published public post.
+/// One space per entry of [`STORED`], each holding one published public post
+/// tagged with the space's slug.
 async fn seed_spaces(state: &AppState) {
     for (space, stored) in STORED {
         sqlx::query(sakka_db::sq(
@@ -51,7 +52,7 @@ async fn seed_spaces(state: &AppState) {
                 content_type: "post".into(),
                 parent_category: None,
                 parent_slug: None,
-                tags: "[]".into(),
+                tags: format!("[\"{space}\"]"),
                 file_mtime: 1,
                 author_id: None,
                 license: None,
@@ -98,7 +99,7 @@ async fn member_of_every_space(state: &AppState) -> (AuthUser, HeaderMap) {
 }
 
 #[tokio::test]
-async fn anonymous_post_feed_leaves_out_spaces_that_need_a_role() {
+async fn anonymous_post_feed_lists_only_public_spaces() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_spaces(&state).await;
@@ -113,9 +114,53 @@ async fn anonymous_post_feed_leaves_out_spaces_that_need_a_role() {
     .await
     .unwrap();
 
-    let mut spaces: Vec<String> = posts.into_iter().map(|post| post.space).collect();
-    spaces.sort();
-    assert_eq!(spaces, ["hidden", "open"]);
+    let spaces: Vec<String> = posts.into_iter().map(|post| post.space).collect();
+    assert_eq!(spaces, ["open"]);
+}
+
+#[tokio::test]
+async fn anonymous_tag_list_lists_only_public_spaces() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+
+    let Json(tags) = crate::api::tags::list(State(state)).await.unwrap();
+
+    let names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
+    assert_eq!(names, ["open"]);
+}
+
+/// The feed and tag list leave an unlisted space out, but anyone with its
+/// address can still list its posts.
+#[tokio::test]
+async fn an_unlisted_space_lists_its_own_posts_without_a_role() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    let category = tmp.path().join("content/hidden/general");
+    std::fs::create_dir_all(&category).unwrap();
+    std::fs::write(
+        category.join("in-hidden.typ"),
+        "---\ntitle = \"hidden\"\ndate = \"2026-01-01\"\nvisibility = \"public\"\n---\n= hidden",
+    )
+    .unwrap();
+
+    let Json(posts) = crate::api::posts::list(
+        State(state),
+        Path(("hidden".into(), "general".into())),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap();
+
+    let listed = serde_json::to_value(&posts).unwrap();
+    let slugs: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|post| post["slug"].as_str())
+        .collect();
+    assert_eq!(slugs, ["in-hidden"]);
 }
 
 #[tokio::test]

@@ -79,17 +79,18 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
     Ok(rows)
 }
 
-/// List publicly accessible posts: non-draft, public posts in public or
-/// unlisted spaces only. Unlisted posts are URL-only and omitted from this feed; a
-/// stored visibility other than the three values is never listed. Used by
-/// the unauthenticated `GET /posts` feed.
+/// List publicly accessible posts: non-draft, public posts in public spaces
+/// only, as the built site's feeds list them. Unlisted posts and unlisted
+/// spaces are URL-only and omitted from this feed; a stored visibility other
+/// than the three values is never listed. Used by the unauthenticated
+/// `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(
         "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility = 'public'
-              AND s.visibility IN ('public', 'unlisted')
+              AND s.visibility = 'public'
             ORDER BY p.date DESC
             LIMIT $1 OFFSET $2",
     ))
@@ -407,11 +408,12 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
     Ok(rows)
 }
 
-/// Like `list_tags` but restricted to publicly readable posts/spaces: tags
-/// of public and unlisted posts outside private spaces.
+/// Like `list_tags` but restricted to listed spaces: tags of public and
+/// unlisted posts in public spaces. Unlisted spaces are left out, as from
+/// the built site's feeds, sitemap and search.
 /// Uses LEFT JOIN so posts whose space has no DB row (disk-only spaces
-/// not yet registered) are treated as non-private (fail-open for tags,
-/// since no space row means it can't be private).
+/// not yet registered) are treated as public (fail-open for tags:
+/// without a space row there is no visibility to read).
 /// Used by the unauthenticated `GET /tags` endpoint.
 pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
     #[cfg(feature = "sqlite")]
@@ -421,7 +423,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                       json_each(p.tags) AS t \
                  WHERE p.visibility IN ('public', 'unlisted') \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility IN ('public', 'unlisted')) \
+                   AND (s.visibility IS NULL OR s.visibility = 'public') \
                  GROUP BY t.value \
                  ORDER BY t.value");
 
@@ -432,7 +434,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                       unnest(p.tags) AS t(tag) \
                  WHERE p.visibility IN ('public', 'unlisted') \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility IN ('public', 'unlisted')) \
+                   AND (s.visibility IS NULL OR s.visibility = 'public') \
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 

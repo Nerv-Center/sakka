@@ -69,8 +69,10 @@ pub async fn list_all(
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
-    // Public feed: only non-draft, non-private posts in non-private spaces.
-    // Anonymous callers must never receive drafts or content from private spaces.
+    // Public feed: published public posts in public spaces only, as the built
+    // site lists them. An unlisted space's posts are read by its address, not
+    // listed here. Anonymous callers must never receive drafts or content from
+    // private spaces.
     let rows = sakka_db::posts::list_public(&state.pool, limit, offset).await?;
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
