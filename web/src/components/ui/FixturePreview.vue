@@ -587,6 +587,8 @@ function fixtureHome(): string {
   transition: all 0.15s;
 }
 .preview-tab:hover { color: var(--admin-fg); }
+/* The tab strip scrolls, which clips what overflows it, so the focus ring is drawn inside the tab. */
+.preview-tab:focus-visible { outline-offset: -2px; }
 .preview-tab-active {
   color: var(--admin-accent);
   border-bottom-color: var(--admin-accent);

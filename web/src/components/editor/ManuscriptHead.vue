@@ -355,6 +355,9 @@ function handleDelete() {
   cursor: pointer;
   border: 1px dashed var(--admin-border);
 }
+/* On narrow screens the chips scroll, which clips what overflows them, so the
+   focus ring is drawn inside the button. */
+.chip-add:focus-visible { outline-offset: -2px; }
 .chip-input {
   background: var(--admin-surface);
   border: 1px solid var(--admin-border);

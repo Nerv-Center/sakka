@@ -382,6 +382,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .kanri-tab:hover { color: var(--admin-fg); }
 .kanri-tab.on { color: var(--admin-accent); border-bottom-color: var(--admin-accent); }
+/* On narrow screens the tab strip scrolls, which clips what overflows it, so
+   the focus ring is drawn inside the tab, at every width for one look. */
+.kanri-tab:focus-visible { outline-offset: -2px; }
 
 /* ---- routed surface ---- */
 .kanri-surface { flex: 1; min-height: 0; min-width: 0; overflow: auto; }

@@ -59,6 +59,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 .seg-btn:last-child {
   border-right: none;
 }
+/* The group clips what overflows it, so the focus ring is drawn inside the segment. */
+.seg-btn:focus-visible { outline-offset: -2px; }
 .seg-btn:hover:not(:disabled):not(.seg-btn-active) {
   background: var(--admin-accent-soft);
   color: var(--admin-fg);
@@ -68,6 +70,9 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   color: #fff;
   font-weight: 600;
 }
+/* Inside the accent fill the focus ring takes the text colour for the accent.
+   The strong ring setting draws it outside the segment, in the accent. */
+.seg-btn-active:focus-visible { outline-color: var(--admin-accent-fg); }
 .seg-btn:disabled {
   opacity: 0.5;
   cursor: default;

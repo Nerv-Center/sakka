@@ -99,7 +99,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           v-for="section in sections"
           :key="section.id"
           type="button"
-          class="rail-item flex items-center gap-[9px] text-left py-[7px] px-2.5 rounded-[7px] text-[13.5px] text-admin-rail-fg cursor-pointer transition-colors"
+          class="rail-item flex items-center gap-[9px] text-left py-[7px] px-2.5 rounded-[7px] text-[13.5px] text-admin-rail-fg cursor-pointer transition-colors focus-visible:-outline-offset-2"
           :class="section.id === activeId ? 'on bg-admin-rail-accent-soft' : 'hover:bg-white/5'"
           :aria-current="section.id === activeId ? 'page' : undefined"
           :data-testid="`shell-rail-item-${section.id}`"

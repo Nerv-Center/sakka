@@ -162,6 +162,8 @@ function handlePublish() {
   border-bottom-color: var(--admin-accent);
   font-weight: 600;
 }
+/* The tab strip scrolls, which clips what overflows it, so the focus ring is drawn inside the tab. */
+.tab:focus-visible { outline-offset: -2px; }
 .tab .count {
   background: var(--admin-accent-soft);
   color: var(--admin-muted);

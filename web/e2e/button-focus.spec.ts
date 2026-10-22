@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from './fixtures'
-import { apiBase, apiFetch, cookie, png, tokenColour } from './_helpers'
+import { apiBase, apiFetch, cookie, png, resizeViewport, tokenColour } from './_helpers'
 
 /** Press Tab until `target` has focus, the way a keyboard user reaches it. */
 async function tabTo(page: Page, target: Locator) {
@@ -24,7 +24,9 @@ function focusStyle(control: Locator) {
  * opaque background around it. A focus indicator needs 3:1.
  */
 function ringContrast(control: Locator) {
-  return control.evaluate(el => {
+  return control.evaluate(async el => {
+    // Controls with a colour or `all` transition animate into their focus style.
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
     const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number)
     const luminance = ([r, g, b]: number[]) => [r!, g!, b!]
       .map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
@@ -37,6 +39,29 @@ function ringContrast(control: Locator) {
     }
     const [a, b] = [luminance(channels(style.outlineColor)), luminance(channels(fill))]
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+}
+
+/** How many pixels of a control's focus outline the containers that clip their overflow cut off, on its worst side. */
+function ringCut(control: Locator) {
+  return control.evaluate(async el => {
+    // A control with an `all` transition animates its outline into place.
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    const style = getComputedStyle(el)
+    const grow = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+    const box = el.getBoundingClientRect()
+    let cut = 0
+    for (let clip = el.parentElement; clip; clip = clip.parentElement) {
+      const s = getComputedStyle(clip)
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue
+      const r = clip.getBoundingClientRect()
+      cut = Math.max(cut,
+        r.left + parseFloat(s.borderLeftWidth) - (box.left - grow),
+        r.top + parseFloat(s.borderTopWidth) - (box.top - grow),
+        box.right + grow - (r.right - parseFloat(s.borderRightWidth)),
+        box.bottom + grow - (r.bottom - parseFloat(s.borderBottomWidth)))
+    }
+    return cut
   })
 }
 
@@ -101,6 +126,60 @@ test('buttons on the dark rails and bars draw a focus ring that shows on them', 
   const spaces = page.getByTestId('kanri-rail-spaces')
   await tabTo(page, spaces)
   expect(await ringContrast(spaces), 'main rail, strong ring').toBeGreaterThanOrEqual(3)
+})
+
+test('focus rings in segmented controls and tab strips are not cut off', async ({ page }) => {
+  // Each control sits in a container that clips what overflows it, the tab
+  // strips only where they scroll on a phone.
+  const checks: [string, string, number, (page: Page) => Locator][] = [
+    ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
+    ['number stepper', '/admin/settings/general', 1280, p => p.getByTestId('stepper-inc').first()],
+    ['storage switch', '/admin/dashboard', 1280, p => p.getByRole('button', { name: 'Current', exact: true })],
+    ['theme mode switch', '/admin/themes/vanilla-base/style', 1280, p => p.getByRole('button', { name: 'Dark', exact: true })],
+    ['preview tab', '/admin/layout', 1280, p => p.getByRole('button', { name: 'Homepage', exact: true })],
+    ['post editor tab', '/write/example', 1280, p => p.getByTestId('tab-editor')],
+    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+    ['settings rail item', '/settings/editor', 390, p => p.getByTestId('shell-rail-item-editor')],
+    ['tag chip', '/write/example', 390, p => p.getByTestId('head-chip-add')],
+  ]
+  for (const [name, screen, width, control] of checks) {
+    await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
+    await page.goto(`/_kanri${screen}`)
+    await tabTo(page, control(page))
+    // A 1px cut still leaves half of the 2px ring: the top bar tabs overhang
+    // their strip by 1px to sit on the header's border.
+    expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(1)
+  }
+})
+
+test('a focus ring drawn inside a filled button shows on the fill', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  // The selected segment is filled with the accent.
+  await page.goto('/_kanri/admin/firewall/rules')
+  const all = page.getByRole('radio', { name: 'All', exact: true }).first()
+  await tabTo(page, all)
+  expect.soft(await ringContrast(all), 'selected segment').toBeGreaterThanOrEqual(3)
+
+  // The theme style editor fills its selected Dark button with the rail colour.
+  await page.goto('/_kanri/admin/themes/vanilla-base/style')
+  const dark = page.getByRole('button', { name: 'Dark', exact: true })
+  await dark.click()
+  // Back to it with the keyboard, so it draws the focus ring.
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(dark).toBeFocused()
+  expect.soft(await ringContrast(dark), 'selected theme mode').toBeGreaterThanOrEqual(3)
+
+  // The strong ring setting draws every ring outside its control, on the
+  // surface around it, so there the ring keeps the accent.
+  await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  expect.soft(await ringContrast(dark), 'selected theme mode, strong ring').toBeGreaterThanOrEqual(3)
+  await page.goto('/_kanri/admin/firewall/rules')
+  await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+  await tabTo(page, all)
+  expect.soft(await ringContrast(all), 'selected segment, strong ring').toBeGreaterThanOrEqual(3)
 })
 
 test('the Pages list delete button draws the focus ring once', async ({ page }) => {
