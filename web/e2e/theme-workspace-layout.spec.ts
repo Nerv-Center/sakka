@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { resizeViewport } from './_helpers'
 
 // The theme workspace (/admin/themes/:slug): the identity card and the
 // Applied-to rows on a wide screen and on phones.
@@ -19,7 +20,7 @@ test('theme workspace header stacks on phones and keeps every control on screen'
   const surface = page.locator('.kanri-surface')
 
   for (const width of [1280, 390, 320]) {
-    await page.setViewportSize({ width, height: 844 })
+    await resizeViewport(page, { width, height: 844 })
     const phone = width < 800
 
     // Nothing is pushed past the right edge of the screen.

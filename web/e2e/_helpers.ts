@@ -6,7 +6,21 @@
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
 import { dirname, join } from 'path'
+import type { Page } from '@playwright/test'
 import { workerServer } from './fixtures'
+
+/**
+ * Resize the viewport, then wait three animation frames before the caller
+ * measures layout. The workspace navigation chooses between its sidebar and
+ * its top strip from a ResizeObserver, and editors observe their width the
+ * same way. Those callbacks and the Vue updates they trigger run in the frames
+ * after the resize, so measuring straight away can read the old layout.
+ */
+export async function resizeViewport(page: Page, size: { width: number; height: number }) {
+  await page.setViewportSize(size)
+  await page.evaluate(() => new Promise<void>(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))))
+}
 
 /**
  * Raise a space's delegation ceiling so a grant above the default 'editor'
