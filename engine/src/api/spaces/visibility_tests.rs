@@ -223,3 +223,217 @@ async fn permissions_hide_a_space_that_needs_a_role_from_non_members() {
         ]
     );
 }
+
+/// Values a request can send that are not exactly public, unlisted or private.
+const REFUSED: [&str; 4] = ["", "Private", "members", " public"];
+
+async fn admin(state: &AppState) -> AuthUser {
+    let id = sakka_db::users::create(
+        &state.pool,
+        "admin",
+        "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    AuthUser {
+        id,
+        username: "admin".into(),
+        role: "admin".into(),
+    }
+}
+
+fn new_space(name: &str, visibility: Option<&str>) -> CreateSpace {
+    CreateSpace {
+        name: name.to_string(),
+        description: None,
+        theme: None,
+        space_type: None,
+        layout: None,
+        sections: None,
+        cover: None,
+        cover_remix_id: None,
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
+        visibility: visibility.map(str::to_string),
+        default_visibility: None,
+        default_license: None,
+    }
+}
+
+fn visibility_change(visibility: &str) -> UpdateSpace {
+    UpdateSpace {
+        name: None,
+        description: None,
+        theme: None,
+        space_type: None,
+        layout: None,
+        sections: None,
+        cover: None,
+        cover_remix_id: None,
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
+        visibility: Some(visibility.to_string()),
+        default_visibility: None,
+        default_license: None,
+        backend_name: None,
+        git_remote: None,
+    }
+}
+
+async fn stored_visibility(state: &AppState, slug: &str) -> String {
+    sqlx::query_scalar(sakka_db::sq(
+        "SELECT visibility FROM spaces WHERE slug = $1",
+    ))
+    .bind(slug)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn space_create_accepts_only_the_three_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let admin = admin(&state).await;
+
+    for (n, value) in REFUSED.into_iter().enumerate() {
+        let name = format!("refused-{n}");
+        let Err(error) = create(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Json(new_space(&name, Some(value))),
+        )
+        .await
+        else {
+            panic!("create accepted visibility {value:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{value:?}");
+        assert_eq!(
+            error.1,
+            "Space visibility must be public, unlisted or private"
+        );
+        assert!(
+            !sakka_db::spaces::exists(&state.pool, &name).await.unwrap(),
+            "create stored a space with visibility {value:?}"
+        );
+    }
+    for value in ["public", "unlisted", "private"] {
+        let Json(info) = create(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Json(new_space(value, Some(value))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(info.visibility.as_str(), value);
+        assert_eq!(stored_visibility(&state, value).await, value);
+    }
+    let Json(info) = create(
+        State(state.clone()),
+        Extension(admin.clone()),
+        Json(new_space("unset", None)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(info.visibility.as_str(), "public");
+}
+
+#[tokio::test]
+async fn space_update_accepts_only_the_three_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let admin = admin(&state).await;
+    let Json(kept) = create(
+        State(state.clone()),
+        Extension(admin.clone()),
+        Json(new_space("kept", Some("private"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(kept.visibility.as_str(), "private");
+
+    for value in REFUSED {
+        let Err(error) = update(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Path("kept".into()),
+            Json(visibility_change(value)),
+        )
+        .await
+        else {
+            panic!("update accepted visibility {value:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{value:?}");
+        assert_eq!(
+            error.1,
+            "Space visibility must be public, unlisted or private"
+        );
+        assert_eq!(stored_visibility(&state, "kept").await, "private");
+    }
+    for value in ["public", "unlisted", "private"] {
+        let Json(info) = update(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Path("kept".into()),
+            Json(visibility_change(value)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(info.visibility.as_str(), value);
+        assert_eq!(stored_visibility(&state, "kept").await, value);
+    }
+}
+
+/// The settings surface already checks the value against its manifest.
+#[tokio::test]
+async fn space_settings_accept_only_the_three_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let admin = admin(&state).await;
+    let Json(kept) = create(
+        State(state.clone()),
+        Extension(admin.clone()),
+        Json(new_space("kept", Some("private"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(kept.visibility.as_str(), "private");
+    let patch = |value: &str| {
+        let mut body = serde_json::Map::new();
+        body.insert("visibility".into(), serde_json::json!(value));
+        Json(body)
+    };
+
+    for value in REFUSED {
+        let Err(error) = crate::api::settings_scoped::patch_space_settings(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Path("kept".into()),
+            patch(value),
+        )
+        .await
+        else {
+            panic!("settings accepted visibility {value:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{value:?}");
+        assert_eq!(stored_visibility(&state, "kept").await, "private");
+    }
+    for value in ["public", "unlisted", "private"] {
+        let _response = crate::api::settings_scoped::patch_space_settings(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Path("kept".into()),
+            patch(value),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stored_visibility(&state, "kept").await, value);
+    }
+}

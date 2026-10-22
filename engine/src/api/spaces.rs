@@ -303,6 +303,13 @@ pub async fn create(
     {
         validate_media_filename(cover_video)?;
     }
+    let visibility = payload
+        .visibility
+        .as_deref()
+        .map(str::parse::<SpaceVisibility>)
+        .transpose()
+        .map_err(ApiError::bad_request)?
+        .unwrap_or_default();
     let default_visibility = payload
         .default_visibility
         .as_deref()
@@ -327,10 +334,7 @@ pub async fn create(
         sections_json,
         cover: payload.cover,
         cover_remix_id: payload.cover_remix_id,
-        visibility: payload
-            .visibility
-            .as_deref()
-            .map_or(SpaceVisibility::Public, SpaceVisibility::from_stored),
+        visibility,
         default_visibility,
         default_license: payload.default_license,
         sort_order: 0,
@@ -449,6 +453,12 @@ pub async fn update(
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
     // Checked before the theme write below, so a refused value changes nothing.
+    let visibility = payload
+        .visibility
+        .as_deref()
+        .map(str::parse::<SpaceVisibility>)
+        .transpose()
+        .map_err(ApiError::bad_request)?;
     let default_visibility = payload
         .default_visibility
         .as_deref()
@@ -528,11 +538,7 @@ pub async fn update(
     if let Some(rid) = payload.cover_remix_id {
         row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
     }
-    if let Some(vis) = payload
-        .visibility
-        .as_deref()
-        .and_then(SpaceVisibility::parse)
-    {
+    if let Some(vis) = visibility {
         row.visibility = vis;
     }
     if let Some(dv) = default_visibility {
