@@ -257,6 +257,24 @@ fn base_url(v: &serde_json::Value) -> Result<(), String> {
 // every space-scope write goes through (`validate_patch`), rather than logic
 // a handler could forget to call.
 
+/// A space name must keep at least one character that is not white space.
+/// Creation refuses these names too, since they leave nothing to build a slug
+/// from; creation sets no maximum length, so neither does a rename. Shared by
+/// the `name` hook below (space settings PATCH) and `PUT /api/spaces/{slug}`.
+pub(crate) fn check_space_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() {
+        Err("Space name must not be empty")
+    } else {
+        Ok(())
+    }
+}
+
+/// Validates `name` (space scope) with [`check_space_name`].
+fn space_name(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    check_space_name(s).map_err(str::to_string)
+}
+
 /// Pure path-traversal / shape check for a media filename (e.g. `photo.jpg`
 /// or `space/photo.jpg`) — rejects empty strings, path traversal, null
 /// bytes, backslashes, and values without a file extension. Shared by

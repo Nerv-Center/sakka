@@ -8,7 +8,7 @@
 use crate::api::settings_manifest::{
     SettingDef, SettingFlag, SettingScope, SettingType, Store, accent_color, base_url,
     base_url_without_trailing_slash, card_animation, card_label, card_source, json_array,
-    mac_config, media_filename, positive_integer, sections_shape,
+    mac_config, media_filename, positive_integer, sections_shape, space_name,
 };
 
 /// Default field values for a one-line manifest entry — combined with
@@ -562,6 +562,7 @@ pub static MANIFEST: &[SettingDef] = &[
         section: "space",
         store: Store::SpaceColumn,
         flags: &[SettingFlag::Required, SettingFlag::Presentation],
+        validate: Some(space_name),
         legacy_field: Some("name"),
         ..BASE
     },

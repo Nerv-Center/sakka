@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
+use crate::api::settings_manifest::check_space_name;
 use crate::serve::AppState;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space::{Section, validate_sections};
@@ -453,6 +454,9 @@ pub async fn update(
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
     // Checked before the theme write below, so a refused value changes nothing.
+    if let Some(name) = payload.name.as_deref() {
+        check_space_name(name).map_err(ApiError::bad_request)?;
+    }
     let visibility = payload
         .visibility
         .as_deref()
@@ -791,6 +795,8 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
     ]
 }
 
+#[cfg(test)]
+mod name_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
