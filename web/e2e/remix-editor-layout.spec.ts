@@ -190,4 +190,12 @@ test('remix editor puts its panels below the photo on a phone', async ({ page })
   const create = page.getByRole('button', { name: 'Create first remix', exact: true })
   await expect(create).toBeVisible()
   expect(await lineCount(create), 'Create first remix lines').toBe(1)
+
+  // The panels have nothing to show yet, so they are left out and the message
+  // is centred on the whole editor.
+  await expect(remixes).toBeHidden()
+  await resizeViewport(page, { width: 1280, height: 900 })
+  const editor = (await surface.boundingBox())!
+  const button = (await create.boundingBox())!
+  expect(Math.abs(button.x + button.width / 2 - (editor.x + editor.width / 2)), 'Create first remix centred').toBeLessThan(2)
 })

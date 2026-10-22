@@ -184,8 +184,8 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
         </div>
       </div>
 
-      <!-- Sidebar: remix list + settings -->
-      <div class="remix-panels w-64 flex-shrink-0 border-l border-admin-border overflow-y-auto p-4 space-y-4">
+      <!-- Sidebar: remix list + settings, once the image has a remix -->
+      <div v-if="remixes.length > 0" class="remix-panels w-64 flex-shrink-0 border-l border-admin-border overflow-y-auto p-4 space-y-4">
         <SectionCard :title="t('pages.remixEditorPage.remixesTitle')">
           <div class="space-y-1">
             <div

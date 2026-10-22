@@ -105,6 +105,20 @@ describe('image remix editor labels', () => {
   })
 })
 
+describe('image remix editor without remixes', () => {
+  it('leaves out the side panels until the first remix exists', async () => {
+    api.listRemixesForFile.mockResolvedValue([])
+    api.createRemix.mockResolvedValue(remix(3, 'New remix'))
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('No remixes yet.')
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual([])
+
+    await wrapper.findAll('button').find(button => button.text() === 'Create first remix')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['Remixes', 'Settings', 'Used by'])
+  })
+})
+
 describe('image remix usage list', () => {
   it('links each space to its home page, /s/<slug>', async () => {
     const wrapper = await render()
