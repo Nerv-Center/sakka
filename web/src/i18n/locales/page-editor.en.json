@@ -12,6 +12,7 @@
   "pinWhileScrolling": "Pin while scrolling",
   "scrollDistance": "Scroll distance",
   "backgroundColor": "Background color",
+  "invalidColor": "Enter a color such as #3366ff",
   "backgroundImage": "Background image",
   "layout": "Layout",
   "background": "Background",

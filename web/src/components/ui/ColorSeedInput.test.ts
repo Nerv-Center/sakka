@@ -129,6 +129,16 @@ describe('ColorSeedInput', () => {
     expect((text.element as HTMLInputElement).value).toBe('#1e3d6f')
   })
 
+  it('with clearable, an emptied field clears the color', async () => {
+    const w = makeWrapper({ clearable: true })
+    const text = w.find('input[type="text"]')
+    await text.setValue('')
+    await text.trigger('blur')
+    expect(w.emitted('update:modelValue')).toEqual([['']])
+    expect(w.emitted('change')).toEqual([['']])
+    expect((text.element as HTMLInputElement).value).toBe('')
+  })
+
   it('forwards disabled and row status attributes to both focus targets', () => {
     const w = makeWrapper({ disabled: true, ariaDescribedby: 'row-help', ariaBusy: 'true', ariaInvalid: 'true' })
     for (const control of [w.get('button.swatch'), w.get('input[type="text"]')]) {
