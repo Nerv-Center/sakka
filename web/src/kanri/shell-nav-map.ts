@@ -2,62 +2,63 @@
 //
 // Single source of nav truth for the scope-primary shell. Maps a route to
 // (level, domain, view, group) and declares the domain/group/view structure
-// the rail + tabs + sub-nav render from. Pure data — no Vue.
+// the rail + tabs + sub-nav render from. Pure data — no Vue. Labels and group
+// titles are locale keys (kanri.shell.nav.*); components translate them.
 
 export type Level = 'global' | 'space' | 'account'
 export type Domain = 'manage' | 'customize' | 'admin'
 
-export interface ViewDef { id: string; label: string; icon: string; path: string }
-export interface GroupDef { title: string; views: ViewDef[] }
-export interface DomainDef { id: Domain; label: string; icon: string; groups: GroupDef[] }
+export interface ViewDef { id: string; labelKey: string; icon: string; path: string }
+export interface GroupDef { id: string; titleKey: string; views: ViewDef[] }
+export interface DomainDef { id: Domain; labelKey: string; icon: string; groups: GroupDef[] }
 
 // Scope selects the owner; these areas select the kind of work.
 // Keep historical URLs and the internal admin ID for compatibility.
 export const HOUSE_DOMAINS: DomainDef[] = [
-  { id: 'manage', label: 'Manage', icon: 'i-carbon-grid', groups: [
-    { title: 'Across spaces', views: [
-      { id: 'dashboard', label: 'Home',      icon: 'i-carbon-dashboard',  path: '/admin/dashboard' },
-      { id: 'posts',     label: 'Posts',     icon: 'i-carbon-document',   path: '/admin/posts' },
-      { id: 'media',     label: 'Media',     icon: 'i-carbon-image',      path: '/admin/media' },
-      { id: 'baitai',    label: 'Encoding',  icon: 'i-carbon-task',       path: '/admin/baitai' },
-      { id: 'library',   label: 'Library',   icon: 'i-carbon-catalog',    path: '/admin/library' },
-      { id: 'spaces',    label: 'Spaces',    icon: 'i-carbon-categories', path: '/admin/spaces' },
-      { id: 'trash',     label: 'Trash',     icon: 'i-carbon-trash-can',     path: '/admin/trash' },
-      { id: 'pages',     label: 'Pages',     icon: 'i-carbon-document-blank', path: '/admin/pages' },
+  { id: 'manage', labelKey: 'kanri.shell.nav.areas.manage', icon: 'i-carbon-grid', groups: [
+    { id: 'across spaces', titleKey: 'kanri.shell.nav.groups.acrossSpaces', views: [
+      { id: 'dashboard', labelKey: 'kanri.shell.nav.views.home',     icon: 'i-carbon-dashboard',      path: '/admin/dashboard' },
+      { id: 'posts',     labelKey: 'kanri.shell.nav.views.posts',    icon: 'i-carbon-document',       path: '/admin/posts' },
+      { id: 'media',     labelKey: 'kanri.shell.nav.views.media',    icon: 'i-carbon-image',          path: '/admin/media' },
+      { id: 'baitai',    labelKey: 'kanri.shell.nav.views.encoding', icon: 'i-carbon-task',           path: '/admin/baitai' },
+      { id: 'library',   labelKey: 'kanri.shell.nav.views.library',  icon: 'i-carbon-catalog',        path: '/admin/library' },
+      { id: 'spaces',    labelKey: 'kanri.shell.nav.views.spaces',   icon: 'i-carbon-categories',     path: '/admin/spaces' },
+      { id: 'trash',     labelKey: 'kanri.shell.nav.views.trash',    icon: 'i-carbon-trash-can',      path: '/admin/trash' },
+      { id: 'pages',     labelKey: 'kanri.shell.nav.views.pages',    icon: 'i-carbon-document-blank', path: '/admin/pages' },
     ] },
   ] },
-  { id: 'customize', label: 'Customize', icon: 'i-carbon-paint-brush', groups: [
-    { title: 'Appearance', views: [
-      { id: 'identity', label: 'Identity & language', icon: 'i-carbon-identification', path: '/admin/settings/identity' },
-      { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette', path: '/admin/settings/appearance' },
-      { id: 'branding', label: 'Branding', icon: 'i-carbon-star', path: '/admin/settings/branding' },
-      { id: 'themes',     label: 'Themes',     icon: 'i-carbon-paint-brush', path: '/admin/themes' },
-      { id: 'portal',     label: 'Portal',     icon: 'i-carbon-home',        path: '/admin/portal' },
-      { id: 'layout',     label: 'Layout',     icon: 'i-carbon-grid',        path: '/admin/layout' },
-      { id: 'snippets',   label: 'Snippets',   icon: 'i-carbon-terminal',    path: '/admin/snippets' },
+  { id: 'customize', labelKey: 'kanri.shell.nav.areas.customize', icon: 'i-carbon-paint-brush', groups: [
+    { id: 'appearance', titleKey: 'kanri.shell.nav.groups.appearance', views: [
+      { id: 'identity',   labelKey: 'kanri.shell.nav.views.identityLanguage', icon: 'i-carbon-identification', path: '/admin/settings/identity' },
+      { id: 'appearance', labelKey: 'kanri.shell.nav.views.appearance',       icon: 'i-carbon-color-palette',  path: '/admin/settings/appearance' },
+      { id: 'branding',   labelKey: 'kanri.shell.nav.views.branding',         icon: 'i-carbon-star',           path: '/admin/settings/branding' },
+      { id: 'themes',     labelKey: 'kanri.shell.nav.views.themes',           icon: 'i-carbon-paint-brush',    path: '/admin/themes' },
+      { id: 'portal',     labelKey: 'kanri.shell.nav.views.portal',           icon: 'i-carbon-home',           path: '/admin/portal' },
+      { id: 'layout',     labelKey: 'kanri.shell.nav.views.layout',           icon: 'i-carbon-grid',           path: '/admin/layout' },
+      { id: 'snippets',   labelKey: 'kanri.shell.nav.views.snippets',         icon: 'i-carbon-terminal',       path: '/admin/snippets' },
     ] },
   ] },
-  { id: 'admin', label: 'Settings', icon: 'i-carbon-settings', groups: [
-    { title: 'Configuration', views: [
-      { id: 'general', label: 'General', icon: 'i-carbon-settings', path: '/admin/settings/general' },
-      { id: 'content', label: 'Publishing', icon: 'i-carbon-document', path: '/admin/settings/content' },
-      { id: 'integrations', label: 'Integrations', icon: 'i-carbon-api', path: '/admin/settings/integrations' },
-      { id: 'addons', label: 'Addons', icon: 'i-carbon-plug', path: '/admin/addons' },
+  { id: 'admin', labelKey: 'kanri.shell.nav.areas.settings', icon: 'i-carbon-settings', groups: [
+    { id: 'configuration', titleKey: 'kanri.shell.nav.groups.configuration', views: [
+      { id: 'general',      labelKey: 'kanri.shell.nav.views.general',      icon: 'i-carbon-settings', path: '/admin/settings/general' },
+      { id: 'content',      labelKey: 'kanri.shell.nav.views.publishing',   icon: 'i-carbon-document', path: '/admin/settings/content' },
+      { id: 'integrations', labelKey: 'kanri.shell.nav.views.integrations', icon: 'i-carbon-api',      path: '/admin/settings/integrations' },
+      { id: 'addons',       labelKey: 'kanri.shell.nav.views.addons',       icon: 'i-carbon-plug',     path: '/admin/addons' },
     ] },
-    { title: 'Access', views: [
-      { id: 'users',       label: 'Users',       icon: 'i-carbon-user-multiple', path: '/admin/users' },
-      { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '/admin/invitations' },
-      { id: 'space-permissions', label: 'Space permissions', icon: 'i-carbon-unlocked', path: '/admin/settings/space-permissions' },
+    { id: 'access', titleKey: 'kanri.shell.nav.groups.access', views: [
+      { id: 'users',             labelKey: 'kanri.shell.nav.views.users',            icon: 'i-carbon-user-multiple', path: '/admin/users' },
+      { id: 'invitations',       labelKey: 'kanri.shell.nav.views.invitations',      icon: 'i-carbon-send-alt',      path: '/admin/invitations' },
+      { id: 'space-permissions', labelKey: 'kanri.shell.nav.views.spacePermissions', icon: 'i-carbon-unlocked',      path: '/admin/settings/space-permissions' },
     ] },
-    { title: 'Security', views: [
-      { id: 'security', label: 'Authentication', icon: 'i-carbon-locked', path: '/admin/settings/security' },
-      { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/settings/bot-protection' },
-      { id: 'firewall',       label: 'Firewall',       icon: 'i-carbon-security', path: '/admin/firewall' },
+    { id: 'security', titleKey: 'kanri.shell.nav.groups.security', views: [
+      { id: 'security',       labelKey: 'kanri.shell.nav.views.authentication', icon: 'i-carbon-locked',   path: '/admin/settings/security' },
+      { id: 'bot-protection', labelKey: 'kanri.shell.nav.views.botProtection',  icon: 'i-carbon-bot',      path: '/admin/settings/bot-protection' },
+      { id: 'firewall',       labelKey: 'kanri.shell.nav.views.firewall',       icon: 'i-carbon-security', path: '/admin/firewall' },
     ] },
-    { title: 'Operations', views: [
-      { id: 'media-settings', label: 'Media processing', icon: 'i-carbon-image', path: '/admin/settings/media' },
-      { id: 'git', label: 'Versions', icon: 'i-carbon-recently-viewed', path: '/admin/settings/git' },
-      { id: 'logs',           label: 'Logs',           icon: 'i-carbon-catalog',  path: '/admin/logs' },
+    { id: 'operations', titleKey: 'kanri.shell.nav.groups.operations', views: [
+      { id: 'media-settings', labelKey: 'kanri.shell.nav.views.mediaProcessing', icon: 'i-carbon-image',           path: '/admin/settings/media' },
+      { id: 'git',            labelKey: 'kanri.shell.nav.views.versions',        icon: 'i-carbon-recently-viewed', path: '/admin/settings/git' },
+      { id: 'logs',           labelKey: 'kanri.shell.nav.views.logs',            icon: 'i-carbon-catalog',         path: '/admin/logs' },
     ] },
   ] },
 ]
@@ -66,7 +67,7 @@ export const HOUSE_DOMAINS: DomainDef[] = [
 const HOUSE_INDEX = new Map<string, { domain: Domain; group: string }>()
 for (const d of HOUSE_DOMAINS)
   for (const g of d.groups)
-    for (const v of g.views) HOUSE_INDEX.set(v.id, { domain: d.id, group: g.title.toLowerCase() })
+    for (const v of g.views) HOUSE_INDEX.set(v.id, { domain: d.id, group: g.id })
 
 export interface Nav { level: Level; domain: Domain; view: string; group: string; space?: string }
 
@@ -74,27 +75,27 @@ export interface Nav { level: Level; domain: Domain; view: string; group: string
 // unused here (built at runtime via spaceViewPath) since it depends on the
 // active space slug.
 export const SPACE_DOMAINS: DomainDef[] = [
-  { id: 'manage', label: 'Manage', icon: 'i-carbon-grid', groups: [
-    { title: 'Content', views: [
-      { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard', path: '' },
-      { id: 'write', label: 'Write', icon: 'i-carbon-edit', path: '' },
-      { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document',  path: '' },
-      { id: 'pages',    label: 'Pages',    icon: 'i-carbon-document-blank', path: '' },
-      { id: 'media',    label: 'Media',    icon: 'i-carbon-image',     path: '' },
+  { id: 'manage', labelKey: 'kanri.shell.nav.areas.manage', icon: 'i-carbon-grid', groups: [
+    { id: 'content', titleKey: 'kanri.shell.nav.groups.content', views: [
+      { id: 'overview', labelKey: 'kanri.shell.nav.views.overview', icon: 'i-carbon-dashboard',      path: '' },
+      { id: 'write',    labelKey: 'kanri.shell.nav.views.write',    icon: 'i-carbon-edit',           path: '' },
+      { id: 'posts',    labelKey: 'kanri.shell.nav.views.posts',    icon: 'i-carbon-document',       path: '' },
+      { id: 'pages',    labelKey: 'kanri.shell.nav.views.pages',    icon: 'i-carbon-document-blank', path: '' },
+      { id: 'media',    labelKey: 'kanri.shell.nav.views.media',    icon: 'i-carbon-image',          path: '' },
     ] },
   ] },
-  { id: 'customize', label: 'Customize', icon: 'i-carbon-paint-brush', groups: [
-    { title: 'Appearance', views: [
-      { id: 'customize', label: 'Identity & appearance', icon: 'i-carbon-color-palette', path: '' },
-      { id: 'portal', label: 'Portal', icon: 'i-carbon-home', path: '' },
-      { id: 'navigation', label: 'Navigation', icon: 'i-carbon-tree-view', path: '' },
+  { id: 'customize', labelKey: 'kanri.shell.nav.areas.customize', icon: 'i-carbon-paint-brush', groups: [
+    { id: 'appearance', titleKey: 'kanri.shell.nav.groups.appearance', views: [
+      { id: 'customize',  labelKey: 'kanri.shell.nav.views.identityAppearance', icon: 'i-carbon-color-palette', path: '' },
+      { id: 'portal',     labelKey: 'kanri.shell.nav.views.portal',             icon: 'i-carbon-home',          path: '' },
+      { id: 'navigation', labelKey: 'kanri.shell.nav.views.navigation',         icon: 'i-carbon-tree-view',     path: '' },
     ] },
   ] },
-  { id: 'admin', label: 'Settings', icon: 'i-carbon-settings', groups: [
-    { title: 'This space', views: [
-      { id: 'settings',    label: 'Access & publishing',    icon: 'i-carbon-settings',      path: '' },
-      { id: 'members',     label: 'Members',     icon: 'i-carbon-user-multiple', path: '' },
-      { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '' },
+  { id: 'admin', labelKey: 'kanri.shell.nav.areas.settings', icon: 'i-carbon-settings', groups: [
+    { id: 'this space', titleKey: 'kanri.shell.nav.groups.thisSpace', views: [
+      { id: 'settings',    labelKey: 'kanri.shell.nav.views.accessPublishing', icon: 'i-carbon-settings',      path: '' },
+      { id: 'members',     labelKey: 'kanri.shell.nav.views.members',          icon: 'i-carbon-user-multiple', path: '' },
+      { id: 'invitations', labelKey: 'kanri.shell.nav.views.invitations',      icon: 'i-carbon-send-alt',      path: '' },
     ] },
   ] },
 ]
@@ -103,7 +104,7 @@ export const SPACE_DOMAINS: DomainDef[] = [
 const SPACE_INDEX = new Map<string, { domain: Domain; group: string }>()
 for (const d of SPACE_DOMAINS)
   for (const g of d.groups)
-    for (const v of g.views) SPACE_INDEX.set(v.id, { domain: d.id, group: g.title.toLowerCase() })
+    for (const v of g.views) SPACE_INDEX.set(v.id, { domain: d.id, group: g.id })
 
 /** Build the route path for a space view: /s/<space>/<viewId>. */
 export function spaceViewPath(space: string, viewId: string): string {

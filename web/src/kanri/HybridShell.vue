@@ -246,7 +246,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             :data-testid="`kanri-tab-${tab.id}`"
             :aria-current="shell.domain === tab.id ? 'page' : undefined"
             @click="goDomain(tab)"
-          ><span :class="tab.icon"></span>{{ tab.label }}</button>
+          ><span :class="tab.icon"></span>{{ t(tab.labelKey) }}</button>
         </nav>
       </header>
 

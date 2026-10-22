@@ -21,8 +21,7 @@ describe('deriveShell', () => {
   })
   it('exposes the active domain group sub-nav', () => {
     const r = deriveShell('/admin/themes', undefined, ADMIN)
-    const titles = r.subnav.map(g => g.title)
-    expect(titles).toContain('Appearance')
+    expect(r.subnav.map(g => g.id)).toContain('appearance')
   })
   it('gives a non-admin no house tabs (the house console is admin-only)', () => {
     const r = deriveShell('/admin/posts', 'posts', { value: { role: 'author' } })
@@ -77,6 +76,6 @@ describe('space writing and locked customization', () => {
     const r = deriveShell('/s/a/customize', undefined, READER,
       { role: 'space-admin', can_read: true, can_write: true, can_customize: false, space_visibility: 'public' })
     expect(r.domain).toBe('customize')
-    expect(r.tabs.map(t => t.label)).toEqual(['Manage', 'Customize', 'Settings'])
+    expect(r.tabs.map(tab => tab.id)).toEqual(['manage', 'customize', 'admin'])
   })
 })

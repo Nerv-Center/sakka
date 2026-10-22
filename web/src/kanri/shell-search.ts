@@ -29,8 +29,8 @@ export function buildShellSearch({ nav, isAdmin, spaces }: SearchContext, t: (ke
     for (const domain of domains)
       for (const group of domain.groups)
         for (const view of group.views)
-          items.push({ id: `page:${view.path}`, kind: 'page', label: view.label,
-            location: `${owner} · ${domain.label}`, path: view.path, scope, domain: domain.id })
+          items.push({ id: `page:${view.path}`, kind: 'page', label: t(view.labelKey),
+            location: `${owner} · ${t(domain.labelKey)}`, path: view.path, scope, domain: domain.id })
   }
   if (isAdmin) {
     addPages(HOUSE_DOMAINS, 'instance', instance)
