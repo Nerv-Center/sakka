@@ -122,6 +122,21 @@ class TinymistInstallTests(unittest.TestCase):
                 installer.install_verified(candidate, destination)
             self.assertEqual(destination.read_bytes(), b"verified")
 
+    def test_build_starts_when_the_disk_has_room_for_it(self):
+        # The build uses about 2.4 GiB, so 8 GiB free is enough to start; the
+        # stubbed download stops it right after the free-space check.
+        with tempfile.TemporaryDirectory() as raw:
+            with mock.patch.object(installer.shutil, "disk_usage", return_value=mock.Mock(free=8 * 1024**3)):
+                with mock.patch.object(installer.urllib.request, "urlopen", side_effect=RuntimeError("download")):
+                    with self.assertRaisesRegex(RuntimeError, "download"):
+                        installer.build(Path(raw) / "work", Path(raw) / "out")
+
+    def test_build_refuses_a_disk_without_room_for_it(self):
+        with tempfile.TemporaryDirectory() as raw:
+            with mock.patch.object(installer.shutil, "disk_usage", return_value=mock.Mock(free=1024**3)):
+                with self.assertRaisesRegex(ValueError, "needs 5 GiB free"):
+                    installer.build(Path(raw) / "work", Path(raw) / "out")
+
 
 if __name__ == "__main__":
     unittest.main()

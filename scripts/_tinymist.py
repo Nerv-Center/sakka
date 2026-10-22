@@ -101,10 +101,16 @@ def install_verified(candidate: Path, destination: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
+# The release build uses about 2.4 GiB: the source and its Cargo target
+# directory. Ask for twice that before starting, so a full disk stops the
+# build here with a clear message instead of partway through compiling.
+BUILD_SPACE = 5 * 1024**3
+
+
 def build(work: Path, output: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(work).free < 70 * 1024**3:
-        raise ValueError("Tinymist build needs 20 GiB allowance and 50 GiB free reserve")
+    if shutil.disk_usage(work).free < BUILD_SPACE:
+        raise ValueError(f"Tinymist build needs {BUILD_SPACE // 1024**3} GiB free in {work}")
     archive = work / "source.tar.gz"
     if not archive.exists():
         url = f"https://codeload.github.com/Myriad-Dreamin/tinymist/tar.gz/{TINYMIST_COMMIT}"
