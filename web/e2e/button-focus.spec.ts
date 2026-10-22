@@ -174,6 +174,16 @@ test('focus rings on the firewall pages and the posts table are not cut off', as
   expect.soft((await focusStyle(disclosure)).shadow, 'disclosure section').toContain('inset')
 })
 
+test('a settings rail item reached with Tab on a phone scrolls fully into view', async ({ page }) => {
+  // On a phone the rail is a strip that scrolls sideways; Appearance starts
+  // partly past its right edge.
+  await resizeViewport(page, { width: 390, height: 844 })
+  await page.goto('/_kanri/settings/editor')
+  const appearance = page.getByTestId('shell-rail-item-appearance')
+  await tabTo(page, appearance)
+  expect(await ringCut(appearance)).toBeLessThanOrEqual(1)
+})
+
 test('the strong focus ring keeps rings inside controls whose container clips them', async ({ page }) => {
   const checks: [string, string, number, (page: Page) => Locator][] = [
     ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],

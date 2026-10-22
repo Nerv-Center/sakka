@@ -76,6 +76,15 @@ function onKeydown(event: KeyboardEvent) {
   searchRef.value.focus()
 }
 
+/**
+ * On a phone the rail is a strip that scrolls sideways, and the browser
+ * does not scroll an item that is only partly past its edge when it gets
+ * focus. Scroll it fully into view, so the item and its focus ring show.
+ */
+function revealRailItem(event: FocusEvent) {
+  (event.currentTarget as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
@@ -104,6 +113,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           :aria-current="section.id === activeId ? 'page' : undefined"
           :data-testid="`shell-rail-item-${section.id}`"
           @click="emit('navigate', section.id)"
+          @focus="revealRailItem"
         >
           <span v-if="section.icon" :class="section.icon" class="glyph w-[15px] text-[13px] text-center opacity-60 shrink-0"></span>
           <span class="truncate">{{ section.label }}</span>
