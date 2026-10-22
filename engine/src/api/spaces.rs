@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space::{Section, validate_sections};
 use sakka_db::spaces::SpaceRow;
 
@@ -146,6 +147,20 @@ fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<()
         ));
     }
     Ok(())
+}
+
+/// The default post visibility a request sets for a space: exactly `public`,
+/// `unlisted` or `private`, or empty for no default. It becomes a new post's
+/// visibility, so it is held to the same values the post API accepts.
+fn parse_default_visibility(value: &str) -> Result<Option<String>, ApiError> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    PostVisibility::parse(value)
+        .map(|visibility| Some(visibility.as_str().to_string()))
+        .ok_or_else(|| {
+            ApiError::bad_request("Default visibility must be public, unlisted or private")
+        })
 }
 
 pub async fn list(
@@ -287,6 +302,12 @@ pub async fn create(
     {
         validate_media_filename(cover_video)?;
     }
+    let default_visibility = payload
+        .default_visibility
+        .as_deref()
+        .map(parse_default_visibility)
+        .transpose()?
+        .flatten();
 
     // Write theme to theme_assignments (single source of truth), not the row.
     if let Some(ref theme) = payload.theme
@@ -306,7 +327,7 @@ pub async fn create(
         cover: payload.cover,
         cover_remix_id: payload.cover_remix_id,
         visibility: payload.visibility.unwrap_or_else(|| "public".into()),
-        default_visibility: payload.default_visibility,
+        default_visibility,
         default_license: payload.default_license,
         sort_order: 0,
         backend_name: None,
@@ -423,6 +444,12 @@ pub async fn update(
     let mut row = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
+    // Checked before the theme write below, so a refused value changes nothing.
+    let default_visibility = payload
+        .default_visibility
+        .as_deref()
+        .map(parse_default_visibility)
+        .transpose()?;
 
     // Apply updates
     if let Some(name) = payload.name {
@@ -502,8 +529,8 @@ pub async fn update(
     {
         row.visibility = vis;
     }
-    if let Some(dv) = payload.default_visibility {
-        row.default_visibility = if dv.is_empty() { None } else { Some(dv) };
+    if let Some(dv) = default_visibility {
+        row.default_visibility = dv;
     }
     if let Some(dl) = payload.default_license {
         row.default_license = if dl.is_empty() { None } else { Some(dl) };

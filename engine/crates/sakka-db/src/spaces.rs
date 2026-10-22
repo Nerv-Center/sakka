@@ -1,4 +1,5 @@
 use super::Pool;
+use sakka_content::content::post_visibility::PostVisibility;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpaceRow {
@@ -361,9 +362,11 @@ pub async fn ingest_from_filesystem(
                             .and_then(|v| v.as_str())
                             .unwrap_or("public")
                             .to_string(),
+                        // Read like a post's visibility, since it becomes one.
                         t.get("default_visibility")
                             .and_then(|v| v.as_str())
-                            .map(String::from),
+                            .filter(|v| !v.is_empty())
+                            .map(|v| PostVisibility::from_stored(v).as_str().to_string()),
                         t.get("default_license")
                             .and_then(|v| v.as_str())
                             .map(String::from),
@@ -793,6 +796,42 @@ mod tests {
         assert_eq!(space.name, "bare-space"); // slug used as fallback name
         assert_eq!(space.space_type, "blog");
         assert_eq!(space.visibility, "public");
+    }
+
+    /// `_space.toml` is written by hand and its default feeds new posts, so
+    /// the default is read like a post's visibility: case does not matter and
+    /// an unknown value is private. An empty value means no default.
+    #[tokio::test]
+    async fn ingest_reads_default_visibility_like_post_visibility() {
+        let pool = setup().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+        for (slug, written) in [
+            ("shouted", "UNLISTED"),
+            ("members", "members"),
+            ("empty", ""),
+            ("exact", "public"),
+        ] {
+            let dir = content.join(slug);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("_space.toml"),
+                format!("name = \"{slug}\"\ndefault_visibility = \"{written}\"\n"),
+            )
+            .unwrap();
+        }
+
+        ingest_from_filesystem(&pool, content).await.unwrap();
+
+        for (slug, stored) in [
+            ("shouted", Some("unlisted")),
+            ("members", Some("private")),
+            ("empty", None),
+            ("exact", Some("public")),
+        ] {
+            let space = get(&pool, slug).await.unwrap().unwrap();
+            assert_eq!(space.default_visibility.as_deref(), stored, "{slug}");
+        }
     }
 
     #[tokio::test]

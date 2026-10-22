@@ -1,6 +1,7 @@
 //! Post visibility through the post API: only public posts are listed, public
-//! and unlisted posts are readable without a grant, and a visibility that is
-//! empty or not public, unlisted or private counts as private.
+//! and unlisted posts are readable without a grant, a stored visibility that
+//! is empty or not public, unlisted or private counts as private, and create
+//! and update accept only those three values.
 
 use super::*;
 use axum::http::StatusCode;
@@ -280,4 +281,157 @@ async fn editing_a_post_with_an_empty_visibility_saves_it_as_private() {
         .unwrap()
         .unwrap();
     assert_eq!(indexed.visibility.as_str(), "private");
+}
+
+/// Values a request can send that are not exactly public, unlisted or private.
+const REFUSED: [&str; 4] = ["", "members", "Private", " public"];
+
+/// An author with write access to the public `blog` space.
+async fn blog_author(state: &AppState) -> AuthUser {
+    let id = sakka_db::users::create(
+        &state.pool,
+        "author",
+        PASSWORD_HASH,
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, id, "blog", "author")
+        .await
+        .unwrap();
+    AuthUser {
+        id,
+        username: "author".into(),
+        role: "user".into(),
+    }
+}
+
+fn new_post(slug: &str, visibility: &str) -> CreatePost {
+    CreatePost {
+        title: slug.into(),
+        slug: Some(slug.into()),
+        body: "= Body".into(),
+        visibility: Some(visibility.into()),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn create_refuses_a_visibility_outside_the_three_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    std::fs::create_dir_all(tmp.path().join("content/blog/general")).unwrap();
+
+    for (n, visibility) in REFUSED.into_iter().enumerate() {
+        let slug = format!("refused-{n}");
+        let Err(error) = create(
+            State(state.clone()),
+            Extension(author.clone()),
+            Path(("blog".into(), "general".into())),
+            Json(new_post(&slug, visibility)),
+        )
+        .await
+        else {
+            panic!("create accepted visibility {visibility:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{visibility:?}");
+        assert_eq!(error.1, "Visibility must be public, unlisted or private");
+        assert!(
+            !tmp.path()
+                .join(format!("content/blog/general/{slug}.typ"))
+                .exists(),
+            "create wrote a post with visibility {visibility:?}"
+        );
+    }
+    for visibility in ["public", "unlisted", "private"] {
+        let Json(info) = create(
+            State(state.clone()),
+            Extension(author.clone()),
+            Path(("blog".into(), "general".into())),
+            Json(new_post(visibility, visibility)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(info.visibility.as_str(), visibility);
+    }
+}
+
+#[tokio::test]
+async fn update_refuses_a_visibility_outside_the_three_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    write_post(tmp.path(), "kept", "private");
+    create_post_in_db(&state.pool, "blog", "general", "kept", author.id).await;
+    let file = tmp.path().join("content/blog/general/kept.typ");
+    let saved = std::fs::read_to_string(&file).unwrap();
+
+    for visibility in REFUSED {
+        let Err(error) = update(
+            State(state.clone()),
+            Extension(author.clone()),
+            Path(("blog".into(), "general".into(), "kept".into())),
+            Json(UpdatePost {
+                title: Some("Changed".into()),
+                visibility: Some(visibility.into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        else {
+            panic!("update accepted visibility {visibility:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{visibility:?}");
+        assert_eq!(error.1, "Visibility must be public, unlisted or private");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+    }
+    for visibility in ["public", "unlisted", "private"] {
+        let Json(info) = update(
+            State(state.clone()),
+            Extension(author.clone()),
+            Path(("blog".into(), "general".into(), "kept".into())),
+            Json(UpdatePost {
+                visibility: Some(visibility.into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(info.visibility.as_str(), visibility);
+    }
+}
+
+/// A space default stored before defaults were checked is read like a stored
+/// post visibility: a new post in that space is private.
+#[tokio::test]
+async fn create_reads_an_unrecognized_space_default_as_private() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE spaces SET default_visibility = 'members' WHERE slug = 'blog'",
+    ))
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let author = blog_author(&state).await;
+    std::fs::create_dir_all(tmp.path().join("content/blog/general")).unwrap();
+
+    let Json(info) = create(
+        State(state),
+        Extension(author),
+        Path(("blog".into(), "general".into())),
+        Json(CreatePost {
+            title: "Inherits".into(),
+            body: "= Body".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(info.visibility.as_str(), "private");
 }

@@ -11,6 +11,12 @@ fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The visibility a request asks for: exactly `public`, `unlisted` or `private`.
+fn parse_requested_visibility(value: &str) -> Result<PostVisibility, ApiError> {
+    PostVisibility::parse(value)
+        .ok_or_else(|| ApiError::bad_request("Visibility must be public, unlisted or private"))
+}
+
 /// Validate the `parent_category` / `parent_slug` pair before a post is
 /// written.
 ///
@@ -137,25 +143,34 @@ pub async fn create(
     let tags = payload.tags.unwrap_or_default();
     let draft = payload.draft.unwrap_or(true);
 
-    // Resolve visibility: payload > space default > instance default > "public".
+    // Resolve visibility: payload > space default > instance default > public.
     // The DB `spaces` row is authoritative; `_space.toml` is a generated/legacy
     // artifact that can drift, so the post-create default reads the DB row
-    // to keep the create default aligned with everything that renders.
-    let default_vis = {
-        let space_row_vis = sakka_db::spaces::get(&state.pool, &space)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|row| row.default_visibility);
-        if let Some(v) = space_row_vis {
-            v
-        } else {
-            sakka_db::settings::get(&state.pool, sakka_db::settings::SITE_DEFAULT_VISIBILITY)
+    // to keep the create default aligned with everything that renders. A
+    // stored default is read like a stored post visibility, so one that is
+    // not public, unlisted or private gives a private post.
+    let visibility = match payload.visibility.as_deref() {
+        Some(requested) => parse_requested_visibility(requested)?,
+        None => {
+            let space_default = sakka_db::spaces::get(&state.pool, &space)
                 .await
                 .ok()
                 .flatten()
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "public".to_string())
+                .and_then(|row| row.default_visibility);
+            let default = match space_default {
+                Some(value) => Some(value),
+                None => sakka_db::settings::get(
+                    &state.pool,
+                    sakka_db::settings::SITE_DEFAULT_VISIBILITY,
+                )
+                .await
+                .ok()
+                .flatten()
+                .filter(|value| !value.is_empty()),
+            };
+            default.map_or(PostVisibility::Public, |value| {
+                PostVisibility::from_stored(&value)
+            })
         }
     };
 
@@ -173,7 +188,7 @@ pub async fn create(
         episode: None,
         deleted_at: None,
         publish_at: payload.publish_at,
-        visibility: PostVisibility::from_stored(&payload.visibility.unwrap_or(default_vis)),
+        visibility,
         sticky: payload.sticky.unwrap_or(false),
         parent_category: payload.parent_category.filter(|s| !s.is_empty()),
         parent_slug: payload.parent_slug.filter(|s| !s.is_empty()),
@@ -342,8 +357,8 @@ pub async fn update(
         }
         fm.publish_at = new_val;
     }
-    if let Some(ref visibility) = payload.visibility {
-        let visibility = PostVisibility::from_stored(visibility);
+    if let Some(ref requested) = payload.visibility {
+        let visibility = parse_requested_visibility(requested)?;
         if visibility != fm.visibility {
             changes.push("visibility");
         }
