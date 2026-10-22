@@ -2,6 +2,101 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.21 - 2026-10-22
+#### Bug Fixes
+- (**ci**) copy the Tinymist build patch into the image build - (ef577e0) - 0xdev
+- (**deps**) update vitest to 4.1.12 - (9d5c21c) - 0xdev
+- (**engine**) refuse addon placements for scopes no page renders - (b663829) - 0xdev
+- (**engine**) refuse a blank space name on rename - (145117e) - 0xdev
+- (**engine**) apply imported crawler observation settings at once - (9bd8aa0) - 0xdev
+- (**engine**) keep the crawler policy when it cannot be reloaded - (e399eaf) - 0xdev
+- (**engine**) apply saved crawler settings to the next request - (6198006) - 0xdev
+- (**engine**) rebuild the public site after saving a setting it shows - (7f1a227) - 0xdev
+- (**engine**) leave unlisted spaces out of the anonymous feed and tags - (a194b42) - 0xdev
+- (**engine**) store space visibility as one of the three values - (958eb9e) - 0xdev
+- (**engine**) refuse space visibility outside public, unlisted, private - (d365fe1) - 0xdev
+- (**engine**) read space visibility as one typed value, failing closed - (8fc25c0) - 0xdev
+- (**engine**) make indexed posts outside the three visibilities private - (d9ae84d) - 0xdev
+- (**engine**) refuse post visibility outside public, unlisted, private - (9ae0cb8) - 0xdev
+- (**engine**) read post visibility as one typed value, failing closed - (0b5fb3d) - 0xdev
+- (**engine**) clamp the stored invite lifetime on the space-invite path - (87b68b4) - 0xdev
+- (**engine**) check imported setting values the way PATCH does - (0a29776) - 0xdev
+- (**engine**) clamp a stored invite lifetime when creating a site invite - (cb7b74a) - 0xdev
+- (**engine**) restore old settings exports that list default_role - (c5aea78) - 0xdev
+- (**engine**) count only listed posts on public space cards - (7b25041) - 0xdev
+- (**engine**) list spaces in homepage previews as the site does - (9ceae9d) - 0xdev
+- (**engine**) leave the new-post button out of editor previews - (4fe6d00) - 0xdev
+- (**engine**) load interaction styles in style previews - (09ec103) - 0xdev
+- (**engine**) let sandboxed previews load published theme fonts - (489ea9c) - 0xdev
+- (**web**) let Override wait for a value before saving - (a1b248e) - 0xdev
+- (**web**) leave the row's own key out of a refused value's message - (f8d893b) - 0xdev
+- (**web**) stop the post editor from clearing visibility - (f07d60a) - 0xdev
+- (**web**) show and choose Private visibility in the post editor - (d1b79b3) - 0xdev
+- (**web**) ask before Lockdown or turning search indexing off - (882e607) - 0xdev
+- (**web**) stop the Addons scope selector from being cleared - (2131597) - 0xdev
+- (**web**) use the user settings endpoint in the new-post button - (64c8374) - 0xdev
+- (**web**) show Scheduled for future-dated posts on the space Overview - (7951b96) - 0xdev
+- (**web**) escape the hyphen in the space page path pattern - (13b14b2) - 0xdev
+- (**web**) link spaces to /s/<slug> and redirect /spaces/<slug> - (88b57ef) - 0xdev
+- (**web**) make the image remix editor readable in light mode - (41d6bdd) - 0xdev
+- (**web**) colour the New Page dialog's labels with admin tokens - (09ad160) - 0xdev
+- (**web**) open /admin/components in the default theme's workspace - (89e8fc6) - 0xdev
+- (**web**) show the page editor's icon buttons on wide screens - (7a71aaf) - 0xdev
+- (**web**) stack the page editor's link fields on narrow screens - (c6a3f6d) - 0xdev
+- (**web**) count spaces on the default theme on the Themes screen - (c1eca26) - 0xdev
+- (**web**) count scheduled posts apart from published on the dashboard - (7be27ef) - 0xdev
+- (**web**) stack the Spaces list on narrow screens - (7678586) - 0xdev
+- (**web**) mark private posts in the post lists - (68b3916) - 0xdev
+- (**web**) keep the post Location column on one line - (bfb12f1) - 0xdev
+- (**web**) keep long usernames inside the phone user cards - (183f2d8) - 0xdev
+- (**web**) give phone search its own row when actions share the bar - (48081ba) - 0xdev
+- (**web**) draw native controls in the admin colour scheme - (865c114) - 0xdev
+- (**web**) give Badge colour variants a dark-mode style - (8ad5518) - 0xdev
+- (**web**) outline the off switch in dark mode - (5b62b38) - 0xdev
+- (**web**) give dark-mode text inputs a 3:1 border - (270bbcf) - 0xdev
+- (**web**) tint dark-mode selections with the accent - (a4e9bac) - 0xdev
+- (**web**) stop firewall automation labels printing over their values - (6f79fe7) - 0xdev
+- (**web**) fit the firewall dashboard cockpit and layers on phones - (a4278c6) - 0xdev
+- (**web**) scale the firewall chart to its axis, draw empty hours grey - (e8a8ca5) - 0xdev
+- (**web**) wrap the firewall tab strip on 320 px screens - (e59186f) - 0xdev
+- (**web**) wrap the firewall rules toolbar and rows on phones - (7d67f29) - 0xdev
+- (**web**) keep the Addons scope selector on screen on phones - (aaa2bff) - 0xdev
+- (**web**) wrap the Themes header actions on narrow screens - (b2bc614) - 0xdev
+- (**web**) stack the theme workspace header on phones - (0bd1041) - 0xdev
+- (**web**) make the block page editor readable in light mode - (866f160) - 0xdev
+- (**web**) draw the bot protection policy radios from admin tokens - (ebcb96c) - 0xdev
+- (**web**) wrap the member invite row on phones - (cacf79f) - 0xdev
+- (**web**) give the instance policy as the locked Portal's reason - (2f554e2) - 0xdev
+- (**web**) show the effective instance default on inherited space rows - (b7381a0) - 0xdev
+- (**web**) select the floating admin bar when no style is stored - (760b69a) - 0xdev
+- show why an invalid space accent color is not saved - (c88ff5b) - 0xdev
+- stop asking for a restart after toggling Tinymist - (c1e62c1) - 0xdev
+- let the server start the one rebuild after a settings save - (4ff86e0) - 0xdev
+- let the server say which saved settings wait for a restart - (2292014) - 0xdev
+- report unreadable disk figures on the dashboard as not measured - (eaa338b) - 0xdev
+- store the base URL without a trailing slash - (144b481) - 0xdev
+- bound invite lifetime to 1-8760 hours and show the saved value - (7179535) - 0xdev
+- refuse a base URL that is not an absolute http(s) URL - (4e39984) - 0xdev
+- create self-registered accounts as regular users - (d6ce6fd) - 0xdev
+- measure the database files the server actually opens - (a2c31cc) - 0xdev
+#### Tests
+- (**engine**) stop preview tests sharing the compiler pool with builds - (dd37685) - 0xdev
+- (**web**) follow the rebuild a navigation links save starts - (ed016c3) - 0xdev
+- (**web**) expect the palette's space command to open /s/<slug> - (1cf43ef) - 0xdev
+- (**web**) keep private posts private through editor saves - (fb06c6d) - 0xdev
+- (**web**) measure the theme workspace after resize observers run - (df36fbe) - 0xdev
+- (**web**) count the four new English locale strings - (a573edf) - 0xdev
+- (**web**) check the Addons effect buttons with find() - (cbebaa4) - 0xdev
+- (**web**) count the three new English messages - (a4724b4) - 0xdev
+#### Refactoring
+- (**engine**) move IP reputation hot-apply into its own module - (a8fd4e5) - 0xdev
+- (**engine**) move the settings manifest table into its own file - (523086b) - 0xdev
+#### Miscellaneous Chores
+- merge visibility, registration and settings fixes - (607e0ca) - 0xdev
+- update shared monodev tooling - (fad1cd9) - 0xdev
+- merge admin UI fixes and the image build fix - (c647d12) - 0xdev
+
+- - -
 ## 1.0.0-rc.20 - 2026-10-21
 #### Bug Fixes
 - (**deps**) update rustls-webpki and webpki root certificates - (396e256) - 0xdev
