@@ -182,6 +182,20 @@ test('a focus ring drawn inside a filled button shows on the fill', async ({ pag
   expect.soft(await ringContrast(all), 'selected segment, strong ring').toBeGreaterThanOrEqual(3)
 })
 
+test('range sliders and the firewall rules search show the focus ring', async ({ page }) => {
+  await page.goto('/_kanri/admin/settings/media')
+  const ring = `solid 2px ${await tokenColour(page, '--admin-accent')}`
+  const slider = page.getByRole('slider', { name: 'Quality', exact: true }).first()
+  await tabTo(page, slider)
+  expect.soft((await focusStyle(slider)).outline, 'slider').toBe(ring)
+
+  await page.goto('/_kanri/admin/firewall/rules')
+  const search = page.getByTestId('fw-rule-search')
+  await tabTo(page, search)
+  // The input has no border of its own, so the ring goes round the search field.
+  expect.soft((await focusStyle(search.locator('xpath=..'))).outline, 'rules search').toBe(ring)
+})
+
 test('the Pages list delete button draws the focus ring once', async ({ page }) => {
   const slug = 'e2e-focus-ring'
   await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})

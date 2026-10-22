@@ -469,7 +469,6 @@ function setHighlight(setting: PreviewHighlight | null) {
 .layout-config :deep(.rs-number) { min-height: 36px; width: 4rem; font-size: 1rem; font-weight: 500; border-radius: 6px; }
 .layout-config :deep(.rs-unit) { font-size: .75rem; margin-left: .25rem; }
 .layout-config :deep(.rs-track-wrap) { height: 28px; }
-.layout-config :deep(.rs-slider:focus-visible) { outline: 2px solid var(--admin-accent); outline-offset: 5px; }
 .preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; padding: .25rem .875rem; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-muted); font-size: .75rem; }
 .region-legend { display: flex; flex-wrap: wrap; gap: .75rem; }
 .region-legend span { display: inline-flex; align-items: center; gap: .3rem; }
