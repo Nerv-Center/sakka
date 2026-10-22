@@ -19,19 +19,20 @@ const blocks = [
   { type: 'embed', html: '<iframe></iframe>' },
 ]
 
-function page(): PageFull {
+function page(overrides: Partial<PageFull> = {}): PageFull {
   return {
     id: 1, slug: 'contact', title: 'Contact', mode: 'block', layout: 'default',
     in_nav: true, nav_order: 1, created_at: 0, updated_at: 0, body: JSON.stringify(blocks),
+    ...overrides,
   }
 }
 
-async function render(i18n: Plugin = createI18n({ legacy: false, locale: 'en', messages: { en } })) {
-  api.getPage.mockResolvedValue(page())
+async function render(i18n: Plugin = createI18n({ legacy: false, locale: 'en', messages: { en } }), loaded: PageFull = page()) {
+  api.getPage.mockResolvedValue(loaded)
   const wrapper = mount(LegacyPageEditor, {
     global: {
       plugins: [i18n],
-      stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' } },
+      stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' }, teleport: true },
     },
   })
   await flushPromises()
@@ -99,6 +100,89 @@ describe('block page editor labels', () => {
       // The back link, three buttons on each block and the remove button of the one link.
       expect(icons).toHaveLength(1 + blocks.length * 3 + 1)
       expect(icons.filter(icon => icon.attributes('aria-hidden') !== 'true').map(icon => icon.classes().join(' '))).toEqual([])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('block page editor mode switch', () => {
+  const english = () => createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const modeSelect = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('[data-testid="page-settings"] select')
+  const dialog = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.find('[role="dialog"]')
+  const saveButton = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('button.btn-primary')
+
+  it('asks before switching a page with blocks to code, and Cancel keeps the blocks', async () => {
+    const wrapper = await render()
+    try {
+      await modeSelect(wrapper).setValue('code')
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(dialog(wrapper).text()).toContain('Switch to code?')
+      expect(dialog(wrapper).text()).toContain("The page's blocks will be removed.")
+      expect(wrapper.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Switch to code')
+      expect(wrapper.get('[data-testid="confirm-modal-cancel"]').text()).toBe('Cancel')
+
+      await wrapper.get('[data-testid="confirm-modal-cancel"]').trigger('click')
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect((modeSelect(wrapper).element as HTMLSelectElement).value).toBe('block')
+      expect(wrapper.findAll('.block-actions')).toHaveLength(blocks.length)
+
+      api.updatePage.mockResolvedValue(page())
+      await saveButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenCalledWith('contact', expect.objectContaining({ mode: 'block', body: blocks }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('switches to code after confirming and saves the code mode', async () => {
+    const wrapper = await render()
+    try {
+      await modeSelect(wrapper).setValue('code')
+      await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(wrapper.find('.block-actions').exists()).toBe(false)
+      await wrapper.get('textarea').setValue('<p>Hi</p>')
+
+      api.updatePage.mockResolvedValue(page({ mode: 'code', body: '<p>Hi</p>' }))
+      await saveButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenCalledWith('contact', expect.objectContaining({ mode: 'code', body: '<p>Hi</p>' }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('asks before switching a page with code to blocks', async () => {
+    const wrapper = await render(english(), page({ mode: 'code', body: '<p>Hello</p>' }))
+    try {
+      await modeSelect(wrapper).setValue('block')
+      expect(dialog(wrapper).text()).toContain('Switch to blocks?')
+      expect(dialog(wrapper).text()).toContain("The page's code will be removed.")
+      expect(wrapper.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Switch to blocks')
+
+      await wrapper.get('[data-testid="confirm-modal-cancel"]').trigger('click')
+      expect((modeSelect(wrapper).element as HTMLSelectElement).value).toBe('code')
+      expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('<p>Hello</p>')
+
+      await modeSelect(wrapper).setValue('block')
+      await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      api.updatePage.mockResolvedValue(page({ body: '[]' }))
+      await saveButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenCalledWith('contact', expect.objectContaining({ mode: 'block', body: [] }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('switches at once when the current mode is empty', async () => {
+    const wrapper = await render(english(), page({ body: '[]' }))
+    try {
+      await modeSelect(wrapper).setValue('code')
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(wrapper.find('textarea').exists()).toBe(true)
     } finally {
       wrapper.unmount()
     }

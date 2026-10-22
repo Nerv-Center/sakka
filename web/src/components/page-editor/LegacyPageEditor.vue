@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { getPage, updatePage, triggerBuild } from '@/api/client'
 import type { PageFull, UpdatePageRequest } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -70,6 +71,37 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+// ── Mode switch ──────────────────────────────────────────────────────
+
+// Only the current mode's content is saved, so switching away from a mode
+// that has content would save an empty page. Ask first, and on confirm
+// drop the old content so the editor shows what will be saved.
+const pendingMode = ref<'block' | 'code' | null>(null)
+
+function hasContent() {
+  return mode.value === 'block' ? blocks.value.length > 0 : codeBody.value.trim() !== ''
+}
+
+function applyMode(next: 'block' | 'code') {
+  if (next === 'code') blocks.value = []
+  else codeBody.value = ''
+  mode.value = next
+}
+
+function _onModeChange(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value as 'block' | 'code'
+  if (next === mode.value) return
+  if (!hasContent()) { applyMode(next); return }
+  select.value = mode.value
+  pendingMode.value = next
+}
+
+function _handleConfirmMode() {
+  if (pendingMode.value) applyMode(pendingMode.value)
+  pendingMode.value = null
 }
 
 // ── Block operations ─────────────────────────────────────────────────
@@ -275,7 +307,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
             <div class="space-y-3 text-sm">
               <div>
                 <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pageEditorPage.modeLabel') }}</label>
-                <select v-model="mode" class="input-base w-full text-sm">
+                <select :value="mode" class="input-base w-full text-sm" @change="_onModeChange">
                   <option value="block">{{ t('pages.pageEditorPage.modeBlock') }}</option>
                   <option value="code">{{ t('pages.pageEditorPage.modeCode') }}</option>
                 </select>
@@ -300,6 +332,15 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
         </div>
       </div>
     </div>
+
+    <ConfirmModal
+      v-if="pendingMode"
+      :title="pendingMode === 'code' ? t('pages.pageEditorPage.switchToCodeTitle') : t('pages.pageEditorPage.switchToBlocksTitle')"
+      :message="pendingMode === 'code' ? t('pages.pageEditorPage.switchToCodeMessage') : t('pages.pageEditorPage.switchToBlocksMessage')"
+      :confirm-label="pendingMode === 'code' ? t('pages.pageEditorPage.switchToCode') : t('pages.pageEditorPage.switchToBlocks')"
+      @confirm="_handleConfirmMode"
+      @cancel="pendingMode = null"
+    />
   </div>
 </template>
 

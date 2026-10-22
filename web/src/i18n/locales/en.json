@@ -3204,7 +3204,13 @@
       "layoutDefault": "Default (themed)",
       "layoutBlank": "Blank (no wrapper)",
       "showInNav": "Show in nav",
-      "navOrder": "Nav order"
+      "navOrder": "Nav order",
+      "switchToCodeTitle": "Switch to code?",
+      "switchToCodeMessage": "The page's blocks will be removed.",
+      "switchToCode": "Switch to code",
+      "switchToBlocksTitle": "Switch to blocks?",
+      "switchToBlocksMessage": "The page's code will be removed.",
+      "switchToBlocks": "Switch to blocks"
     },
     "editorPage": {
       "loading": "Loading...",
