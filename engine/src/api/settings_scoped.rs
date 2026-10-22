@@ -106,6 +106,7 @@ async fn read_instance_with_restart(state: &AppState) -> Result<PatchResponse, A
         settings: instance_scope(&kv, &config, true),
         restart_required: RestartSettings::read(&kv, &config)
             .differing_from(&state.startup_settings),
+        build_id: None,
     })
 }
 
@@ -610,7 +611,7 @@ async fn apply_user(
 /// A PATCH response, and the `GET /api/settings/instance` response: the
 /// freshly re-read scope (never an echo of the request body — a patch can be
 /// partial, coerced, or cross-field-adjusted, so the caller must see what's
-/// actually now stored) plus `restart_required`.
+/// actually now stored) plus `restart_required` and `build_id`.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct PatchResponse {
     #[serde(flatten)]
@@ -620,6 +621,11 @@ pub struct PatchResponse {
     /// settings UI can say which saved settings wait for a restart. Empty
     /// for user and space scope.
     pub restart_required: Vec<String>,
+    /// The rebuild this save requested, to follow with `GET
+    /// /api/build/{id}`. Absent when the save requested none, or when too
+    /// many rebuilds are tracked to track this one; it runs either way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_id: Option<String>,
 }
 
 /// `GET /api/settings/instance` — Admin-gated by route policy (`policy.rs`),
@@ -647,7 +653,8 @@ pub async fn get_instance_settings(
 /// since they never reach this handler.
 ///
 /// When the patch touches a `SettingFlag::RebuildRequired` key, also
-/// requests a background rebuild, so the public pages show the new value.
+/// requests a background rebuild, so the public pages show the new value,
+/// and names it in `build_id` for a page that shows the build result.
 pub async fn patch_instance_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -663,9 +670,11 @@ pub async fn patch_instance_settings(
     if touches_reputation {
         rebuild_ip_reputation(&state).await;
     }
-    if rebuilds_site {
-        state.build_queue.build_background();
-    }
+    let build = if rebuilds_site {
+        state.build_queue.build_background_tracked()
+    } else {
+        None
+    };
 
     let _ = sakka_db::audit::log(
         &state.pool,
@@ -678,7 +687,9 @@ pub async fn patch_instance_settings(
     )
     .await;
 
-    Ok(Json(read_instance_with_restart(&state).await?))
+    let mut response = read_instance_with_restart(&state).await?;
+    response.build_id = build.map(|operation| operation.id);
+    Ok(Json(response))
 }
 
 /// Request body for `PUT /api/settings/instance/secrets/{key}` — one raw
@@ -817,6 +828,7 @@ pub async fn patch_user_settings(
     Ok(Json(PatchResponse {
         settings,
         restart_required: Vec::new(),
+        build_id: None,
     }))
 }
 
@@ -875,7 +887,7 @@ pub async fn patch_space_settings(
         .commit_queue
         .commit(format!("Update space settings {}", space))
         .await;
-    state.build_queue.build_background();
+    let build = state.build_queue.build_background_tracked();
 
     let _ = sakka_db::audit::log(
         &state.pool,
@@ -892,6 +904,7 @@ pub async fn patch_space_settings(
     Ok(Json(PatchResponse {
         settings,
         restart_required: Vec::new(),
+        build_id: build.map(|operation| operation.id),
     }))
 }
 

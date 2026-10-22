@@ -10,7 +10,6 @@ import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { manifestEntry, controlFor, enumOptions } from '@/settings/manifest'
 import type { SettingScopeRef } from '@/settings/scope'
-import { scheduleRebuild } from '@/settings/rebuild'
 import { useSettingCommit, type CommitMode, type ConfirmRequest } from '@/composables/useSettingCommit'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -32,7 +31,6 @@ const props = withDefaults(defineProps<{
   placeholder?: string
   disabledReason?: string
   disabled?: boolean
-  rebuild?: boolean
   commitMode?: CommitMode
   undoable?: boolean
   confirmWhen?: (next: unknown, current: unknown) => ConfirmRequest | null
@@ -48,7 +46,7 @@ const props = withDefaults(defineProps<{
    *  saving a clamped value. */
   numericStrict?: boolean
   control?: 'text' | 'textarea' | 'toggle'
-}>(), { multiline: false, disabled: false, rebuild: false, numericStrict: false })
+}>(), { multiline: false, disabled: false, numericStrict: false })
 
 const emit = defineEmits<{ committed: [next: unknown]; failed: [cause: unknown] }>()
 const { t, te } = useI18n()
@@ -83,7 +81,7 @@ const c = useSettingCommit<unknown>({
   confirmWhen: props.confirmWhen,
   fallbackError: t('settings.row.couldNotSave'),
   // Must never throw: commit() rejects if this hook does.
-  onSuccess: (next) => { if (props.rebuild) scheduleRebuild(); emit('committed', next) },
+  onSuccess: (next) => emit('committed', next),
 })
 // The page may reload the scope (e.g. after an import). A clean saved field
 // accepts the imported value too, while a newer local text draft stays put.

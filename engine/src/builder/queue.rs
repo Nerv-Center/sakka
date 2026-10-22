@@ -105,6 +105,22 @@ impl BuildQueue {
         Some(operation)
     }
 
+    /// Request a rebuild without waiting for it, like `build_background`, and
+    /// track its result for `operation` when there is room. The rebuild is
+    /// requested either way; `None` means its result is not tracked.
+    pub fn build_background_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
+        let mut requests = self.requests.lock().unwrap();
+        let ticket = requests
+            .next
+            .checked_add(1)
+            .expect("build request counter exhausted");
+        let operation = requests.jobs.accept(ticket);
+        let (_, start) = requests.enqueue();
+        drop(requests);
+        self.start_worker(start);
+        operation
+    }
+
     pub fn operation(&self, id: &str) -> Option<BuildOperation> {
         self.requests.lock().unwrap().jobs.get(id)
     }

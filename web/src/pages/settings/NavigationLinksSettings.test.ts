@@ -3,12 +3,10 @@ import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { patchInstanceSettings } from '@/api/client'
-import { scheduleRebuild } from '@/settings/rebuild'
 import NavigationLinksSettings from './NavigationLinksSettings.vue'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 vi.mock('@/api/client', () => ({ patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] } }))
-vi.mock('@/settings/rebuild', () => ({ scheduleRebuild: vi.fn() }))
 const about = { label: 'About', url: '/about', icon: '★', extra: 'preserve me' }
 const mountLinks = (initialValue: unknown = JSON.stringify([about])) => mount(NavigationLinksSettings, { props: { initialValue } })
 const button = (wrapper: ReturnType<typeof mountLinks>, text: string) => wrapper.findAll('button').find(b => b.text() === text)!
@@ -19,13 +17,12 @@ beforeEach(() => {
 })
 
 describe('NavigationLinksSettings', () => {
-  it('saves only navigation, preserves other entry fields and rebuilds on success', async () => {
+  it('saves only navigation and preserves other entry fields', async () => {
     const w = mountLinks()
     await w.findAll('input')[0]!.setValue('About us')
     expect(patchInstanceSettings).not.toHaveBeenCalled()
     await w.get('form').trigger('submit'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.nav_links': JSON.stringify([{ ...about, label: 'About us' }]) })
-    expect(scheduleRebuild).toHaveBeenCalledOnce()
     expect(w.get('[role="status"]').text()).toBe('Links saved')
   })
 
@@ -37,7 +34,6 @@ describe('NavigationLinksSettings', () => {
     expect(w.get<HTMLInputElement>('input').element.value).toBe('Draft label')
     expect(w.get('[role="alert"]').text()).toContain('Network unavailable')
     expect(w.find('[role="status"]').exists()).toBe(false)
-    expect(scheduleRebuild).not.toHaveBeenCalled()
     await w.get('form').trigger('submit'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledTimes(2)
     expect(w.find('[role="alert"]').exists()).toBe(false)

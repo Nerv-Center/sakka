@@ -12,7 +12,6 @@ vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
   lastRestartRequired: { value: [] },
 }))
-vi.mock('@/settings/rebuild', () => ({ scheduleRebuild: vi.fn() }))
 const values = { 'site.title': 'Example site', 'site.description': 'A small publication.', 'site.locale': 'da-DK', 'site.date_format': 'short' }
 const wrappers: ReturnType<typeof mount>[] = []
 async function page() {

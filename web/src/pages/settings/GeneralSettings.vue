@@ -109,7 +109,7 @@ function cancelImport() {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <SectionCard title="Deployment">
-        <SettingRow key-name="base_url" :scope="INSTANCE_SCOPE" :initial-value="values['base_url']" format="mono" :placeholder="t('settings.generalSettings.identity.baseUrlPlaceholder')" rebuild />
+        <SettingRow key-name="base_url" :scope="INSTANCE_SCOPE" :initial-value="values['base_url']" format="mono" :placeholder="t('settings.generalSettings.identity.baseUrlPlaceholder')" />
       </SectionCard>
 
 

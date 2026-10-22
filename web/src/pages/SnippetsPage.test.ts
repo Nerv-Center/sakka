@@ -4,10 +4,17 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import SnippetsPage from './SnippetsPage.vue'
 
-const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn().mockResolvedValue({}), triggerBuild: vi.fn().mockResolvedValue({}) }))
+const api = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  patchInstanceSettings: vi.fn(),
+  waitForBuild: vi.fn(),
+  triggerBuild: vi.fn(),
+}))
 vi.mock('@/api/client', () => api)
 const snippet = { id: 'script-1', name: 'Interaction', type: 'js', code: 'root.dataset.ready = "true"', enabled: true, sort_order: 0 }
 async function render(placement?: 'site' | 'pages') {
+  api.patchInstanceSettings.mockResolvedValue({ values: {}, restart_required: [], build_id: 'build-7' })
+  api.waitForBuild.mockResolvedValue({ status: 'ok', theme_exclusions: [] })
   api.getSettings.mockResolvedValue({ runtime_settings: { 'site.custom_snippets': JSON.stringify([{ ...snippet, ...(placement ? { placement } : {}) }]) }, config: { allow_custom_js: true } })
   const wrapper = mount(SnippetsPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
@@ -26,7 +33,7 @@ describe('managed JavaScript placement', () => {
     await wrapper.find('#snippet-placement').setValue('pages')
     await button(wrapper, 'Save').trigger('click')
     await button(wrapper, 'Save & Build').trigger('click'); await flushPromises()
-    const saved = JSON.parse(api.updateSettings.mock.calls[0]![0].custom_snippets)
+    const saved = JSON.parse(api.patchInstanceSettings.mock.calls[0]![0]['site.custom_snippets'])
     expect(saved[0].placement).toBe('pages')
     expect(saved[0].enabled).toBe(true)
     wrapper.unmount()
@@ -37,8 +44,33 @@ describe('managed JavaScript placement', () => {
     expect(wrapper.find('#snippet-placement').exists()).toBe(false)
     await button(wrapper, 'Save').trigger('click')
     await button(wrapper, 'Save & Build').trigger('click'); await flushPromises()
-    const saved = JSON.parse(api.updateSettings.mock.calls[0]![0].custom_snippets)
+    const saved = JSON.parse(api.patchInstanceSettings.mock.calls[0]![0]['site.custom_snippets'])
     expect(saved[0]).toMatchObject({ type: 'css', placement: 'site' })
+    wrapper.unmount()
+  })
+})
+
+describe('Save & Build', () => {
+  it('waits for the build its save started instead of starting another', async () => {
+    const wrapper = await render()
+    await button(wrapper, 'Save').trigger('click')
+    await button(wrapper, 'Save & Build').trigger('click'); await flushPromises()
+
+    expect(api.patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(api.waitForBuild).toHaveBeenCalledWith('build-7')
+    expect(api.triggerBuild).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Saved')
+    wrapper.unmount()
+  })
+
+  it('shows a failed build', async () => {
+    const wrapper = await render()
+    api.waitForBuild.mockRejectedValueOnce(new Error('Build failed. Check the server logs.'))
+    await button(wrapper, 'Save').trigger('click')
+    await button(wrapper, 'Save & Build').trigger('click'); await flushPromises()
+
+    expect(wrapper.text()).toContain('Build failed. Check the server logs.')
+    expect(wrapper.text()).not.toContain('Saved')
     wrapper.unmount()
   })
 })

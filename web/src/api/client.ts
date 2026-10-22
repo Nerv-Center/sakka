@@ -1034,13 +1034,13 @@ export interface ScopeSettings {
   secrets_set?: Record<string, boolean> | null
 }
 
-/** A scoped PATCH response, and GET /settings/instance: the re-read scope
- *  plus the instance settings saved since the server started that wait for
- *  a restart (empty for user and space scope). Mirrors the engine's
- *  `PatchResponse` (`#[serde(flatten)]` puts `values`/`secrets_set` beside
- *  `restart_required` at the top level of the wire response). */
+/** A scoped PATCH response, and GET /settings/instance: the re-read scope,
+ *  the instance settings waiting for a restart, and the rebuild a save
+ *  started. Mirrors the engine's `PatchResponse` (`#[serde(flatten)]` puts
+ *  `values`/`secrets_set` beside the other fields on the wire). */
 export interface PatchSettingsResponse extends ScopeSettings {
   restart_required?: string[]
+  build_id?: string | null
 }
 
 export function getInstanceSettings(): Promise<PatchSettingsResponse> {
@@ -1522,7 +1522,7 @@ export function searchPackages(params?: PackageQuery): Promise<PackageListRespon
   return request(`/packages${query ? '?' + query : ''}`, {}, PackageListResponseSchema)
 }
 
-export { triggerBuild, preview } from './build'
+export { triggerBuild, waitForBuild, preview } from './build'
 
 // --- Auth ---
 

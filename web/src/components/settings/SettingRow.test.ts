@@ -14,16 +14,14 @@ vi.mock('@/api/client', () => ({
   patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(),
   patchSpaceSettings: vi.fn(),
-  triggerBuild: vi.fn(async () => ({})),
   lastRestartRequired: { value: [] as string[] },
 }))
-import { patchInstanceSettings, patchSpaceSettings, triggerBuild } from '@/api/client'
+import { patchInstanceSettings, patchSpaceSettings } from '@/api/client'
 import type { PatchSettingsResponse } from '@/api/client'
 import SettingRow from './SettingRow.vue'
 import settingRowSource from './SettingRow.vue?raw'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import { INSTANCE_SCOPE, spaceScope } from '@/settings/scope'
-import { REBUILD_DEBOUNCE_MS } from '@/settings/rebuild'
 import { SAVED_DWELL_MS } from '@/composables/useSettingCommit'
 
 const ok = () => vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: {}, restart_required: [] })
@@ -47,7 +45,7 @@ const clickInBody = async (selector: string) => {
 }
 
 enableAutoUnmount(afterEach)
-beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); vi.mocked(triggerBuild).mockClear() })
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset() })
 afterEach(() => { vi.useRealTimers(); document.body.innerHTML = '' })
 
 describe('control derivation', () => {
@@ -322,14 +320,7 @@ describe('a11y and states', () => {
   })
 })
 
-describe('rebuild and confirm', () => {
-  it('rebuild schedules one build after a success', async () => {
-    ok()
-    const w = mountRow({ keyName: 'site.title', initialValue: 'Old', rebuild: true })
-    await w.get('input').setValue('New'); await w.get('input').trigger('keydown', { key: 'Enter' }); await flushPromises()
-    await vi.advanceTimersByTimeAsync(REBUILD_DEBOUNCE_MS)
-    expect(triggerBuild).toHaveBeenCalledTimes(1)
-  })
+describe('confirm', () => {
   it('confirmWhen opens ConfirmModal; cancel restores; confirm sends', async () => {
     ok()
     const w = mountRow({

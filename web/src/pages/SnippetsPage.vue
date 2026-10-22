@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getSettings, updateSettings, triggerBuild } from '@/api/client'
+import { getSettings, patchInstanceSettings, waitForBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -141,10 +141,11 @@ function onDragEnd() {
 
 function save() {
   doSave(async () => {
-    await updateSettings({
-      custom_snippets: JSON.stringify(snippets.value),
+    // The save starts the rebuild; wait for that one rather than start another.
+    const { build_id } = await patchInstanceSettings({
+      'site.custom_snippets': JSON.stringify(snippets.value),
     })
-    await triggerBuild()
+    if (build_id) await waitForBuild(build_id)
     originalJson.value = JSON.stringify(snippets.value)
   })
 }

@@ -20,6 +20,18 @@ import { Value } from "@sinclair/typebox/value";
 export type PatchResponse = Static<typeof PatchResponse>;
 export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
   {
+    build_id: Type.Optional(
+      Type.Union([
+        Type.String({
+          description:
+            "The rebuild this save requested, to follow with `GET\n/api/build/{id}`. Absent when the save requested none, or when too\nmany rebuilds are tracked to track this one; it runs either way.",
+        }),
+        Type.Null({
+          description:
+            "The rebuild this save requested, to follow with `GET\n/api/build/{id}`. Absent when the save requested none, or when too\nmany rebuilds are tracked to track this one; it runs either way.",
+        }),
+      ])
+    ),
     restart_required: Type.Array(Type.String(), {
       description:
         "Instance scope: every `RestartRequired` setting whose stored value\ndiffers from the value the running server loaded at startup, so a\nsettings UI can say which saved settings wait for a restart. Empty\nfor user and space scope.",
@@ -39,7 +51,7 @@ export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description:
-      "A PATCH response, and the `GET /api/settings/instance` response: the\nfreshly re-read scope (never an echo of the request body — a patch can be\npartial, coerced, or cross-field-adjusted, so the caller must see what's\nactually now stored) plus `restart_required`.",
+      "A PATCH response, and the `GET /api/settings/instance` response: the\nfreshly re-read scope (never an echo of the request body — a patch can be\npartial, coerced, or cross-field-adjusted, so the caller must see what's\nactually now stored) plus `restart_required` and `build_id`.",
     $id: "PatchResponse",
   }
 )))();
