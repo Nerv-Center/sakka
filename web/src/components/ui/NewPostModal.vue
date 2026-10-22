@@ -123,7 +123,7 @@ async function handleCreateCategory() {
               :title="t('ui.newPostModal.newCategory')"
               @click="showNewCategory = true"
             >
-              <div class="i-carbon-add text-xs"></div>
+              <div class="i-carbon-add block text-xs"></div>
             </button>
           </div>
           <SearchSelect v-model="selectedCategory" :options="categories" :placeholder="t('ui.newPostModal.selectCategory')" :disabled="!selectedSpace" />
@@ -147,7 +147,7 @@ async function handleCreateCategory() {
               class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1"
               @click="showNewCategory = false; newCategoryName = ''"
             >
-              <div class="i-carbon-close text-sm"></div>
+              <div class="i-carbon-close block text-sm"></div>
             </button>
           </div>
         </div>

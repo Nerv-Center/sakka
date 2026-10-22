@@ -91,7 +91,7 @@ async function handleCreateCategory() {
           :title="t('editor.locationBlock.newCategory')"
           @click="showNewCategory = true"
         >
-          <div class="i-carbon-add text-xs"></div>
+          <div class="i-carbon-add block text-xs"></div>
         </button>
       </template>
     </template>
@@ -120,7 +120,7 @@ async function handleCreateCategory() {
         class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
         :title="t('editor.locationBlock.resetSlug')"
         @click="slugManuallyEdited = false; customSlug = ''"
-      ><div class="i-carbon-reset text-xs"></div></button>
+      ><div class="i-carbon-reset block text-xs"></div></button>
     </template>
     <template v-else>
       <input
@@ -139,13 +139,13 @@ async function handleCreateCategory() {
         class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
         :title="t('editor.locationBlock.renameSlug')"
         @click="slugEditing = true; customSlug = slug"
-      ><div class="i-carbon-edit text-xs"></div></button>
+      ><div class="i-carbon-edit block text-xs"></div></button>
       <button
         v-if="slugEditing"
         class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
         :title="t('editor.locationBlock.cancelRename')"
         @click="slugEditing = false; customSlug = ''"
-      ><div class="i-carbon-close text-xs"></div></button>
+      ><div class="i-carbon-close block text-xs"></div></button>
     </template>
   </div>
 </template>

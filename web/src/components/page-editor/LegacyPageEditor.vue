@@ -308,8 +308,8 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
    switch to their narrow layout at the same width. */
 .legacy-page-editor { container: page-editor / inline-size; }
 
-/* The icon classes set a width and height but no display, so an icon only takes
-   up space as the child of a flex container. */
+/* These controls hold only an icon. As flex boxes they are the icon's size, with
+   the icon centred, instead of one text line high. */
 .back-link, .block-actions button, .link-remove { display: inline-flex; align-items: center; justify-content: center; }
 
 /* Label, URL and icon share one row on a wide block and stack on a narrow one,

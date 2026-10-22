@@ -363,7 +363,7 @@ const categoryOptions = computed(() =>
                 :title="t('pages.libraryPage.deleteModule')"
                 @click.stop="handleDelete(m.name)"
               >
-                <div class="i-carbon-trash-can text-sm"></div>
+                <div class="i-carbon-trash-can block text-sm"></div>
               </button>
             </div>
           </div>
@@ -443,7 +443,7 @@ const categoryOptions = computed(() =>
 
             <!-- Results -->
             <div v-if="packages.length === 0 && !browseLoading" class="py-12 text-center">
-              <div class="i-carbon-search text-3xl text-admin-muted mx-auto mb-3"></div>
+              <div class="i-carbon-search block text-3xl text-admin-muted mx-auto mb-3"></div>
               <div class="text-sm text-admin-muted">{{ t('pages.libraryPage.noPackages') }}</div>
               <div class="text-xs text-admin-muted mt-1">{{ t('pages.libraryPage.noPackagesHint') }}</div>
             </div>

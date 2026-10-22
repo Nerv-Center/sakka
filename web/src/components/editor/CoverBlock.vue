@@ -63,7 +63,7 @@ function clear() {
 
       <!-- No cover placeholder -->
       <div v-else class="text-center py-4 rounded-md border border-dashed border-admin-border bg-admin-bg">
-        <div class="i-carbon-image text-2xl text-admin-muted mx-auto mb-1"></div>
+        <div class="i-carbon-image block text-2xl text-admin-muted mx-auto mb-1"></div>
         <p class="text-xs text-admin-muted">{{ t('editor.coverBlock.noCoverImageSet') }}</p>
       </div>
 

@@ -116,7 +116,7 @@ onUnmounted(() => {
             :aria-label="t('common.close')"
             @click="_handleClose"
           >
-            <div class="i-carbon-close text-lg"></div>
+            <div class="i-carbon-close block text-lg"></div>
           </button>
         </div>
 

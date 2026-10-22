@@ -56,14 +56,14 @@ const sorted = computed(() =>
             :title="t('content.notesList.moveTitle')"
             @click.stop="emit('move', [post])"
           >
-            <div class="i-carbon-move text-sm"></div>
+            <div class="i-carbon-move block text-sm"></div>
           </button>
           <button
             class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
             :title="t('content.notesList.trashTitle')"
             @click.stop="emit('delete', [post])"
           >
-            <div class="i-carbon-trash-can text-sm"></div>
+            <div class="i-carbon-trash-can block text-sm"></div>
           </button>
         </div>
       </div>

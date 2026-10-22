@@ -348,7 +348,7 @@ function copyLink(url: string) {
                 title="Copy link"
                 @click="copyLink(createdUrls.get(selectedInvitation.token_hash)!)"
               >
-                <div class="i-carbon-copy text-sm" />
+                <div class="i-carbon-copy block text-sm" />
               </button>
             </div>
           </FormField>

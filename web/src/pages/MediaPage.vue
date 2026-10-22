@@ -669,7 +669,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         class="fixed inset-0 z-50 flex items-center justify-center bg-admin-accent-soft backdrop-blur-[2px] pointer-events-none"
       >
         <div class="bg-admin-surface rounded-xl shadow-lg px-8 py-6 text-center border-2 border-dashed border-admin-accent">
-          <div class="i-carbon-upload text-3xl text-admin-accent mx-auto mb-2"></div>
+          <div class="i-carbon-upload block text-3xl text-admin-accent mx-auto mb-2"></div>
           <div class="text-sm font-medium text-admin-fg">
             Drop files to upload<template v-if="uploadTargetSpace()"> to <strong>{{ uploadTargetSpace() }}</strong></template>
           </div>
@@ -1224,7 +1224,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 
           <!-- No file selected -->
           <div v-else data-testid="media-empty-detail" class="hidden bg-admin-surface rounded-lg border border-admin-border p-8 text-center md:block">
-            <div class="i-carbon-image text-3xl text-admin-muted mx-auto mb-2"></div>
+            <div class="i-carbon-image block text-3xl text-admin-muted mx-auto mb-2"></div>
             <div class="text-xs text-admin-muted">Click a file to see details</div>
           </div>
         </div>

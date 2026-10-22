@@ -135,6 +135,11 @@ export default defineConfig({
     presetAttributify(),
     presetIcons({
       scale: 1.2,
+      // An icon draws as a mask over its element's box, and an inline element
+      // such as <span> ignores width and height. inline-block gives every icon
+      // its size; middle centres it on a line of text. An icon that should sit
+      // on its own line takes the `block` utility.
+      extraProperties: { display: 'inline-block', 'vertical-align': 'middle' },
       collections: {
         carbon: () => carbonIcons,
         'simple-icons': () => simpleIcons,
