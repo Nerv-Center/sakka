@@ -521,6 +521,8 @@ async function commitAdd() {
   padding: 5px 10px;
   min-width: 0;
 }
+/* The input inside has no border, so the focus ring goes round the field. */
+.rules-search:focus-within { outline: 2px solid var(--admin-focus-ring, var(--admin-accent)); outline-offset: 2px; }
 .rules-search-icon {
   color: var(--admin-muted);
   font-size: 0.8rem;

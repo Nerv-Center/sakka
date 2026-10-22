@@ -22,7 +22,7 @@ const { t } = useI18n()
 <template>
   <div class="flex-1 flex flex-col overflow-hidden">
     <!-- Diff banner -->
-    <div class="px-4 py-2 bg-admin-rail-bg border-b border-white/10 flex items-center gap-2 shrink-0">
+    <div class="px-4 py-2 bg-admin-rail-bg border-b border-white/10 flex items-center gap-2 shrink-0 [--admin-focus-ring:var(--admin-rail-fg)]">
       <button
         class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         :disabled="!canGoNewer"

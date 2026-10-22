@@ -76,13 +76,22 @@ function onKeydown(event: KeyboardEvent) {
   searchRef.value.focus()
 }
 
+/**
+ * On a phone the rail is a strip that scrolls sideways, and the browser
+ * does not scroll an item that is only partly past its edge when it gets
+ * focus. Scroll it fully into view, so the item and its focus ring show.
+ */
+function revealRailItem(event: FocusEvent) {
+  (event.currentTarget as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
   <div class="shell grid grid-cols-[232px_1fr] min-h-[620px] bg-admin-surface border border-admin-border rounded-[10px]">
-    <aside class="shell-rail relative flex flex-col gap-0.5 py-3.5 px-2.5 sticky top-0 rounded-l-[10px] bg-admin-rail-bg text-admin-rail-fg">
+    <aside class="shell-rail relative flex flex-col gap-0.5 py-3.5 px-2.5 sticky top-0 rounded-l-[10px] bg-admin-rail-bg text-admin-rail-fg [--admin-focus-ring:var(--admin-rail-fg)]">
       <div class="shell-scope text-[10px] tracking-[0.14em] uppercase text-[#cdd6f48c] px-2.5 pt-0.5 pb-2.5">{{ scopeLabel }}</div>
 
       <SettingsSearch
@@ -99,11 +108,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           v-for="section in sections"
           :key="section.id"
           type="button"
-          class="rail-item flex items-center gap-[9px] text-left py-[7px] px-2.5 rounded-[7px] text-[13.5px] text-admin-rail-fg cursor-pointer transition-colors"
+          class="rail-item flex items-center gap-[9px] text-left py-[7px] px-2.5 rounded-[7px] text-[13.5px] text-admin-rail-fg cursor-pointer transition-colors focus-visible:-outline-offset-2"
           :class="section.id === activeId ? 'on bg-admin-rail-accent-soft' : 'hover:bg-white/5'"
           :aria-current="section.id === activeId ? 'page' : undefined"
           :data-testid="`shell-rail-item-${section.id}`"
           @click="emit('navigate', section.id)"
+          @focus="revealRailItem"
         >
           <span v-if="section.icon" :class="section.icon" class="glyph w-[15px] text-[13px] text-center opacity-60 shrink-0"></span>
           <span class="truncate">{{ section.label }}</span>

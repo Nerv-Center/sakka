@@ -360,7 +360,7 @@ const getipintelStatus = computed(() =>
           <RouterLink
             to="/admin/firewall/rules"
             data-testid="fw-layer-manual"
-            class="flex-[1_1_7.5rem] block px-3.5 py-2.5 no-underline text-admin-fg bg-admin-surface hover:bg-admin-bg transition-colors"
+            class="layer-cell flex-[1_1_7.5rem] block px-3.5 py-2.5 no-underline text-admin-fg bg-admin-surface hover:bg-admin-bg transition-colors"
           >
             <div class="text-[10px] font-bold uppercase tracking-wide text-admin-muted">{{ t('pages.firewallPage.layerManual') }}</div>
             <div class="text-[13px] font-semibold text-admin-fg mt-0.5 tabular-nums">{{ t('pages.firewallPage.manualRulesCount', { n: manualTotal }) }}</div>
@@ -370,7 +370,7 @@ const getipintelStatus = computed(() =>
             v-for="cell in layerCells" :key="cell.id"
             to="/admin/firewall/automated"
             :data-testid="`fw-layer-${cell.id}`"
-            class="flex-[1_1_7.5rem] block px-3.5 py-2.5 no-underline text-admin-fg bg-admin-surface hover:bg-admin-bg transition-colors"
+            class="layer-cell flex-[1_1_7.5rem] block px-3.5 py-2.5 no-underline text-admin-fg bg-admin-surface hover:bg-admin-bg transition-colors"
           >
             <div class="text-[10px] font-bold uppercase tracking-wide text-admin-muted">{{ t(cell.nameKey) }}</div>
             <div
@@ -393,6 +393,9 @@ const getipintelStatus = computed(() =>
 </template>
 
 <style scoped>
+/* The layer card clips what overflows it, so the focus ring is drawn inside each cell. */
+.layer-cell:focus-visible { outline: 2px solid var(--admin-focus-ring, var(--admin-accent)); outline-offset: -2px; }
+
 /* ── Cockpit — a fixed-dark instrument surface in BOTH admin themes (light
    and dark admin chrome): reads as an always-on instrument panel, not
    themed page chrome — the mockup (mockups/firewall-redesign.html) keeps it

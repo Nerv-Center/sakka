@@ -1235,7 +1235,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <Transition name="slide-up">
       <div
         v-if="bulkMode"
-        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-admin-rail-bg text-white rounded-lg shadow-xl px-5 py-3 flex items-center gap-4"
+        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-admin-rail-bg text-white rounded-lg shadow-xl px-5 py-3 flex items-center gap-4 [--admin-focus-ring:var(--admin-rail-fg)]"
       >
         <span class="text-sm font-medium">
           {{ bulkSelected.size }} file{{ bulkSelected.size === 1 ? '' : 's' }} selected

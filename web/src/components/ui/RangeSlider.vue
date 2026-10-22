@@ -328,6 +328,8 @@ const refBars = computed(() => {
   z-index: 1;
   accent-color: var(--admin-accent);
 }
+/* The admin focus ring, 5px out so it clears the 14px thumb on the 4px track. */
+.rs-slider:focus-visible { outline: 2px solid var(--admin-focus-ring, var(--admin-accent)); outline-offset: 5px; }
 .rs-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 14px; height: 14px;

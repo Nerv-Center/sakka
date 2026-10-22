@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from './fixtures'
-import { tokenColour } from './_helpers'
+import { apiBase, apiFetch, cookie, png, resizeViewport, tokenColour } from './_helpers'
 
 /** Press Tab until `target` has focus, the way a keyboard user reaches it. */
 async function tabTo(page: Page, target: Locator) {
@@ -15,6 +15,53 @@ function focusStyle(control: Locator) {
   return control.evaluate(el => {
     const style = getComputedStyle(el)
     return { outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`, shadow: style.boxShadow }
+  })
+}
+
+/**
+ * The contrast ratio between a control's focus ring and the colour it is drawn
+ * on: the control's own background for a ring inside its edge, else the first
+ * opaque background around it. A focus indicator needs 3:1.
+ */
+function ringContrast(control: Locator) {
+  return control.evaluate(async el => {
+    // Controls with a colour or `all` transition animate into their focus style.
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number)
+    const luminance = ([r, g, b]: number[]) => [r!, g!, b!]
+      .map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+    const style = getComputedStyle(el)
+    let fill = ''
+    for (let surface: Element | null = parseFloat(style.outlineOffset) < 0 ? el : el.parentElement; surface; surface = surface.parentElement) {
+      fill = getComputedStyle(surface).backgroundColor
+      if ((channels(fill)[3] ?? 1) === 1) break
+    }
+    const [a, b] = [luminance(channels(style.outlineColor)), luminance(channels(fill))]
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+}
+
+/** How many pixels of a control's focus outline the containers that clip their overflow cut off, on its worst side. */
+function ringCut(control: Locator) {
+  return control.evaluate(async el => {
+    // A control with an `all` transition animates its outline into place.
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    const style = getComputedStyle(el)
+    const grow = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+    const box = el.getBoundingClientRect()
+    let cut = 0
+    for (let clip = el.parentElement; clip; clip = clip.parentElement) {
+      const s = getComputedStyle(clip)
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue
+      const r = clip.getBoundingClientRect()
+      cut = Math.max(cut,
+        r.left + parseFloat(s.borderLeftWidth) - (box.left - grow),
+        r.top + parseFloat(s.borderTopWidth) - (box.top - grow),
+        box.right + grow - (r.right - parseFloat(s.borderRightWidth)),
+        box.bottom + grow - (r.bottom - parseFloat(s.borderBottomWidth)))
+    }
+    return cut
   })
 }
 
@@ -39,6 +86,162 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   })
 }
+
+test('buttons on the dark rails and bars draw a focus ring that shows on them', async ({ page }) => {
+  // In light mode the accent is a navy close to the rails' own.
+  await page.emulateMedia({ colorScheme: 'light' })
+  // A file to select, so the media page shows its selection bar.
+  const file = `focus-bar-${process.pid}.png`
+  const form = new FormData()
+  form.append('space', 'example')
+  form.append('file', new Blob([png(64, 40)], { type: 'image/png' }), file)
+  const uploaded = await fetch(`${apiBase()}/media`, { method: 'POST', headers: { Cookie: cookie() }, body: form })
+  expect(uploaded.ok, await uploaded.text()).toBe(true)
+  try {
+    const checks: [string, string, (page: Page) => Locator, ((page: Page) => Promise<void>)?][] = [
+      ['main rail', '/admin/dashboard', p => p.getByTestId('kanri-rail-spaces')],
+      ['settings rail', '/settings/editor', p => p.getByTestId('shell-rail-item-appearance')],
+      ['post editor rail', '/write/example', p => p.getByTestId('left-rail-back')],
+      ['media selection bar', '/admin/media', p => p.getByRole('button', { name: 'Select all visible', exact: true }), async p => {
+        await p.getByRole('button', { name: 'Select', exact: true }).click()
+        await p.getByText(file).first().click()
+      }],
+    ]
+    for (const [name, screen, control, open] of checks) {
+      await page.goto(`/_kanri${screen}`)
+      await open?.(page)
+      await tabTo(page, control(page))
+      expect.soft(await ringContrast(control(page)), name).toBeGreaterThanOrEqual(3)
+    }
+  } finally {
+    // The upload's image variants are made in the background and hold the file
+    // until they finish, so the delete answers 409 until then.
+    await expect.poll(async () => (await apiFetch(`/media/${encodeURIComponent(`example/${file}`)}`, { method: 'DELETE' })).status,
+      { timeout: 10_000 }).not.toBe(409)
+  }
+
+  // The strong ring setting keeps the colour.
+  await page.goto('/_kanri/admin/dashboard')
+  await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+  const spaces = page.getByTestId('kanri-rail-spaces')
+  await tabTo(page, spaces)
+  expect(await ringContrast(spaces), 'main rail, strong ring').toBeGreaterThanOrEqual(3)
+})
+
+test('focus rings in segmented controls and tab strips are not cut off', async ({ page }) => {
+  // Each control sits in a container that clips what overflows it, the tab
+  // strips only where they scroll on a phone.
+  const checks: [string, string, number, (page: Page) => Locator][] = [
+    ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
+    ['number stepper', '/admin/settings/general', 1280, p => p.getByTestId('stepper-inc').first()],
+    ['storage switch', '/admin/dashboard', 1280, p => p.getByRole('button', { name: 'Current', exact: true })],
+    ['theme mode switch', '/admin/themes/vanilla-base/style', 1280, p => p.getByRole('button', { name: 'Dark', exact: true })],
+    ['preview tab', '/admin/layout', 1280, p => p.getByRole('button', { name: 'Homepage', exact: true })],
+    ['post editor tab', '/write/example', 1280, p => p.getByTestId('tab-editor')],
+    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+    ['settings rail item', '/settings/editor', 390, p => p.getByTestId('shell-rail-item-editor')],
+    ['tag chip', '/write/example', 390, p => p.getByTestId('head-chip-add')],
+  ]
+  for (const [name, screen, width, control] of checks) {
+    await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
+    await page.goto(`/_kanri${screen}`)
+    await tabTo(page, control(page))
+    // A 1px cut still leaves half of the 2px ring: the top bar tabs overhang
+    // their strip by 1px to sit on the header's border.
+    expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(1)
+  }
+})
+
+test('focus rings on the firewall pages and the posts table are not cut off', async ({ page }) => {
+  // Links and table headers in containers that clip what overflows them.
+  const checks: [string, string, (page: Page) => Locator][] = [
+    ['firewall tab', '/admin/firewall', p => p.getByTestId('fw-tab-rules')],
+    ['firewall stat tile', '/admin/firewall', p => p.getByTestId('fw-layer-manual')],
+    ['firewall countries row', '/admin/firewall/automated', p => p.getByTestId('fw-countries-row').first()],
+    ['posts sort header', '/admin/posts', p => p.getByRole('button', { name: 'Title', exact: true }).first()],
+  ]
+  for (const [name, screen, control] of checks) {
+    await page.goto(`/_kanri${screen}`)
+    await tabTo(page, control(page))
+    expect.soft((await focusStyle(control(page))).outline, name).toMatch(/^solid 2px/)
+    expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(1)
+  }
+
+  // A disclosure section draws its ring as a shadow; inside the card that clips it.
+  await page.goto('/_kanri/admin/settings/bot-protection')
+  const disclosure = page.getByRole('button', { name: 'robots.txt' }).first()
+  await tabTo(page, disclosure)
+  expect.soft((await focusStyle(disclosure)).shadow, 'disclosure section').toContain('inset')
+})
+
+test('a settings rail item reached with Tab on a phone scrolls fully into view', async ({ page }) => {
+  // On a phone the rail is a strip that scrolls sideways; Appearance starts
+  // partly past its right edge.
+  await resizeViewport(page, { width: 390, height: 844 })
+  await page.goto('/_kanri/settings/editor')
+  const appearance = page.getByTestId('shell-rail-item-appearance')
+  await tabTo(page, appearance)
+  expect(await ringCut(appearance)).toBeLessThanOrEqual(1)
+})
+
+test('the strong focus ring keeps rings inside controls whose container clips them', async ({ page }) => {
+  const checks: [string, string, number, (page: Page) => Locator][] = [
+    ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
+    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+  ]
+  for (const [name, screen, width, control] of checks) {
+    await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
+    await page.goto(`/_kanri${screen}`)
+    await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+    await tabTo(page, control(page))
+    expect.soft((await focusStyle(control(page))).outline, name).toMatch(/^solid 3px/)
+    // At least 1px of the 3px ring stays on every side.
+    expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(2)
+  }
+})
+
+test('a focus ring drawn inside a filled button shows on the fill', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  // The selected segment is filled with the accent.
+  await page.goto('/_kanri/admin/firewall/rules')
+  const all = page.getByRole('radio', { name: 'All', exact: true }).first()
+  await tabTo(page, all)
+  expect.soft(await ringContrast(all), 'selected segment').toBeGreaterThanOrEqual(3)
+
+  // The theme style editor fills its selected Dark button with the rail colour.
+  await page.goto('/_kanri/admin/themes/vanilla-base/style')
+  const dark = page.getByRole('button', { name: 'Dark', exact: true })
+  await dark.click()
+  // Back to it with the keyboard, so it draws the focus ring.
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(dark).toBeFocused()
+  expect.soft(await ringContrast(dark), 'selected theme mode').toBeGreaterThanOrEqual(3)
+
+  // The strong ring setting keeps the ring inside and its colour.
+  await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  expect.soft(await ringContrast(dark), 'selected theme mode, strong ring').toBeGreaterThanOrEqual(3)
+  await page.goto('/_kanri/admin/firewall/rules')
+  await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+  await tabTo(page, all)
+  expect.soft(await ringContrast(all), 'selected segment, strong ring').toBeGreaterThanOrEqual(3)
+})
+
+test('range sliders and the firewall rules search show the focus ring', async ({ page }) => {
+  await page.goto('/_kanri/admin/settings/media')
+  const ring = `solid 2px ${await tokenColour(page, '--admin-accent')}`
+  const slider = page.getByRole('slider', { name: 'Quality', exact: true }).first()
+  await tabTo(page, slider)
+  expect.soft((await focusStyle(slider)).outline, 'slider').toBe(ring)
+
+  await page.goto('/_kanri/admin/firewall/rules')
+  const search = page.getByTestId('fw-rule-search')
+  await tabTo(page, search)
+  // The input has no border of its own, so the ring goes round the search field.
+  expect.soft((await focusStyle(search.locator('xpath=..'))).outline, 'rules search').toBe(ring)
+})
 
 test('the Pages list delete button draws the focus ring once', async ({ page }) => {
   const slug = 'e2e-focus-ring'

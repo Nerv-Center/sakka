@@ -582,7 +582,7 @@ function resetAll() {
              once they expose a dark palette (dark-valued tokens) to edit. -->
         <div v-if="!tokenMode || tv.cssVarsDark.value.length > 0" class="flex items-center rounded-md ring-1 ring-admin-border overflow-hidden">
           <button
-            class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
+            class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors focus-visible:-outline-offset-2"
             :class="editMode === 'light'
               ? 'bg-amber-50 text-amber-700 font-medium'
               : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
@@ -592,9 +592,9 @@ function resetAll() {
             {{ t('pages.fileThemeEditor.light') }}
           </button>
           <button
-            class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
+            class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors focus-visible:-outline-offset-2"
             :class="editMode === 'dark'
-              ? 'bg-admin-rail-bg text-white font-medium'
+              ? 'bg-admin-rail-bg text-white font-medium [--admin-focus-ring:var(--admin-rail-fg)]'
               : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'dark'"
           >

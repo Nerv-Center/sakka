@@ -290,6 +290,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .kanri-rail {
   width: 66px; flex-shrink: 0;
   background: #0d2240;
+  --admin-focus-ring: #fff; /* keyboard focus on the always-dark rail */
   display: flex; flex-direction: column; align-items: center;
   padding: 12px 0; gap: 6px;
 }
@@ -381,6 +382,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .kanri-tab:hover { color: var(--admin-fg); }
 .kanri-tab.on { color: var(--admin-accent); border-bottom-color: var(--admin-accent); }
+/* On narrow screens the tab strip scrolls, which clips what overflows it, so
+   the focus ring is drawn inside the tab, at every width for one look. */
+.kanri-tab:focus-visible { outline-offset: -2px; }
 
 /* ---- routed surface ---- */
 .kanri-surface { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
