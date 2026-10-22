@@ -594,7 +594,7 @@ function resetAll() {
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors focus-visible:-outline-offset-2"
             :class="editMode === 'dark'
-              ? 'bg-admin-rail-bg text-white font-medium focus-visible:outline-admin-rail-fg'
+              ? 'bg-admin-rail-bg text-white font-medium [--admin-focus-ring:var(--admin-rail-fg)]'
               : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'dark'"
           >

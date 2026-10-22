@@ -28,10 +28,11 @@ html {
    :focus-visible outlines get wider and brighter so keyboard navigation
    is harder to lose. The default app-level :focus-visible styles stay
    in place; this rule strengthens them. Dark surfaces set
-   --admin-focus-ring to a colour that shows on them. */
+   --admin-focus-ring to a colour that shows on them. The offset stays the
+   control's own: controls in a container that clips them draw the ring
+   inside, and moving it out would cut it off. */
 html[data-focus-ring="strong"] *:focus-visible {
   outline: 3px solid var(--admin-focus-ring, var(--admin-accent)) !important;
-  outline-offset: 2px !important;
   box-shadow: 0 0 0 5px var(--admin-accent-soft) !important;
 }
 

@@ -174,6 +174,22 @@ test('focus rings on the firewall pages and the posts table are not cut off', as
   expect.soft((await focusStyle(disclosure)).shadow, 'disclosure section').toContain('inset')
 })
 
+test('the strong focus ring keeps rings inside controls whose container clips them', async ({ page }) => {
+  const checks: [string, string, number, (page: Page) => Locator][] = [
+    ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
+    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+  ]
+  for (const [name, screen, width, control] of checks) {
+    await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
+    await page.goto(`/_kanri${screen}`)
+    await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+    await tabTo(page, control(page))
+    expect.soft((await focusStyle(control(page))).outline, name).toMatch(/^solid 3px/)
+    // At least 1px of the 3px ring stays on every side.
+    expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(2)
+  }
+})
+
 test('a focus ring drawn inside a filled button shows on the fill', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   // The selected segment is filled with the accent.
@@ -192,8 +208,7 @@ test('a focus ring drawn inside a filled button shows on the fill', async ({ pag
   await expect(dark).toBeFocused()
   expect.soft(await ringContrast(dark), 'selected theme mode').toBeGreaterThanOrEqual(3)
 
-  // The strong ring setting draws every ring outside its control, on the
-  // surface around it, so there the ring keeps the accent.
+  // The strong ring setting keeps the ring inside and its colour.
   await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Tab')

@@ -69,10 +69,9 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   background: var(--admin-accent);
   color: #fff;
   font-weight: 600;
+  /* The focus ring inside the accent fill takes the text colour for the accent. */
+  --admin-focus-ring: var(--admin-accent-fg);
 }
-/* Inside the accent fill the focus ring takes the text colour for the accent.
-   The strong ring setting draws it outside the segment, in the accent. */
-.seg-btn-active:focus-visible { outline-color: var(--admin-accent-fg); }
 .seg-btn:disabled {
   opacity: 0.5;
   cursor: default;
