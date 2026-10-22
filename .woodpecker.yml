@@ -45,6 +45,8 @@ variables:
 
 steps:
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
+  # depends_on: [] starts each check at once. A push has no other step with
+  # depends_on, so without it Woodpecker would run the checks one by one.
 
   audit-deps:
     image: rust:1.94-bookworm
@@ -56,6 +58,7 @@ steps:
       - cargo deny check
       - cargo audit
       - cargo vet --locked
+    depends_on: []
 
   test-engine:
     image: rust:1.94-bookworm
@@ -71,6 +74,7 @@ steps:
       - cargo test --workspace --locked export_ -- --ignored
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
+    depends_on: []
 
   test-web:
     image: node:22
@@ -94,6 +98,7 @@ steps:
       # Build web/dist for downstream cargo build steps (RustEmbed picks it up).
       # Building on every push catches frontend-side breakage before tag time.
       - pnpm run build
+    depends_on: []
 
   build-amd64:
     image: rust:1.94-bookworm
