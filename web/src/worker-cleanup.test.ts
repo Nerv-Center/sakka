@@ -3,10 +3,10 @@
 import { afterEach, expect, test } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:net'
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanupWorkerServer, pickWorkerPort, startWorkerServer } from '../e2e/fixtures'
+import { cleanupWorkerServer, pickWorkerPort, startWorkerServer, waitForServer } from '../e2e/fixtures'
 
 let child: ChildProcess | undefined
 let project: string | undefined
@@ -62,6 +62,23 @@ test('skips a port that an earlier server still listens on', async () => {
     await new Promise(resolveClose => probe.close(resolveClose))
   } finally {
     await new Promise(resolveClose => held.close(resolveClose))
+  }
+})
+
+test('gives up on a listener that accepts connections but never answers', async () => {
+  const sockets: Socket[] = []
+  const silent = createServer(socket => { sockets.push(socket) })
+  await listenOn(silent, 0)
+  const { port } = silent.address() as AddressInfo
+  try {
+    const started = Date.now()
+
+    await expect(waitForServer(`http://127.0.0.1:${port}/api/settings`, 1_000, () => null))
+      .rejects.toThrow(/did not start within 1000ms .*no response within/)
+    expect(Date.now() - started).toBeLessThan(3_000)
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    await new Promise(resolveClose => silent.close(resolveClose))
   }
 })
 

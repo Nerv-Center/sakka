@@ -64,13 +64,26 @@ function findBinary(): string {
   throw new Error('Could not find a release sakka binary (build it: just release)')
 }
 
-async function waitForServer(url: string, timeoutMs: number, startupFailure: () => Error | null) {
-  const start = Date.now()
-  while (Date.now() - start < timeoutMs) {
+// fetch waits up to 300 s for response headers, so a single request to a listener
+// that accepts connections but never answers would outlast the start timeout.
+const READY_REQUEST_TIMEOUT_MS = 5_000
+
+export async function waitForServer(url: string, timeoutMs: number, startupFailure: () => Error | null) {
+  const deadline = Date.now() + timeoutMs
+  let lastAttempt = 'none'
+  while (Date.now() < deadline) {
     const error = startupFailure()
     if (error) throw error
+    const requestTimeoutMs = Math.max(1, Math.min(READY_REQUEST_TIMEOUT_MS, deadline - Date.now()))
     let ready = false
-    try { ready = (await fetch(url)).ok } catch { /* not ready */ }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(requestTimeoutMs) })
+      ready = response.ok
+      lastAttempt = `HTTP ${response.status}`
+    } catch (fetchError) {
+      const { name, cause } = fetchError as { name?: string; cause?: { code?: string } }
+      lastAttempt = name === 'TimeoutError' ? `no response within ${requestTimeoutMs}ms` : cause?.code ?? String(fetchError)
+    }
     if (ready) {
       const error = startupFailure()
       if (error) throw error
@@ -78,7 +91,7 @@ async function waitForServer(url: string, timeoutMs: number, startupFailure: () 
     }
     await new Promise(r => setTimeout(r, 150))
   }
-  throw new Error(`Server did not start within ${timeoutMs}ms at ${url}`)
+  throw new Error(`Server did not start within ${timeoutMs}ms at ${url} (last attempt: ${lastAttempt})`)
 }
 
 // A killed server that cannot finish exiting can keep its listening socket until
