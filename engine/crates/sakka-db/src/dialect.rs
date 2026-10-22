@@ -42,6 +42,28 @@ pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
     sqlx::AssertSqlSafe(q(sql))
 }
 
+/// Begin a transaction that will write after it reads.
+///
+/// On SQLite a deferred transaction takes the write lock only at its first
+/// write. If another connection commits between the transaction's first read
+/// and that write, SQLite fails the write at once with SQLITE_BUSY (5) or
+/// SQLITE_BUSY_SNAPSHOT (517); the connection's busy timeout does not apply.
+/// `BEGIN IMMEDIATE` takes the write lock up front, so a busy database makes
+/// the caller wait for the busy timeout instead. PostgreSQL has no such
+/// upgrade and starts an ordinary transaction.
+pub async fn begin_write(
+    pool: &crate::Pool,
+) -> Result<sqlx::Transaction<'static, crate::Db>, sqlx::Error> {
+    #[cfg(feature = "sqlite")]
+    {
+        pool.begin_with("BEGIN IMMEDIATE").await
+    }
+    #[cfg(feature = "postgres")]
+    {
+        pool.begin().await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

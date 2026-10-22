@@ -88,7 +88,9 @@ async fn acquire_inner(
         !names.is_empty() && names.len() <= 200,
         "invalid media claim count"
     );
-    let mut tx = pool.begin().await?;
+    // Reads the current claim before replacing it, so it must hold the write
+    // lock from the start; see `begin_write`.
+    let mut tx = crate::begin_write(pool).await?;
     let mut retained = false;
     for name in &names {
         let old = sqlx::query_as::<_, Authority>(crate::sq(
