@@ -98,3 +98,59 @@ async fn unrecognized_rows_read_as_private() {
     );
     cleanup(pool).await;
 }
+
+/// Spaces stored before visibility was checked: upgrading stores the value
+/// the engine already reads, so a different-case spelling of one of the three
+/// becomes that value and anything else becomes private. Spaces are not
+/// re-read from `_space.toml` once they exist, so no file is consulted.
+#[tokio::test]
+async fn upgrade_stores_the_visibility_each_row_reads_as() {
+    let pool = crate::test_support::pool_at_version(91).await;
+    let old = [
+        ("open", "public"),
+        ("hidden", "unlisted"),
+        ("closed", "private"),
+        ("empty", ""),
+        ("members", "members"),
+        ("titled", "Public"),
+        ("shouted", "UNLISTED"),
+        ("lookalike", "publİc"),
+    ];
+    for (slug, stored) in old {
+        sqlx::query(crate::sq(
+            "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $2, $3)",
+        ))
+        .bind(slug)
+        .bind(slug)
+        .bind(stored)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    crate::test_support::finish_migrations(&pool).await;
+
+    let mut stored: Vec<(String, String)> =
+        sqlx::query_as(crate::sq("SELECT slug, visibility FROM spaces"))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    stored.sort();
+    let mut expected: Vec<(String, String)> = old
+        .iter()
+        .map(|(slug, value)| {
+            (
+                slug.to_string(),
+                SpaceVisibility::from_stored(value).as_str().to_string(),
+            )
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(stored, expected);
+    assert_eq!(
+        stored.iter().filter(|(_, v)| v == "private").count(),
+        4,
+        "{stored:?}"
+    );
+    cleanup(pool).await;
+}

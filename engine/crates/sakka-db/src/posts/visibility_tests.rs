@@ -3,7 +3,7 @@
 //! stored value other than public, unlisted or private counts as private.
 
 use super::*;
-use crate::test_support::{cleanup, pool as test_database};
+use crate::test_support::{cleanup, finish_migrations, pool as test_database, pool_at_version};
 
 /// The three visibilities next to values the index can hold from posts
 /// indexed before visibility was checked.
@@ -154,48 +154,6 @@ async fn sync_stores_the_visibility_the_content_reads() {
     cleanup(pool).await;
 }
 
-/// A database migrated up to and including `version`.
-#[cfg(feature = "sqlite")]
-async fn database_at(version: i64) -> Pool {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().pragma("foreign_keys", "ON"))
-        .await
-        .unwrap();
-    sqlx::migrate!("./migrations-sqlite")
-        .run_to(version, &pool)
-        .await
-        .unwrap();
-    pool
-}
-
-/// A database migrated up to and including `version`.
-#[cfg(feature = "postgres")]
-async fn database_at(version: i64) -> Pool {
-    let mut migrations = sqlx::migrate!("./migrations-pg");
-    migrations.migrations = migrations
-        .iter()
-        .filter(|migration| migration.version <= version)
-        .cloned()
-        .collect::<Vec<_>>()
-        .into();
-    crate::test_support::postgres_pool(migrations).await
-}
-
-async fn finish_migrations(pool: &Pool) {
-    #[cfg(feature = "sqlite")]
-    sqlx::migrate!("./migrations-sqlite")
-        .run(pool)
-        .await
-        .unwrap();
-    #[cfg(feature = "postgres")]
-    sqlx::migrate!("./migrations-pg")
-        .set_locking(false)
-        .run(pool)
-        .await
-        .unwrap();
-}
-
 async fn stored_visibility(pool: &Pool) -> Vec<(String, String)> {
     let mut stored: Vec<(String, String)> =
         sqlx::query_as(crate::sq("SELECT slug, visibility FROM posts"))
@@ -221,7 +179,7 @@ async fn upgrade_makes_unrecognized_rows_private_until_their_file_is_reread() {
     let tmp = tempfile::TempDir::new().unwrap();
     let category = tmp.path().join("content/blog/general");
     std::fs::create_dir_all(&category).unwrap();
-    let pool = database_at(90).await;
+    let pool = pool_at_version(90).await;
     for (slug, written) in [
         ("public", "public"),
         ("unlisted", "unlisted"),
