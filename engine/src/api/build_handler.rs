@@ -13,7 +13,7 @@ pub use crate::builder::BuildOperation as TriggerBuildResponse;
 use crate::compiler_process::{
     CompileError, CompileRequest,
     sources::load_modules,
-    supervisor::{self, CancelOnDrop, CancelSignal, CompilePermit, CompilerService},
+    supervisor::{CancelOnDrop, CancelSignal, CompilePermit, CompilerService},
 };
 use crate::serve::AppState;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
@@ -68,7 +68,7 @@ pub async fn preview(
         return Err(ApiError::too_many_requests());
     }
 
-    let permit = supervisor::shared().try_reserve().map_err(compiler_error)?;
+    let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let spoiler_labels_json = {
         use sakka_db::settings as s;
         let translations = s::get(&state.pool, s::SP_REVEAL_TRANSLATIONS)
@@ -92,7 +92,7 @@ pub async fn preview(
         .unwrap_or_else(|_| "/media".to_string());
 
     let project = state.project_dir.clone();
-    run_preview_compile(supervisor::shared().clone(), permit, move || {
+    run_preview_compile(state.compiler.clone(), permit, move || {
         let modules = load_modules(&project, payload.body.len())?;
         Ok(CompileRequest {
             body: payload.body,

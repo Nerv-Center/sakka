@@ -271,6 +271,10 @@ pub struct AppState {
     /// Per-user token bucket for the preview compiler — one author may
     /// flurry-edit but cannot monopolise the shared compile budget.
     pub preview_rate_limiter: TokenBucket<i64>,
+    /// Compiler pool the article preview admits compiles through. The server
+    /// holds the process-wide pool here, so previews and builds share one
+    /// budget; each test state gets a pool of its own.
+    pub(crate) compiler: crate::compiler_process::supervisor::CompilerService,
     /// Per-API-key rate limit for the baitai worker plane, keyed by the token id.
     /// Baitai limits by API key, blind to which user/space holds it (see
     /// `api::baitai_handler` for the tuning) — keeps baitai a standalone service,
@@ -490,6 +494,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
+        compiler: crate::compiler_process::supervisor::CompilerService::standalone(),
         baitai_api_limiter: TokenBucket::new(
             crate::api::baitai_handler::BAITAI_API_BURST,
             crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,

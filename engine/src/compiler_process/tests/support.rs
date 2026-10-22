@@ -114,15 +114,21 @@ pub(crate) fn kill_broker() -> serde_json::Value {
     output
 }
 
-pub(crate) fn probe_path() -> PathBuf {
+/// Where the test build puts the compiler_probe example. Unlike [`probe_path`],
+/// this does not require it to be built yet.
+pub(crate) fn probe_location() -> PathBuf {
     let binary = std::env::current_exe().unwrap();
     let directory = binary.parent().unwrap();
     let name = format!("compiler_probe{}", std::env::consts::EXE_SUFFIX);
-    let path = if directory.file_name().unwrap() == "examples" {
+    if directory.file_name().unwrap() == "examples" {
         directory.join(name)
     } else {
         directory.parent().unwrap().join("examples").join(name)
-    };
+    }
+}
+
+pub(crate) fn probe_path() -> PathBuf {
+    let path = probe_location();
     assert!(
         path.is_file(),
         "Build compiler_probe before running isolation tests"
