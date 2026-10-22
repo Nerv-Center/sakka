@@ -41,8 +41,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const title = page.getByPlaceholder('Page title')
       await expect(title).toHaveValue('Contact')
 
-      // The back link holds only an icon, so it needs a name of its own.
+      // The back link and the block and link buttons hold only an icon, so each
+      // needs a name of its own.
       await expect(page.getByRole('link', { name: 'Back to pages', exact: true })).toHaveAttribute('href', /\/pages$/)
+      for (const name of ['Move block up', 'Move block down', 'Remove block']) {
+        await expect(page.getByRole('button', { name, exact: true }), name).toHaveCount(BLOCKS.length)
+      }
+      await expect(page.getByRole('button', { name: 'Remove link', exact: true })).toHaveCount(1)
 
       // Text follows the admin colour tokens, so it reads in both schemes.
       const fg = await tokenColour(page, '--admin-fg')

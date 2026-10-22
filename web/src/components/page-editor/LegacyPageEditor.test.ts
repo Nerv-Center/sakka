@@ -79,10 +79,26 @@ describe('block page editor labels', () => {
     }
   })
 
-  it('hides the back link arrow from assistive technology', async () => {
+  it('names the icon-only block and link buttons in the active locale', async () => {
+    const wrapper = await render(testLocale({
+      moveBlockUp: 'xx Move block up', moveBlockDown: 'xx Move block down', removeBlock: 'xx Remove block', removeLink: 'xx Remove link',
+    }))
+    try {
+      const names = (selector: string) => wrapper.findAll(selector).map(button => button.attributes('aria-label'))
+      expect(names('.block-actions button')).toEqual(blocks.flatMap(() => ['xx Move block up', 'xx Move block down', 'xx Remove block']))
+      expect(names('.link-remove')).toEqual(['xx Remove link'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('hides the icons of its icon-only controls from assistive technology', async () => {
     const wrapper = await render()
     try {
-      expect(wrapper.get('a[href="/pages"] .i-carbon-arrow-left').attributes('aria-hidden')).toBe('true')
+      const icons = wrapper.findAll('a[href="/pages"] > span, .block-actions button > span, .link-remove > span')
+      // The back link, three buttons on each block and the remove button of the one link.
+      expect(icons).toHaveLength(1 + blocks.length * 3 + 1)
+      expect(icons.filter(icon => icon.attributes('aria-hidden') !== 'true').map(icon => icon.classes().join(' '))).toEqual([])
     } finally {
       wrapper.unmount()
     }
