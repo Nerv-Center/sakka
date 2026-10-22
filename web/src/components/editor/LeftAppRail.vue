@@ -147,6 +147,7 @@ function cycleTheme() {
 .left-rail {
   width: 52px;
   background: var(--admin-rail-bg);
+  --admin-focus-ring: var(--admin-rail-fg);
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -82,7 +82,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
 <template>
   <div class="shell grid grid-cols-[232px_1fr] min-h-[620px] bg-admin-surface border border-admin-border rounded-[10px]">
-    <aside class="shell-rail relative flex flex-col gap-0.5 py-3.5 px-2.5 sticky top-0 rounded-l-[10px] bg-admin-rail-bg text-admin-rail-fg">
+    <aside class="shell-rail relative flex flex-col gap-0.5 py-3.5 px-2.5 sticky top-0 rounded-l-[10px] bg-admin-rail-bg text-admin-rail-fg [--admin-focus-ring:var(--admin-rail-fg)]">
       <div class="shell-scope text-[10px] tracking-[0.14em] uppercase text-[#cdd6f48c] px-2.5 pt-0.5 pb-2.5">{{ scopeLabel }}</div>
 
       <SettingsSearch

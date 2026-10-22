@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from './fixtures'
-import { tokenColour } from './_helpers'
+import { apiBase, apiFetch, cookie, png, tokenColour } from './_helpers'
 
 /** Press Tab until `target` has focus, the way a keyboard user reaches it. */
 async function tabTo(page: Page, target: Locator) {
@@ -15,6 +15,28 @@ function focusStyle(control: Locator) {
   return control.evaluate(el => {
     const style = getComputedStyle(el)
     return { outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`, shadow: style.boxShadow }
+  })
+}
+
+/**
+ * The contrast ratio between a control's focus ring and the colour it is drawn
+ * on: the control's own background for a ring inside its edge, else the first
+ * opaque background around it. A focus indicator needs 3:1.
+ */
+function ringContrast(control: Locator) {
+  return control.evaluate(el => {
+    const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number)
+    const luminance = ([r, g, b]: number[]) => [r!, g!, b!]
+      .map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+    const style = getComputedStyle(el)
+    let fill = ''
+    for (let surface: Element | null = parseFloat(style.outlineOffset) < 0 ? el : el.parentElement; surface; surface = surface.parentElement) {
+      fill = getComputedStyle(surface).backgroundColor
+      if ((channels(fill)[3] ?? 1) === 1) break
+    }
+    const [a, b] = [luminance(channels(style.outlineColor)), luminance(channels(fill))]
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
   })
 }
 
@@ -39,6 +61,47 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   })
 }
+
+test('buttons on the dark rails and bars draw a focus ring that shows on them', async ({ page }) => {
+  // In light mode the accent is a navy close to the rails' own.
+  await page.emulateMedia({ colorScheme: 'light' })
+  // A file to select, so the media page shows its selection bar.
+  const file = `focus-bar-${process.pid}.png`
+  const form = new FormData()
+  form.append('space', 'example')
+  form.append('file', new Blob([png(64, 40)], { type: 'image/png' }), file)
+  const uploaded = await fetch(`${apiBase()}/media`, { method: 'POST', headers: { Cookie: cookie() }, body: form })
+  expect(uploaded.ok, await uploaded.text()).toBe(true)
+  try {
+    const checks: [string, string, (page: Page) => Locator, ((page: Page) => Promise<void>)?][] = [
+      ['main rail', '/admin/dashboard', p => p.getByTestId('kanri-rail-spaces')],
+      ['settings rail', '/settings/editor', p => p.getByTestId('shell-rail-item-appearance')],
+      ['post editor rail', '/write/example', p => p.getByTestId('left-rail-back')],
+      ['media selection bar', '/admin/media', p => p.getByRole('button', { name: 'Select all visible', exact: true }), async p => {
+        await p.getByRole('button', { name: 'Select', exact: true }).click()
+        await p.getByText(file).first().click()
+      }],
+    ]
+    for (const [name, screen, control, open] of checks) {
+      await page.goto(`/_kanri${screen}`)
+      await open?.(page)
+      await tabTo(page, control(page))
+      expect.soft(await ringContrast(control(page)), name).toBeGreaterThanOrEqual(3)
+    }
+  } finally {
+    // The upload's image variants are made in the background and hold the file
+    // until they finish, so the delete answers 409 until then.
+    await expect.poll(async () => (await apiFetch(`/media/${encodeURIComponent(`example/${file}`)}`, { method: 'DELETE' })).status,
+      { timeout: 10_000 }).not.toBe(409)
+  }
+
+  // The strong ring setting keeps the colour.
+  await page.goto('/_kanri/admin/dashboard')
+  await page.evaluate(() => document.documentElement.setAttribute('data-focus-ring', 'strong'))
+  const spaces = page.getByTestId('kanri-rail-spaces')
+  await tabTo(page, spaces)
+  expect(await ringContrast(spaces), 'main rail, strong ring').toBeGreaterThanOrEqual(3)
+})
 
 test('the Pages list delete button draws the focus ring once', async ({ page }) => {
   const slug = 'e2e-focus-ring'

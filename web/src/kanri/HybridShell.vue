@@ -290,6 +290,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .kanri-rail {
   width: 66px; flex-shrink: 0;
   background: #0d2240;
+  --admin-focus-ring: #fff; /* keyboard focus on the always-dark rail */
   display: flex; flex-direction: column; align-items: center;
   padding: 12px 0; gap: 6px;
 }
