@@ -221,11 +221,15 @@ impl LocalBackend {
             .map_err(UploadNewError::Rejected)?;
         let mut temporary = tempfile::Builder::new()
             .prefix(".tmp-")
-            .tempfile_in(&self.media_dir)
+            .tempfile_in(
+                verbatim(&self.media_dir)
+                    .map_err(|error| UploadNewError::Rejected(error.into()))?,
+            )
             .map_err(|error| UploadNewError::Rejected(error.into()))?;
         temporary
             .write_all(data)
             .map_err(|error| UploadNewError::Rejected(error.into()))?;
+        let dest = verbatim(&dest).map_err(|error| UploadNewError::Rejected(error.into()))?;
         let _published = temporary.persist_noclobber(&dest).map_err(|error| {
             if error.error.kind() == std::io::ErrorKind::AlreadyExists {
                 UploadNewError::Conflict
@@ -549,6 +553,29 @@ impl MediaBackend for LocalBackend {
         })
         .await?
     }
+}
+
+/// `path` for the Windows calls tempfile makes directly. Those calls refuse
+/// paths over 260 characters unless written in verbatim (`\\?\`) form; std
+/// adds that form itself, tempfile does not.
+#[cfg(windows)]
+fn verbatim(path: &Path) -> std::io::Result<PathBuf> {
+    let absolute = std::path::absolute(path)?;
+    let Some(text) = absolute.to_str() else {
+        return Ok(absolute);
+    };
+    Ok(if text.starts_with(r"\\?\") {
+        absolute
+    } else if let Some(share) = text.strip_prefix(r"\\") {
+        PathBuf::from(format!(r"\\?\UNC\{share}"))
+    } else {
+        PathBuf::from(format!(r"\\?\{text}"))
+    })
+}
+
+#[cfg(not(windows))]
+fn verbatim(path: &Path) -> std::io::Result<PathBuf> {
+    Ok(path.to_path_buf())
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 import { execFileSync } from 'child_process'
 import { expect, test, type Page, workerServer } from './fixtures'
-import { apiFetch, png } from './_helpers'
+import { apiFetch, deleteMedia, png } from './_helpers'
 
 async function upload(page: Page, filename: string) {
   await page.getByRole('button', { name: 'Upload' }).click()
@@ -18,7 +18,7 @@ test.describe.serial('Media encoding workflow', () => {
 
   test.afterAll(async () => {
     if (presetId) await apiFetch(`/admin/encoding/presets/${presetId}`, { method: 'DELETE' }).catch(() => {})
-    await apiFetch(`/media/${encodeURIComponent(filename)}`, { method: 'DELETE' }).catch(() => {})
+    await deleteMedia(filename)
   })
 
   test('saves a tweaked preset, snapshots two jobs, and preserves defaults', async ({ page }, testInfo) => {

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { apiFetch, png } from './_helpers'
+import { deleteMedia, png } from './_helpers'
 
 /** Upload a file via the hidden input and wait for it to appear in the grid. */
 async function uploadFile(page: Page, name: string) {
@@ -22,12 +22,6 @@ async function uploadFile(page: Page, name: string) {
   await expect(page.locator('.media-card').first()).toBeVisible({ timeout: 10_000 })
 }
 
-/** Delete a file via the API (cleanup helper). Auth is the admin session
- *  cookie carried by apiFetch — the old localStorage Bearer token is gone. */
-async function apiDeleteMedia(filename: string) {
-  await apiFetch(`/media/${encodeURIComponent(filename)}`, { method: 'DELETE' }).catch(() => {})
-}
-
 // Serial: the empty-state assertion and the upload test mutate the same shared
 // media root, so they must not race each other across the worker pool.
 test.describe.serial('Media', () => {
@@ -36,14 +30,14 @@ test.describe.serial('Media', () => {
   const UPLOAD_NAME = `e2e-media-${process.pid}-${Date.now()}.png`
 
   test.afterAll(async () => {
-    await apiDeleteMedia(UPLOAD_NAME)
-    await apiDeleteMedia('test-upload.png') // sweep any legacy fixed-name leftover
+    await deleteMedia(UPLOAD_NAME)
+    await deleteMedia('test-upload.png') // sweep any legacy fixed-name leftover
   })
 
   test('shows empty state', async ({ page }) => {
     // Sweep our own test artifacts so the scaffold's zero-media baseline holds.
-    await apiDeleteMedia(UPLOAD_NAME)
-    await apiDeleteMedia('test-upload.png')
+    await deleteMedia(UPLOAD_NAME)
+    await deleteMedia('test-upload.png')
     await page.goto('/_kanri/media')
     await expect(page.getByRole('heading', { name: 'Media' })).toBeVisible()
     // Scaffold has no media files
@@ -63,7 +57,7 @@ test.describe.serial('Media', () => {
     await page.goto('/_kanri/media')
 
     // Cleanup from any prior failed run
-    await apiDeleteMedia(UPLOAD_NAME)
+    await deleteMedia(UPLOAD_NAME)
     await page.reload()
     await uploadFile(page, UPLOAD_NAME)
 

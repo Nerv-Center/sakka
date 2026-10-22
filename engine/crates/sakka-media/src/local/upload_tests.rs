@@ -174,3 +174,26 @@ async fn upload_delete_rename_and_eviction_share_manifest_admission() {
     assert!(!manifest.files.contains_key("rename.bin"));
     assert!(!manifest.files.contains_key(&variant));
 }
+
+/// The Windows calls tempfile makes to publish a file refuse paths over 260
+/// characters unless they are written in verbatim (`\?\`) form, so a variant
+/// in a deep project folder failed with "path not found".
+#[cfg(windows)]
+#[tokio::test]
+async fn upload_new_publishes_past_the_windows_path_limit() {
+    let root = tempfile::TempDir::new().unwrap();
+    let backend = LocalBackend::new(root.path());
+    let name = format!("{}/.variants/{}.png.webp", "s".repeat(100), "f".repeat(150));
+    let dest = root.path().join("media").join(&name);
+    assert!(
+        dest.as_os_str().len() > 260,
+        "the test path must pass the limit"
+    );
+
+    backend
+        .upload_new(&name, b"variant", "image/webp")
+        .await
+        .unwrap();
+
+    assert_eq!(std::fs::read(&dest).unwrap(), b"variant");
+}

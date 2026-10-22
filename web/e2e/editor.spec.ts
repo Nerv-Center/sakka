@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { apiBase, apiFetch, seedPost, deletePost } from './_helpers'
+import { apiBase, apiFetch, deleteMedia, seedPost, deletePost } from './_helpers'
 
 // The post editor was rebuilt as the full-viewport "write" room
 // (/_kanri/write/<space>/<cat>/<slug>). Auth is cookie-session (the _helpers
@@ -734,7 +734,7 @@ test.describe('Drag-and-drop media', () => {
       const cmContent = page.locator('.cm-content')
       await expect(cmContent).toContainText(`#media("/media/example/${filename}")`, { timeout: 10_000 })
     } finally {
-      await apiFetch(`/media/example/${filename}`, { method: 'DELETE' }).catch(() => {})
+      await deleteMedia(`example/${filename}`)
       await deletePost(slug)
     }
   })

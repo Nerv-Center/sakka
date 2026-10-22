@@ -1,5 +1,6 @@
 import { addPortalSection } from './_portal'
 import { test, expect } from './fixtures'
+import { resizeViewport } from './_helpers'
 
 for (const route of ['/admin/portal', '/s/example/portal']) {
   test(`${route} changes pane mode only once as the window narrows or grows`, async ({ page }, testInfo) => {
@@ -16,10 +17,9 @@ for (const route of ['/admin/portal', '/s/example/portal']) {
     const widths = [1440, 1280, 1200, 1180, 1175, 1174, 1173, 1160, 1120, 1091, 1090, 1089, 1024, 967, 966, 965, 900, 768, 390, 320]
     const samples: { width: number; editorWidth: number; sidebar: boolean; compact: boolean }[] = []
     for (const width of [...widths, ...widths.slice().reverse()]) {
-      await page.setViewportSize({ width, height: 1000 })
-      // Both the workspace and editor observe width. Let their resize deliveries
-      // and Vue updates settle before reading the resulting visible pane mode.
-      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))))
+      // Both the workspace and editor observe width; read the pane mode after
+      // their resize deliveries and Vue updates.
+      await resizeViewport(page, { width, height: 1000 })
       const sample = await page.locator(space ? '.section-editor' : '.sections-editor').evaluate(el => ({
         width: window.innerWidth,
         editorWidth: el.getBoundingClientRect().width,
