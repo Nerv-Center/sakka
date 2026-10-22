@@ -75,8 +75,15 @@ describe('buildInstanceIndex', () => {
   it('always supplies a human-readable sectionLabel', () => {
     for (const entry of index) {
       expect(entry.sectionLabel, `entry "${entry.id}" is missing sectionLabel`).toBeTruthy()
-      expect(entry.sectionLabel, `entry "${entry.id}" sectionLabel looks like a raw key`).not.toMatch(/^settings\./)
+      expect(entry.sectionLabel, `entry "${entry.id}" sectionLabel looks like a raw key`).not.toMatch(/^[\w-]+(\.[\w-]+)+$/)
     }
+  })
+
+  it('names each section in the active locale', () => {
+    const { shell } = en.kanri
+    const xx = { ...en, kanri: { ...en.kanri, shell: { ...shell, nav: { ...shell.nav, views: { ...shell.nav.views, general: 'xx General' } } } } }
+    const i18n = createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })
+    expect(buildInstanceIndex(i18n.global.t).find(entry => entry.id === 'base_url')?.sectionLabel).toBe('xx General')
   })
 
   it('has unique entry ids', () => {

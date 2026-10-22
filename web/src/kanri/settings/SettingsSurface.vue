@@ -82,27 +82,27 @@ async function commitDescription(next: unknown) {
   <div class="settings-surface">
     <div class="ss-head">
       <div>
-        <h2 class="ss-title">{{ area === 'customize' ? 'Identity & appearance' : 'Access & publishing' }}</h2>
+        <h2 class="ss-title">{{ t(area === 'customize' ? 'kanri.shell.nav.views.identityAppearance' : 'kanri.shell.nav.views.accessPublishing') }}</h2>
       </div>
     </div>
     <LoadingPlaceholder v-if="loading" :text="t('kanri.settings.settingsSurface.loading')" />
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
-      <SectionCard v-if="area === 'customize'" title="Identity" class="ss-section">
+      <SectionCard v-if="area === 'customize'" :title="t('kanri.settings.settingsSurface.cards.identity')" class="ss-section">
         <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="name" :scope="scopeRef" :initial-value="values.name" />
         <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="description" :scope="scopeRef" :initial-value="values.description" :commit-fn="commitDescription" multiline />
       </SectionCard>
-      <SectionCard v-if="area === 'customize'" title="Appearance" class="ss-section">
+      <SectionCard v-if="area === 'customize'" :title="t('kanri.settings.settingsSurface.cards.appearance')" class="ss-section">
         <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="theme" :scope="scopeRef" :initial-value="values.theme" inherits-from="site.default_theme" :instance-default="instanceValues['site.default_theme']" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <SearchSelect :model-value="String(value ?? '')" :options="themeOptions" :disabled="disabled" :clearable="false" size="sm" class="w-80 max-w-full" v-bind="controlAttrs" @update:model-value="commit($event as string)" />
           </template>
         </SettingRow>
       </SectionCard>
-      <SectionCard v-if="area === 'settings'" title="Access" class="ss-section">
+      <SectionCard v-if="area === 'settings'" :title="t('kanri.settings.settingsSurface.cards.access')" class="ss-section">
         <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" />
       </SectionCard>
-      <SectionCard v-if="area === 'settings'" title="Publishing" class="ss-section">
+      <SectionCard v-if="area === 'settings'" :title="t('kanri.settings.settingsSurface.cards.publishing')" class="ss-section">
         <SettingRow key-name="default_visibility" :scope="scopeRef" :initial-value="values.default_visibility" inherits-from="site.default_visibility" :instance-default="instanceValues['site.default_visibility']" commit-mode="atomic" />
         <SettingRow key-name="default_license" :scope="scopeRef" :initial-value="values.default_license" inherits-from="site.default_license" :instance-default="instanceValues['site.default_license']" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">

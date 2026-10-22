@@ -1075,7 +1075,13 @@
         "save": "Save",
         "loading": "Loading settings…",
         "loadError": "Failed to load settings",
-        "saveError": "Save failed"
+        "saveError": "Save failed",
+        "cards": {
+          "identity": "Identity",
+          "appearance": "Appearance",
+          "access": "Access",
+          "publishing": "Publishing"
+        }
       }
     },
     "panels": {

@@ -38,6 +38,29 @@ async function mountSurface(space = SPACE, area: 'settings' | 'customize' = 'cus
 }
 
 describe('SettingsSurface', () => {
+  it('names the page and its cards in the active locale', async () => {
+    const { shell, settings: kanriSettings } = en.kanri
+    const xx = { ...en, kanri: {
+      ...en.kanri,
+      shell: { ...shell, nav: { ...shell.nav, views: { ...shell.nav.views,
+        identityAppearance: 'xx Identity & appearance', accessPublishing: 'xx Access & publishing' } } },
+      settings: { ...kanriSettings, settingsSurface: { ...kanriSettings.settingsSurface,
+        cards: { identity: 'xx Identity', appearance: 'xx Appearance', access: 'xx Access', publishing: 'xx Publishing' } } },
+    } }
+    const plugins = config.global.plugins
+    config.global.plugins = [createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })]
+    try {
+      const customize = await mountSurface(SPACE, 'customize')
+      expect(customize.get('.ss-title').text()).toBe('xx Identity & appearance')
+      expect(customize.findAll('.ss-section h2').map(title => title.text())).toEqual(['xx Identity', 'xx Appearance'])
+      const settings = await mountSurface(SPACE, 'settings')
+      expect(settings.get('.ss-title').text()).toBe('xx Access & publishing')
+      expect(settings.findAll('.ss-section h2').map(title => title.text())).toEqual(['xx Access', 'xx Publishing'])
+    } finally {
+      config.global.plugins = plugins
+    }
+  })
+
   it('shows inherited values from public instance settings and persists override then reset', async () => {
     const wrapper = await mountSurface()
     const row = wrapper.get('[data-setting-id="theme"]')

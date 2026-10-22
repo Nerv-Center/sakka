@@ -17,6 +17,7 @@
  */
 import type { SettingsSearchEntry } from '@/settings/search-entry'
 import { SETTINGS_MANIFEST, type SettingsManifestType, type SettingsManifestEntry } from '@/api/generated/settings-manifest'
+import { settingsSections } from '@/pages/settings/sections'
 
 // vue-i18n's ComposerTranslation is a family of overloads (plurals, named
 // interpolation, TranslateOptions<Locales>) generic over the exact message
@@ -99,25 +100,6 @@ function chipFor(key: string, range?: CuratedRange): string | undefined {
 // ─────────────────────────────────────────────────────────────────────────
 // Instance index (admin settings hub)
 // ─────────────────────────────────────────────────────────────────────────
-
-// Rail labels for pages/settings/sections.ts's registered ids (including
-// "branding", added there once BrandingSettings.vue absorbed
-// HomeSectionsPage.vue's header/footer cards). sections.ts itself hardcodes
-// these labels rather than localizing them, so this mirrors that rather
-// than inventing new i18n coverage sections.ts doesn't have.
-const HUB_SECTION_LABELS: Record<string, string> = {
-  'space-permissions': 'Space permissions',
-  identity: 'Identity & language',
-  appearance: 'Appearance',
-  general: 'General',
-  content: 'Publishing',
-  branding: 'Branding',
-  git: 'Versions',
-  media: 'Media processing',
-  integrations: 'Integrations',
-  security: 'Authentication',
-  'bot-protection': 'Bot Protection',
-}
 
 function hubEntries(t: Translate): SettingsIndexEntry[] {
   return [
@@ -248,9 +230,11 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
 
 /** Builds the instance-scope search index for the admin settings hub. */
 export function buildInstanceIndex(t: Translate): SettingsIndexEntry[] {
+  const sectionLabels: Record<string, string> = Object.fromEntries(
+    settingsSections.map(section => [section.id, t(section.labelKey)]))
   return hubEntries(t).map(entry => ({
     ...entry,
-    sectionLabel: HUB_SECTION_LABELS[entry.sectionId] ?? entry.sectionId,
+    sectionLabel: sectionLabels[entry.sectionId] ?? entry.sectionId,
   }))
 }
 
