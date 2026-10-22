@@ -153,3 +153,152 @@ async fn sync_stores_the_visibility_the_content_reads() {
     assert_eq!(stored, expected);
     cleanup(pool).await;
 }
+
+/// A database migrated up to and including `version`.
+#[cfg(feature = "sqlite")]
+async fn database_at(version: i64) -> Pool {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().pragma("foreign_keys", "ON"))
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations-sqlite")
+        .run_to(version, &pool)
+        .await
+        .unwrap();
+    pool
+}
+
+/// A database migrated up to and including `version`.
+#[cfg(feature = "postgres")]
+async fn database_at(version: i64) -> Pool {
+    let mut migrations = sqlx::migrate!("./migrations-pg");
+    migrations.migrations = migrations
+        .iter()
+        .filter(|migration| migration.version <= version)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    crate::test_support::postgres_pool(migrations).await
+}
+
+async fn finish_migrations(pool: &Pool) {
+    #[cfg(feature = "sqlite")]
+    sqlx::migrate!("./migrations-sqlite")
+        .run(pool)
+        .await
+        .unwrap();
+    #[cfg(feature = "postgres")]
+    sqlx::migrate!("./migrations-pg")
+        .set_locking(false)
+        .run(pool)
+        .await
+        .unwrap();
+}
+
+async fn stored_visibility(pool: &Pool) -> Vec<(String, String)> {
+    let mut stored: Vec<(String, String)> =
+        sqlx::query_as(crate::sq("SELECT slug, visibility FROM posts"))
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    stored.sort();
+    stored
+}
+
+fn pairs(expected: [(&str, &str); 6]) -> Vec<(String, String)> {
+    expected
+        .map(|(slug, visibility)| (slug.to_string(), visibility.to_string()))
+        .to_vec()
+}
+
+/// Before visibility was checked, the index stored whatever a file or a
+/// request held. Upgrading makes those rows private at once and has the
+/// startup sync re-read their files, so each ends up with the visibility its
+/// content reads.
+#[tokio::test]
+async fn upgrade_makes_unrecognized_rows_private_until_their_file_is_reread() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let category = tmp.path().join("content/blog/general");
+    std::fs::create_dir_all(&category).unwrap();
+    let pool = database_at(90).await;
+    for (slug, written) in [
+        ("public", "public"),
+        ("unlisted", "unlisted"),
+        ("private", "private"),
+        ("empty", ""),
+        ("members", "members"),
+        ("titled", "Public"),
+    ] {
+        let path = category.join(format!("{slug}.typ"));
+        std::fs::write(
+            &path,
+            format!(
+                "---\ntitle = \"{slug}\"\ndate = \"2026-01-01\"\nvisibility = \"{written}\"\n---\nBody"
+            ),
+        )
+        .unwrap();
+        upsert(
+            &pool,
+            &PostRow {
+                space: "blog".into(),
+                category: "general".into(),
+                slug: slug.into(),
+                title: slug.into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: Default::default(),
+                publish_at: None,
+                content_type: "post".into(),
+                parent_category: None,
+                parent_slug: None,
+                tags: "[]".into(),
+                file_mtime: file_mtime_ms(&path).unwrap(),
+                author_id: None,
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE posts SET visibility = $1 WHERE slug = $2",
+        ))
+        .bind(written)
+        .bind(slug)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    finish_migrations(&pool).await;
+    assert_eq!(
+        stored_visibility(&pool).await,
+        pairs([
+            ("empty", "private"),
+            ("members", "private"),
+            ("private", "private"),
+            ("public", "public"),
+            ("titled", "private"),
+            ("unlisted", "unlisted"),
+        ])
+    );
+
+    sync_from_dir(&pool, &tmp.path().join("content"))
+        .await
+        .unwrap();
+    assert_eq!(
+        stored_visibility(&pool).await,
+        pairs([
+            ("empty", "private"),
+            ("members", "private"),
+            ("private", "private"),
+            ("public", "public"),
+            ("titled", "public"),
+            ("unlisted", "unlisted"),
+        ])
+    );
+    cleanup(pool).await;
+}
