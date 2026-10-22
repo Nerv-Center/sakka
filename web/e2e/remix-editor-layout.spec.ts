@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from './fixtures'
-import { apiBase, apiFetch, cookie, png, resizeViewport, tokenColour } from './_helpers'
+import { apiBase, cookie, deleteMedia, png, resizeViewport, tokenColour } from './_helpers'
 
 // Wide enough to show how much room the photo gets.
 const PNG = png(640, 400)
@@ -10,16 +10,7 @@ const remixIds: number[] = []
 
 test.afterEach(async ({ page }) => {
   for (const id of remixIds.splice(0)) await page.request.delete(`/api/admin/remixes/${id}`)
-  for (const stored of uploads.splice(0)) {
-    // The upload's image variants are made in the background and hold the file
-    // until they finish, so the delete answers 409 until then.
-    let status = 0
-    await expect.poll(async () => {
-      status = (await apiFetch(`/media/${encodeURIComponent(stored)}`, { method: 'DELETE' })).status
-      return status
-    }, { timeout: 10_000 }).not.toBe(409)
-    expect([200, 404], `delete ${stored}`).toContain(status)
-  }
+  for (const stored of uploads.splice(0)) await deleteMedia(stored)
 })
 
 /**
