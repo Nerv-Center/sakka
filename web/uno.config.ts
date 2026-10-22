@@ -316,6 +316,8 @@ export default defineConfig({
       },
     }),
   ],
+  // The button reset removes the browser's focus outline, so keyboard focus
+  // draws the admin ring instead. A component's own focus style still wins.
   preflights: [{
     getCSS: () => `
       button, [type="button"], [type="reset"], [type="submit"] {
@@ -329,6 +331,10 @@ export default defineConfig({
         outline: none;
         color: inherit;
         cursor: pointer;
+      }
+      button:focus-visible, [type="button"]:focus-visible, [type="reset"]:focus-visible, [type="submit"]:focus-visible {
+        outline: 2px solid var(--admin-accent);
+        outline-offset: 2px;
       }
     `,
   }],

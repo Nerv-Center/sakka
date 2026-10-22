@@ -697,7 +697,6 @@ onBeforeUnmount(() => clearTimeout(previewTimer))
 .section-choice { display: flex; align-items: center; gap: .75rem; min-height: 3.5rem; padding: .75rem; border: 1px solid var(--admin-border); border-radius: .5rem; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: .875rem; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .section-choice > span:first-child { flex-shrink: 0; color: var(--admin-accent); }
 .section-choice:hover { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
-.section-choice:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .muted { color: var(--admin-muted); font-size: 13px; }
 
 .sections { display: flex; flex-direction: column; gap: 8px; }

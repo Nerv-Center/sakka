@@ -313,7 +313,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .kanri-rail > button, .kanri-rail-foot { flex-shrink: 0; }
 .kanri-rail-picker { height: 52px; flex-direction: column; gap: 2px; }
 .kanri-rail-picker small { font-size: 10px; font-weight: 400; }
-.kanri-rail button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .kanri-rail-space.on { background: #fff; color: var(--admin-accent); } /* theme-token-allow: active marker on always-dark rail */
 .kanri-rail-ind {
   position: absolute; left: -12px; top: 50%; transform: translateY(-50%);

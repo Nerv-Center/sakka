@@ -186,7 +186,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
                 <span class="page-list-copy"><span class="page-list-title">{{ item.title }}</span><span class="page-list-sub">/{{ item.slug }}</span></span>
                 <span class="page-list-meta"><span class="page-list-space">{{ item.space ? scopeNames.get(item.space) || item.space : navText('noSpace') }}</span><Badge v-if="item.in_nav" variant="info" size="sm">nav</Badge><Badge variant="gray" size="sm">{{ item.mode }}</Badge></span>
               </router-link>
-              <button type="button" class="icon-btn page-delete shrink-0 hover:text-admin-danger! focus-visible:ring-2 focus-visible:ring-admin-accent" :aria-label="`${t('pages.pagesPage.deletePage')}: ${item.title}`" :title="`${t('pages.pagesPage.deletePage')}: ${item.title}`" @click="askDelete(item)"><span class="i-carbon-trash-can text-sm" aria-hidden="true" /></button>
+              <button type="button" class="icon-btn page-delete shrink-0 hover:text-admin-danger!" :aria-label="`${t('pages.pagesPage.deletePage')}: ${item.title}`" :title="`${t('pages.pagesPage.deletePage')}: ${item.title}`" @click="askDelete(item)"><span class="i-carbon-trash-can text-sm" aria-hidden="true" /></button>
             </ItemRow>
           </SectionCard>
           <SectionCard v-else :aria-label="pageText('sharedSidebars')" divided>

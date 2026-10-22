@@ -21,6 +21,5 @@ const entries = computed(() => sectionEntries(props.sections))
 button { display: flex; align-items: center; gap: 9px; min-height: 36px; text-align: left; padding: 9px 10px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
 button:hover { border-color: var(--admin-accent); }.active { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
 .section-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }.section-index,small { font-size: 11px; color: var(--admin-muted); }
-button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 @container page-editor (max-width:800px) { button { min-height: 44px; }.section-outline { margin: 0; } }
 </style>
