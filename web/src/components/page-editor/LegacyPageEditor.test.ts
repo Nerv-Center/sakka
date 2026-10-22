@@ -8,7 +8,13 @@ import LegacyPageEditor from './LegacyPageEditor.vue'
 
 const api = vi.hoisted(() => ({ getPage: vi.fn(), updatePage: vi.fn(), triggerBuild: vi.fn() }))
 vi.mock('@/api/client', () => api)
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { slug: 'contact' } }) }))
+type Guard = () => boolean | Promise<boolean>
+const navigation = vi.hoisted(() => ({ leave: undefined as undefined | (() => boolean | Promise<boolean>), update: undefined as undefined | (() => boolean | Promise<boolean>) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { slug: 'contact' } }),
+  onBeforeRouteLeave: (guard: Guard) => { navigation.leave = guard },
+  onBeforeRouteUpdate: (guard: Guard) => { navigation.update = guard },
+}))
 
 // One block of every type, so the chrome of each block body is rendered.
 const blocks = [
@@ -183,6 +189,120 @@ describe('block page editor mode switch', () => {
       await modeSelect(wrapper).setValue('code')
       expect(dialog(wrapper).exists()).toBe(false)
       expect(wrapper.find('textarea').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('block page editor leave guard', () => {
+  const leave = async () => {
+    const result = navigation.leave!()
+    await flushPromises()
+    return result
+  }
+
+  it('leaves without asking when nothing changed', async () => {
+    const wrapper = await render()
+    try {
+      expect(await leave()).toBe(true)
+      expect(await navigation.update!()).toBe(true)
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('asks before leaving with an unsaved edit, and Stay keeps the page', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
+      const result = leave()
+      await flushPromises()
+      const dialog = wrapper.get('[role="dialog"]')
+      expect(dialog.text()).toContain('Leave without saving?')
+      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Save & Build'])
+
+      await wrapper.get('[data-testid="leave-stay"]').trigger('click')
+      expect(await result).toBe(false)
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(api.updatePage).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('leaves without saving on Discard', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
+      const result = leave()
+      await flushPromises()
+      await wrapper.get('[data-testid="leave-discard"]').trigger('click')
+      expect(await result).toBe(true)
+      expect(api.updatePage).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('saves and builds, then leaves, on Save & Build', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
+      const result = leave()
+      await flushPromises()
+      api.updatePage.mockResolvedValue(page())
+      api.triggerBuild.mockResolvedValue(undefined)
+      await wrapper.get('[data-testid="leave-save"]').trigger('click')
+      expect(await result).toBe(true)
+      expect(api.updatePage).toHaveBeenCalledWith('contact', expect.objectContaining({
+        body: [{ ...blocks[0], heading: 'Changed' }, ...blocks.slice(1)],
+      }))
+      expect(api.triggerBuild).toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('stays when Save & Build fails', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
+      const result = leave()
+      await flushPromises()
+      api.updatePage.mockRejectedValue(new Error('Disk full'))
+      await wrapper.get('[data-testid="leave-save"]').trigger('click')
+      expect(await result).toBe(false)
+      expect(wrapper.text()).toContain('Disk full')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('does not ask after the edit is saved', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
+      api.updatePage.mockResolvedValue(page())
+      await wrapper.get('button.btn-primary').trigger('click')
+      await flushPromises()
+      expect(await leave()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('asks the browser before closing or reloading the tab with an unsaved edit', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
     } finally {
       wrapper.unmount()
     }

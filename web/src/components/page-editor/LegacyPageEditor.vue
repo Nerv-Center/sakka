@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getPage, updatePage, triggerBuild } from '@/api/client'
 import type { PageFull, UpdatePageRequest } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -30,7 +31,14 @@ const layout = ref<'default' | 'blank'>('default')
 const inNav = ref(false)
 const navOrder = ref(0)
 
+// The editable state as last loaded or saved, to tell whether leaving
+// would lose edits.
+const currentState = computed(() => JSON.stringify([title.value, mode.value, blocks.value, codeBody.value, layout.value, inNav.value, navOrder.value]))
+const savedState = ref('')
+const dirty = computed(() => page.value !== null && currentState.value !== savedState.value)
+
 onMounted(async () => {
+  window.addEventListener('beforeunload', _onBeforeUnload)
   try {
     page.value = await getPage(slug)
     title.value = page.value.title
@@ -43,6 +51,7 @@ onMounted(async () => {
     } else {
       codeBody.value = page.value.body
     }
+    savedState.value = currentState.value
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to load page')
   } finally {
@@ -50,9 +59,11 @@ onMounted(async () => {
   }
 })
 
-async function save() {
+/** Saves and rebuilds. Returns whether both succeeded. */
+async function save(): Promise<boolean> {
   saving.value = true
   error.value = ''
+  const sent = currentState.value
   try {
     const data: UpdatePageRequest = {
       title: title.value,
@@ -63,15 +74,51 @@ async function save() {
       nav_order: navOrder.value,
     }
     page.value = await updatePage(slug, data)
+    savedState.value = sent
     await triggerBuild()
     saved.value = true
     setTimeout(() => { saved.value = false }, 2000)
+    return true
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to save')
+    return false
   } finally {
     saving.value = false
   }
 }
+
+// ── Leave guard ──────────────────────────────────────────────────────
+
+const leavePrompt = ref(false)
+let resolveLeave: ((leave: boolean) => void) | null = null
+
+function confirmLeave(): boolean | Promise<boolean> {
+  if (!dirty.value) return true
+  if (resolveLeave) return false
+  leavePrompt.value = true
+  return new Promise(resolve => { resolveLeave = resolve })
+}
+
+function finishLeave(leave: boolean) {
+  leavePrompt.value = false
+  resolveLeave?.(leave)
+  resolveLeave = null
+}
+
+async function _handleLeaveSave() {
+  finishLeave(await save())
+}
+
+function _onBeforeUnload(event: BeforeUnloadEvent) {
+  if (dirty.value) { event.preventDefault(); event.returnValue = '' }
+}
+
+onBeforeRouteLeave(confirmLeave)
+onBeforeRouteUpdate(confirmLeave)
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', _onBeforeUnload)
+  finishLeave(false)
+})
 
 // ── Mode switch ──────────────────────────────────────────────────────
 
@@ -341,6 +388,20 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
       @confirm="_handleConfirmMode"
       @cancel="pendingMode = null"
     />
+
+    <BaseModal v-if="leavePrompt" :title="t('pages.pageEditorPage.leaveTitle')" :dismissible="!saving" @close="finishLeave(false)">
+      <template #footer>
+        <button class="btn-secondary" data-testid="leave-stay" :disabled="saving" @click="finishLeave(false)">
+          {{ t('pages.pageEditorPage.stay') }}
+        </button>
+        <button class="btn-secondary" data-testid="leave-discard" :disabled="saving" @click="finishLeave(true)">
+          {{ t('pages.pageEditorPage.discard') }}
+        </button>
+        <button class="btn-primary" data-testid="leave-save" :disabled="saving" @click="_handleLeaveSave">
+          {{ saveLabel }}
+        </button>
+      </template>
+    </BaseModal>
   </div>
 </template>
 
