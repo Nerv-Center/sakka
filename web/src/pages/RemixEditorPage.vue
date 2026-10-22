@@ -186,7 +186,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
 
       <!-- Sidebar: remix list + settings -->
       <div class="remix-panels w-64 flex-shrink-0 border-l border-admin-border overflow-y-auto p-4 space-y-4">
-        <SectionCard title="Remixes">
+        <SectionCard :title="t('pages.remixEditorPage.remixesTitle')">
           <div class="space-y-1">
             <div
               v-for="remix in remixes" :key="remix.id"
@@ -205,7 +205,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
           </div>
         </SectionCard>
 
-        <SectionCard v-if="selectedId" title="Settings">
+        <SectionCard v-if="selectedId" :title="t('pages.remixEditorPage.settingsTitle')">
           <div class="space-y-3 text-sm">
             <div>
               <label class="block text-xs text-admin-muted mb-1">{{ t('pages.remixEditorPage.labelLabel') }}</label>
@@ -222,7 +222,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
           </div>
         </SectionCard>
 
-        <SectionCard v-if="selectedId && usageMap[selectedId]" title="Used by">
+        <SectionCard v-if="selectedId && usageMap[selectedId]" :title="t('pages.remixEditorPage.usedByTitle')">
           <div v-if="usageMap[selectedId]!.spaces.length === 0" class="text-xs text-admin-muted">
             {{ t('pages.remixEditorPage.notUsedByAnySpace') }}
           </div>

@@ -98,6 +98,11 @@ describe('image remix editor labels', () => {
     const wrapper = await render(testLocale({ backToMedia: 'xx Back to media' }))
     expect(wrapper.get('a[href="/media"]').attributes('aria-label')).toBe('xx Back to media')
   })
+
+  it('titles its cards in the active locale', async () => {
+    const wrapper = await render(testLocale({ remixesTitle: 'xx Remixes', settingsTitle: 'xx Settings', usedByTitle: 'xx Used by' }))
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['xx Remixes', 'xx Settings', 'xx Used by'])
+  })
 })
 
 describe('image remix usage list', () => {
