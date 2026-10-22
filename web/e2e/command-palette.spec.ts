@@ -146,7 +146,7 @@ test.describe('Command Palette', () => {
     await expect(spaceButton).toBeVisible()
     await spaceButton.click()
 
-    await expect(page).toHaveURL(/\/_kanri\/spaces\/example/)
+    await expect(page).toHaveURL(/\/_kanri\/s\/example$/)
     await expect(page.getByPlaceholder(PLACEHOLDER)).not.toBeVisible()
   })
 
