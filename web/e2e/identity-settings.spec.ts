@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { resizeViewport } from './_helpers'
 
 const url = '/_kanri/admin/settings/identity'
 let instanceBefore: Record<string, unknown>
@@ -24,7 +25,7 @@ for (const theme of ['light', 'dark'] as const) {
     const localePicker = page.getByRole('button', { name: 'Language & region', exact: true })
     const datePicker = page.getByRole('button', { name: 'Date style', exact: true })
     for (const width of [1280, 540, 390, 320]) {
-      await page.setViewportSize({ width, height: 1100 })
+      await resizeViewport(page, { width, height: 1100 })
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       for (const control of await panel.locator('input.input-base, textarea, .select-trigger').all()) {
         const box = await control.boundingBox()

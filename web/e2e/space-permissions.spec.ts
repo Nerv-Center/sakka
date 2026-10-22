@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures'
+import { resizeViewport } from './_helpers'
 
 const url = '/_kanri/admin/settings/space-permissions'
 
@@ -24,7 +25,7 @@ for (const theme of ['dark', 'light'] as const) {
     const picker = page.getByRole('button', { name: 'Highest assignable role', exact: true })
 
     for (const width of [1100, 540, 390, 320]) {
-      await page.setViewportSize({ width, height: 1100 })
+      await resizeViewport(page, { width, height: 1100 })
       const panel = page.getByTestId('space-permissions-settings')
       const layout = await panel.evaluate(el => {
         const bounds = el.getBoundingClientRect()

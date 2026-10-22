@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { resizeViewport } from './_helpers'
 
 const url = '/_kanri/admin/settings/security'
 let policyBefore: string
@@ -29,7 +30,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('[data-role-panel="user"]').getByRole('button').first().click()
     const picker = page.getByRole('button', { name: 'User — Local MFA', exact: true })
     for (const width of [1100, 540, 390, 320]) {
-      await page.setViewportSize({ width, height: 1100 })
+      await resizeViewport(page, { width, height: 1100 })
       const layout = await panel.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }))
       expect(layout.scroll <= layout.width, JSON.stringify({ width, layout })).toBe(true)
       const overlaps = await panel.locator('[data-zone]').evaluateAll(rows => rows.flatMap(row => {
