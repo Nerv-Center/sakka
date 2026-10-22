@@ -6,6 +6,7 @@
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
 import { dirname, join } from 'path'
+import { deflateSync } from 'zlib'
 import type { Locator, Page } from '@playwright/test'
 import { workerServer } from './fixtures'
 
@@ -120,12 +121,63 @@ export async function blankIcons(root: Locator): Promise<string[]> {
       .map(icon => `${icon.parentElement?.tagName.toLowerCase()} > ${icon.className}`))
 }
 
+/**
+ * The colour an admin colour token such as `--admin-fg` resolves to in the
+ * current colour scheme, read from a probe element added inside `within`, the
+ * page body by default.
+ */
+export async function tokenColour(page: Page, name: string, within: Locator = page.locator('body')): Promise<string> {
+  return within.evaluate((root, variable) => {
+    const probe = document.createElement('span')
+    probe.style.color = `var(${variable})`
+    root.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  }, name)
+}
+
 /** Grant a per-space role to a user (a system-admin action). Defaults to `example`. */
 export async function seedSpaceRole(userId: number, role: string, space = 'example') {
   return apiFetch(`/admin/spaces/${space}/permissions/${userId}`, {
     method: 'PUT',
     body: JSON.stringify({ role }),
   })
+}
+
+// ── Test images ─────────────────────────────────────────────────────────────
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i]
+    for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4); length.writeUInt32BE(data.length)
+  const name = Buffer.from(type, 'ascii')
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([name, data])))
+  return Buffer.concat([length, name, data, crc])
+}
+
+/**
+ * A valid black 8-bit RGB PNG of the given size. The server decodes and
+ * re-encodes every image upload, so test uploads need bytes that decode.
+ */
+export function png(width: number, height: number): Buffer<ArrayBuffer> {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4)
+  header[8] = 8; header[9] = 2 // 8-bit RGB
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    // Each row is a filter byte and three bytes per pixel, all zero.
+    pngChunk('IDAT', deflateSync(Buffer.alloc((1 + width * 3) * height))),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 // ── Baitai (media encoder queue) seed helpers ─────────────────────────────────

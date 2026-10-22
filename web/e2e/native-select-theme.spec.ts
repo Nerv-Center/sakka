@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { tokenColour } from './_helpers'
 
 for (const width of [1440, 540]) {
   for (const colorScheme of ['dark', 'light'] as const) {
@@ -10,18 +11,14 @@ for (const width of [1440, 540]) {
         const roles = page.locator('select:visible').filter({ has: page.locator('option[value="admin"], option[value="space-admin"]') })
         await expect(roles.first()).toBeVisible()
         for (const select of await roles.all()) {
+          const foreground = await tokenColour(page, '--admin-fg', select.locator('xpath=..'))
           const colors = await select.evaluate(el => {
             const style = getComputedStyle(el)
-            const sample = document.createElement('span')
-            sample.style.color = 'var(--admin-fg)'
-            el.parentElement!.append(sample)
-            const foreground = getComputedStyle(sample).color
-            sample.remove()
-            return { foreground, actual: style.color, background: style.backgroundColor,
+            return { actual: style.color, background: style.backgroundColor,
               optionColor: getComputedStyle(el.querySelector('option')!).color }
           })
-          expect.soft(colors.actual, `${route}: selected text`).toBe(colors.foreground)
-          expect.soft(colors.optionColor, `${route}: option text`).toBe(colors.foreground)
+          expect.soft(colors.actual, `${route}: selected text`).toBe(foreground)
+          expect.soft(colors.optionColor, `${route}: option text`).toBe(foreground)
           await expect.soft(select, `${route}: native popup theme`).toHaveCSS('color-scheme', colorScheme)
           const value = await select.inputValue()
           await select.focus()

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import type { Plugin } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { Remix } from '@/api/types'
@@ -23,9 +24,9 @@ beforeEach(() => {
   api.getRemixUsage.mockImplementation(async (id: number) => ({ spaces: id === 1 ? ['example'] : [] }))
 })
 
-async function render() {
+async function render(i18n: Plugin = createI18n({ legacy: false, locale: 'en', messages: { en } })) {
   const wrapper = mount(RemixEditorPage, { global: {
-    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+    plugins: [i18n],
     stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' } },
   } })
   await flushPromises()
@@ -83,6 +84,44 @@ describe('image remix editor colours', () => {
     expect(wrapper.text()).toContain('No remixes yet.')
     expect(wrapper.find('img').exists()).toBe(false)
     expect(fixedColours(chromeOf(wrapper))).toEqual([])
+  })
+})
+
+/** A test locale, `xx`, that replaces some of the editor's English strings. */
+function testLocale(strings: Record<string, string>) {
+  const xx = { ...en, pages: { ...en.pages, remixEditorPage: { ...en.pages.remixEditorPage, ...strings } } }
+  return createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })
+}
+
+describe('image remix editor labels', () => {
+  it('names the icon-only back link in the active locale', async () => {
+    const wrapper = await render(testLocale({ backToMedia: 'xx Back to media' }))
+    expect(wrapper.get('a[href="/media"]').attributes('aria-label')).toBe('xx Back to media')
+  })
+
+  it('names each icon-only delete button in the active locale', async () => {
+    const wrapper = await render(testLocale({ deleteRemix: 'xx Delete remix' }))
+    const rows = wrapper.findAll('span.truncate').map(label => label.element.parentElement!)
+    expect(rows.map(row => row.querySelector('button')?.getAttribute('aria-label'))).toEqual(['xx Delete remix', 'xx Delete remix'])
+  })
+
+  it('titles its cards in the active locale', async () => {
+    const wrapper = await render(testLocale({ remixesTitle: 'xx Remixes', settingsTitle: 'xx Settings', usedByTitle: 'xx Used by' }))
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['xx Remixes', 'xx Settings', 'xx Used by'])
+  })
+})
+
+describe('image remix editor without remixes', () => {
+  it('leaves out the side panels until the first remix exists', async () => {
+    api.listRemixesForFile.mockResolvedValue([])
+    api.createRemix.mockResolvedValue(remix(3, 'New remix'))
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('No remixes yet.')
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual([])
+
+    await wrapper.findAll('button').find(button => button.text() === 'Create first remix')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['Remixes', 'Settings', 'Used by'])
   })
 })
 

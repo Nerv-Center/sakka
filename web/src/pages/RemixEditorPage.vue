@@ -124,20 +124,20 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
 </script>
 
 <template>
-  <div class="h-full flex flex-col">
+  <div class="remix-editor h-full flex flex-col">
     <!-- Top bar -->
-    <div class="flex items-center justify-between px-4 py-2.5 border-b border-admin-border flex-shrink-0">
-      <div class="flex items-center gap-3">
-        <router-link to="/media" class="text-admin-muted hover:text-admin-fg transition-colors">
-          <span class="i-carbon-arrow-left text-lg" />
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-admin-border flex-shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
+        <router-link to="/media" class="back-link text-admin-muted hover:text-admin-fg transition-colors" :aria-label="t('pages.remixEditorPage.backToMedia')">
+          <span class="i-carbon-arrow-left text-lg" aria-hidden="true" />
         </router-link>
-        <span class="text-sm font-medium text-admin-fg">{{ t('pages.remixEditorPage.topBarTitle', { filename }) }}</span>
+        <span class="text-sm font-medium text-admin-fg min-w-0 break-words">{{ t('pages.remixEditorPage.topBarTitle', { filename }) }}</span>
       </div>
-      <div class="flex items-center gap-2">
-        <button class="btn-secondary text-xs" @click="createNew">
+      <div class="flex items-center gap-2 ml-auto">
+        <button class="btn-secondary text-xs whitespace-nowrap" @click="createNew">
           <span class="i-carbon-add mr-1" />{{ t('pages.remixEditorPage.newRemix') }}
         </button>
-        <button v-if="selectedId" class="btn-primary text-xs" :disabled="saving" @click="saveRemix">
+        <button v-if="selectedId" class="btn-primary text-xs whitespace-nowrap" :disabled="saving" @click="saveRemix">
           {{ saveLabel }}
         </button>
       </div>
@@ -147,9 +147,9 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
       <LoadingPlaceholder />
     </div>
 
-    <div v-else class="flex-1 overflow-hidden flex">
+    <div v-else class="remix-body flex-1 overflow-hidden flex">
       <!-- Main: image preview with focal point -->
-      <div class="flex-1 overflow-y-auto p-6 flex items-start justify-center">
+      <div class="remix-preview flex-1 overflow-y-auto p-6 flex items-start justify-center">
         <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" class="mb-4 w-full max-w-xl" />
 
         <div v-if="!selectedId" class="text-center text-admin-muted mt-20">
@@ -184,28 +184,29 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
         </div>
       </div>
 
-      <!-- Sidebar: remix list + settings -->
-      <div class="w-64 flex-shrink-0 border-l border-admin-border overflow-y-auto p-4 space-y-4">
-        <SectionCard title="Remixes">
+      <!-- Sidebar: remix list + settings, once the image has a remix -->
+      <div v-if="remixes.length > 0" class="remix-panels w-64 flex-shrink-0 border-l border-admin-border overflow-y-auto p-4 space-y-4">
+        <SectionCard :title="t('pages.remixEditorPage.remixesTitle')">
           <div class="space-y-1">
             <div
               v-for="remix in remixes" :key="remix.id"
-              class="flex items-center justify-between px-2 py-1.5 rounded cursor-pointer text-sm transition-colors"
+              class="remix-row flex items-center justify-between px-2 py-1.5 rounded cursor-pointer text-sm transition-colors"
               :class="remix.id === selectedId ? 'bg-admin-rail-accent-soft text-admin-fg' : 'text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="selectRemix(remix)"
             >
               <span class="truncate">{{ remix.label || t('pages.remixEditorPage.untitled') }}</span>
               <button
-                class="text-admin-muted hover:text-red-400 p-0.5 flex-shrink-0"
+                class="remix-delete text-admin-muted hover:text-red-400 p-0.5 flex-shrink-0"
+                :aria-label="t('pages.remixEditorPage.deleteRemix')"
                 @click.stop="deleteAction.request(remix)"
               >
-                <span class="i-carbon-close text-xs" />
+                <span class="i-carbon-close text-xs" aria-hidden="true" />
               </button>
             </div>
           </div>
         </SectionCard>
 
-        <SectionCard v-if="selectedId" title="Settings">
+        <SectionCard v-if="selectedId" :title="t('pages.remixEditorPage.settingsTitle')">
           <div class="space-y-3 text-sm">
             <div>
               <label class="block text-xs text-admin-muted mb-1">{{ t('pages.remixEditorPage.labelLabel') }}</label>
@@ -222,7 +223,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
           </div>
         </SectionCard>
 
-        <SectionCard v-if="selectedId && usageMap[selectedId]" title="Used by">
+        <SectionCard v-if="selectedId && usageMap[selectedId]" :title="t('pages.remixEditorPage.usedByTitle')">
           <div v-if="usageMap[selectedId]!.spaces.length === 0" class="text-xs text-admin-muted">
             {{ t('pages.remixEditorPage.notUsedByAnySpace') }}
           </div>
@@ -247,3 +248,22 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
     @cancel="deleteAction.cancel"
   />
 </template>
+
+<style scoped>
+/* Below 800px of editor width, where the page editors also switch layout,
+   the panels move under the photo and the editor scrolls as one column. */
+.remix-editor { container: remix-editor / inline-size; }
+
+@container remix-editor (max-width: 800px) {
+  .remix-body { flex-direction: column; overflow-y: auto; }
+  .remix-preview { flex: none; overflow: visible; }
+  .remix-panels { width: auto; border-left-width: 0; border-top-width: 1px; overflow: visible; }
+
+  /* 44px touch targets, as in the block page editor. The back link and the
+     delete buttons hold only an icon, so they are flex boxes that centre it.
+     A delete button sets its row's height, so the rows drop their padding. */
+  button, input, .back-link { min-height: 44px; }
+  .back-link, .remix-delete { min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .remix-row { padding-top: 0; padding-bottom: 0; }
+}
+</style>

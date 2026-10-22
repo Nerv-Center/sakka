@@ -1,40 +1,11 @@
-import { deflateSync } from 'zlib'
 import { execFileSync } from 'child_process'
 import { expect, test, type Page, workerServer } from './fixtures'
-import { apiFetch } from './_helpers'
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff
-  for (const byte of buf) {
-    c ^= byte
-    for (let bit = 0; bit < 8; bit++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
-  }
-  return (c ^ 0xffffffff) >>> 0
-}
-
-function chunk(type: string, data: Buffer): Buffer {
-  const length = Buffer.alloc(4); length.writeUInt32BE(data.length)
-  const name = Buffer.from(type, 'ascii')
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([name, data])))
-  return Buffer.concat([length, name, data, crc])
-}
-
-function fakePng(): Buffer {
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(4, 0); header.writeUInt32BE(4, 4)
-  header[8] = 8; header[9] = 2
-  const pixels = Buffer.alloc(4 * 13)
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) pixels[y * 13 + 1 + x * 3] = 255
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0)),
-  ])
-}
+import { apiFetch, png } from './_helpers'
 
 async function upload(page: Page, filename: string) {
   await page.getByRole('button', { name: 'Upload' }).click()
   const response = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-  await page.locator('input[type=file]').setInputFiles({ name: filename, mimeType: 'image/png', buffer: fakePng() })
+  await page.locator('input[type=file]').setInputFiles({ name: filename, mimeType: 'image/png', buffer: png(4, 4) })
   expect((await response).ok()).toBe(true)
   await page.reload()
   await page.locator('.media-card', { hasText: filename }).click()
