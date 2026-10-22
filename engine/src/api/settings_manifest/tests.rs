@@ -41,17 +41,10 @@ fn presentation_policy_covers_exactly_the_customizable_space_fields() {
     );
 }
 #[test]
-fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {
+fn secrets_and_restart_are_instance_only() {
     for d in MANIFEST {
         if d.has(SettingFlag::Secret) || d.has(SettingFlag::RestartRequired) {
             assert_eq!(d.scope, SettingScope::Instance, "{}", d.key);
-        }
-        if d.store == Store::Toml {
-            assert!(
-                d.has(SettingFlag::RestartRequired),
-                "TOML key {} must be restart-flagged",
-                d.key
-            );
         }
     }
 }

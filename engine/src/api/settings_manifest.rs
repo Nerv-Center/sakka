@@ -34,8 +34,8 @@ pub enum SettingScope {
 pub enum Store {
     /// The instance key/value settings table.
     Kv,
-    /// `sakka.toml` — process config read at startup; changes need a
-    /// restart to take effect (see `SettingFlag::RestartRequired`).
+    /// `sakka.toml`, the process config file. A key the process reads only
+    /// at startup carries `SettingFlag::RestartRequired`.
     Toml,
     /// A typed column on the `spaces` table.
     SpaceColumn,

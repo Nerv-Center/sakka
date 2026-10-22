@@ -57,9 +57,7 @@
     }
   },
   {
-    "flags": [
-      "restart_required"
-    ],
+    "flags": [],
     "key": "editor.tinymist_lsp",
     "legacy_field": "editor_tinymist_lsp",
     "scope": "instance",

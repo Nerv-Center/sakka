@@ -69,3 +69,16 @@ async fn putting_the_loaded_base_url_back_clears_the_list() {
     assert_eq!(restored, serde_json::json!([]));
     assert_eq!(read_restart_list(&state).await, serde_json::json!([]));
 }
+
+/// The editor reads `editor.tinymist_lsp` from `sakka.toml` on every
+/// connection, so turning it off applies without a restart.
+#[tokio::test]
+async fn turning_tinymist_off_waits_for_no_restart() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+
+    let listed =
+        patch_restart_list(&state, &[("editor.tinymist_lsp", serde_json::json!(false))]).await;
+
+    assert_eq!(listed, serde_json::json!([]));
+}

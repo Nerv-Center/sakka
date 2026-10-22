@@ -71,11 +71,12 @@ pub static MANIFEST: &[SettingDef] = &[
         legacy_field: Some("base_url"),
         ..BASE
     },
+    // The LSP endpoint reads this from `sakka.toml` on every editor
+    // connection, so a change applies without a restart.
     SettingDef {
         key: "editor.tinymist_lsp",
         section: "infra",
         ty: SettingType::Bool,
-        flags: &[SettingFlag::RestartRequired],
         store: Store::Toml,
         legacy_field: Some("editor_tinymist_lsp"),
         ..BASE

@@ -94,12 +94,12 @@ describe('SettingsPage — restart notice', () => {
     expect(wrapper.find('.restart-notice').text()).toBe(t('settings.restartNotice', { keys: 'Base URL' }, 1))
   })
 
-  it('names every waiting setting', async () => {
-    serverRestartList(['base_url', 'editor.tinymist_lsp'])
-    const { wrapper } = await mountPage('/admin/settings/content')
+  it('names every waiting setting, by key when it has no label', async () => {
+    serverRestartList(['base_url', 'not.a.setting'])
+    const { wrapper } = await mountPage('/admin/settings/general')
 
     expect(wrapper.find('.restart-notice').text())
-      .toBe(t('settings.restartNotice', { keys: 'Base URL, Tinymist LSP' }, 2))
+      .toBe(t('settings.restartNotice', { keys: 'Base URL, not.a.setting' }, 2))
   })
 
   it('goes away when the server reports an empty list, as after the value is put back', async () => {
