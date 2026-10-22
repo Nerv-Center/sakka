@@ -75,6 +75,10 @@ pub enum SettingFlag {
     Secret,
     /// Changing this value has no effect until the process restarts.
     RestartRequired,
+    /// The static site build reads this value, so the public pages show it
+    /// only after a rebuild. Saving it through the instance PATCH requests
+    /// one. Instance scope only: a space PATCH rebuilds for every key.
+    RebuildRequired,
     /// Only visible/settable to an authenticated admin — anonymous callers
     /// never see even a default value (fingerprinting risk).
     AdminPrivate,
@@ -397,6 +401,7 @@ pub fn manifest_meta_json() -> serde_json::Value {
         match f {
             SettingFlag::Secret => "secret",
             SettingFlag::RestartRequired => "restart_required",
+            SettingFlag::RebuildRequired => "rebuild_required",
             SettingFlag::AdminPrivate => "admin_private",
             SettingFlag::Internal => "internal",
             SettingFlag::Required => "required",

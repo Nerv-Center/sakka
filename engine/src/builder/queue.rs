@@ -109,6 +109,13 @@ impl BuildQueue {
         self.requests.lock().unwrap().jobs.get(id)
     }
 
+    /// How many builds have been requested since the queue was created,
+    /// counting requests that a single build covers.
+    #[cfg(test)]
+    pub(crate) fn requested(&self) -> u64 {
+        self.requests.lock().unwrap().next
+    }
+
     async fn run(self: Arc<Self>) {
         loop {
             // Waiting for another process must happen before the ticket snapshot

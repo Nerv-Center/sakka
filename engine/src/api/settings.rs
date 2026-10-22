@@ -412,6 +412,11 @@ pub async fn import_settings(
     // touched isn't worth it when the rebuild itself is cheap.
     rebuild_ip_reputation(&state).await;
 
+    // An import can also change what the public pages show: manifest keys
+    // flagged `RebuildRequired`, and `extra` keys the manifest does not
+    // declare (layout, home sections, components). Rebuild the site.
+    state.build_queue.build_background();
+
     let detail = format!("imported {} settings", result.imported);
     let _ = sakka_db::audit::log(
         &state.pool,

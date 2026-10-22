@@ -573,6 +573,9 @@ pub async fn get_instance_settings(
 /// threshold, tor/vpn, country rules) — the three provider-key secrets hot-
 /// apply through `put_instance_secret`/`delete_instance_secret` instead,
 /// since they never reach this handler.
+///
+/// When the patch touches a `SettingFlag::RebuildRequired` key, also
+/// requests a background rebuild, so the public pages show the new value.
 pub async fn patch_instance_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -580,10 +583,16 @@ pub async fn patch_instance_settings(
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
     let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
+    let rebuilds_site = entries
+        .iter()
+        .any(|e| e.def.has(SettingFlag::RebuildRequired));
     let restart_keys = apply_patch(&state, ScopeRef::Instance, entries).await?;
 
     if touches_reputation {
         rebuild_ip_reputation(&state).await;
+    }
+    if rebuilds_site {
+        state.build_queue.build_background();
     }
 
     let _ = sakka_db::audit::log(

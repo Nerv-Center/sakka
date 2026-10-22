@@ -35,15 +35,19 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "site.title",
         section: "general",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("title"),
         ..BASE
     },
     SettingDef {
         key: "site.description",
         section: "general",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("description"),
         ..BASE
     },
+    // The admin UI reads the locale and date format; the public pages show
+    // neither, so saving them needs no rebuild.
     SettingDef {
         key: "site.locale",
         section: "general",
@@ -60,7 +64,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "base_url",
         section: "infra",
-        flags: &[SettingFlag::RestartRequired],
+        flags: &[SettingFlag::RestartRequired, SettingFlag::RebuildRequired],
         store: Store::Toml,
         validate: Some(base_url),
         normalize: Some(base_url_without_trailing_slash),
@@ -100,6 +104,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "site.default_theme",
         section: "content",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("default_theme"),
         ..BASE
     },
@@ -110,12 +115,14 @@ pub static MANIFEST: &[SettingDef] = &[
             min: 0,
             max: u64::MAX,
         },
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("posts_per_page"),
         ..BASE
     },
     SettingDef {
         key: "site.default_license",
         section: "content",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("default_license"),
         ..BASE
     },
@@ -133,6 +140,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "site.show_license_footer",
         section: "content",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("show_license_footer"),
         ..BASE
     },
@@ -140,12 +148,14 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "site.show_license_badge",
         section: "content",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("show_license_badge"),
         ..BASE
     },
     SettingDef {
         key: "site.homepage_theme",
         section: "content",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("homepage_theme"),
         ..BASE
     },
@@ -156,6 +166,7 @@ pub static MANIFEST: &[SettingDef] = &[
         ty: SettingType::Enum {
             allowed: &["floating", "strip"],
         },
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("admin_bar_style"),
         ..BASE
     },
@@ -163,6 +174,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "site.custom_snippets",
         section: "branding",
         ty: SettingType::Json,
+        flags: &[SettingFlag::RebuildRequired],
         validate: Some(json_array),
         legacy_field: Some("custom_snippets"),
         ..BASE
@@ -171,6 +183,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "site.nav_links",
         section: "branding",
         ty: SettingType::Json,
+        flags: &[SettingFlag::RebuildRequired],
         validate: Some(json_array),
         legacy_field: Some("nav_links"),
         ..BASE
@@ -178,12 +191,14 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "site.footer_text",
         section: "branding",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("footer_text"),
         ..BASE
     },
     SettingDef {
         key: "header.logo_url",
         section: "branding",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("logo_url"),
         ..BASE
     },
@@ -193,6 +208,7 @@ pub static MANIFEST: &[SettingDef] = &[
         ty: SettingType::Enum {
             allowed: &["left", "right", ""],
         },
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("logo_position"),
         ..BASE
     },
@@ -202,6 +218,7 @@ pub static MANIFEST: &[SettingDef] = &[
         ty: SettingType::Enum {
             allowed: &["small", "medium", "large", ""],
         },
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("logo_size"),
         ..BASE
     },
@@ -209,6 +226,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "header.show_title",
         section: "branding",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("show_title"),
         ..BASE
     },
@@ -258,12 +276,16 @@ pub static MANIFEST: &[SettingDef] = &[
         validate: Some(positive_integer),
         ..BASE
     },
+    // The build adds canary tokens to every page when the policy's AI or
+    // honeypot rules are on (`crawlers::canary_active`), so those rules
+    // need a rebuild. `seo_index` and `tarpit` act per request only.
     SettingDef {
         key: "crawler.policy",
         section: "crawler",
         ty: SettingType::Enum {
             allowed: &["open", "standard", "restrictive", "lockdown", "custom"],
         },
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("crawler_policy"),
         ..BASE
     },
@@ -278,6 +300,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "crawler.ai_robots",
         section: "crawler",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("crawler_ai_robots"),
         ..BASE
     },
@@ -285,6 +308,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "crawler.ai_403",
         section: "crawler",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("crawler_ai_403"),
         ..BASE
     },
@@ -292,6 +316,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "crawler.ai_xrobots",
         section: "crawler",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("crawler_ai_xrobots"),
         ..BASE
     },
@@ -299,6 +324,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "crawler.honeypot",
         section: "crawler",
         ty: SettingType::Bool,
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("crawler_honeypot"),
         ..BASE
     },

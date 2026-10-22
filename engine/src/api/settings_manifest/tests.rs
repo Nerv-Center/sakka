@@ -55,6 +55,17 @@ fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {
         }
     }
 }
+/// Only the instance PATCH reads `RebuildRequired`; a space PATCH rebuilds
+/// for every key and a user PATCH never does, so the flag elsewhere would
+/// mean nothing.
+#[test]
+fn rebuild_flag_is_instance_only() {
+    for d in MANIFEST {
+        if d.has(SettingFlag::RebuildRequired) {
+            assert_eq!(d.scope, SettingScope::Instance, "{}", d.key);
+        }
+    }
+}
 /// The write-only secrets endpoints (`put_instance_secret` /
 /// `delete_instance_secret` in `settings_scoped.rs`) always call
 /// `sakka_db::settings::set`/`delete` directly rather than dispatching on
