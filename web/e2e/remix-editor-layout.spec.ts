@@ -1,6 +1,6 @@
-import { test, expect, type Page } from './fixtures'
+import { test, expect, type Page, type Locator } from './fixtures'
 import { deflateSync } from 'zlib'
-import { apiBase, apiFetch, cookie } from './_helpers'
+import { apiBase, apiFetch, cookie, resizeViewport } from './_helpers'
 
 // A valid 4x4 RGB PNG. The server decodes and re-encodes every upload, so the
 // bytes must decode.
@@ -83,6 +83,16 @@ async function tokenColour(page: Page, name: string): Promise<string> {
   }, name)
 }
 
+/** How many lines a control's content takes, its icon included. */
+async function lineCount(control: Locator): Promise<number> {
+  return control.evaluate(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const middles = [...range.getClientRects()].filter(box => box.width > 0).map(box => box.top + box.height / 2)
+    return 1 + Math.round((Math.max(...middles) - Math.min(...middles)) / parseFloat(getComputedStyle(el).lineHeight))
+  })
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`remix editor text follows the admin colours in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
@@ -103,3 +113,38 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByText('Square crop', { exact: true })).toHaveCSS('color', muted)
   })
 }
+
+test('remix editor top bar keeps its buttons whole on a phone', async ({ page }, testInfo) => {
+  // A file name as long as cameras write them, so on a phone the title needs
+  // the top bar's full width.
+  const stored = await openRemixEditor(page, `2026-10-21-autumn-market-stall-front-view-${process.pid}.png`)
+  const title = page.getByText(`Remix: ${stored}`, { exact: true })
+  const back = page.locator('.kanri-surface a[href$="/media"]')
+  const buttons = [page.getByRole('button', { name: 'New Remix', exact: true }), page.getByRole('button', { name: 'Save', exact: true })]
+
+  for (const width of [1280, 390, 320]) {
+    await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
+
+    // The whole top bar stays on screen.
+    await expect(back, `${width}px: back link`).toBeInViewport({ ratio: 1 })
+    await expect(title, `${width}px: title`).toBeInViewport({ ratio: 1 })
+
+    const titleBox = (await title.boundingBox())!
+    for (const button of buttons) {
+      const name = await button.textContent()
+      await expect(button, `${width}px: ${name}`).toBeInViewport({ ratio: 1 })
+      // The icon and the label stay on one line.
+      expect(await lineCount(button), `${width}px: ${name} lines`).toBe(1)
+      // On a wide screen the buttons sit beside the title. On a phone they
+      // move below it instead of squeezing it.
+      const box = (await button.boundingBox())!
+      if (width === 1280) {
+        expect(box.y, `${width}px: ${name} beside the title`).toBeLessThan(titleBox.y + titleBox.height)
+        expect(box.y + box.height, `${width}px: ${name} beside the title`).toBeGreaterThan(titleBox.y)
+      } else {
+        expect(box.y, `${width}px: ${name} below the title`).toBeGreaterThanOrEqual(titleBox.y + titleBox.height)
+      }
+    }
+    if (width < 800) await page.screenshot({ path: testInfo.outputPath(`remix-editor-${width}.png`) })
+  }
+})

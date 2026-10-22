@@ -126,18 +126,18 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
 <template>
   <div class="h-full flex flex-col">
     <!-- Top bar -->
-    <div class="flex items-center justify-between px-4 py-2.5 border-b border-admin-border flex-shrink-0">
-      <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-admin-border flex-shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
         <router-link to="/media" class="text-admin-muted hover:text-admin-fg transition-colors">
           <span class="i-carbon-arrow-left text-lg" />
         </router-link>
-        <span class="text-sm font-medium text-admin-fg">{{ t('pages.remixEditorPage.topBarTitle', { filename }) }}</span>
+        <span class="text-sm font-medium text-admin-fg min-w-0 break-words">{{ t('pages.remixEditorPage.topBarTitle', { filename }) }}</span>
       </div>
-      <div class="flex items-center gap-2">
-        <button class="btn-secondary text-xs" @click="createNew">
+      <div class="flex items-center gap-2 ml-auto">
+        <button class="btn-secondary text-xs whitespace-nowrap" @click="createNew">
           <span class="i-carbon-add mr-1" />{{ t('pages.remixEditorPage.newRemix') }}
         </button>
-        <button v-if="selectedId" class="btn-primary text-xs" :disabled="saving" @click="saveRemix">
+        <button v-if="selectedId" class="btn-primary text-xs whitespace-nowrap" :disabled="saving" @click="saveRemix">
           {{ saveLabel }}
         </button>
       </div>
