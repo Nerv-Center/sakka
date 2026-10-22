@@ -14,6 +14,7 @@
 import { test as base, expect } from '@playwright/test'
 import { execSync, spawn, type ChildProcess } from 'child_process'
 import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStream } from 'fs'
+import { createServer } from 'net'
 import { tmpdir } from 'os'
 import { join, resolve, dirname, basename } from 'path'
 import { fileURLToPath } from 'url'
@@ -80,6 +81,35 @@ async function waitForServer(url: string, timeoutMs: number, startupFailure: () 
   throw new Error(`Server did not start within ${timeoutMs}ms at ${url}`)
 }
 
+// A killed server that cannot finish exiting can keep its listening socket until
+// reboot (seen on Windows when a firewall driver holds one of its connections).
+// Connections to that socket are accepted or held but never answered, so a run
+// that reuses the port waits on a server that is gone. Each worker therefore takes
+// the first free port of base + workerIndex, + PORT_STRIDE, + 2 * PORT_STRIDE, ...
+const PORT_STRIDE = 100
+const PORT_ATTEMPTS = 20
+
+/** True when nothing listens on 127.0.0.1:port, the address `sakka serve` binds. */
+function portIsFree(port: number): Promise<boolean> {
+  return new Promise(resolvePort => {
+    const probe = createServer()
+    probe.once('error', () => resolvePort(false))
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolvePort(true)))
+  })
+}
+
+export async function pickWorkerPort(workerIndex: number, base = PORT_BASE): Promise<number> {
+  for (let attempt = 0; attempt < PORT_ATTEMPTS; attempt++) {
+    const port = base + workerIndex + attempt * PORT_STRIDE
+    if (port > 65535) break
+    if (await portIsFree(port)) {
+      if (attempt > 0) console.warn(`worker ${workerIndex}: port ${base + workerIndex} is in use, using ${port}`)
+      return port
+    }
+  }
+  throw new Error(`worker ${workerIndex}: no free port among ${PORT_ATTEMPTS} tried from ${base + workerIndex}`)
+}
+
 /** Stop this worker's child before deleting its own mkdtemp project. */
 export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDir: string): Promise<void> {
   const ownedDir = resolve(tempDir)
@@ -97,7 +127,7 @@ export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDi
 }
 
 export async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerServer; proc: ChildProcess; tempDir: string }> {
-  const port = PORT_BASE + workerIndex
+  const port = await pickWorkerPort(workerIndex)
   const tempDir = mkdtempSync(join(tmpdir(), `sakka-e2e-w${workerIndex}-`))
   let proc: ChildProcess | undefined
 
