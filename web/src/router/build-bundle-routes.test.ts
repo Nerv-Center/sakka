@@ -7,7 +7,6 @@ const stubComponent = () => Promise.resolve({ default: { template: '<div />' } }
 const mockAtoms: Atom[] = [
   {
     id: 'posts',
-    label: 'nav.posts',
     icon: 'i-x',
     category: 'content',
     requiredRole: 'user',
@@ -15,7 +14,6 @@ const mockAtoms: Atom[] = [
   },
   {
     id: 'firewall',
-    label: 'nav.firewall',
     icon: 'i-x',
     category: 'configure',
     requiredRole: 'admin',

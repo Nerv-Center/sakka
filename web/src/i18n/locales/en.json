@@ -1,28 +1,4 @@
 {
-  "nav": {
-    "dashboard": "Dashboard",
-    "content": "Content",
-    "posts": "Posts",
-    "media": "Media",
-    "library": "Library",
-    "spaces": "Spaces",
-    "trash": "Trash",
-    "appearance": "Appearance",
-    "portal": "Portal",
-    "themes": "Themes",
-    "addons": "Addons",
-    "layout": "Layout",
-    "snippets": "Snippets",
-    "pages": "Pages",
-    "contacts": "Contacts",
-    "configure": "Configure",
-    "settings": "Settings",
-    "users": "Users",
-    "invitations": "Invitations",
-    "firewall": "Firewall",
-    "logs": "Logs",
-    "baitai": "Encoding"
-  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",
