@@ -382,3 +382,41 @@ async fn rejected_retry_preserves_previous_metadata_and_blocks_visibility_change
     assert!(stored.is_private);
     assert!(read_blocked(&pool, &old.filename).await.unwrap());
 }
+
+/// A deferred transaction that reads before it writes cannot wait for the
+/// write lock: when another connection commits after the read, SQLite fails
+/// the upgrade at once with SQLITE_BUSY or SQLITE_BUSY_SNAPSHOT, and the
+/// pool's busy timeout does not apply. Claims on different filenames must
+/// never fail with "database is locked".
+#[cfg(not(feature = "postgres"))]
+#[tokio::test]
+async fn concurrent_claims_on_different_filenames_do_not_fail_with_database_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::init(dir.path()).await.unwrap();
+    let uploader = owner(&pool, "uploader").await;
+    let tasks: Vec<_> = (0..8)
+        .map(|worker| {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                for round in 0..40 {
+                    let name = format!("worker-{worker}-{round}.pdf");
+                    let claim = acquire(
+                        &pool,
+                        std::slice::from_ref(&name),
+                        Some(uploader),
+                        false,
+                        false,
+                        true,
+                    )
+                    .await?
+                    .expect("an unclaimed filename is always granted");
+                    claim.finish().await?;
+                }
+                anyhow::Ok(())
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+}
