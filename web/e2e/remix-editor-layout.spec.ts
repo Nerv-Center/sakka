@@ -57,6 +57,15 @@ async function lineCount(control: Locator): Promise<number> {
   })
 }
 
+/** The element that has keyboard focus, as `tag "name"`. */
+async function focusedControl(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.activeElement
+    if (!el || el === document.body) return 'nothing'
+    return `${el.tagName.toLowerCase()} "${el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''}"`
+  })
+}
+
 /** The editor's links, buttons and inputs that are under 44px in either direction. */
 async function smallControls(editor: Locator): Promise<string[]> {
   return editor.evaluate(root =>
@@ -145,6 +154,37 @@ test('remix editor gives its controls 44px touch targets on a phone', async ({ p
   await page.reload()
   await expect(page.getByRole('button', { name: 'Create first remix', exact: true })).toBeVisible()
   expect(await smallControls(editor), '320px without a remix: controls smaller than 44px').toEqual([])
+})
+
+test('remix editor selects a remix from the keyboard', async ({ page }) => {
+  await openRemixEditor(page, `market-stall-keys-${process.pid}.png`)
+  const accent = await tokenColour(page, '--admin-accent')
+
+  // Tab from the back link, the editor's first control, to the second remix.
+  await page.getByRole('link', { name: 'Back to media', exact: true }).focus()
+  const reached: string[] = []
+  while (reached.length < 10 && reached.at(-1) !== 'button "Square crop"') {
+    await page.keyboard.press('Tab')
+    reached.push(await focusedControl(page))
+  }
+  expect(reached, 'controls reached with Tab').toContain('button "Square crop"')
+  // The focused remix shows a ring in the admin accent colour, inside its row.
+  const square = page.getByRole('button', { name: 'Square crop', exact: true })
+  await expect(square).toHaveCSS('outline-style', 'solid')
+  await expect(square).toHaveCSS('outline-color', accent)
+  await expect(square).toHaveCSS('outline-offset', '-2px')
+
+  // Enter selects it, so Settings shows its focal point.
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('68% 30%', { exact: true })).toBeVisible()
+
+  // The next Tab moves to its delete button, which shows the same ring.
+  const deleteSquare = page.getByRole('button', { name: 'Delete remix', exact: true }).nth(1)
+  await page.keyboard.press('Tab')
+  await expect(deleteSquare).toBeFocused()
+  await expect(deleteSquare).toHaveCSS('outline-style', 'solid')
+  await expect(deleteSquare).toHaveCSS('outline-color', accent)
+  await expect(deleteSquare).toHaveCSS('outline-offset', '-2px')
 })
 
 test('remix editor puts its panels below the photo on a phone', async ({ page }) => {

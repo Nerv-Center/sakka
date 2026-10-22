@@ -190,15 +190,20 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
           <div class="space-y-1">
             <div
               v-for="remix in remixes" :key="remix.id"
-              class="remix-row flex items-center justify-between px-2 py-1.5 rounded cursor-pointer text-sm transition-colors"
+              class="remix-row flex items-center pr-2 rounded transition-colors"
               :class="remix.id === selectedId ? 'bg-admin-rail-accent-soft text-admin-fg' : 'text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
-              @click="selectRemix(remix)"
             >
-              <span class="truncate">{{ remix.label || t('pages.remixEditorPage.untitled') }}</span>
+              <button
+                class="remix-select flex-1 min-w-0 flex items-center px-2 py-1.5 rounded text-left text-sm"
+                :aria-current="remix.id === selectedId ? 'true' : undefined"
+                @click="selectRemix(remix)"
+              >
+                <span class="truncate">{{ remix.label || t('pages.remixEditorPage.untitled') }}</span>
+              </button>
               <button
                 class="remix-delete text-admin-muted hover:text-red-400 p-0.5 flex-shrink-0"
                 :aria-label="t('pages.remixEditorPage.deleteRemix')"
-                @click.stop="deleteAction.request(remix)"
+                @click="deleteAction.request(remix)"
               >
                 <span class="i-carbon-close text-xs" aria-hidden="true" />
               </button>
@@ -260,10 +265,12 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
   .remix-panels { width: auto; border-left-width: 0; border-top-width: 1px; overflow: visible; }
 
   /* 44px touch targets, as in the block page editor. The back link and the
-     delete buttons hold only an icon, so they are flex boxes that centre it.
-     A delete button sets its row's height, so the rows drop their padding. */
+     delete buttons hold only an icon, so they are flex boxes that centre it. */
   button, input, .back-link { min-height: 44px; }
   .back-link, .remix-delete { min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
-  .remix-row { padding-top: 0; padding-bottom: 0; }
 }
+
+/* The button focus ring from uno.config.ts, drawn inside the remix rows'
+   buttons so it stays within the row and does not touch the rows above and below. */
+.remix-select:focus-visible, .remix-delete:focus-visible { outline-offset: -2px; }
 </style>

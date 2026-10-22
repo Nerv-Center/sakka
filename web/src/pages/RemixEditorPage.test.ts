@@ -64,7 +64,7 @@ describe('image remix editor colours', () => {
 
   it('reads the selected remix against its tint and keeps the rest muted', async () => {
     const wrapper = await render()
-    const row = (label: string) => wrapper.findAll('span.truncate').find(s => s.text() === label)!.element.parentElement!
+    const row = (label: string) => wrapper.findAll('span.truncate').find(s => s.text() === label)!.element.closest('.remix-row')!
     expect(Array.from(row('Face crop').classList)).toEqual(expect.arrayContaining(['bg-admin-rail-accent-soft', 'text-admin-fg']))
     expect(Array.from(row('Banner').classList)).toContain('text-admin-muted')
     expect(Array.from(row('Banner').classList)).toContain('hover:text-admin-fg')
@@ -101,8 +101,8 @@ describe('image remix editor labels', () => {
 
   it('names each icon-only delete button in the active locale', async () => {
     const wrapper = await render(testLocale({ deleteRemix: 'xx Delete remix' }))
-    const rows = wrapper.findAll('span.truncate').map(label => label.element.parentElement!)
-    expect(rows.map(row => row.querySelector('button')?.getAttribute('aria-label'))).toEqual(['xx Delete remix', 'xx Delete remix'])
+    const rows = wrapper.findAll('span.truncate').map(label => label.element.closest('.remix-row')!)
+    expect(rows.map(row => row.querySelector('.remix-delete')?.getAttribute('aria-label'))).toEqual(['xx Delete remix', 'xx Delete remix'])
   })
 
   it('titles its cards in the active locale', async () => {
@@ -144,6 +144,21 @@ describe('image remix editor messages', () => {
     await button(wrapper, 'New Remix').trigger('click')
     await flushPromises()
     expect(api.createRemix).toHaveBeenCalledWith({ filename: 'photo.jpg', label: 'xx New remix', transforms: { focal: '50% 50%' } })
+  })
+})
+
+describe('image remix list', () => {
+  it('lists each remix as a button that selects it', async () => {
+    api.listRemixesForFile.mockResolvedValue([remix(1, 'Face crop'), { ...remix(2, 'Banner'), transforms: '{"focal":"70% 20%"}' }])
+    const wrapper = await render()
+    const buttons = wrapper.findAll('button').filter(button => ['Face crop', 'Banner'].includes(button.text()))
+    expect(buttons.map(button => button.text())).toEqual(['Face crop', 'Banner'])
+    // Screen readers hear which remix is selected, as the tint shows it on screen.
+    expect(buttons.map(button => button.attributes('aria-current'))).toEqual(['true', undefined])
+
+    await buttons[1]!.trigger('click')
+    expect(wrapper.text()).toContain('70% 20%')
+    expect(buttons.map(button => button.attributes('aria-current'))).toEqual([undefined, 'true'])
   })
 })
 
