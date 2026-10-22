@@ -517,7 +517,7 @@ async fn seed_space(state: &AppState, slug: &str) {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: Some("CC-BY".into()),
             sort_order: 0,
@@ -619,7 +619,7 @@ async fn locked_space_admin_mixed_reset_is_forbidden_without_any_side_effect() {
         .unwrap()
         .unwrap();
     assert_eq!(row.description.as_deref(), Some("Old desc"));
-    assert_eq!(row.visibility, "public");
+    assert_eq!(row.visibility.as_str(), "public");
     assert!(
         sakka_db::audit::list(&state.pool, 10, 0)
             .await
@@ -718,7 +718,7 @@ async fn patch_space_settings_cover_remix_id_zero_clears_like_legacy_handler() {
             sections_json: None,
             cover: None,
             cover_remix_id: Some(99),
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,

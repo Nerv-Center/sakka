@@ -210,7 +210,7 @@ fn resolve_uses_sections_when_present() {
         accent_color: None,
         card_source: None,
         card_animation: None,
-        visibility: "public".into(),
+        visibility: SpaceVisibility::Public,
         default_visibility: None,
         default_license: None,
         backend_name: None,
@@ -237,7 +237,7 @@ fn resolve_uses_layout_when_no_sections() {
         accent_color: None,
         card_source: None,
         card_animation: None,
-        visibility: "public".into(),
+        visibility: SpaceVisibility::Public,
         default_visibility: None,
         default_license: None,
         backend_name: None,
@@ -264,7 +264,7 @@ fn resolve_defaults_to_cards() {
         accent_color: None,
         card_source: None,
         card_animation: None,
-        visibility: "public".into(),
+        visibility: SpaceVisibility::Public,
         default_visibility: None,
         default_license: None,
         backend_name: None,
@@ -291,7 +291,7 @@ fn resolve_ignores_empty_sections_vec() {
         accent_color: None,
         card_source: None,
         card_animation: None,
-        visibility: "public".into(),
+        visibility: SpaceVisibility::Public,
         default_visibility: None,
         default_license: None,
         backend_name: None,
@@ -360,10 +360,7 @@ fn section_demand_posts_is_limit_or_all() {
 fn visibility_defaults_to_public() {
     let toml_str = r#"name = "Test""#;
     let config: SpaceConfig = toml::from_str(toml_str).unwrap();
-    assert_eq!(config.visibility, "public");
-    assert!(config.is_public());
-    assert!(!config.is_unlisted());
-    assert!(!config.is_private());
+    assert_eq!(config.visibility, SpaceVisibility::Public);
     assert!(config.default_visibility.is_none());
 }
 
@@ -374,11 +371,11 @@ name = "Hidden"
 visibility = "unlisted"
 "#;
     let config: SpaceConfig = toml::from_str(toml_str).unwrap();
-    assert!(config.is_unlisted());
+    assert_eq!(config.visibility, SpaceVisibility::Unlisted);
 
     let serialized = toml::to_string_pretty(&config).unwrap();
     let reparsed: SpaceConfig = toml::from_str(&serialized).unwrap();
-    assert_eq!(reparsed.visibility, "unlisted");
+    assert_eq!(reparsed.visibility, SpaceVisibility::Unlisted);
 }
 
 #[test]
@@ -388,7 +385,24 @@ name = "Secret"
 visibility = "private"
 "#;
     let config: SpaceConfig = toml::from_str(toml_str).unwrap();
-    assert!(config.is_private());
+    assert_eq!(config.visibility, SpaceVisibility::Private);
+}
+
+#[test]
+fn space_file_visibility_ignores_case_and_fails_closed() {
+    let path = Path::new("content/s/_space.toml");
+    for (written, expected) in [
+        ("public", SpaceVisibility::Public),
+        ("Unlisted", SpaceVisibility::Unlisted),
+        ("", SpaceVisibility::Private),
+        ("members", SpaceVisibility::Private),
+    ] {
+        let text = format!("name = \"S\"\nvisibility = \"{written}\"\n");
+        let config = SpaceConfig::from_toml_file(&text, path).unwrap();
+        assert_eq!(config.visibility, expected, "{written:?}");
+    }
+    let config = SpaceConfig::from_toml_file("name = \"S\"\n", path).unwrap();
+    assert_eq!(config.visibility, SpaceVisibility::Public);
 }
 
 #[test]
@@ -422,7 +436,7 @@ fn default_visibility_omitted_when_none() {
         accent_color: None,
         card_source: None,
         card_animation: None,
-        visibility: "public".into(),
+        visibility: SpaceVisibility::Public,
         default_visibility: None,
         default_license: None,
         backend_name: None,
@@ -488,7 +502,7 @@ fn cfg(
         theme_card_default: None,
         card_label: None,
         accent_color: None,
-        visibility: "public".into(),
+        visibility: SpaceVisibility::Public,
         default_visibility: None,
         default_license: None,
         backend_name: None,

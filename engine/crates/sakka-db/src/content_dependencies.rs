@@ -114,9 +114,10 @@ pub(crate) async fn capture_for_owner(
                 .fetch_optional(&mut *conn)
                 .await?;
         ensure!(
-            visibility
-                .as_deref()
-                .is_some_and(|v| matches!(v, "public" | "unlisted")),
+            visibility.as_deref().is_some_and(|v| {
+                sakka_content::content::space_visibility::SpaceVisibility::from_stored(v)
+                    .is_readable_without_role()
+            }),
             "Destination space is private or unavailable"
         );
         let key = key.unwrap_or(owner_key);

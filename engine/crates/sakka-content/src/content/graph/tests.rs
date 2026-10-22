@@ -1,5 +1,6 @@
 use super::*;
 use crate::content::post_visibility::PostVisibility;
+use crate::content::space_visibility::SpaceVisibility;
 
 fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
     std::fs::write(
@@ -153,6 +154,59 @@ fn public_load_treats_unrecognized_visibility_as_private() {
     assert_eq!(tags, ["published"]);
     let (category, _) = graph.categories_of(space).into_iter().next().unwrap();
     assert_eq!(graph.post_count_for_category(category), 1);
+}
+
+/// A space whose `_space.toml` visibility is empty or not public, unlisted or
+/// private reads as private, so a public build leaves its posts out. Case
+/// does not matter, and only public spaces are listed.
+#[test]
+fn public_load_treats_unrecognized_space_visibility_as_private() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Visibility\"\nbase_url = \"\"\n",
+    )
+    .unwrap();
+    for (slug, visibility) in [
+        ("open", "public"),
+        ("hidden", "unlisted"),
+        ("closed", "private"),
+        ("empty", ""),
+        ("capitalised", "Private"),
+        ("members", "members"),
+        ("titled", "Public"),
+    ] {
+        let space = tmp.path().join("content").join(slug);
+        std::fs::create_dir_all(space.join("category")).unwrap();
+        std::fs::write(
+            space.join("_space.toml"),
+            format!("name = \"{slug}\"\nvisibility = \"{visibility}\"\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            space.join("category/post.typ"),
+            "---\ntitle = \"Post\"\ndate = \"2026-01-01\"\n---\nBody",
+        )
+        .unwrap();
+    }
+    let config = SiteConfig::load(tmp.path()).unwrap();
+    let graph = ContentGraph::load(&tmp.path().join("content"), config, false, None).unwrap();
+
+    assert_eq!(
+        loaded_urls(&graph),
+        [
+            "/blogs/hidden/category/post/",
+            "/blogs/open/category/post/",
+            "/blogs/titled/category/post/",
+        ]
+    );
+    let mut listed: Vec<_> = graph
+        .public_spaces()
+        .into_iter()
+        .map(|(_, space)| space.slug.as_str())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, ["open", "titled"]);
 }
 
 /// A minimal but valid site for the load cache tests: the `sakka.toml`
@@ -348,7 +402,7 @@ pub(crate) fn build_test_graph() -> ContentGraph {
             accent_color: None,
             card_source: None,
             card_animation: None,
-            visibility: "public".to_string(),
+            visibility: SpaceVisibility::Public,
             default_visibility: None,
             default_license: None,
             backend_name: None,
@@ -472,7 +526,7 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
                 accent_color: None,
                 card_source: None,
                 card_animation: None,
-                visibility: vis.to_string(),
+                visibility: SpaceVisibility::parse(vis).expect("test visibility"),
                 default_visibility: None,
                 default_license: None,
                 backend_name: None,

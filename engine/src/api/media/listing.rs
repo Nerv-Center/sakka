@@ -42,7 +42,7 @@ pub async fn list(
             continue;
         }
         let decision = match sakka_db::spaces::get(&state.pool, slug).await? {
-            Some(s) if s.visibility == "private" => (
+            Some(s) if !s.visibility.is_readable_without_role() => (
                 true,
                 sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, slug)
                     .await?,
@@ -291,7 +291,7 @@ pub async fn list_for_space(
     let scoped_space = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .ok_or_else(|| ApiError::not_found("space not found"))?;
-    let scope_private = scoped_space.visibility == "private";
+    let scope_private = !scoped_space.visibility.is_readable_without_role();
     let can_see_private = if scope_private {
         sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, &space).await?
     } else {

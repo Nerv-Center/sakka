@@ -85,7 +85,7 @@ async fn seed_space_row(pool: &sakka_db::Pool, slug: &str) {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,

@@ -302,3 +302,67 @@ async fn upgrade_makes_unrecognized_rows_private_until_their_file_is_reread() {
     );
     cleanup(pool).await;
 }
+
+/// Posts are listed publicly only from spaces readable without a role, public
+/// and unlisted ones. A space visibility that is empty or not public, unlisted
+/// or private counts as private.
+#[tokio::test]
+async fn public_listings_leave_out_spaces_that_need_a_role() {
+    let pool = test_database().await;
+    for (space, stored) in [
+        ("open", "public"),
+        ("hidden", "unlisted"),
+        ("closed", "private"),
+        ("empty", ""),
+        ("capitalised", "Private"),
+        ("members", "members"),
+    ] {
+        sqlx::query(crate::sq(
+            "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $2, $3)",
+        ))
+        .bind(space)
+        .bind(space)
+        .bind(stored)
+        .execute(&pool)
+        .await
+        .unwrap();
+        upsert(
+            &pool,
+            &PostRow {
+                space: space.into(),
+                category: "general".into(),
+                slug: format!("in-{space}"),
+                title: space.into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: PostVisibility::Public,
+                publish_at: None,
+                content_type: "post".into(),
+                parent_category: None,
+                parent_slug: None,
+                tags: format!("[\"{space}\"]"),
+                file_mtime: 1,
+                author_id: None,
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    assert_eq!(
+        slugs(list_public(&pool, 100, 0).await.unwrap()),
+        ["in-hidden", "in-open"]
+    );
+    let tags: Vec<String> = list_tags_public(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(tag, _)| tag)
+        .collect();
+    assert_eq!(tags, ["hidden", "open"]);
+    cleanup(pool).await;
+}

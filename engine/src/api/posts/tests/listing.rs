@@ -25,7 +25,7 @@ pub(super) async fn create_space_in_db(pool: &sakka_db::Pool, slug: &str, visibi
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: visibility.into(),
+            visibility: visibility.parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,

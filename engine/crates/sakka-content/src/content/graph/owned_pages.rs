@@ -104,7 +104,7 @@ impl ContentGraph {
         let spaces: HashMap<_, _> = self
             .spaces()
             .into_iter()
-            .filter(|(_, s)| !s.config.is_private())
+            .filter(|(_, s)| s.config.visibility.is_readable_without_role())
             .map(|(id, s)| (s.slug.as_str(), id))
             .collect();
         let mut owners = HashMap::new();

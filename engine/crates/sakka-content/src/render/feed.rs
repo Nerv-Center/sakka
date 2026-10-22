@@ -74,7 +74,7 @@ pub fn render_global_feed(graph: &ContentGraph) -> String {
     let all: Vec<_> = graph
         .all_content()
         .into_iter()
-        .filter(|(_, space_id, _)| graph.space(*space_id).config.is_public())
+        .filter(|(_, space_id, _)| graph.space(*space_id).config.visibility.is_listed())
         .collect();
     let items = collect_feed_items(graph, &all);
     let rendered = render_items(&items);

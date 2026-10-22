@@ -129,11 +129,12 @@ pub async fn can_customize_space(
 /// - `unlisted` → true (URL-only; readability is implicit)
 /// - `private`  → true only when the authenticated user has any per-space role
 ///
-/// A missing space, an unrecognised visibility, or insufficient access all
-/// return `Ok(false)`; only a DB failure is `Err`. This lets aggregate/list
-/// endpoints that touch many spaces silently SKIP a space's posts instead of
-/// 404-ing the whole response (e.g. a profile listing contributions across
-/// spaces). `auth_user = None` is an unauthenticated caller.
+/// A missing space or insufficient access returns `Ok(false)`; a stored
+/// visibility that is not one of the three counts as private. Only a DB
+/// failure is `Err`. This lets aggregate/list endpoints that touch many spaces
+/// silently SKIP a space's posts instead of 404-ing the whole response (e.g. a
+/// profile listing contributions across spaces). `auth_user = None` is an
+/// unauthenticated caller.
 pub async fn can_read_space(
     state: &Arc<AppState>,
     auth_user: Option<&AuthUser>,
@@ -146,23 +147,20 @@ pub async fn can_read_space(
         return Ok(false);
     };
 
-    match space.visibility.as_str() {
-        "public" | "unlisted" => Ok(true),
-        "private" => {
-            // Private space: require an explicit per-space role.
-            let Some(user) = auth_user else {
-                return Ok(false);
-            };
-            let has_role = sakka_db::permissions::get(&state.pool, user.id, space_slug)
-                .await
-                .map_err(|e| ApiError::internal(format!("permissions lookup failed: {e}")))?
-                .and_then(|p| SpaceRole::from_str(&p.role))
-                .is_some();
-            Ok(has_role)
-        }
-        // Treat unrecognised visibility values as private (fail-safe).
-        _ => Ok(false),
+    if space.visibility.is_readable_without_role() {
+        return Ok(true);
     }
+    // Private space, which includes a stored value that is not one of the
+    // three: require an explicit per-space role.
+    let Some(user) = auth_user else {
+        return Ok(false);
+    };
+    let has_role = sakka_db::permissions::get(&state.pool, user.id, space_slug)
+        .await
+        .map_err(|e| ApiError::internal(format!("permissions lookup failed: {e}")))?
+        .and_then(|p| SpaceRole::from_str(&p.role))
+        .is_some();
+    Ok(has_role)
 }
 
 /// Gates read access to a space. Returns `Ok(())` when the caller can read,

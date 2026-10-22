@@ -155,7 +155,7 @@ pub(super) async fn sections(
         .ok_or_else(|| ApiError::not_found("Destination not found"))?;
     let owner_row = sakka_db::spaces::get(&state.pool, &owner.slug)
         .await?
-        .filter(|s| s.visibility == "public" || s.slug == space)
+        .filter(|s| s.visibility.is_listed() || s.slug == space)
         .ok_or_else(|| ApiError::not_found("Destination not found"))?;
     if !matches!(reference.kind.as_str(), "space" | "page") {
         return Err(ApiError::bad_request("This destination has no sections"));

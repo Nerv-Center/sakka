@@ -41,7 +41,7 @@ const SPACE = {
   slug: 'alpha', name: 'Alpha', space_type: 'blog', description: '',
   category_count: 0,
   theme: null, layout: null, cover: null,
-  cover_remix_id: null, visibility: 'private', default_visibility: null,
+  cover_remix_id: null, visibility: 'private' as const, default_visibility: null,
   default_license: null, backend_name: null, git_remote: null,
 }
 

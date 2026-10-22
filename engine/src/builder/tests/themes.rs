@@ -132,7 +132,7 @@ async fn build_async_survives_a_dangling_theme_assignment() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,

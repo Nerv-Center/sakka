@@ -1,4 +1,5 @@
 use super::*;
+use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_content::page_document::{PageDocument, PageDraft};
 
 fn draft(title: &str) -> PageDraft {
@@ -106,10 +107,10 @@ async fn contextual_sidebar_requires_detachment_before_page_reassignment() {
     start(&pool, &op.id, "sidebar-b").await.unwrap();
     succeed(&pool, &op.id).await.unwrap();
     let mut old = crate::spaces::get(&pool, "game").await.unwrap().unwrap();
-    old.visibility = "private".into();
+    old.visibility = SpaceVisibility::Private;
     crate::spaces::update(&pool, "game", &old).await.unwrap();
     let mut current = crate::spaces::get(&pool, "other").await.unwrap().unwrap();
-    current.visibility = "private".into();
+    current.visibility = SpaceVisibility::Private;
     assert!(
         crate::spaces::update(&pool, "other", &current)
             .await

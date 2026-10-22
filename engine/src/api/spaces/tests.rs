@@ -22,7 +22,8 @@ async fn directory_batches_category_counts_without_disclosing_hidden_spaces() {
             301 => "unlisted",
             _ => "public",
         }
-        .into();
+        .parse()
+        .unwrap();
         sakka_db::spaces::insert(&state.pool, &row).await.unwrap();
         for j in 0..(i % 3) {
             sakka_db::categories::insert(

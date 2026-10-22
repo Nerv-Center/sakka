@@ -50,7 +50,7 @@ pub(super) fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
         .into_iter()
         .filter_map(|(cid, space_id, _)| {
             let space = graph.space(space_id);
-            if !space.config.is_public() {
+            if !space.config.visibility.is_listed() {
                 return None;
             }
             let data = graph.content(cid);

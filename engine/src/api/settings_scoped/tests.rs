@@ -164,7 +164,7 @@ async fn space_read_none_columns_absent_required_name_present() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -213,7 +213,7 @@ async fn space_read_theme_from_assignment_and_typed_columns() {
             sections_json: Some("[]".into()),
             cover: None,
             cover_remix_id: Some(7),
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -380,7 +380,7 @@ async fn space_null_clears_override_and_theme_hits_assignments() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -607,7 +607,7 @@ async fn space_apply_name_and_visibility_plain_assign() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -639,7 +639,7 @@ async fn space_apply_name_and_visibility_plain_assign() {
         .unwrap()
         .unwrap();
     assert_eq!(row.name, "New Name");
-    assert_eq!(row.visibility, "private");
+    assert_eq!(row.visibility.as_str(), "private");
 }
 
 /// `visibility`'s DB column is `NOT NULL`, and the manifest now flags it
@@ -667,7 +667,7 @@ async fn space_apply_visibility_null_rejected_defensively() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -718,7 +718,7 @@ async fn space_apply_theme_plus_visibility_null_rejects_whole_patch() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -753,7 +753,7 @@ async fn space_apply_theme_plus_visibility_null_rejects_whole_patch() {
         .unwrap()
         .unwrap();
     assert!(row.theme.is_none());
-    assert_eq!(row.visibility, "public");
+    assert_eq!(row.visibility.as_str(), "public");
 }
 
 #[tokio::test]
@@ -772,7 +772,7 @@ async fn space_apply_cover_remix_id_round_trips() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,

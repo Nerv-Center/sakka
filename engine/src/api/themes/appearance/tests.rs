@@ -149,7 +149,7 @@ fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
         sections_json: None,
         cover: None,
         cover_remix_id: None,
-        visibility: "public".to_string(),
+        visibility: "public".parse().unwrap(),
         default_visibility: None,
         default_license: None,
         sort_order: 0,

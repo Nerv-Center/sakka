@@ -64,6 +64,14 @@ describe('SpaceInfo', () => {
   it('rejects a retyped field', () => {
     expect(Value.Check(SpaceInfo, { ...valid, cover_remix_id: '3' })).toBe(false)
   })
+  it('accepts only public, unlisted and private as the visibility', () => {
+    for (const visibility of ['public', 'unlisted', 'private']) {
+      expect(Value.Check(SpaceInfo, { ...valid, visibility })).toBe(true)
+    }
+    for (const visibility of ['', 'Private', 'members']) {
+      expect(Value.Check(SpaceInfo, { ...valid, visibility })).toBe(false)
+    }
+  })
 })
 
 describe('PostFull (flattened PostInfo + nested Contributor)', () => {

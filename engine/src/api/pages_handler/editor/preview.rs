@@ -119,9 +119,9 @@ pub(crate) async fn render_owned(
     // that space discoverable to another owner's collections.
     if let Some(slug) = owner.space()
         && let Some(space) = preloaded.spaces.get_mut(slug)
-        && space.visibility == "private"
+        && !space.visibility.is_readable_without_role()
     {
-        space.visibility = "unlisted".into();
+        space.visibility = sakka_content::content::space_visibility::SpaceVisibility::Unlisted;
     }
     let mut portals = sakka_db::space_portals::list_published(&state.pool).await?;
     let mut owned = sakka_content::navigation::identity::OwnedSnapshots {

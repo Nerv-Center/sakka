@@ -184,7 +184,7 @@ fn space_column(key: &str, row: &sakka_db::spaces::SpaceRow) -> Option<String> {
     match key {
         "name" => Some(row.name.clone()),
         "description" => row.description.clone(),
-        "visibility" => Some(row.visibility.clone()),
+        "visibility" => Some(row.visibility.as_str().to_string()),
         "default_visibility" => row.default_visibility.clone(),
         "default_license" => row.default_license.clone(),
         "layout" => row.layout.clone(),
@@ -472,8 +472,10 @@ async fn apply_space(
             }
             "visibility" => {
                 row.visibility = value
-                    .clone()
+                    .as_deref()
                     .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?
+                    .parse()
+                    .map_err(ApiError::bad_request)?;
             }
             "description" => row.description = value.clone(),
             "default_visibility" => row.default_visibility = value.clone(),

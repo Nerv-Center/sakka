@@ -149,7 +149,13 @@ fn render_blog_post_page(
         .backlinks_to(content)
         .iter()
         .filter(|(id, data)| {
-            public_navigation_entry(data) && graph.parent_space_of_content(*id).1.config.is_public()
+            public_navigation_entry(data)
+                && graph
+                    .parent_space_of_content(*id)
+                    .1
+                    .config
+                    .visibility
+                    .is_listed()
         })
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
@@ -268,7 +274,13 @@ fn render_wiki_page(
         .backlinks_to(content)
         .iter()
         .filter(|(id, data)| {
-            public_navigation_entry(data) && graph.parent_space_of_content(*id).1.config.is_public()
+            public_navigation_entry(data)
+                && graph
+                    .parent_space_of_content(*id)
+                    .1
+                    .config
+                    .visibility
+                    .is_listed()
         })
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),

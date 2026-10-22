@@ -318,7 +318,7 @@ pub(super) async fn build_in_generation(
                     accent_color: sr.accent_color.clone(),
                     card_source: sr.card_source.clone(),
                     card_animation: sr.card_animation.clone(),
-                    visibility: sr.visibility.clone(),
+                    visibility: sr.visibility,
                     default_visibility: sr.default_visibility.clone(),
                     default_license: sr.default_license.clone(),
                     backend_name: sr.backend_name.clone(),

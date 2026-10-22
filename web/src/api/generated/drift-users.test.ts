@@ -36,6 +36,11 @@ describe('MySpacePermission (/api/spaces/:space/permissions/me)', () => {
   it('rejects a role outside the closed 4-tier vocabulary (e.g. a pre-migration legacy value)', () => {
     expect(Value.Check(MySpacePermission, { ...valid, role: 'admin' })).toBe(false)
   })
+  it('rejects a space visibility other than public, unlisted or private', () => {
+    for (const space_visibility of ['', 'Private', 'members']) {
+      expect(Value.Check(MySpacePermission, { ...valid, space_visibility })).toBe(false)
+    }
+  })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(MySpacePermission, { ...valid, new_backend_field: 42 })).toBe(true)
   })

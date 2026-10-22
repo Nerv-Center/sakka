@@ -11,6 +11,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space::{Section, validate_sections};
+use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_db::spaces::SpaceRow;
 
 use super::{ApiError, validate_media_filename, validate_slug};
@@ -38,7 +39,7 @@ pub struct SpaceInfo {
     accent_color: Option<String>,
     card_source: Option<String>,
     card_animation: Option<String>,
-    visibility: String,
+    visibility: SpaceVisibility,
     default_visibility: Option<String>,
     default_license: Option<String>,
     backend_name: Option<String>,
@@ -125,7 +126,7 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
 
 /// Card source/animation must be a known catalog value (empty = clear). Keeps
 /// CARD_SOURCES/CARD_ANIMATIONS authoritative at the write boundary, the same
-/// way `visibility` is checked against SPACE_VISIBILITIES — the resolver's
+/// way `visibility` is checked against SpaceVisibility — the resolver's
 /// permissive fallback (`resolve_card_visual`) is then defense-in-depth, not the
 /// only gate, and the doc "one of CARD_SOURCES" stays true.
 fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<(), ApiError> {
@@ -183,11 +184,11 @@ pub async fn list(
         let user_spaces: std::collections::HashSet<String> =
             user_perms.into_iter().map(|p| p.space_slug).collect();
         rows.into_iter()
-            .filter(|r| r.visibility == "public" || user_spaces.contains(&r.slug))
+            .filter(|r| r.visibility.is_listed() || user_spaces.contains(&r.slug))
             .collect::<Vec<_>>()
     } else {
         rows.into_iter()
-            .filter(|r| r.visibility == "public")
+            .filter(|r| r.visibility.is_listed())
             .collect::<Vec<_>>()
     };
 
@@ -326,7 +327,10 @@ pub async fn create(
         sections_json,
         cover: payload.cover,
         cover_remix_id: payload.cover_remix_id,
-        visibility: payload.visibility.unwrap_or_else(|| "public".into()),
+        visibility: payload
+            .visibility
+            .as_deref()
+            .map_or(SpaceVisibility::Public, SpaceVisibility::from_stored),
         default_visibility,
         default_license: payload.default_license,
         sort_order: 0,
@@ -524,8 +528,10 @@ pub async fn update(
     if let Some(rid) = payload.cover_remix_id {
         row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
     }
-    if let Some(vis) = payload.visibility
-        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str())
+    if let Some(vis) = payload
+        .visibility
+        .as_deref()
+        .and_then(SpaceVisibility::parse)
     {
         row.visibility = vis;
     }
@@ -781,3 +787,5 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_tests;

@@ -477,7 +477,7 @@ async fn privacy_project() -> (TempDir, PathBuf, sakka_db::Pool) {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: visibility.into(),
+                visibility: visibility.parse().unwrap(),
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

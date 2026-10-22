@@ -421,7 +421,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "private".into(),
+                visibility: "private".parse().unwrap(),
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

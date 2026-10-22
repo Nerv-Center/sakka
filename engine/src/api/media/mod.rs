@@ -349,7 +349,7 @@ async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> 
             .await
             .ok()
             .flatten()
-            .map(|s| s.visibility == "private")
+            .map(|s| !s.visibility.is_readable_without_role())
             .unwrap_or(false),
         None => false,
     }

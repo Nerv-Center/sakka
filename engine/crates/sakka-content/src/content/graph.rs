@@ -35,6 +35,7 @@ pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     }
 }
 use super::space::SpaceConfig;
+use super::space_visibility::SpaceVisibility;
 mod owned_pages;
 mod portals;
 
@@ -224,7 +225,7 @@ impl ContentGraph {
                         accent_color: None,
                         card_source: None,
                         card_animation: None,
-                        visibility: "public".to_string(),
+                        visibility: SpaceVisibility::Public,
                         default_visibility: None,
                         default_license: None,
                         backend_name: None,
@@ -234,7 +235,7 @@ impl ContentGraph {
                 let space_config_path = path.join("_space.toml");
                 if space_config_path.exists() {
                     let content = std::fs::read_to_string(&space_config_path)?;
-                    toml::from_str(&content)?
+                    SpaceConfig::from_toml_file(&content, &space_config_path)?
                 } else {
                     SpaceConfig {
                         name: slug.clone(),
@@ -251,7 +252,7 @@ impl ContentGraph {
                         accent_color: None,
                         card_source: None,
                         card_animation: None,
-                        visibility: "public".to_string(),
+                        visibility: SpaceVisibility::Public,
                         default_visibility: None,
                         default_license: None,
                         backend_name: None,
@@ -259,8 +260,8 @@ impl ContentGraph {
                 }
             };
 
-            // Skip private spaces unless include_drafts is set (admin preview)
-            if space_config.is_private() && !include_drafts {
+            // Skip spaces that need a role unless include_drafts is set (admin preview)
+            if !space_config.visibility.is_readable_without_role() && !include_drafts {
                 continue;
             }
 
@@ -548,7 +549,7 @@ impl ContentGraph {
     pub fn public_spaces(&self) -> Vec<(SpaceId, &SpaceData)> {
         self.spaces()
             .into_iter()
-            .filter(|(_, data)| data.config.is_public())
+            .filter(|(_, data)| data.config.visibility.is_listed())
             .collect()
     }
 

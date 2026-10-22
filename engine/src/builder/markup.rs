@@ -14,7 +14,7 @@ pub(super) fn generate_search_index(graph: &ContentGraph) -> String {
     let mut entries: Vec<serde_json::Value> = Vec::new();
 
     for (space_id, space_data) in graph.spaces() {
-        if !space_data.config.is_public() {
+        if !space_data.config.visibility.is_listed() {
             continue;
         }
         let space_type = &space_data.config.space_type;

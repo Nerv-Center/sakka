@@ -79,8 +79,8 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
     Ok(rows)
 }
 
-/// List publicly accessible posts: non-draft, public posts in non-private
-/// spaces only. Unlisted posts are URL-only and omitted from this feed; a
+/// List publicly accessible posts: non-draft, public posts in public or
+/// unlisted spaces only. Unlisted posts are URL-only and omitted from this feed; a
 /// stored visibility other than the three values is never listed. Used by
 /// the unauthenticated `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
@@ -89,7 +89,7 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility = 'public'
-              AND s.visibility != 'private'
+              AND s.visibility IN ('public', 'unlisted')
             ORDER BY p.date DESC
             LIMIT $1 OFFSET $2",
     ))
@@ -421,7 +421,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                       json_each(p.tags) AS t \
                  WHERE p.visibility IN ('public', 'unlisted') \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility != 'private') \
+                   AND (s.visibility IS NULL OR s.visibility IN ('public', 'unlisted')) \
                  GROUP BY t.value \
                  ORDER BY t.value");
 
@@ -432,7 +432,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                       unnest(p.tags) AS t(tag) \
                  WHERE p.visibility IN ('public', 'unlisted') \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility != 'private') \
+                   AND (s.visibility IS NULL OR s.visibility IN ('public', 'unlisted')) \
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 
