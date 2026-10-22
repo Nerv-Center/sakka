@@ -76,7 +76,7 @@ pub async fn list_for_post(
             category_slug: &category,
             slug: &slug,
             author_id,
-            visibility: &fm.visibility,
+            visibility: fm.visibility,
             draft: true,
         };
         if !can_read_post(&state, auth_user.as_ref(), &meta).await? {
@@ -85,7 +85,7 @@ pub async fn list_for_post(
                 space, category, slug
             )));
         }
-    } else if fm.visibility == "private" {
+    } else if !fm.visibility.is_readable_without_grant() {
         // Try share token first (matches get_one's flow).
         let share_handled = if let Some(token) = query.token.as_deref() {
             let post_path = format!("{}/{}/{}", space, category, slug);

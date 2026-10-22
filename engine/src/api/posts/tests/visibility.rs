@@ -1,0 +1,283 @@
+//! Post visibility through the post API: only public posts are listed, public
+//! and unlisted posts are readable without a grant, and a visibility that is
+//! empty or not public, unlisted or private counts as private.
+
+use super::*;
+use axum::http::StatusCode;
+
+const PASSWORD_HASH: &str = "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234";
+
+/// The three visibilities next to values a hand-edited file or an older
+/// editor save can hold.
+const WRITTEN: [(&str, &str); 6] = [
+    ("public", "public"),
+    ("unlisted", "unlisted"),
+    ("private", "private"),
+    ("empty", ""),
+    ("capitalised", "Private"),
+    ("members", "members"),
+];
+
+fn write_post(project: &std::path::Path, slug: &str, visibility: &str) {
+    let dir = project.join("content/blog/general");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(format!("{slug}.typ")),
+        format!(
+            "---\ntitle = \"{slug}\"\ndate = \"2026-01-01\"\nvisibility = \"{visibility}\"\n---\n= {slug}"
+        ),
+    )
+    .unwrap();
+}
+
+/// A public space holding one post file per entry of [`WRITTEN`].
+async fn space_with_every_visibility(tmp: &TempDir) -> Arc<AppState> {
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    for (slug, visibility) in WRITTEN {
+        write_post(tmp.path(), slug, visibility);
+    }
+    state
+}
+
+/// Each slug's anonymous read result, `OK` or the error status.
+async fn anonymous_reads<F, Fut>(read: F) -> Vec<(&'static str, StatusCode)>
+where
+    F: Fn(&'static str) -> Fut,
+    Fut: std::future::Future<Output = Result<(), ApiError>>,
+{
+    let mut statuses = Vec::new();
+    for (slug, _) in WRITTEN {
+        let status = match read(slug).await {
+            Ok(()) => StatusCode::OK,
+            Err(error) => error.0,
+        };
+        statuses.push((slug, status));
+    }
+    statuses
+}
+
+const ANONYMOUS_ACCESS: [(&str, StatusCode); 6] = [
+    ("public", StatusCode::OK),
+    ("unlisted", StatusCode::OK),
+    ("private", StatusCode::FORBIDDEN),
+    ("empty", StatusCode::FORBIDDEN),
+    ("capitalised", StatusCode::FORBIDDEN),
+    ("members", StatusCode::FORBIDDEN),
+];
+
+#[tokio::test]
+async fn category_list_shows_only_public_posts() {
+    let tmp = TempDir::new().unwrap();
+    let state = space_with_every_visibility(&tmp).await;
+
+    let Json(posts) = list(
+        State(state),
+        Path(("blog".into(), "general".into())),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap();
+
+    let slugs: Vec<&str> = posts.iter().map(|post| post.slug.as_str()).collect();
+    assert_eq!(slugs, ["public"]);
+}
+
+#[tokio::test]
+async fn reading_a_post_without_a_grant_needs_public_or_unlisted() {
+    let tmp = TempDir::new().unwrap();
+    let state = space_with_every_visibility(&tmp).await;
+
+    let statuses = anonymous_reads(|slug| {
+        let state = state.clone();
+        async move {
+            get_one(
+                State(state),
+                Path(("blog".into(), "general".into(), slug.into())),
+                HeaderMap::new(),
+                Query(PostAccessQuery::default()),
+            )
+            .await
+            .map(|_| ())
+        }
+    })
+    .await;
+    assert_eq!(statuses, ANONYMOUS_ACCESS);
+}
+
+#[tokio::test]
+async fn reading_contributors_needs_the_same_access_as_the_post() {
+    let tmp = TempDir::new().unwrap();
+    let state = space_with_every_visibility(&tmp).await;
+
+    let statuses = anonymous_reads(|slug| {
+        let state = state.clone();
+        async move {
+            crate::api::post_contributors_handler::list_for_post(
+                State(state),
+                Path(("blog".into(), "general".into(), slug.into())),
+                HeaderMap::new(),
+                Query(PostAccessQuery::default()),
+            )
+            .await
+            .map(|_| ())
+        }
+    })
+    .await;
+    assert_eq!(statuses, ANONYMOUS_ACCESS);
+}
+
+/// The space's management list reads the post index; a reader with no grant
+/// sees public and unlisted posts only.
+#[tokio::test]
+async fn space_post_list_needs_a_grant_for_anything_but_public_or_unlisted() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = sakka_db::users::create(
+        &state.pool,
+        "author",
+        PASSWORD_HASH,
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let reader = sakka_db::users::create(
+        &state.pool,
+        "reader",
+        PASSWORD_HASH,
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    for (slug, stored) in WRITTEN {
+        create_post_in_db(&state.pool, "blog", "general", slug, author).await;
+        sqlx::query(sakka_db::sq(
+            "UPDATE posts SET visibility = $1 WHERE slug = $2",
+        ))
+        .bind(stored)
+        .bind(slug)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    }
+
+    let Json(posts) = list_in_space(
+        State(state),
+        Extension(AuthUser {
+            id: reader,
+            username: "reader".into(),
+            role: "user".into(),
+        }),
+        Path("blog".into()),
+        Query(PaginationParams {
+            limit: None,
+            offset: None,
+        }),
+    )
+    .await
+    .unwrap();
+
+    let mut slugs: Vec<String> = posts.into_iter().map(|post| post.info.slug).collect();
+    slugs.sort();
+    assert_eq!(slugs, ["public", "unlisted"]);
+}
+
+/// A post saved with an empty visibility loads in the editor as private.
+#[tokio::test]
+async fn single_post_api_reports_an_empty_visibility_as_private() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    write_post(tmp.path(), "empty", "");
+    let viewer = sakka_db::users::create(
+        &state.pool,
+        "viewer",
+        PASSWORD_HASH,
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    create_post_in_db(&state.pool, "blog", "general", "empty", viewer).await;
+    let bit = sakka_db::post_access::ensure_bit_index(&state.pool, "blog", "general", "empty")
+        .await
+        .unwrap();
+    sakka_db::post_access::grant(&state.pool, viewer, bit)
+        .await
+        .unwrap();
+    let session = "visibility-viewer-session";
+    state
+        .session_cache
+        .insert(
+            auth::sha256_hex(session),
+            AuthUser {
+                id: viewer,
+                username: "viewer".into(),
+                role: "user".into(),
+            },
+        )
+        .await;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "authorization",
+        format!("Bearer {session}").parse().unwrap(),
+    );
+
+    let Json(post) = get_one(
+        State(state),
+        Path(("blog".into(), "general".into(), "empty".into())),
+        headers,
+        Query(PostAccessQuery::default()),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(post.info.visibility.as_str(), "private");
+}
+
+/// Saving a post that was stored with an empty visibility writes `private`
+/// to the file and the index, and the response says so.
+#[tokio::test]
+async fn editing_a_post_with_an_empty_visibility_saves_it_as_private() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = sakka_db::users::create(
+        &state.pool,
+        "author",
+        PASSWORD_HASH,
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, author, "blog", "author")
+        .await
+        .unwrap();
+    write_post(tmp.path(), "empty", "");
+    create_post_in_db(&state.pool, "blog", "general", "empty", author).await;
+
+    let Json(info) = update(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: author,
+            username: "author".into(),
+            role: "user".into(),
+        }),
+        Path(("blog".into(), "general".into(), "empty".into())),
+        Json(UpdatePost {
+            title: Some("Renamed".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(info.visibility.as_str(), "private");
+    let saved = std::fs::read_to_string(tmp.path().join("content/blog/general/empty.typ")).unwrap();
+    assert!(saved.contains("visibility = \"private\""), "{saved}");
+    let indexed = sakka_db::posts::find_post_metadata(&state.pool, "blog", "general", "empty")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(indexed.visibility.as_str(), "private");
+}

@@ -215,7 +215,7 @@ impl ContentGraph {
                 };
                 if content.frontmatter.draft
                     || content.frontmatter.deleted_at.is_some()
-                    || content.frontmatter.visibility == "private"
+                    || !content.frontmatter.visibility.is_readable_without_grant()
                     || is_future_publish_at(&content.frontmatter)
                 {
                     continue;

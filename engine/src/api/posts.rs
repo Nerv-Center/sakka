@@ -16,6 +16,7 @@ use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
 use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
 use sakka_content::content::graph::{ContentGraph, ContentId};
+use sakka_content::content::post_visibility::PostVisibility;
 
 use super::responses::DeletedName;
 use super::{
@@ -106,16 +107,9 @@ pub async fn list_in_space(
 
     // Per-post RBAC in one batched pass: non-restricted posts pass through;
     // draft/private posts require authorship or an explicit share.
-    let candidates: Vec<(String, String, String, bool)> = rows
+    let candidates: Vec<(String, String, PostVisibility, bool)> = rows
         .iter()
-        .map(|r| {
-            (
-                r.category.clone(),
-                r.slug.clone(),
-                r.visibility.clone(),
-                r.draft,
-            )
-        })
+        .map(|r| (r.category.clone(), r.slug.clone(), r.visibility, r.draft))
         .collect();
     let readable =
         readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
@@ -192,11 +186,10 @@ pub async fn list(
 
         let raw = std::fs::read_to_string(&path)?;
         if let Ok((fm, _)) = parse_frontmatter(&raw) {
-            // Filter: never expose drafts, private, or unlisted posts to this
-            // listing. Unlisted = URL-only (reachable via get_one, omitted from
-            // feeds). Space is already gated above; per-post visibility is the
-            // second layer.
-            if fm.draft || fm.visibility == "private" || fm.visibility == "unlisted" {
+            // Filter: only listed (public) posts, never drafts. Unlisted =
+            // URL-only (reachable via get_one, omitted from feeds). Space is
+            // already gated above; per-post visibility is the second layer.
+            if fm.draft || !fm.visibility.is_listed() {
                 continue;
             }
             let slug = path
@@ -292,7 +285,7 @@ pub async fn get_one(
     //    The old admin/editor bypass in `check_private_access` violated the locked model
     //    ("even system admins cannot see other users' drafts") and has been removed.
     //
-    // 2. Published private posts (`fm.visibility = "private"`, `draft = false`):
+    // 2. Published posts that are not public or unlisted (`draft = false`):
     //    Checked via the existing post_access bitfield OR a share token.
     //    This is the pre-existing published-post gating system (separate from draft sharing).
 
@@ -308,7 +301,7 @@ pub async fn get_one(
             category_slug: &category,
             slug: &slug,
             author_id,
-            visibility: &fm.visibility,
+            visibility: fm.visibility,
             draft: true,
         };
 
@@ -320,7 +313,7 @@ pub async fn get_one(
         }
     }
     // --- Gate 2: Published private post (bitfield + share token) ---
-    else if fm.visibility == "private" {
+    else if !fm.visibility.is_readable_without_grant() {
         // Try share token first.
         let share_handled = if let Some(token) = query.token.as_deref() {
             let post_path = format!("{}/{}/{}", space, category, slug);
@@ -576,13 +569,13 @@ pub async fn list_backlinks(
 
     // Resolve read access for all backlinks in one batched pass rather than an
     // author + post_shares lookup per restricted backlink.
-    let candidates: Vec<(String, String, String, bool)> = raw_backlinks
+    let candidates: Vec<(String, String, PostVisibility, bool)> = raw_backlinks
         .iter()
         .map(|(category_slug, src_data)| {
             (
                 category_slug.clone(),
                 src_data.slug.clone(),
-                src_data.frontmatter.visibility.clone(),
+                src_data.frontmatter.visibility,
                 src_data.frontmatter.draft,
             )
         })
@@ -710,13 +703,13 @@ pub async fn list_lightweight(
     // Resolve per-post read access in a single batched pass (two queries total
     // for the whole space) rather than an author + post_shares lookup per
     // restricted post — the former per-post N+1 on this editor hot path.
-    let candidates: Vec<(String, String, String, bool)> = all_content
+    let candidates: Vec<(String, String, PostVisibility, bool)> = all_content
         .iter()
         .map(|(cat_slug, cd)| {
             (
                 cat_slug.clone(),
                 cd.slug.clone(),
-                cd.frontmatter.visibility.clone(),
+                cd.frontmatter.visibility,
                 cd.frontmatter.draft,
             )
         })

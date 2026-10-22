@@ -12,6 +12,7 @@ export type {
   EncodingCatalog, EncodingPreset, EncodingBatchResponse,
 } from './generated'
 export type EncodingRecipe = import('./generated').EncodingCatalog['templates'][number]['recipe']
+export type PostVisibility = import('./generated').PostInfo['visibility']
 import type {
   UserInfo,
   InvitationListResponse as GenInvitationList,
@@ -131,7 +132,7 @@ export interface PostInfo {
   draft: boolean
   content_type: string
   publish_at?: string | null
-  visibility: string
+  visibility: PostVisibility
   sticky: boolean
   parent_category?: string | null
   parent_slug?: string | null

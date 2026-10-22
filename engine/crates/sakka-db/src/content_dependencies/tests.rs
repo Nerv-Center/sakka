@@ -227,7 +227,7 @@ async fn referenced_articles_cannot_be_hidden_or_moved_to_another_owner() {
         .unwrap()
         .remove(0);
     let mut row = original.clone();
-    row.visibility = "private".into();
+    row.visibility = sakka_content::content::post_visibility::PostVisibility::Private;
     assert!(crate::posts::upsert(&pool, &row).await.is_err());
     let mut row = original.clone();
     row.draft = true;
@@ -245,7 +245,7 @@ async fn referenced_articles_cannot_be_hidden_or_moved_to_another_owner() {
     assert!(crate::spaces::update(&pool, "game", &space).await.is_err());
     assert_eq!(
         crate::posts::list_all(&pool, 10, 0).await.unwrap()[0].visibility,
-        "public"
+        sakka_content::content::post_visibility::PostVisibility::Public
     );
     cleanup(pool).await;
 }

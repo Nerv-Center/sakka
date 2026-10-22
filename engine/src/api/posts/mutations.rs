@@ -1,5 +1,6 @@
 //! Authenticated post creation and editing, including parent validation and indexing.
 use crate::api::posts::*;
+use sakka_content::content::post_visibility::PostVisibility;
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
@@ -172,7 +173,7 @@ pub async fn create(
         episode: None,
         deleted_at: None,
         publish_at: payload.publish_at,
-        visibility: payload.visibility.unwrap_or(default_vis),
+        visibility: PostVisibility::from_stored(&payload.visibility.unwrap_or(default_vis)),
         sticky: payload.sticky.unwrap_or(false),
         parent_category: payload.parent_category.filter(|s| !s.is_empty()),
         parent_slug: payload.parent_slug.filter(|s| !s.is_empty()),
@@ -342,10 +343,11 @@ pub async fn update(
         fm.publish_at = new_val;
     }
     if let Some(ref visibility) = payload.visibility {
-        if *visibility != fm.visibility {
+        let visibility = PostVisibility::from_stored(visibility);
+        if visibility != fm.visibility {
             changes.push("visibility");
         }
-        fm.visibility = visibility.clone();
+        fm.visibility = visibility;
     }
     if let Some(sticky) = payload.sticky {
         if sticky != fm.sticky {

@@ -155,7 +155,11 @@ pub(crate) async fn capture_for_owner(
                 let (draft, visibility, publish_at) =
                     row.ok_or_else(|| anyhow::anyhow!("Destination article is unavailable"))?;
                 ensure!(
-                    !draft && matches!(visibility.as_str(), "public" | "unlisted"),
+                    !draft
+                        && sakka_content::content::post_visibility::PostVisibility::from_stored(
+                            &visibility
+                        )
+                        .is_readable_without_grant(),
                     "Destination article is not public"
                 );
                 if let Some(date) = publish_at.filter(|s| !s.is_empty()) {

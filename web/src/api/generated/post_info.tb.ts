@@ -87,7 +87,17 @@ export const PostInfo = /* @__PURE__ */ (() => (Type.Object(
     summary: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     tags: Type.Array(Type.String()),
     title: Type.String(),
-    visibility: Type.String(),
+    visibility: Type.Union(
+      [
+        Type.Literal("public"),
+        Type.Literal("unlisted"),
+        Type.Literal("private"),
+      ],
+      {
+        description:
+          "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
+      }
+    ),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -111,6 +121,12 @@ export const PostInfo = /* @__PURE__ */ (() => (Type.Object(
           "last_seen",
           "is_local",
         ],
+      },
+      PostVisibility: {
+        description:
+          "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
+        type: "string",
+        enum: ["public", "unlisted", "private"],
       },
     },
     $id: "PostInfo",

@@ -6,6 +6,8 @@
 //! - Space visibility: `public` / `unlisted` → open; `private` → per-space role required.
 //! - Post visibility: `public` / `unlisted` → readable if space is accessible;
 //!   `private` (draft) → author-only or explicitly shared via `post_shares`.
+//!   [`PostVisibility::is_readable_without_grant`] is the one rule; a stored
+//!   value other than the three reads as private.
 //!
 //! All read endpoints that gate access to space or post data should call these
 //! helpers rather than implementing ad-hoc role checks.
@@ -15,6 +17,7 @@
 
 use std::sync::Arc;
 
+use sakka_content::content::post_visibility::PostVisibility;
 use serde::Serialize;
 
 use crate::api::ApiError;
@@ -193,8 +196,7 @@ pub struct PostMeta<'a> {
     pub category_slug: &'a str,
     pub slug: &'a str,
     pub author_id: Option<i64>,
-    /// The post's `visibility` field: "public" | "unlisted" | "private".
-    pub visibility: &'a str,
+    pub visibility: PostVisibility,
     /// True when the post is still in draft state.
     pub draft: bool,
 }
@@ -220,7 +222,7 @@ pub async fn can_read_post(
     auth_user: Option<&AuthUser>,
     post: &PostMeta<'_>,
 ) -> Result<bool, ApiError> {
-    let is_restricted = post.draft || post.visibility == "private";
+    let is_restricted = post.draft || !post.visibility.is_readable_without_grant();
 
     if !is_restricted {
         // Public/unlisted non-draft: readable by anyone who has space access.
@@ -295,7 +297,7 @@ pub async fn require_post_read(
         category_slug: category,
         slug,
         author_id: meta.author_id,
-        visibility: &meta.visibility,
+        visibility: meta.visibility,
         draft: meta.draft,
     };
     if can_read_post(state, Some(auth_user), &post).await? {
@@ -327,7 +329,7 @@ pub async fn readable_post_keys_in_space(
     state: &AppState,
     auth_user: Option<&AuthUser>,
     space: &str,
-    posts: &[(String, String, String, bool)],
+    posts: &[(String, String, PostVisibility, bool)],
 ) -> Result<std::collections::HashSet<(String, String)>, ApiError> {
     use std::collections::HashSet;
     let mut readable: HashSet<(String, String)> = HashSet::new();
@@ -336,7 +338,7 @@ pub async fn readable_post_keys_in_space(
     // restricted (draft/private — need author or share to read).
     let mut restricted: Vec<(&String, &String)> = Vec::new();
     for (category, slug, visibility, draft) in posts {
-        if *draft || visibility == "private" {
+        if *draft || !visibility.is_readable_without_grant() {
             restricted.push((category, slug));
         } else {
             readable.insert((category.clone(), slug.clone()));
@@ -397,7 +399,7 @@ mod tests {
         slug: &str,
         author_id: i64,
         draft: bool,
-        visibility: &str,
+        visibility: PostVisibility,
     ) {
         sakka_db::posts::upsert(
             pool,
@@ -410,7 +412,7 @@ mod tests {
                 summary: None,
                 draft,
                 sticky: false,
-                visibility: visibility.into(),
+                visibility,
                 publish_at: None,
                 content_type: "post".into(),
                 parent_category: None,
@@ -442,7 +444,7 @@ mod tests {
         )
         .await
         .unwrap();
-        seed(&state.pool, "secret", author, true, "private").await;
+        seed(&state.pool, "secret", author, true, PostVisibility::Private).await;
 
         assert!(
             require_post_read(&state, &user(author, "user"), "docs", "general", "secret")
@@ -477,7 +479,14 @@ mod tests {
         )
         .await
         .unwrap();
-        seed(&state.pool, "members", author, false, "private").await;
+        seed(
+            &state.pool,
+            "members",
+            author,
+            false,
+            PostVisibility::Private,
+        )
+        .await;
 
         assert!(
             require_post_read(&state, &user(author, "user"), "docs", "general", "members")

@@ -1,4 +1,5 @@
 use super::*;
+use crate::content::post_visibility::PostVisibility;
 
 fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
     std::fs::write(
@@ -106,6 +107,52 @@ fn explicit_preview_load_retains_restricted_content() {
             ]
         );
     }
+}
+
+/// A visibility that is empty or not public, unlisted or private reads as
+/// private: a public build gives the post no page, and only the public post
+/// reaches the tag index and the category's post count.
+#[test]
+fn public_load_treats_unrecognized_visibility_as_private() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Visibility\"\nbase_url = \"\"\n",
+    )
+    .unwrap();
+    let category = tmp.path().join("content/blog/category");
+    std::fs::create_dir_all(&category).unwrap();
+    for (slug, visibility) in [
+        ("published", "public"),
+        ("unlisted", "unlisted"),
+        ("private", "private"),
+        ("empty", ""),
+        ("capitalised", "Private"),
+        ("members", "members"),
+    ] {
+        std::fs::write(
+            category.join(format!("{slug}.typ")),
+            format!(
+                "---\ntitle = \"{slug}\"\ndate = \"2026-01-01\"\ntags = [\"{slug}\"]\nvisibility = \"{visibility}\"\n---\nBody"
+            ),
+        )
+        .unwrap();
+    }
+    let config = SiteConfig::load(tmp.path()).unwrap();
+    let graph = ContentGraph::load(&tmp.path().join("content"), config, false, None).unwrap();
+
+    assert_eq!(
+        loaded_urls(&graph),
+        [
+            "/blogs/blog/category/published/",
+            "/blogs/blog/category/unlisted/",
+        ]
+    );
+    let (space, _) = graph.spaces().into_iter().next().unwrap();
+    let tags: Vec<_> = graph.tags_for_space(space).into_keys().collect();
+    assert_eq!(tags, ["published"]);
+    let (category, _) = graph.categories_of(space).into_iter().next().unwrap();
+    assert_eq!(graph.post_count_for_category(category), 1);
 }
 
 /// A minimal but valid site for the load cache tests: the `sakka.toml`
@@ -230,7 +277,7 @@ fn make_frontmatter(title: &str, date: &str) -> Frontmatter {
         episode: None,
         deleted_at: None,
         publish_at: None,
-        visibility: "public".to_string(),
+        visibility: PostVisibility::Public,
         sticky: false,
         parent_category: None,
         parent_slug: None,
@@ -363,7 +410,7 @@ pub(crate) fn build_test_graph() -> ContentGraph {
         episode: None,
         deleted_at: None,
         publish_at: None,
-        visibility: "public".to_string(),
+        visibility: PostVisibility::Public,
         sticky: false,
         parent_category: None,
         parent_slug: None,
@@ -434,7 +481,7 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
     }
     fn post_node(graph: &mut DiGraph<NodeKind, EdgeKind>, slug: &str, vis: &str) -> NodeIndex {
         let mut fm = make_frontmatter(slug, "2026-03-01");
-        fm.visibility = vis.to_string();
+        fm.visibility = PostVisibility::parse(vis).expect("test visibility");
         graph.add_node(NodeKind::Content(ContentData {
             slug: slug.to_string(),
             frontmatter: fm,

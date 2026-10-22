@@ -90,7 +90,7 @@
       "type": "string"
     },
     "visibility": {
-      "type": "string"
+      "$ref": "#/$defs/PostVisibility"
     }
   },
   "required": [
@@ -139,6 +139,15 @@
         "edit_count",
         "last_seen",
         "is_local"
+      ]
+    },
+    "PostVisibility": {
+      "description": "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
+      "type": "string",
+      "enum": [
+        "public",
+        "unlisted",
+        "private"
       ]
     }
   }

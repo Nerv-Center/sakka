@@ -233,7 +233,7 @@ async fn list_readable_applies_access_before_global_date_pagination() {
                 summary: None,
                 draft,
                 sticky: false,
-                visibility: visibility.into(),
+                visibility: PostVisibility::parse(visibility).expect("test visibility"),
                 publish_at: None,
                 content_type: "post".into(),
                 parent_category: None,

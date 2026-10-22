@@ -225,7 +225,7 @@ mod tests {
             summary: None,
             draft: false,
             sticky: false,
-            visibility: "public".into(),
+            visibility: sakka_content::content::post_visibility::PostVisibility::Public,
             publish_at: None,
             content_type: "post".into(),
             parent_category: None,

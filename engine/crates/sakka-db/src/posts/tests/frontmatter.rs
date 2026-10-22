@@ -61,7 +61,7 @@ async fn test_sync_sql_injection_in_file_content() {
         episode: None,
         deleted_at: None,
         publish_at: None,
-        visibility: "public".to_string(),
+        visibility: PostVisibility::Public,
         sticky: false,
         parent_category: None,
         parent_slug: None,

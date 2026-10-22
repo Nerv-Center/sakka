@@ -616,7 +616,7 @@ fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPrevi
             graph
                 .contents_of(*cat_id)
                 .into_iter()
-                .filter(|(_, data)| data.frontmatter.visibility == "public")
+                .filter(|(_, data)| data.frontmatter.visibility.is_listed())
         })
         .max_by_key(|(_, data)| crate::publication_date::sort_key(&data.frontmatter.date))?;
     Some(PostPreview {
@@ -642,7 +642,7 @@ fn wiki_sidebar(
             let all_contents = graph.contents_of(*cat_id);
             let public: Vec<_> = all_contents
                 .iter()
-                .filter(|(_, d)| d.frontmatter.visibility == "public")
+                .filter(|(_, d)| d.frontmatter.visibility.is_listed())
                 .collect();
             if public.is_empty() {
                 return None;
@@ -712,7 +712,7 @@ fn wiki_category_cards(graph: &ContentGraph, space: SpaceId) -> Vec<WikiCategory
             let public: Vec<_> = graph
                 .contents_of(*cat_id)
                 .into_iter()
-                .filter(|(_, d)| d.frontmatter.visibility == "public")
+                .filter(|(_, d)| d.frontmatter.visibility.is_listed())
                 .collect();
             let page_count = public.len();
             if page_count == 0 {

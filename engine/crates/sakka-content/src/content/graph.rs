@@ -12,7 +12,7 @@ use chrono::Utc;
 use crate::config::SiteConfig;
 
 use super::category::CategoryConfig;
-use super::frontmatter::{Frontmatter, parse_frontmatter};
+use super::frontmatter::{Frontmatter, parse_frontmatter_file};
 
 /// Map a space type to its URL prefix segment.
 ///
@@ -345,11 +345,14 @@ impl ContentGraph {
                     let raw = std::fs::read_to_string(&post_path)
                         .with_context(|| format!("Failed to read post: {}", post_path.display()))?;
 
-                    let (frontmatter, typst_body) = parse_frontmatter(&raw).with_context(|| {
-                        format!("Failed to parse frontmatter: {}", post_path.display())
-                    })?;
+                    let (frontmatter, typst_body) = parse_frontmatter_file(&raw, &post_path)
+                        .with_context(|| {
+                            format!("Failed to parse frontmatter: {}", post_path.display())
+                        })?;
 
-                    if !include_drafts && (frontmatter.draft || frontmatter.visibility == "private")
+                    if !include_drafts
+                        && (frontmatter.draft
+                            || !frontmatter.visibility.is_readable_without_grant())
                     {
                         continue;
                     }
@@ -711,8 +714,8 @@ impl ContentGraph {
 
         for (cat_id, _) in self.categories_of(space) {
             for (content_id, content) in self.contents_of(cat_id) {
-                // Skip unlisted posts so they don't generate tag index entries
-                if content.frontmatter.visibility != "public" {
+                // Only listed posts generate tag index entries.
+                if !content.frontmatter.visibility.is_listed() {
                     continue;
                 }
                 for tag in &content.frontmatter.tags {
@@ -859,14 +862,14 @@ impl ContentGraph {
             .sum()
     }
 
-    /// Posts the category's listings show: those with public visibility,
-    /// the filter the archive listings apply. The graph keeps unlisted posts
-    /// because they still get pages; a public build's graph never holds
-    /// drafts, private posts or posts scheduled for the future.
+    /// Posts the category's listings show: listed (public) posts, the filter
+    /// the archive listings apply. The graph keeps unlisted posts because
+    /// they still get pages; a public build's graph never holds drafts,
+    /// private posts or posts scheduled for the future.
     pub fn post_count_for_category(&self, category: CategoryId) -> usize {
         self.contents_of(category)
             .iter()
-            .filter(|(_, data)| data.frontmatter.visibility == "public")
+            .filter(|(_, data)| data.frontmatter.visibility.is_listed())
             .count()
     }
 
