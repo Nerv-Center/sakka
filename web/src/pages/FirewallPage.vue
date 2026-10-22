@@ -101,4 +101,6 @@ function tabDomId(id: FwTab): string {
   color: var(--admin-accent);
   border-bottom-color: var(--admin-accent);
 }
+/* The page scroll clips the tab strip's top edge, so the focus ring is drawn inside the tab. */
+.fw-tab:focus-visible { outline: 2px solid var(--admin-focus-ring, var(--admin-accent)); outline-offset: -2px; }
 </style>

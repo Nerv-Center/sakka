@@ -388,6 +388,8 @@ td { padding: 14px 10px; vertical-align: middle; }
 input[type=checkbox] { accent-color: var(--admin-accent); width: 14px; height: 14px; cursor: pointer; }
 .sort-button { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
 .sort-button span { width: 12px; height: 12px; }
+/* The table scrolls sideways, which clips what overflows it, so the focus ring is drawn inside the header. */
+.sort-button:focus-visible { outline-offset: -2px; }
 .sort-button:hover, th[aria-sort=ascending], th[aria-sort=descending] { color: var(--admin-accent); }
 .post-title-content { display: flex; align-items: start; gap: 4px; }
 .post-copy { min-width: 0; }

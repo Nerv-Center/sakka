@@ -152,6 +152,28 @@ test('focus rings in segmented controls and tab strips are not cut off', async (
   }
 })
 
+test('focus rings on the firewall pages and the posts table are not cut off', async ({ page }) => {
+  // Links and table headers in containers that clip what overflows them.
+  const checks: [string, string, (page: Page) => Locator][] = [
+    ['firewall tab', '/admin/firewall', p => p.getByTestId('fw-tab-rules')],
+    ['firewall stat tile', '/admin/firewall', p => p.getByTestId('fw-layer-manual')],
+    ['firewall countries row', '/admin/firewall/automated', p => p.getByTestId('fw-countries-row').first()],
+    ['posts sort header', '/admin/posts', p => p.getByRole('button', { name: 'Title', exact: true }).first()],
+  ]
+  for (const [name, screen, control] of checks) {
+    await page.goto(`/_kanri${screen}`)
+    await tabTo(page, control(page))
+    expect.soft((await focusStyle(control(page))).outline, name).toMatch(/^solid 2px/)
+    expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(1)
+  }
+
+  // A disclosure section draws its ring as a shadow; inside the card that clips it.
+  await page.goto('/_kanri/admin/settings/bot-protection')
+  const disclosure = page.getByRole('button', { name: 'robots.txt' }).first()
+  await tabTo(page, disclosure)
+  expect.soft((await focusStyle(disclosure)).shadow, 'disclosure section').toContain('inset')
+})
+
 test('a focus ring drawn inside a filled button shows on the fill', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   // The selected segment is filled with the accent.

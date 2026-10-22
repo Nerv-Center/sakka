@@ -556,6 +556,8 @@ function commitAllowedCountries(next: string[]) {
      underlined too, not just the intentionally-link-styled value text. */
   text-decoration: none;
 }
+/* The group clips what overflows it, so the focus ring is drawn inside the row. */
+.countries-row:focus-visible { outline: 2px solid var(--admin-focus-ring, var(--admin-accent)); outline-offset: -2px; }
 /* The label keeps its own width; the value takes the rest of the row,
    right-aligned, and wraps there instead of running over the label. */
 .countries-row .r-main {
