@@ -41,17 +41,21 @@ fn presentation_policy_covers_exactly_the_customizable_space_fields() {
     );
 }
 #[test]
-fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {
+fn secrets_and_restart_are_instance_only() {
     for d in MANIFEST {
         if d.has(SettingFlag::Secret) || d.has(SettingFlag::RestartRequired) {
             assert_eq!(d.scope, SettingScope::Instance, "{}", d.key);
         }
-        if d.store == Store::Toml {
-            assert!(
-                d.has(SettingFlag::RestartRequired),
-                "TOML key {} must be restart-flagged",
-                d.key
-            );
+    }
+}
+/// Only the instance PATCH reads `RebuildRequired`; a space PATCH rebuilds
+/// for every key and a user PATCH never does, so the flag elsewhere would
+/// mean nothing.
+#[test]
+fn rebuild_flag_is_instance_only() {
+    for d in MANIFEST {
+        if d.has(SettingFlag::RebuildRequired) {
+            assert_eq!(d.scope, SettingScope::Instance, "{}", d.key);
         }
     }
 }
@@ -145,10 +149,21 @@ fn internal_key_rejected() {
     assert!(err.contains("not writable"), "{err}");
 }
 
+/// Self-registered accounts are always regular users, so the old
+/// `default_role` setting is gone: a PATCH that still sets it is refused
+/// like any other unknown key.
+#[test]
+fn removed_default_role_is_an_unknown_key() {
+    let mut m = serde_json::Map::new();
+    m.insert("default_role".into(), serde_json::json!("admin"));
+    let err = validate_patch(SettingScope::Instance, &m).unwrap_err();
+    assert!(err.contains("unknown setting 'default_role'"), "{err}");
+}
+
 #[test]
 fn enum_and_uint_bounds_enforced() {
     let mut m = serde_json::Map::new();
-    m.insert("default_role".into(), serde_json::json!("root"));
+    m.insert("site.admin_bar_style".into(), serde_json::json!("root"));
     assert!(validate_patch(SettingScope::Instance, &m).is_err());
 
     m.clear();
@@ -461,16 +476,32 @@ fn manifest_meta_json_roundtrips() {
     );
 
     // u64::MAX is the "unbounded" sentinel - it must NOT round-trip as a
-    // JSON number (see manifest_meta_json's doc comment).
+    // JSON number (see manifest_meta_json's doc comment). A zero `min` is
+    // the type's own floor and is omitted too.
+    let posts_per_page = entries
+        .iter()
+        .find(|e| e["key"] == "site.posts_per_page")
+        .expect("site.posts_per_page present");
+    assert_eq!(posts_per_page["type"]["kind"], "uint");
+    assert!(
+        posts_per_page["type"].get("max").is_none(),
+        "u64::MAX bound must be omitted, got {:?}",
+        posts_per_page["type"]
+    );
+    assert!(
+        posts_per_page["type"].get("min").is_none(),
+        "a zero min must be omitted, got {:?}",
+        posts_per_page["type"]
+    );
+
+    // A real lower bound is kept, so the client can name the range.
     let invite_ttl = entries
         .iter()
         .find(|e| e["key"] == "invite_ttl_hours")
         .expect("invite_ttl_hours present");
-    assert_eq!(invite_ttl["type"]["kind"], "uint");
-    assert!(
-        invite_ttl["type"].get("max").is_none(),
-        "u64::MAX bound must be omitted, got {:?}",
-        invite_ttl["type"]
+    assert_eq!(
+        invite_ttl["type"],
+        serde_json::json!({ "kind": "uint", "min": 1, "max": 8760 })
     );
 
     // A real (non-sentinel) bound is always kept, including u32::MAX -
@@ -512,12 +543,13 @@ fn uint_max_is_f64_exact_or_sentinel() {
     // either be the omitted u64::MAX sentinel or fit in that exact range.
     const MAX_SAFE_INTEGER: u64 = 1 << 53;
     for d in MANIFEST {
-        if let SettingType::UInt { max } = d.ty {
+        if let SettingType::UInt { min, max } = d.ty {
             assert!(
                 max == u64::MAX || max <= MAX_SAFE_INTEGER,
                 "{}: UInt max {max} is neither the u64::MAX sentinel nor <= 2^53 (f64-exact)",
                 d.key
             );
+            assert!(min <= max, "{}: UInt min {min} is above max {max}", d.key);
         }
     }
 }

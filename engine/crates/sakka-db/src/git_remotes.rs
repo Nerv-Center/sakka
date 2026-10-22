@@ -150,6 +150,7 @@ pub async fn unassign_spaces(pool: &Pool, codename: &str) -> Result<u64, sqlx::E
 mod tests {
     use super::*;
     use crate::test_support::pool as test_database;
+    use sakka_content::content::space_visibility::SpaceVisibility;
 
     async fn setup() -> Pool {
         test_database().await
@@ -273,7 +274,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: SpaceVisibility::Public,
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -315,7 +316,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: SpaceVisibility::Public,
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -374,7 +375,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: SpaceVisibility::Public,
             default_visibility: None,
             default_license: None,
             sort_order: 0,

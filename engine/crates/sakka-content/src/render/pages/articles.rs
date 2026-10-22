@@ -1,5 +1,6 @@
 //! Blog and wiki article rendering, including navigation and public metadata.
 //! Shared collection projections remain in the parent module.
+use crate::content::post_visibility::PostVisibility;
 use crate::render::pages::*;
 #[cfg(test)]
 mod tests;
@@ -148,7 +149,13 @@ fn render_blog_post_page(
         .backlinks_to(content)
         .iter()
         .filter(|(id, data)| {
-            public_navigation_entry(data) && graph.parent_space_of_content(*id).1.config.is_public()
+            public_navigation_entry(data)
+                && graph
+                    .parent_space_of_content(*id)
+                    .1
+                    .config
+                    .visibility
+                    .is_listed()
         })
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
@@ -257,7 +264,7 @@ fn render_wiki_page(
     let children: Vec<PostView> = graph
         .children_of(sub_id, Some(&content_slug))
         .iter()
-        .filter(|(_, data)| data.frontmatter.visibility == "public")
+        .filter(|(_, data)| data.frontmatter.visibility.is_listed())
         .map(|(cid, _)| post_view_from_content(graph, *cid))
         .collect();
     ctx.insert("children", &children);
@@ -267,7 +274,13 @@ fn render_wiki_page(
         .backlinks_to(content)
         .iter()
         .filter(|(id, data)| {
-            public_navigation_entry(data) && graph.parent_space_of_content(*id).1.config.is_public()
+            public_navigation_entry(data)
+                && graph
+                    .parent_space_of_content(*id)
+                    .1
+                    .config
+                    .visibility
+                    .is_listed()
         })
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
@@ -291,7 +304,7 @@ fn render_wiki_page(
 
 pub(super) fn public_navigation_entry(data: &ContentData) -> bool {
     !data.frontmatter.draft
-        && data.frontmatter.visibility == "public"
+        && data.frontmatter.visibility.is_listed()
         && data.frontmatter.deleted_at.is_none()
         && !crate::content::graph::is_future_publish_at(&data.frontmatter)
 }
@@ -309,7 +322,7 @@ pub(super) struct PostView {
     pub(super) body: String,
     pub(super) url: String,
     pub(super) sticky: bool,
-    pub(super) visibility: String,
+    pub(super) visibility: PostVisibility,
     pub(super) parent: String,
     pub(super) license: String,
     pub(super) license_name: String,
@@ -357,7 +370,7 @@ pub(super) fn post_view_from_content(graph: &ContentGraph, content_id: ContentId
         body,
         url,
         sticky: data.frontmatter.sticky,
-        visibility: data.frontmatter.visibility.clone(),
+        visibility: data.frontmatter.visibility,
         parent: data.frontmatter.parent_slug.clone().unwrap_or_default(),
         license: effective_license,
         license_name: lic_name.to_string(),

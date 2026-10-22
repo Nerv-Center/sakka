@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { config, flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo } from '@/api/types'
@@ -37,6 +37,14 @@ async function mountSurface(space = SPACE, area: 'settings' | 'customize' = 'cus
   return wrapper
 }
 
+/** Choose Override on the inherited theme row, then pick `theme` from its select. */
+async function overrideTheme(row: Omit<DOMWrapper<Element>, 'exists'>, theme: string) {
+  await row.get('[data-action="override"]').trigger('click')
+  await row.get('button.select-trigger').trigger('click')
+  await row.findAll('[role="option"]').find(option => option.text() === theme)!.trigger('click')
+  await flushPromises()
+}
+
 describe('SettingsSurface', () => {
   it('shows inherited values from public instance settings and persists override then reset', async () => {
     const wrapper = await mountSurface()
@@ -44,14 +52,32 @@ describe('SettingsSurface', () => {
     expect(row.text()).toContain('Theme')
     expect(row.text()).toContain('Inherited')
     expect(row.text()).toContain('dusk')
-    await row.get('[data-action="override"]').trigger('click')
-    await flushPromises()
-    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { theme: 'dusk' })
+    await overrideTheme(row, 'terminal')
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { theme: 'terminal' })
     expect(row.text()).toContain('Overridden')
     await row.get('[data-action="reset"]').trigger('click')
     await flushPromises()
     expect(patchSpaceSettings).toHaveBeenLastCalledWith('tech', { theme: null })
     expect(row.text()).toContain('Inherited')
+  })
+
+  it('Override offers the inherited theme and saves only the theme picked next', async () => {
+    const wrapper = await mountSurface()
+    const row = wrapper.get('[data-setting-id="theme"]')
+    await row.get('[data-action="override"]').trigger('click')
+    await flushPromises()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    const trigger = row.get('button.select-trigger')
+    expect(trigger.attributes('disabled')).toBeUndefined()
+    expect(trigger.text()).toBe('dusk')
+
+    await trigger.trigger('click')
+    await row.findAll('[role="option"]').find(option => option.text() === 'terminal')!.trigger('click')
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledOnce()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { theme: 'terminal' })
+    expect(row.text()).toContain('Overridden')
+    expect(row.get('button.select-trigger').text()).toBe('terminal')
   })
 
   it('commits identity text as a one-key patch', async () => {
@@ -98,8 +124,7 @@ describe('SettingsSurface', () => {
     await oldInput.setValue('Uncommitted Tech Draft')
 
     vi.mocked(patchSpaceSettings).mockRejectedValueOnce(new Error('tech offline'))
-    await wrapper.get('[data-setting-id="theme"] [data-action="override"]').trigger('click')
-    await flushPromises()
+    await overrideTheme(wrapper.get('[data-setting-id="theme"]'), 'terminal')
     expect(wrapper.get('[data-setting-id="theme"]').text()).toContain('tech offline')
 
     vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce({ values: { ...VALUES, name: 'Design', visibility: 'unlisted' } })
@@ -147,7 +172,8 @@ describe('SettingsSurface', () => {
     expect(theme.get('button.select-trigger').text()).toBe('vanilla-base')
     await theme.get('[data-action="override"]').trigger('click')
     await flushPromises()
-    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { theme: 'vanilla-base' })
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    expect(theme.get('button.select-trigger').attributes('disabled')).toBeUndefined()
     expect(theme.get('button.select-trigger').text()).toBe('vanilla-base')
 
     const settings = await mountSurface(SPACE, 'settings')

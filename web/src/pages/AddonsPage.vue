@@ -201,7 +201,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
         <SearchSelect
           :model-value="scope" :options="scopeOptions"
           label-key="label" value-key="value" icon-key="icon"
-          :searchable="false" class="scope-sel"
+          :searchable="false" :clearable="false" class="scope-sel"
           @update:model-value="onScopeChange"
         />
       </div>

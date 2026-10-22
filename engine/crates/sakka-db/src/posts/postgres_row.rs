@@ -15,7 +15,9 @@ impl<'row> FromRow<'row, PgRow> for PostRow {
             summary: row.try_get("summary")?,
             draft: row.try_get("draft")?,
             sticky: row.try_get("sticky")?,
-            visibility: row.try_get("visibility")?,
+            visibility: row
+                .try_get::<super::StoredVisibility, _>("visibility")?
+                .into(),
             publish_at: row.try_get("publish_at")?,
             content_type: row.try_get("content_type")?,
             parent_category: row.try_get("parent_category")?,

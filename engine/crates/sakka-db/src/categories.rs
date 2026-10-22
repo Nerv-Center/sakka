@@ -260,6 +260,7 @@ pub async fn counts_by_space(
 mod tests {
     use super::*;
     use crate::test_support::pool as test_database;
+    use sakka_content::content::space_visibility::SpaceVisibility;
 
     async fn setup() -> Pool {
         let pool = test_database().await;
@@ -276,7 +277,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
@@ -353,7 +354,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
@@ -458,7 +459,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

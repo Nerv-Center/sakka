@@ -14,7 +14,7 @@ function makePostInfo(slug: string, title: string) {
   return {
     slug, title,
     date: '2026-01-01', tags: [], summary: null, draft: false,
-    content_type: 'post' as const, publish_at: null, visibility: 'private', sticky: false,
+    content_type: 'post' as const, publish_at: null, visibility: 'private' as const, sticky: false,
   }
 }
 function makePostFull(slug: string, title: string, body: string) {

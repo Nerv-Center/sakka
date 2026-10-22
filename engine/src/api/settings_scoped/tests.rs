@@ -164,7 +164,7 @@ async fn space_read_none_columns_absent_required_name_present() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -213,7 +213,7 @@ async fn space_read_theme_from_assignment_and_typed_columns() {
             sections_json: Some("[]".into()),
             cover: None,
             cover_remix_id: Some(7),
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -317,7 +317,7 @@ async fn geoip_path_round_trips() {
 }
 
 #[tokio::test]
-async fn toml_keys_write_config_and_report_restart() {
+async fn toml_keys_write_config() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
@@ -325,10 +325,9 @@ async fn toml_keys_write_config_and_report_restart() {
         SettingScope::Instance,
         &[("base_url", serde_json::json!("https://x.example"))],
     );
-    let restart = apply_patch(&state, ScopeRef::Instance, entries)
+    apply_patch(&state, ScopeRef::Instance, entries)
         .await
         .unwrap();
-    assert_eq!(restart, vec!["base_url"]);
 
     let config = SiteConfig::load(&state.project_dir).unwrap();
     assert_eq!(config.base_url, "https://x.example");
@@ -348,10 +347,9 @@ async fn toml_and_kv_keys_in_one_patch_both_persist() {
             ("site.title", serde_json::json!("Mixed Patch")),
         ],
     );
-    let restart = apply_patch(&state, ScopeRef::Instance, entries)
+    apply_patch(&state, ScopeRef::Instance, entries)
         .await
         .unwrap();
-    assert_eq!(restart, vec!["base_url"]);
 
     let config = SiteConfig::load(&state.project_dir).unwrap();
     assert_eq!(config.base_url, "https://mixed.example");
@@ -380,7 +378,7 @@ async fn space_null_clears_override_and_theme_hits_assignments() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -607,7 +605,7 @@ async fn space_apply_name_and_visibility_plain_assign() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -639,7 +637,7 @@ async fn space_apply_name_and_visibility_plain_assign() {
         .unwrap()
         .unwrap();
     assert_eq!(row.name, "New Name");
-    assert_eq!(row.visibility, "private");
+    assert_eq!(row.visibility.as_str(), "private");
 }
 
 /// `visibility`'s DB column is `NOT NULL`, and the manifest now flags it
@@ -667,7 +665,7 @@ async fn space_apply_visibility_null_rejected_defensively() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -718,7 +716,7 @@ async fn space_apply_theme_plus_visibility_null_rejects_whole_patch() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -753,7 +751,7 @@ async fn space_apply_theme_plus_visibility_null_rejects_whole_patch() {
         .unwrap()
         .unwrap();
     assert!(row.theme.is_none());
-    assert_eq!(row.visibility, "public");
+    assert_eq!(row.visibility.as_str(), "public");
 }
 
 #[tokio::test]
@@ -772,7 +770,7 @@ async fn space_apply_cover_remix_id_round_trips() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -835,10 +833,9 @@ async fn user_scope_apply_round_trips() {
             ("font-size", serde_json::json!(16)),
         ],
     );
-    let restart = apply_patch(&state, ScopeRef::User(user_id), entries)
+    apply_patch(&state, ScopeRef::User(user_id), entries)
         .await
         .unwrap();
-    assert!(restart.is_empty(), "user settings never require a restart");
 
     let s = read_scope(&state, ScopeRef::User(user_id), false)
         .await

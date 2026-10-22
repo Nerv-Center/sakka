@@ -11,7 +11,6 @@ vi.mock('@/api/client', () => ({
   getSettings: vi.fn(), getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] },
 }))
-vi.mock('@/settings/rebuild', () => ({ scheduleRebuild: vi.fn() }))
 const wrappers: ReturnType<typeof mount>[] = []
 async function page() {
   const wrapper = mount(AppearanceSettings, { attachTo: document.body })

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { deletePage, listPages, listSpaces } from '@/api/client'
+import { deletePage, listPages, listPageTemplates, listSpaces } from '@/api/client'
 import { listSidebars } from '@/api/sidebars'
 import en from '@/i18n/locales/en.json'
 import PagesPage from './PagesPage.vue'
@@ -143,5 +143,32 @@ describe('Large Pages inventory', () => {
     await wrapper.get('[data-testid="retry-pages"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('No pages yet')
+  })
+})
+
+describe('New page dialog', () => {
+  // The dialog sits on the admin surface, which is near-white in the light
+  // scheme, so fixed white text (text-white/50) cannot be read there.
+  it('colours its labels and the path prefix with the muted admin text token', async () => {
+    vi.mocked(listPageTemplates).mockResolvedValue([
+      { id: 'blank-block', name: 'Blank page', mode: 'block', layout: 'default' },
+    ])
+    const { wrapper } = await render()
+    await wrapper.findAll('button').find(b => b.text() === 'New Page')!.trigger('click')
+    await flushPromises()
+
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.querySelector('h2')?.textContent).toBe('New Page')
+    const labels = Array.from(dialog.querySelectorAll('label'))
+    expect(labels.map(label => label.textContent)).toEqual(['Title', 'URL Path', 'Template'])
+    const prefix = Array.from(dialog.querySelectorAll('span')).find(span => span.textContent === '/')
+    expect(prefix, 'path prefix').toBeDefined()
+    for (const el of [...labels, prefix!]) {
+      expect(Array.from(el.classList), `<${el.tagName.toLowerCase()}> ${el.textContent}`).toContain('text-admin-muted')
+    }
+
+    const white = Array.from(dialog.querySelectorAll('*'))
+      .filter(el => Array.from(el.classList).some(c => /(^|:)text-white/.test(c)))
+    expect(white.map(el => el.outerHTML)).toEqual([])
   })
 })

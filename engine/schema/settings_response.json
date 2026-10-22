@@ -14,7 +14,7 @@
       ]
     },
     "runtime_settings": {
-      "description": "Runtime settings stored in the DB (e.g. `registration_open`, `default_role`).",
+      "description": "Runtime settings stored in the DB (e.g. `registration_open`, `invite_ttl_hours`).",
       "type": "object",
       "additionalProperties": {
         "type": "string"

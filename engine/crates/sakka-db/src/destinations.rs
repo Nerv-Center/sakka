@@ -76,7 +76,7 @@ pub async fn search(
         CASE r.kind WHEN 'space' THEN s.name WHEN 'category' THEN c.name WHEN 'post' THEN p.title
           ELSE CASE WHEN o.key=input.current_owner THEN sp.draft_title ELSE sp.published_title END END AS title,
         CAST(CASE WHEN r.kind='page' THEN CASE WHEN sp.published_revision IS NULL THEN 0 ELSE 1 END
-          WHEN r.kind='post' THEN CASE WHEN p.draft=FALSE AND p.visibility<>'private' THEN 1 ELSE 0 END ELSE 1 END AS BIGINT) AS published,
+          WHEN r.kind='post' THEN CASE WHEN p.draft=FALSE AND p.visibility IN ('public','unlisted') THEN 1 ELSE 0 END ELSE 1 END AS BIGINT) AS published,
         p.publish_at
         FROM content_references r
         JOIN content_references o ON o.key=CASE WHEN r.kind='space' THEN r.key ELSE r.owner_key END AND o.state=0
@@ -89,7 +89,7 @@ pub async fn search(
         AND (s.visibility='public' OR o.key=input.current_owner)
         AND (r.kind='space' OR (r.kind='category' AND c.slug IS NOT NULL)
           OR (r.kind='page' AND sp.id IS NOT NULL AND (sp.published_revision IS NOT NULL OR o.key=input.current_owner))
-          OR (r.kind='post' AND p.slug IS NOT NULL AND ((p.draft=FALSE AND p.visibility<>'private') OR o.key=input.current_owner)))
+          OR (r.kind='post' AND p.slug IS NOT NULL AND ((p.draft=FALSE AND p.visibility IN ('public','unlisted')) OR o.key=input.current_owner)))
         ) SELECT choices.* FROM choices,input WHERE choices.title LIKE input.pattern ESCAPE '\\' ORDER BY choices.key LIMIT $7"))
         .bind(current_owner).bind(selected_owner).bind(kind).bind(pattern).bind(cursor).bind(key).bind(limit.clamp(1,101)).fetch_all(pool).await
 }

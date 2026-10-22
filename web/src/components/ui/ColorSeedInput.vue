@@ -8,10 +8,14 @@ import { colorToHex } from '@/utils/css-vars'
 const props = withDefaults(defineProps<{
   modelValue: string
   disabled?: boolean
+  /** Keep typed text that is not a hex color and emit it as `change`, so the
+   *  caller's save can refuse it with a message. Without this the text goes
+   *  back to `modelValue`. An emptied field always goes back. */
+  emitInvalid?: boolean
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
-}>(), { disabled: false })
+}>(), { disabled: false, emitInvalid: false })
 const emit = defineEmits<{
   'update:modelValue': [hex: string]
   change: [hex: string]
@@ -90,6 +94,8 @@ function handleTextBlur() {
     const value = textValue.value.toLowerCase()
     emit('update:modelValue', value)
     emit('change', value)
+  } else if (props.emitInvalid && textValue.value.trim() !== '' && textValue.value !== props.modelValue) {
+    emit('change', textValue.value)
   } else {
     textValue.value = props.modelValue
   }

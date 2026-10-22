@@ -48,9 +48,15 @@ const fullUrl = computed(() =>
   `/${[props.space, props.category, props.slug].filter(Boolean).join('/')}`,
 )
 
-const visibilityLabel = computed(() =>
-  props.visibility === 'unlisted' ? t('editor.publishModal.visibilityUnlisted') : t('editor.publishModal.visibilityPublic'),
-)
+// The engine reads any value other than public or unlisted as private.
+const isPrivate = computed(() => props.visibility !== 'public' && props.visibility !== 'unlisted')
+
+const visibilityLabel = computed(() => {
+  if (isPrivate.value) return t('editor.publishModal.visibilityPrivate')
+  return props.visibility === 'unlisted'
+    ? t('editor.publishModal.visibilityUnlisted')
+    : t('editor.publishModal.visibilityPublic')
+})
 
 const formattedSchedule = computed(() => {
   if (!props.publishAt) return ''
@@ -59,6 +65,11 @@ const formattedSchedule = computed(() => {
   } catch {
     return props.publishAt
   }
+})
+
+const noteText = computed(() => {
+  if (props.mode === 'schedule') return t('editor.publishModal.noteSchedule', { at: formattedSchedule.value })
+  return isPrivate.value ? t('editor.publishModal.notePublishPrivate') : t('editor.publishModal.notePublish')
 })
 
 const modalTitle = computed(() =>
@@ -122,11 +133,7 @@ const confirmLabel = computed(() =>
 
     <div class="note">
       <span class="note-icon i-carbon-information"></span>
-      <span class="note-text">
-        {{ mode === 'schedule'
-          ? t('editor.publishModal.noteSchedule', { at: formattedSchedule })
-          : t('editor.publishModal.notePublish') }}
-      </span>
+      <span class="note-text">{{ noteText }}</span>
     </div>
 
     <template #footer>

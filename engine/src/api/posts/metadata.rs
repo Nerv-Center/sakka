@@ -1,5 +1,6 @@
 //! Post API payloads and frontmatter projections. List projections use indexed metadata.
 use crate::api::posts::*;
+use sakka_content::content::post_visibility::PostVisibility;
 
 /// Public-facing contributor projection used by `PostInfo.last_editor`
 /// and the contributors endpoint.
@@ -44,7 +45,7 @@ pub struct PostInfo {
     pub(super) content_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) publish_at: Option<String>,
-    pub(super) visibility: String,
+    pub(super) visibility: PostVisibility,
     pub(super) sticky: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) parent_category: Option<String>,
@@ -136,7 +137,7 @@ pub(crate) fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         draft: fm.draft,
         content_type: fm.content_type.clone(),
         publish_at: fm.publish_at.clone(),
-        visibility: fm.visibility.clone(),
+        visibility: fm.visibility,
         sticky: fm.sticky,
         parent_category: fm.parent_category.clone(),
         parent_slug: fm.parent_slug.clone(),

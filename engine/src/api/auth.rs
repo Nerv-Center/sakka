@@ -20,6 +20,8 @@ use super::{ApiError, ClientIp};
 pub(crate) mod credential_race_tests;
 #[cfg(test)]
 mod lifetime_tests;
+#[cfg(test)]
+mod self_registration_tests;
 
 // Re-export portable auth types from auth_core so existing `use
 // crate::api::auth::AuthUser` etc. continue to work unchanged.
@@ -516,15 +518,15 @@ pub async fn register(
     }
 
     // --- Determine role ---
+    // Only bootstrap and an invitation can grant a role. Open registration
+    // always creates a regular user.
     let role = if is_bootstrap {
         // First user always becomes admin.
         "admin".to_string()
     } else if let Some(ref inv) = invitation {
         inv.role.clone()
     } else {
-        sakka_db::settings::default_role(pool)
-            .await
-            .unwrap_or_else(|_| "author".to_string())
+        sakka_db::users::Role::User.as_str().to_string()
     };
 
     let role_enum = match role.as_str() {

@@ -59,18 +59,18 @@ const formatExample = computed(() => dateExample(dateFormat.value))
     </div>
     <template v-if="values">
       <SectionCard :title="t('settings.identitySettings.detailsTitle')">
-        <SettingRow key-name="site.title" :scope="INSTANCE_SCOPE" :initial-value="values['site.title']" layout="stacked" rebuild />
-        <SettingRow key-name="site.description" :scope="INSTANCE_SCOPE" :initial-value="values['site.description']" layout="stacked" multiline :placeholder="t('settings.generalSettings.identity.descriptionPlaceholder')" rebuild />
+        <SettingRow key-name="site.title" :scope="INSTANCE_SCOPE" :initial-value="values['site.title']" layout="stacked" />
+        <SettingRow key-name="site.description" :scope="INSTANCE_SCOPE" :initial-value="values['site.description']" layout="stacked" multiline :placeholder="t('settings.generalSettings.identity.descriptionPlaceholder')" />
       </SectionCard>
 
       <SectionCard :title="t('settings.identitySettings.formatTitle')" class="mt-5">
         <div class="format-fields">
-          <SettingRow key-name="site.locale" :scope="INSTANCE_SCOPE" :initial-value="values['site.locale']" layout="stacked" commit-mode="atomic" undoable rebuild @committed="setLocale(String($event ?? ''))">
+          <SettingRow key-name="site.locale" :scope="INSTANCE_SCOPE" :initial-value="values['site.locale']" layout="stacked" commit-mode="atomic" undoable @committed="setLocale(String($event ?? ''))">
             <template #default="{ value, commit, disabled, controlAttrs }">
               <SearchSelect :model-value="String(value ?? '')" :options="localeOptions" :placeholder="t('settings.fields.site.locale.options.none')" :disabled="disabled" :clearable="false" size="lg" full-width v-bind="controlAttrs" @update:model-value="commit($event as string)" />
             </template>
           </SettingRow>
-          <SettingRow key-name="site.date_format" :scope="INSTANCE_SCOPE" :initial-value="values['site.date_format']" layout="stacked" commit-mode="atomic" undoable rebuild @committed="setDateFormat(String($event || 'short'))">
+          <SettingRow key-name="site.date_format" :scope="INSTANCE_SCOPE" :initial-value="values['site.date_format']" layout="stacked" commit-mode="atomic" undoable @committed="setDateFormat(String($event || 'short'))">
             <template #default="{ value, commit, disabled, controlAttrs }">
               <SearchSelect :model-value="String(value || 'short')" :options="dateOptions" secondary-key="example" :disabled="disabled" :clearable="false" :searchable="false" size="lg" full-width v-bind="controlAttrs" @update:model-value="commit($event as string)" />
             </template>

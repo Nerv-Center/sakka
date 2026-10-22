@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 
 mod assets;
+mod base_url;
 mod cache_retention;
 mod content;
 mod markup;
@@ -33,6 +34,7 @@ mod section_pages;
 mod snippets;
 mod tags;
 mod themes;
+mod visibility;
 
 /// Compile `#media(src)` to the real `<video>`/`<img>` HTML the builder sees.
 fn media_html(src: &str) -> String {

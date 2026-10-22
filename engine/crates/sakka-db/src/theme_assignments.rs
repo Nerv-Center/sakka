@@ -120,6 +120,7 @@ pub async fn migrate_space_themes(pool: &Pool) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::test_support::pool as test_database;
+    use sakka_content::content::space_visibility::SpaceVisibility;
 
     #[tokio::test]
     async fn get_returns_none_for_missing() {
@@ -257,7 +258,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
@@ -299,7 +300,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
@@ -334,7 +335,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
@@ -379,7 +380,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "public".into(),
+                visibility: SpaceVisibility::Public,
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

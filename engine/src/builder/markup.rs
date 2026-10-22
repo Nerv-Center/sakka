@@ -5,7 +5,8 @@ use sakka_content::content::graph::ContentId;
 
 /// Build the reader-facing search index as a JSON array.
 ///
-/// Only public posts are included (visibility == "public", not draft).
+/// Only listed (public) posts are included; the public build's graph holds
+/// no drafts.
 /// The index is written to `output/search-index.json` and fetched
 /// lazily by `search.js` when the visitor first opens the search modal.
 pub(super) fn generate_search_index(graph: &ContentGraph) -> String {
@@ -13,14 +14,14 @@ pub(super) fn generate_search_index(graph: &ContentGraph) -> String {
     let mut entries: Vec<serde_json::Value> = Vec::new();
 
     for (space_id, space_data) in graph.spaces() {
-        if !space_data.config.is_public() {
+        if !space_data.config.visibility.is_listed() {
             continue;
         }
         let space_type = &space_data.config.space_type;
         for (cat_id, cat_data) in graph.categories_of(space_id) {
             for (content_id, content_data) in graph.contents_of(cat_id) {
                 let fm = &content_data.frontmatter;
-                if fm.visibility != "public" {
+                if !fm.visibility.is_listed() {
                     continue;
                 }
                 let url = graph.url_path(content_id, base_url);

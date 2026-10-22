@@ -1,5 +1,9 @@
+use std::path::Path;
+
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
+
+use super::post_visibility::PostVisibility;
 
 fn default_content_type() -> String {
     "post".to_string()
@@ -9,12 +13,8 @@ fn is_default_type(s: &str) -> bool {
     s == "post"
 }
 
-fn default_visibility() -> String {
-    "public".to_string()
-}
-
-fn is_default_visibility(s: &str) -> bool {
-    s == "public"
+fn is_public(visibility: &PostVisibility) -> bool {
+    *visibility == PostVisibility::Public
 }
 
 fn is_false(b: &bool) -> bool {
@@ -50,11 +50,13 @@ pub struct Frontmatter {
     pub deleted_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publish_at: Option<String>,
+    /// Read leniently: an empty or unknown value is private.
     #[serde(
-        default = "default_visibility",
-        skip_serializing_if = "is_default_visibility"
+        default,
+        deserialize_with = "PostVisibility::deserialize_stored",
+        skip_serializing_if = "is_public"
     )]
-    pub visibility: String,
+    pub visibility: PostVisibility,
     #[serde(default, skip_serializing_if = "is_false")]
     pub sticky: bool,
     /// Wiki hierarchy: category of the parent page (within this space).
@@ -84,6 +86,46 @@ impl Frontmatter {
 }
 
 pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
+    let (frontmatter_toml, body) = split_frontmatter(raw)?;
+    let frontmatter: Frontmatter = toml::from_str(frontmatter_toml)?;
+    Ok((frontmatter, body.to_string()))
+}
+
+/// [`parse_frontmatter`] for the post file at `path`, warning on stderr when
+/// the file's visibility is not public, unlisted or private, since the post
+/// is then treated as private.
+pub fn parse_frontmatter_file(raw: &str, path: &Path) -> Result<(Frontmatter, String)> {
+    let (frontmatter_toml, body) = split_frontmatter(raw)?;
+    let frontmatter: Frontmatter = toml::from_str(frontmatter_toml)?;
+    // Only a post that reads as private can hold an unrecognized value, so a
+    // public post's frontmatter is still parsed once.
+    if frontmatter.visibility == PostVisibility::Private
+        && let Some(written) = unrecognized_visibility(frontmatter_toml)
+    {
+        eprintln!(
+            "  warning: {}: visibility {written:?} is not public, unlisted or private; treating the post as private",
+            path.display()
+        );
+    }
+    Ok((frontmatter, body.to_string()))
+}
+
+/// The visibility the frontmatter names when it is none of the three values.
+fn unrecognized_visibility(frontmatter_toml: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Written {
+        visibility: Option<String>,
+    }
+    let written = toml::from_str::<Written>(frontmatter_toml)
+        .ok()?
+        .visibility?;
+    PostVisibility::recognize(&written)
+        .is_none()
+        .then_some(written)
+}
+
+/// Split a post file into its TOML frontmatter and its body.
+fn split_frontmatter(raw: &str) -> Result<(&str, &str)> {
     let trimmed = raw.trim_start();
     if !trimmed.starts_with("---") {
         return Err(anyhow!("No frontmatter found (expected --- delimiter)"));
@@ -110,8 +152,7 @@ pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
         body = rest;
     }
 
-    let frontmatter: Frontmatter = toml::from_str(frontmatter_str)?;
-    Ok((frontmatter, body.to_string()))
+    Ok((frontmatter_str, body))
 }
 
 #[cfg(test)]
@@ -191,7 +232,7 @@ Hello world!"#;
         assert!(fm.series.is_none());
         assert!(fm.episode.is_none());
         assert!(fm.publish_at.is_none());
-        assert_eq!(fm.visibility, "public");
+        assert_eq!(fm.visibility, PostVisibility::Public);
         assert!(!fm.sticky);
     }
 
@@ -295,7 +336,62 @@ visibility = "unlisted"
 
 Content"#;
         let (fm, _) = parse_frontmatter(raw).unwrap();
-        assert_eq!(fm.visibility, "unlisted");
+        assert_eq!(fm.visibility, PostVisibility::Unlisted);
+    }
+
+    fn with_visibility(value: &str) -> String {
+        format!("---\ntitle = \"T\"\ndate = \"2026-01-01\"\nvisibility = \"{value}\"\n---\nBody")
+    }
+
+    #[test]
+    fn empty_or_unknown_visibility_reads_as_private() {
+        for value in ["", "members", "privat", " public"] {
+            let (fm, _) = parse_frontmatter(&with_visibility(value)).unwrap();
+            assert_eq!(fm.visibility.as_str(), "private", "visibility {value:?}");
+        }
+    }
+
+    #[test]
+    fn visibility_is_read_regardless_of_case() {
+        for (value, expected) in [
+            ("Public", "public"),
+            ("UNLISTED", "unlisted"),
+            ("Private", "private"),
+        ] {
+            let (fm, _) = parse_frontmatter(&with_visibility(value)).unwrap();
+            assert_eq!(fm.visibility.as_str(), expected, "visibility {value:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_visibility_outside_the_three_values_is_reported() {
+        for (value, reported) in [
+            ("", true),
+            ("members", true),
+            ("Private", false),
+            ("private", false),
+        ] {
+            let raw = with_visibility(value);
+            let (frontmatter_toml, _) = split_frontmatter(&raw).unwrap();
+            assert_eq!(
+                unrecognized_visibility(frontmatter_toml).is_some(),
+                reported,
+                "{value:?}"
+            );
+            let (fm, _) = parse_frontmatter_file(&raw, Path::new("post.typ")).unwrap();
+            assert_eq!(fm.visibility, PostVisibility::from_stored(value));
+        }
+        assert_eq!(
+            unrecognized_visibility("title = \"T\"\ndate = \"2026-01-01\"\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn rewriting_a_post_stores_its_visibility_as_read() {
+        let (fm, body) = parse_frontmatter(&with_visibility("")).unwrap();
+        let saved = fm.serialize_with_body(&body).unwrap();
+        assert!(saved.contains("visibility = \"private\""), "{saved}");
     }
 
     #[test]
@@ -325,7 +421,7 @@ Content"#;
             episode: None,
             deleted_at: None,
             publish_at: None,
-            visibility: "public".to_string(),
+            visibility: PostVisibility::Public,
             sticky: false,
             parent_category: None,
             parent_slug: None,
@@ -401,7 +497,7 @@ Content"#;
             episode: None,
             deleted_at: None,
             publish_at: Some("2026-06-01T12:00:00Z".to_string()),
-            visibility: "unlisted".to_string(),
+            visibility: PostVisibility::Unlisted,
             sticky: true,
             parent_category: None,
             parent_slug: None,

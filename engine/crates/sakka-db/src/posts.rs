@@ -5,7 +5,8 @@ use std::time::SystemTime;
 use super::{Pool, q};
 use anyhow::Result;
 
-use sakka_content::content::frontmatter::parse_frontmatter;
+use sakka_content::content::frontmatter::parse_frontmatter_file;
+use sakka_content::content::post_visibility::PostVisibility;
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "sqlite", derive(sqlx::FromRow))]
@@ -18,7 +19,8 @@ pub struct PostRow {
     pub summary: Option<String>,
     pub draft: bool,
     pub sticky: bool,
-    pub visibility: String,
+    #[cfg_attr(feature = "sqlite", sqlx(try_from = "StoredVisibility"))]
+    pub visibility: PostVisibility,
     pub publish_at: Option<String>,
     pub content_type: String,
     /// Wiki hierarchy: category of the parent page (same space). NULL = top-level.
@@ -35,6 +37,19 @@ pub struct PostRow {
     pub license: Option<String>,
     /// Cover image filename from media library (for og:image background).
     pub cover: Option<String>,
+}
+
+/// The `visibility` column as stored. It decodes through
+/// [`PostVisibility::from_stored`], so a row holding a value other than
+/// public, unlisted or private reads as private.
+#[derive(sqlx::Type)]
+#[sqlx(transparent)]
+struct StoredVisibility(String);
+
+impl From<StoredVisibility> for PostVisibility {
+    fn from(stored: StoredVisibility) -> Self {
+        PostVisibility::from_stored(&stored.0)
+    }
 }
 
 mod date_order;
@@ -64,17 +79,18 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
     Ok(rows)
 }
 
-/// List publicly accessible posts: non-draft, public posts in non-private
-/// spaces only. Unlisted posts are URL-only and omitted from this feed. Used
-/// by the unauthenticated `GET /posts` feed.
+/// List publicly accessible posts: non-draft, public posts in public spaces
+/// only, as the built site's feeds list them. Unlisted posts and unlisted
+/// spaces are URL-only and omitted from this feed; a stored visibility other
+/// than the three values is never listed. Used by the unauthenticated
+/// `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(
         "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
-              AND p.visibility != 'private'
-              AND p.visibility != 'unlisted'
-              AND s.visibility != 'private'
+              AND p.visibility = 'public'
+              AND s.visibility = 'public'
             ORDER BY p.date DESC
             LIMIT $1 OFFSET $2",
     ))
@@ -87,8 +103,9 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
 }
 
 /// Page the authenticated management feed after applying space and post access.
-/// Private and unlisted spaces require membership; restricted posts require
-/// authorship or an explicit share. System roles grant no additional access.
+/// Private and unlisted spaces require membership; drafts and posts that are
+/// not public or unlisted require authorship or an explicit share. System
+/// roles grant no additional access.
 pub async fn list_readable(
     pool: &Pool,
     user_id: i64,
@@ -100,7 +117,7 @@ pub async fn list_readable(
          WHERE (s.visibility = 'public' OR EXISTS (
              SELECT 1 FROM space_permissions permission
              WHERE permission.user_id = $1 AND permission.space_slug = p.space
-         )) AND ((p.draft = FALSE AND p.visibility != 'private')
+         )) AND ((p.draft = FALSE AND p.visibility IN ('public', 'unlisted'))
              OR p.author_id = $2 OR EXISTS (
                  SELECT 1 FROM post_shares share
                  WHERE share.user_id = $3 AND share.space_slug = p.space
@@ -288,7 +305,7 @@ pub async fn find_titles(
 /// for RBAC decisions (visibility + draft + author_id).
 #[derive(Debug, Clone)]
 pub struct PostMetaRow {
-    pub visibility: String,
+    pub visibility: PostVisibility,
     pub draft: bool,
     pub author_id: Option<i64>,
 }
@@ -314,7 +331,7 @@ pub async fn find_post_metadata(
     .await?;
 
     Ok(row.map(|(v, d, a)| PostMetaRow {
-        visibility: v,
+        visibility: PostVisibility::from_stored(&v),
         draft: d,
         author_id: a,
     }))
@@ -361,7 +378,7 @@ pub async fn find_post_metadata_many(
             out.insert(
                 (space, category, slug),
                 PostMetaRow {
-                    visibility,
+                    visibility: PostVisibility::from_stored(&visibility),
                     draft,
                     author_id,
                 },
@@ -391,11 +408,12 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
     Ok(rows)
 }
 
-/// Like `list_tags` but restricted to publicly visible posts/spaces.
-/// Excludes posts in private spaces or with `visibility = 'private'`.
+/// Like `list_tags` but restricted to listed spaces: tags of public and
+/// unlisted posts in public spaces. Unlisted spaces are left out, as from
+/// the built site's feeds, sitemap and search.
 /// Uses LEFT JOIN so posts whose space has no DB row (disk-only spaces
-/// not yet registered) are treated as non-private (fail-open for tags,
-/// since no space row means it can't be private).
+/// not yet registered) are treated as public (fail-open for tags:
+/// without a space row there is no visibility to read).
 /// Used by the unauthenticated `GET /tags` endpoint.
 pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
     #[cfg(feature = "sqlite")]
@@ -403,9 +421,9 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                  FROM posts p \
                  LEFT JOIN spaces s ON s.slug = p.space, \
                       json_each(p.tags) AS t \
-                 WHERE p.visibility != 'private' \
+                 WHERE p.visibility IN ('public', 'unlisted') \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility != 'private') \
+                   AND (s.visibility IS NULL OR s.visibility = 'public') \
                  GROUP BY t.value \
                  ORDER BY t.value");
 
@@ -414,9 +432,9 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                  FROM posts p \
                  LEFT JOIN spaces s ON s.slug = p.space, \
                       unnest(p.tags) AS t(tag) \
-                 WHERE p.visibility != 'private' \
+                 WHERE p.visibility IN ('public', 'unlisted') \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility != 'private') \
+                   AND (s.visibility IS NULL OR s.visibility = 'public') \
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 
@@ -600,7 +618,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             Ok(r) => r,
             Err(_) => continue,
         };
-        let (fm, _) = match parse_frontmatter(&raw) {
+        let (fm, _) = match parse_frontmatter_file(&raw, path) {
             Ok(r) => r,
             Err(_) => continue,
         };
@@ -704,7 +722,7 @@ pub fn row_from_fm(
         summary: fm.summary.clone(),
         draft: fm.draft,
         sticky: fm.sticky,
-        visibility: fm.visibility.clone(),
+        visibility: fm.visibility,
         publish_at: fm.publish_at.clone(),
         content_type: fm.content_type.clone(),
         parent_category: fm.parent_category.clone(),
@@ -888,3 +906,5 @@ pub async fn cascade_category_rename(
 mod row_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_tests;

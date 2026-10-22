@@ -4,16 +4,16 @@ vi.mock('@/api/client', () => ({
   patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(),
   patchSpaceSettings: vi.fn(),
-  lastRestartRequired: { value: [] as string[] },
 }))
-import { patchInstanceSettings, lastRestartRequired } from '@/api/client'
+import { patchInstanceSettings, patchUserSettings } from '@/api/client'
 import { useSettingCommit, TICK_MS, SAVED_DWELL_MS } from './useSettingCommit'
-import { INSTANCE_SCOPE } from '@/settings/scope'
+import { INSTANCE_SCOPE, USER_SCOPE } from '@/settings/scope'
+import { recordRestartPending, restartPending } from '@/settings/restart'
 
 const ok = (restart: string[] = []) => vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: {}, restart_required: restart })
 const fail = (msg = "'site.title': must not be empty") => vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(msg))
 
-beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); lastRestartRequired.value = [] })
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); recordRestartPending([]) })
 afterEach(() => { vi.useRealTimers() })
 
 describe('atomic mode', () => {
@@ -43,6 +43,14 @@ describe('atomic mode', () => {
     expect(c.stored.value).toBe(true)
   })
 
+  it('keeps the value it sent, whatever the response holds for the key', async () => {
+    vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: { 'media.convert.webp': false }, restart_required: [] })
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
+    await c.commit(true)
+    expect(c.stored.value).toBe(true)
+    expect(c.value.value).toBe(true)
+  })
+
   it('reverts and exposes the server message on failure', async () => {
     fail('the server is not reachable')
     const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
@@ -70,19 +78,27 @@ describe('atomic mode', () => {
     expect(patchInstanceSettings).not.toHaveBeenCalled()
   })
 
-  it('publishes restart_required from the response', async () => {
+  it('takes the restart list from an instance response', async () => {
     ok(['base_url'])
     const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'a', mode: 'atomic' })
     await c.commit('b')
-    expect(lastRestartRequired.value).toEqual(['base_url'])
+    expect(restartPending.value).toEqual(['base_url'])
   })
 
-  it('merges restart-required keys with notices from earlier patches', async () => {
-    lastRestartRequired.value = ['base_url']
-    ok(['editor.tinymist_lsp', 'base_url'])
-    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'editor.tinymist_lsp', initial: false, mode: 'atomic' })
+  it('clears the restart list when the server reports none, as after a value is put back', async () => {
+    recordRestartPending(['base_url'])
+    ok([])
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'b', mode: 'atomic' })
+    await c.commit('a')
+    expect(restartPending.value).toEqual([])
+  })
+
+  it('leaves the restart list alone on a user settings save', async () => {
+    recordRestartPending(['base_url'])
+    vi.mocked(patchUserSettings).mockResolvedValueOnce({ values: {}, restart_required: [] })
+    const c = useSettingCommit<boolean>({ scope: USER_SCOPE, key: 'vim-mode', initial: false, mode: 'atomic' })
     await c.commit(true)
-    expect(lastRestartRequired.value).toEqual(['base_url', 'editor.tinymist_lsp'])
+    expect(restartPending.value).toEqual(['base_url'])
   })
 
   it('calls onSuccess after a successful commit only', async () => {
@@ -148,6 +164,31 @@ describe('text mode', () => {
     expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'site.title': 'Old' })
     expect(c.stored.value).toBe('Old')
     expect(c.value.value).toBe('Old')
+  })
+
+  it('shows the value the server stored when it differs from what was typed', async () => {
+    vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: { base_url: 'https://example.com' }, restart_required: [] })
+    const onSuccess = vi.fn()
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'https://old.example', mode: 'text', onSuccess })
+    c.value.value = 'https://example.com/'
+    await c.commit('https://example.com/')
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ base_url: 'https://example.com/' })
+    expect(c.stored.value).toBe('https://example.com')
+    expect(c.value.value).toBe('https://example.com')
+    expect(onSuccess).toHaveBeenCalledWith('https://example.com')
+  })
+
+  it('keeps a newer draft over the stored value of an earlier save', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'https://old.example', mode: 'text' })
+    c.value.value = 'https://example.com/'
+    const saving = c.commit('https://example.com/')
+    c.value.value = 'https://newer.example'
+    resolve({ values: { base_url: 'https://example.com' }, restart_required: [] })
+    await saving
+    expect(c.stored.value).toBe('https://example.com')
+    expect(c.value.value).toBe('https://newer.example')
   })
 
   it('revert restores the draft to stored and idles', async () => {

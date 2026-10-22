@@ -236,6 +236,22 @@ pub struct CreateInvitationResponse {
     pub expires_at: i64,
 }
 
+/// The stored invite lifetime in hours, clamped to its 1-8760 hour bound.
+/// A value saved before that bound existed must neither create an
+/// invitation that has already expired nor overflow, or wrap negative, in
+/// the expiry arithmetic.
+async fn stored_invite_ttl_hours(pool: &sakka_db::Pool) -> i64 {
+    let hours = sakka_db::settings::invite_ttl_hours(pool)
+        .await
+        .unwrap_or(72)
+        .clamp(
+            sakka_db::settings::INVITE_TTL_HOURS_MIN,
+            sakka_db::settings::INVITE_TTL_HOURS_MAX,
+        );
+    // At most 8760 after the clamp, so the cast is exact.
+    hours as i64
+}
+
 /// `POST /api/admin/invitations`
 ///
 /// Creates a new invitation. Returns the raw token (shown once — store it).
@@ -288,10 +304,7 @@ pub async fn create(
     // Validate max_uses
     let max_uses = payload.max_uses.unwrap_or(1).max(1);
 
-    let ttl_hours = sakka_db::settings::invite_ttl_hours(&state.pool)
-        .await
-        .unwrap_or(72);
-    let ttl_secs = (ttl_hours as i64) * 3600;
+    let ttl_secs = stored_invite_ttl_hours(&state.pool).await * 3600;
 
     let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
     let token_hash = sha256_hex(&raw_token);
@@ -372,9 +385,7 @@ pub async fn create_for_space(
     let max_uses = payload.max_uses.unwrap_or(1).clamp(1, cap);
 
     // Clamp TTL to [1, cap] hours.
-    let default_ttl = sakka_db::settings::invite_ttl_hours(&state.pool)
-        .await
-        .unwrap_or(72) as i64;
+    let default_ttl = stored_invite_ttl_hours(&state.pool).await;
     let ttl_cap = sakka_db::settings::invite_ttl_cap_hours(&state.pool, &space).await;
     let ttl_hours = default_ttl.min(ttl_cap).max(1);
     let ttl_secs = ttl_hours * 3600;

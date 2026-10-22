@@ -69,3 +69,21 @@ it('duplicates within the active owner after choosing a new local path', async (
     expect(push).toHaveBeenCalledWith('/s/news/pages/copy-key')
   } finally { wrapper.unmount() }
 })
+
+it('gives the new page path a pattern the browser can compile and apply', async () => {
+  api.getSpacePageTemplates.mockResolvedValue([])
+  const wrapper = render()
+  try {
+    await flushPromises()
+    await wrapper.get('[data-testid="new-space-page"]').trigger('click'); await flushPromises()
+    const pattern = wrapper.get('#new-space-page input[pattern]').attributes('pattern')!
+    // Browsers compile `pattern` as `^(?:pattern)$` with the v flag, where an
+    // unescaped `-` in a character class is a syntax error and the check is
+    // skipped.
+    const path = new RegExp(`^(?:${pattern})$`, 'v')
+    expect(path.test('release-notes')).toBe(true)
+    expect(path.test('Release_Notes-2')).toBe(true)
+    expect(path.test('release notes')).toBe(false)
+    expect(path.test('release/notes')).toBe(false)
+  } finally { wrapper.unmount() }
+})

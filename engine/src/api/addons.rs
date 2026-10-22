@@ -357,11 +357,32 @@ pub struct PutPlacement {
     params: serde_json::Value,
 }
 
+/// Pages load addons for site-wide (`default`), the homepage and
+/// `space.<slug>`, the scopes the Addons page offers. A placement under any
+/// other scope, or for a space that does not exist, would never show.
+async fn check_placement_scope(pool: &sakka_db::Pool, scope: &str) -> Result<(), ApiError> {
+    let space = scope.strip_prefix("space.");
+    if !crate::api::themes::tokens::is_valid_scope(scope) || space == Some("") {
+        return Err(ApiError::bad_request(
+            "Addon scope must be default, homepage or space.<slug>",
+        ));
+    }
+    if let Some(slug) = space
+        && !sakka_db::spaces::exists(pool, slug).await?
+    {
+        return Err(ApiError::bad_request(format!(
+            "Space '{slug}' does not exist"
+        )));
+    }
+    Ok(())
+}
+
 /// `PUT /api/addon-placements` — place / update an addon on a slot. Admin.
 pub async fn put_placement(
     State(state): State<Arc<AppState>>,
     Json(body): Json<PutPlacement>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    check_placement_scope(&state.pool, &body.scope).await?;
     if css_slots::slot(&body.slot_id).is_none() {
         return Err(ApiError::bad_request(format!(
             "unknown slot `{}`",
@@ -496,5 +517,76 @@ mod tests {
             .unwrap();
         assert!(css.contains(".a"), "default-scope addon included: {css}");
         assert!(css.contains(".b"), "page-scope addon included: {css}");
+    }
+
+    async fn state_with_space(tmp: &Path, space: &str) -> Arc<AppState> {
+        let pool = sakka_db::test_support::pool().await;
+        sqlx::query(sakka_db::sq(
+            "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $2, 'public')",
+        ))
+        .bind(space)
+        .bind(space)
+        .execute(&pool)
+        .await
+        .unwrap();
+        Arc::new(crate::serve::test_app_state(tmp, pool).await)
+    }
+
+    fn placement(scope: &str) -> Json<PutPlacement> {
+        Json(
+            serde_json::from_value(json!({
+                "scope": scope,
+                "slot_id": "card",
+                "addon_id": "scanlines",
+                "params": {},
+            }))
+            .unwrap(),
+        )
+    }
+
+    /// The Addons page offers site-wide, the homepage and each space, and
+    /// pages load addons for exactly those scopes. A placement stored under
+    /// any other scope would never show.
+    #[tokio::test]
+    async fn placements_accept_only_scopes_pages_render() {
+        let tmp = TempDir::new().unwrap();
+        let state = state_with_space(tmp.path(), "blog").await;
+
+        const NOT_A_SCOPE: &str = "Addon scope must be default, homepage or space.<slug>";
+        let refused = [
+            ("", NOT_A_SCOPE),
+            ("page", NOT_A_SCOPE),
+            ("Default", NOT_A_SCOPE),
+            ("space.", NOT_A_SCOPE),
+            ("space.nope", "Space 'nope' does not exist"),
+        ];
+        let mut accepted = Vec::new();
+        for (scope, message) in refused {
+            match put_placement(State(state.clone()), placement(scope)).await {
+                Ok(_) => accepted.push(scope),
+                Err(error) => {
+                    assert_eq!(error.0, axum::http::StatusCode::BAD_REQUEST, "{scope:?}");
+                    assert_eq!(error.1, message, "{scope:?}");
+                }
+            }
+        }
+        assert!(accepted.is_empty(), "accepted the scopes {accepted:?}");
+        for (scope, _) in refused {
+            let stored = sakka_db::addon_placements::list_for_scope(&state.pool, scope)
+                .await
+                .unwrap();
+            assert!(stored.is_empty(), "stored a placement under {scope:?}");
+        }
+
+        for scope in ["default", "homepage", "space.blog"] {
+            let Json(response) = put_placement(State(state.clone()), placement(scope))
+                .await
+                .unwrap();
+            assert!(response.ok, "{scope}");
+            let stored = sakka_db::addon_placements::list_for_scope(&state.pool, scope)
+                .await
+                .unwrap();
+            assert_eq!(stored.len(), 1, "{scope}");
+        }
     }
 }

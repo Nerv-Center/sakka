@@ -15,8 +15,8 @@ pub struct TagInfo {
 }
 
 pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<TagInfo>>, ApiError> {
-    // Public endpoint: only aggregate tags from publicly visible posts/spaces.
-    // Private-space tags must not leak to anonymous callers.
+    // Public endpoint: only aggregate tags from posts in public spaces.
+    // Tags of private and unlisted spaces must not reach anonymous callers.
     let tags = sakka_db::posts::list_tags_public(&state.pool).await?;
 
     let result = tags

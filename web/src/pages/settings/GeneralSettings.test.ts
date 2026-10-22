@@ -3,6 +3,7 @@ import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getInstanceSettings, importSettings, patchInstanceSettings } from '@/api/client'
+import type { PatchSettingsResponse } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import GeneralSettings from './GeneralSettings.vue'
@@ -12,7 +13,7 @@ vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
   triggerBuild: vi.fn(async () => ({})), exportSettings: vi.fn(), importSettings: vi.fn(), lastRestartRequired: { value: [] },
 }))
-const VALUES = { 'site.title': 'Test Blog', base_url: 'http://localhost:4700', 'site.description': 'A test site', 'site.locale': '', 'site.date_format': 'short', registration_open: false, default_role: 'author', invite_ttl_hours: 72 }
+const VALUES = { 'site.title': 'Test Blog', base_url: 'http://localhost:4700', 'site.description': 'A test site', 'site.locale': '', 'site.date_format': 'short', registration_open: false, invite_ttl_hours: 72 }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
@@ -26,15 +27,64 @@ describe('GeneralSettings', () => {
   })
   it('keeps deployment and registration fields with export/import', async () => {
     const w = mount(GeneralSettings); await flushPromises()
-    for (const key of ['base_url', 'registration_open', 'default_role', 'invite_ttl_hours']) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    for (const key of ['base_url', 'registration_open', 'invite_ttl_hours']) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    expect(w.find('[data-setting-id="default_role"]').exists()).toBe(false)
     expect(w.find('[data-setting-id="site.title"]').exists()).toBe(false)
     expect(w.find('[data-setting-id="export-import"]').exists()).toBe(true)
+  })
+  it('shows the server message when a base URL is refused', async () => {
+    const reason = 'must be an absolute URL that starts with http:// or https://'
+    vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(`'base_url': ${reason}`))
+    const w = mount(GeneralSettings); await flushPromises()
+    const input = w.get('[data-setting-id="base_url"] input')
+    await input.setValue('example.com')
+    await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ base_url: 'example.com' })
+    expect(w.get('[data-setting-id="base_url"] [data-description]').text()).toContain(`Not saved: ${reason}`)
+    expect(w.get('[data-setting-id="base_url"] [data-description]').text()).not.toContain("'base_url'")
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect((input.element as HTMLInputElement).value).toBe('example.com')
+  })
+  it('shows the stored base URL after saving one with a trailing slash', async () => {
+    vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: { ...VALUES, base_url: 'https://example.com' }, restart_required: ['base_url'] })
+    const w = mount(GeneralSettings); await flushPromises()
+    const input = w.get('[data-setting-id="base_url"] input')
+    await input.setValue('https://example.com/')
+    await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ base_url: 'https://example.com/' })
+    expect((input.element as HTMLInputElement).value).toBe('https://example.com')
   })
   it('commits registration immediately and preserves invite bounds', async () => {
     const w = mount(GeneralSettings); await flushPromises()
     await w.get('[data-setting-id="registration_open"] [role="switch"]').trigger('click'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ registration_open: true })
     expect(w.get('[data-setting-id="invite_ttl_hours"]').findComponent(NumberStepper).props()).toMatchObject({ min: 1, max: 8760 })
+  })
+  it('saves the whole typed invite lifetime and then shows the saved value', async () => {
+    let resolve!: (v: PatchSettingsResponse) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise<PatchSettingsResponse>(r => { resolve = r }))
+    const w = mount(GeneralSettings); await flushPromises()
+    const input = w.get('[data-setting-id="invite_ttl_hours"] [data-testid="stepper-value"]')
+    await input.trigger('focus')
+    for (const typed of ['1', '16', '168']) await input.setValue(typed)
+    await input.trigger('keydown', { key: 'Enter' })
+    resolve({ values: { ...VALUES, invite_ttl_hours: 168 }, restart_required: [] })
+    await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ invite_ttl_hours: 168 })
+    expect((input.element as HTMLInputElement).value).toBe('168')
+  })
+  it.each(['0', '-5', 'abc', '100000', '1.5'])('shows an error and saves nothing for invite lifetime %s', async (typed) => {
+    const w = mount(GeneralSettings); await flushPromises()
+    const row = w.get('[data-setting-id="invite_ttl_hours"]')
+    const input = row.get('[data-testid="stepper-value"]')
+    await input.trigger('focus')
+    await input.setValue(typed)
+    await input.trigger('blur'); await flushPromises()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(row.get('[data-description]').text()).toBe('Not saved: enter a whole number from 1 to 8760')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect((input.element as HTMLInputElement).value).toBe(typed)
   })
   it('refreshes a mounted row when import restores its original value', async () => {
     let stored = false

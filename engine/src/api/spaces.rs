@@ -8,8 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
+use crate::api::settings_manifest::{check_accent_color, check_space_name};
 use crate::serve::AppState;
+use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space::{Section, validate_sections};
+use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_db::spaces::SpaceRow;
 
 use super::{ApiError, validate_media_filename, validate_slug};
@@ -37,7 +40,7 @@ pub struct SpaceInfo {
     accent_color: Option<String>,
     card_source: Option<String>,
     card_animation: Option<String>,
-    visibility: String,
+    visibility: SpaceVisibility,
     default_visibility: Option<String>,
     default_license: Option<String>,
     backend_name: Option<String>,
@@ -106,25 +109,15 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
             "card_label must be 40 characters or fewer",
         ));
     }
-    if let Some(a) = accent
-        && !a.is_empty()
-    {
-        let ok = a
-            .strip_prefix('#')
-            .filter(|h| h.len() == 3 || h.len() == 6)
-            .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
-        if !ok {
-            return Err(ApiError::bad_request(
-                "accent_color must be a hex color like #21bc6b",
-            ));
-        }
+    if let Some(a) = accent {
+        check_accent_color(a).map_err(ApiError::bad_request)?;
     }
     Ok(())
 }
 
 /// Card source/animation must be a known catalog value (empty = clear). Keeps
 /// CARD_SOURCES/CARD_ANIMATIONS authoritative at the write boundary, the same
-/// way `visibility` is checked against SPACE_VISIBILITIES — the resolver's
+/// way `visibility` is checked against SpaceVisibility — the resolver's
 /// permissive fallback (`resolve_card_visual`) is then defense-in-depth, not the
 /// only gate, and the doc "one of CARD_SOURCES" stays true.
 fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<(), ApiError> {
@@ -148,6 +141,20 @@ fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<()
     Ok(())
 }
 
+/// The default post visibility a request sets for a space: exactly `public`,
+/// `unlisted` or `private`, or empty for no default. It becomes a new post's
+/// visibility, so it is held to the same values the post API accepts.
+fn parse_default_visibility(value: &str) -> Result<Option<String>, ApiError> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    PostVisibility::parse(value)
+        .map(|visibility| Some(visibility.as_str().to_string()))
+        .ok_or_else(|| {
+            ApiError::bad_request("Default visibility must be public, unlisted or private")
+        })
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -168,11 +175,11 @@ pub async fn list(
         let user_spaces: std::collections::HashSet<String> =
             user_perms.into_iter().map(|p| p.space_slug).collect();
         rows.into_iter()
-            .filter(|r| r.visibility == "public" || user_spaces.contains(&r.slug))
+            .filter(|r| r.visibility.is_listed() || user_spaces.contains(&r.slug))
             .collect::<Vec<_>>()
     } else {
         rows.into_iter()
-            .filter(|r| r.visibility == "public")
+            .filter(|r| r.visibility.is_listed())
             .collect::<Vec<_>>()
     };
 
@@ -287,6 +294,19 @@ pub async fn create(
     {
         validate_media_filename(cover_video)?;
     }
+    let visibility = payload
+        .visibility
+        .as_deref()
+        .map(str::parse::<SpaceVisibility>)
+        .transpose()
+        .map_err(ApiError::bad_request)?
+        .unwrap_or_default();
+    let default_visibility = payload
+        .default_visibility
+        .as_deref()
+        .map(parse_default_visibility)
+        .transpose()?
+        .flatten();
 
     // Write theme to theme_assignments (single source of truth), not the row.
     if let Some(ref theme) = payload.theme
@@ -305,8 +325,8 @@ pub async fn create(
         sections_json,
         cover: payload.cover,
         cover_remix_id: payload.cover_remix_id,
-        visibility: payload.visibility.unwrap_or_else(|| "public".into()),
-        default_visibility: payload.default_visibility,
+        visibility,
+        default_visibility,
         default_license: payload.default_license,
         sort_order: 0,
         backend_name: None,
@@ -423,6 +443,21 @@ pub async fn update(
     let mut row = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
+    // Checked before the theme write below, so a refused value changes nothing.
+    if let Some(name) = payload.name.as_deref() {
+        check_space_name(name).map_err(ApiError::bad_request)?;
+    }
+    let visibility = payload
+        .visibility
+        .as_deref()
+        .map(str::parse::<SpaceVisibility>)
+        .transpose()
+        .map_err(ApiError::bad_request)?;
+    let default_visibility = payload
+        .default_visibility
+        .as_deref()
+        .map(parse_default_visibility)
+        .transpose()?;
 
     // Apply updates
     if let Some(name) = payload.name {
@@ -497,13 +532,11 @@ pub async fn update(
     if let Some(rid) = payload.cover_remix_id {
         row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
     }
-    if let Some(vis) = payload.visibility
-        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str())
-    {
+    if let Some(vis) = visibility {
         row.visibility = vis;
     }
-    if let Some(dv) = payload.default_visibility {
-        row.default_visibility = if dv.is_empty() { None } else { Some(dv) };
+    if let Some(dv) = default_visibility {
+        row.default_visibility = dv;
     }
     if let Some(dl) = payload.default_license {
         row.default_license = if dl.is_empty() { None } else { Some(dl) };
@@ -753,4 +786,10 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
 }
 
 #[cfg(test)]
+mod accent_tests;
+#[cfg(test)]
+mod name_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_tests;

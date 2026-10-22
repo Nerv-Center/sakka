@@ -482,7 +482,7 @@ async fn home_previews_list_spaces_as_the_published_homepage_does() {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: visibility.into(),
+                visibility: visibility.parse().unwrap(),
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

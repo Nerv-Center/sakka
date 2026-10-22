@@ -1,12 +1,18 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { mount, flushPromises, config } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { settingsSections } from './settings/sections'
-import { lastRestartRequired } from '@/api/client'
+import { getInstanceSettings } from '@/api/client'
+import { recordRestartPending } from '@/settings/restart'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
+
+vi.mock('@/api/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/client')>(),
+  getInstanceSettings: vi.fn(),
+}))
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
@@ -52,9 +58,13 @@ async function mountPage(startPath: string, opts: { attachTo?: Element } = {}) {
   return { router, wrapper }
 }
 
-afterEach(() => {
-  lastRestartRequired.value = []
-})
+/** The restart list the settings read reports when the page opens. */
+function serverRestartList(keys: string[]) {
+  vi.mocked(getInstanceSettings).mockResolvedValue({ values: {}, restart_required: keys })
+}
+
+beforeEach(() => serverRestartList([]))
+afterEach(() => recordRestartPending([]))
 
 describe('SettingsPage — single category navigation', () => {
   it('renders content without creating a second category sidebar or search', async () => {
@@ -77,19 +87,43 @@ describe('SettingsPage — single category navigation', () => {
 })
 
 describe('SettingsPage — restart notice', () => {
-  it('renders when lastRestartRequired is non-empty, and dismissing clears it', async () => {
-    lastRestartRequired.value = ['base_url']
+  it('shows on load the settings the server says wait for a restart, by label', async () => {
+    serverRestartList(['base_url'])
     const { wrapper } = await mountPage('/admin/settings/general')
 
-    expect(wrapper.text()).toContain(t('settings.restartNotice', { keys: 'base_url' }))
-
-    await wrapper.find('.restart-notice button').trigger('click')
-    expect(lastRestartRequired.value).toEqual([])
+    expect(wrapper.find('.restart-notice').text()).toBe(t('settings.restartNotice', { keys: 'Base URL' }, 1))
   })
 
-  it('is absent when lastRestartRequired is empty', async () => {
-    lastRestartRequired.value = []
+  it('names every waiting setting, by key when it has no label', async () => {
+    serverRestartList(['base_url', 'not.a.setting'])
     const { wrapper } = await mountPage('/admin/settings/general')
+
+    expect(wrapper.find('.restart-notice').text())
+      .toBe(t('settings.restartNotice', { keys: 'Base URL, not.a.setting' }, 2))
+  })
+
+  it('goes away when the server reports an empty list, as after the value is put back', async () => {
+    serverRestartList(['base_url'])
+    const { wrapper } = await mountPage('/admin/settings/general')
+    expect(wrapper.find('.restart-notice').exists()).toBe(true)
+
+    recordRestartPending([])
+    await flushPromises()
+
+    expect(wrapper.find('.restart-notice').exists()).toBe(false)
+  })
+
+  it('is absent when nothing waits for a restart', async () => {
+    const { wrapper } = await mountPage('/admin/settings/general')
+
+    expect(wrapper.find('.restart-notice').exists()).toBe(false)
+  })
+
+  it('can be dismissed', async () => {
+    serverRestartList(['base_url'])
+    const { wrapper } = await mountPage('/admin/settings/general')
+
+    await wrapper.find('.restart-notice button').trigger('click')
 
     expect(wrapper.find('.restart-notice').exists()).toBe(false)
   })

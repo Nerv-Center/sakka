@@ -22,7 +22,8 @@ async fn directory_batches_category_counts_without_disclosing_hidden_spaces() {
             301 => "unlisted",
             _ => "public",
         }
-        .into();
+        .parse()
+        .unwrap();
         sakka_db::spaces::insert(&state.pool, &row).await.unwrap();
         for j in 0..(i % 3) {
             sakka_db::categories::insert(
@@ -811,4 +812,135 @@ async fn space_settings_update_preserves_infra_fields() {
         Some("wide"),
         "layout must not be wiped by narrow settings update"
     );
+}
+
+fn space_with_default(name: &str, default_visibility: Option<&str>) -> CreateSpace {
+    CreateSpace {
+        name: name.to_string(),
+        description: None,
+        theme: None,
+        space_type: None,
+        layout: None,
+        sections: None,
+        cover: None,
+        cover_remix_id: None,
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
+        visibility: None,
+        default_visibility: default_visibility.map(str::to_string),
+        default_license: None,
+    }
+}
+
+fn default_update(default_visibility: &str) -> UpdateSpace {
+    UpdateSpace {
+        name: None,
+        description: None,
+        theme: None,
+        space_type: None,
+        layout: None,
+        sections: None,
+        cover: None,
+        cover_remix_id: None,
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
+        visibility: None,
+        default_visibility: Some(default_visibility.to_string()),
+        default_license: None,
+        backend_name: None,
+        git_remote: None,
+    }
+}
+
+async fn stored_default(state: &AppState, slug: &str) -> Option<String> {
+    sakka_db::spaces::get(&state.pool, slug)
+        .await
+        .unwrap()
+        .expect("space exists")
+        .default_visibility
+}
+
+/// The space default feeds a new post's visibility, so the space editor's
+/// create and update accept only public, unlisted or private. An empty value
+/// means no default, as it already did on update.
+#[tokio::test]
+async fn space_default_visibility_accepts_only_the_three_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+
+    for (n, value) in ["members", "Private", " public"].into_iter().enumerate() {
+        let name = format!("refused-{n}");
+        let Err(error) = create(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Json(space_with_default(&name, Some(value))),
+        )
+        .await
+        else {
+            panic!("create accepted default visibility {value:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{value:?}");
+        assert_eq!(
+            error.1,
+            "Default visibility must be public, unlisted or private"
+        );
+        assert!(
+            !sakka_db::spaces::exists(&state.pool, &name).await.unwrap(),
+            "create stored a space with default visibility {value:?}"
+        );
+    }
+    let Json(cleared) = create(
+        State(state.clone()),
+        Extension(admin_auth(admin_id)),
+        Json(space_with_default("cleared", Some(""))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared.default_visibility, None);
+    assert_eq!(stored_default(&state, "cleared").await, None);
+
+    let space = create_space_as_admin(&state, admin_id, "defaults").await;
+    for value in ["members", "Private"] {
+        let Err(error) = update(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space.clone()),
+            Json(default_update(value)),
+        )
+        .await
+        else {
+            panic!("update accepted default visibility {value:?}");
+        };
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{value:?}");
+    }
+    assert_eq!(stored_default(&state, &space).await, None);
+    for value in ["public", "unlisted", "private"] {
+        let Json(info) = update(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space.clone()),
+            Json(default_update(value)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(info.default_visibility.as_deref(), Some(value));
+        assert_eq!(stored_default(&state, &space).await.as_deref(), Some(value));
+    }
+    let Json(info) = update(
+        State(state.clone()),
+        Extension(admin_auth(admin_id)),
+        Path(space.clone()),
+        Json(default_update("")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(info.default_visibility, None);
+    assert_eq!(stored_default(&state, &space).await, None);
 }

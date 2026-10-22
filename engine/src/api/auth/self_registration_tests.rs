@@ -1,0 +1,56 @@
+//! Open registration without an invitation always creates a regular user,
+//! whatever the settings table says.
+
+use super::*;
+
+/// The `default_role` setting is gone, but an older database or an imported
+/// backup can still hold a `default_role = admin` row. Such a row must not
+/// make a self-registered account an admin. The sign-up comes from the local
+/// zone (loopback), the one zone where the admin MFA floor does not refuse
+/// an admin sign-up, so the stored row alone used to decide the role there.
+#[tokio::test]
+async fn stored_default_role_admin_does_not_make_a_self_registered_account_admin() {
+    let project = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::users::create(&pool, "owner", "unused", sakka_db::users::Role::Admin)
+        .await
+        .unwrap();
+    sakka_db::settings::set(&pool, sakka_db::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
+    sakka_db::settings::set(&pool, "default_role", "admin")
+        .await
+        .unwrap();
+    let state = Arc::new(crate::serve::test_app_state(project.path(), pool.clone()).await);
+
+    let response = register(
+        State(state),
+        Extension(ClientIp(Some("127.0.0.1".to_string()))),
+        Json(RegisterRequest {
+            username: "newcomer".to_string(),
+            password: "password12345".to_string(),
+            invitation_token: None,
+            setup_token: None,
+            email: None,
+        }),
+    )
+    .await
+    .expect("open registration from the local zone succeeds");
+
+    let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let auth: AuthResponse = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        auth.user.role, "user",
+        "the response must report the role the account was stored with"
+    );
+    let stored = sakka_db::users::find_by_username(&pool, "newcomer")
+        .await
+        .unwrap()
+        .expect("the account was created");
+    assert_eq!(
+        stored.role, "user",
+        "a self-registered account must never be stored as an admin"
+    );
+}

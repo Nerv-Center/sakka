@@ -251,13 +251,15 @@
       "url": "URL",
       "visibility": "Visibility",
       "visibilityPublic": "Public",
-      "visibilityUnlisted": "Unlisted (no feed, direct URL only)",
+      "visibilityUnlisted": "Unlisted",
+      "visibilityPrivate": "Private",
       "license": "License",
       "licenseDefault": "Site default",
       "cover": "Cover",
       "coverNone": "(none — social previews use default)",
       "scheduleAt": "Schedule",
       "notePublish": "This post will become visible to readers immediately.",
+      "notePublishPrivate": "Only people with access will see this post.",
       "noteSchedule": "This post will be published automatically at {at}.",
       "warnings": {
         "heading": "Heads up",
@@ -561,6 +563,7 @@
       "visibilityPlaceholder": "Select visibility...",
       "visibilityPublic": "Public",
       "visibilityUnlisted": "Unlisted",
+      "visibilityPrivate": "Private",
       "sticky": "Sticky (pin to top)",
       "versionNote": "Version Note",
       "versionNotePlaceholder": "Describe this change..."
@@ -1419,6 +1422,14 @@
       },
       "challengeHint": "The JavaScript check runs on initial public-page visits, with exceptions for feeds and assets. A pass lasts one day.",
       "searchWarning": "Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.",
+      "lockdownConfirm": {
+        "title": "Turn on Lockdown?",
+        "confirm": "Turn on Lockdown"
+      },
+      "indexingOffConfirm": {
+        "title": "Turn off search indexing?",
+        "confirm": "Turn off search indexing"
+      },
       "viewActivity": "View activity in Logs",
       "tarpitInactive": "No crawler block is enabled for the tarpit to delay. The JavaScript check is still active.",
       "tools": "Tools",
@@ -1736,9 +1747,12 @@
       "retry": "Retry",
       "notSaved": "Not saved: {message}",
       "couldNotSave": "the server did not answer",
+      "wholeNumberRange": "enter a whole number from {min} to {max}",
+      "numberRange": "enter a number from {min} to {max}",
       "inherited": "Inherited",
       "overridden": "Overridden",
       "override": "Override",
+      "cancel": "Cancel",
       "reset": "Reset to inherited",
       "instanceDefault": "Instance default: {value}",
       "noValue": "None",
@@ -1747,7 +1761,7 @@
       "secretNotSet": "not set",
       "none": "Default"
     },
-    "restartNotice": "Saved. {keys} takes effect after a server restart.",
+    "restartNotice": "Saved. {keys} takes effect after a server restart. | Saved. {keys} take effect after a server restart.",
     "scopeEditor": "Your editor settings",
     "scopeInstance": "Instance",
     "searchIndex": {
@@ -1914,15 +1928,6 @@
       "registration_open": {
         "label": "Open registration",
         "description": "When off, new users join by invitation."
-      },
-      "default_role": {
-        "label": "Default Role",
-        "description": "Role granted to newly registered users",
-        "options": {
-          "author": "Author",
-          "editor": "Editor",
-          "admin": "Admin"
-        }
       },
       "invite_ttl_hours": {
         "label": "Invite Lifetime (hours)",
@@ -3639,6 +3644,7 @@
       "diskFree": "{size} free",
       "pctUsed": "{pct}% used",
       "notMeasured": "Not measured",
+      "freeNotMeasured": "Free space not measured",
       "showing": "Showing",
       "current": "Current",
       "byLocation": "By location",

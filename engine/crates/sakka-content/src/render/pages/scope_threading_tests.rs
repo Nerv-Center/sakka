@@ -289,7 +289,7 @@ fn space_hero_section_carries_featured_items() {
         body: String::new(),
         url: "/b/x/p1/".into(),
         sticky: false,
-        visibility: "public".into(),
+        visibility: crate::content::post_visibility::PostVisibility::Public,
         parent: String::new(),
         license: String::new(),
         license_name: String::new(),

@@ -44,9 +44,9 @@ pub(crate) async fn catalog(
     };
     let mut preloaded = context::preload(&state).await?;
     if let Some(owner) = preloaded.spaces.get_mut(&space)
-        && owner.visibility == "private"
+        && !owner.visibility.is_readable_without_role()
     {
-        owner.visibility = "unlisted".into();
+        owner.visibility = sakka_content::content::space_visibility::SpaceVisibility::Unlisted;
     }
     let project = state.project_dir.clone();
     let mut types = shared::section_types();
@@ -74,7 +74,7 @@ pub(crate) async fn catalog(
         let spaces = graph
             .spaces()
             .into_iter()
-            .filter(|(_, s)| s.config.is_public() || s.slug == space)
+            .filter(|(_, s)| s.config.visibility.is_listed() || s.slug == space)
             .map(|(_, s)| CatalogChoice {
                 slug: s.slug.clone(),
                 name: s.config.name.clone(),
@@ -83,7 +83,7 @@ pub(crate) async fn catalog(
         let categories = graph
             .spaces()
             .into_iter()
-            .filter(|(_, s)| s.config.is_public() || s.slug == space)
+            .filter(|(_, s)| s.config.visibility.is_listed() || s.slug == space)
             .flat_map(|(id, s)| {
                 graph
                     .categories_of(id)

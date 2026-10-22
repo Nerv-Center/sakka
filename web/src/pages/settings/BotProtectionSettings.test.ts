@@ -23,6 +23,25 @@ const mountPage = () => wrapper = mount(BotProtectionSettings, {global: {
 }})
 const row = (key: string) => wrapper.get(`[data-setting-id="crawler.${key}"]`)
 const select = async (policy: string) => { await wrapper.get(`[data-testid="radio-card-${policy}"]`).trigger('change'); await flushPromises() }
+const radio = (policy: string) => wrapper.get<HTMLInputElement>(`[data-testid="radio-card-${policy}"]`)
+// setValue checks the radio before its change event, as a click does in a browser.
+const choose = async (policy: string) => { await radio(policy).setValue(true); await flushPromises() }
+const searchSwitch = () => row('seo_index').get('[role="switch"]')
+const SEARCH_WARNING = 'Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.'
+// ConfirmModal teleports to <body>, outside the page's root node.
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+function dialogPart(testId: string) {
+  const part = dialog()?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+  if (!part) throw new Error(`no open dialog with ${testId}`)
+  return part
+}
+const answer = async (button: 'confirm' | 'cancel') => { dialogPart(`confirm-modal-${button}`).click(); await flushPromises() }
+function expectDialog(title: string, confirmLabel: string) {
+  expect(dialog()?.querySelector('h2')?.textContent?.trim()).toBe(title)
+  expect(dialog()?.textContent).toContain(SEARCH_WARNING)
+  expect(dialogPart('confirm-modal-confirm').textContent?.trim()).toBe(confirmLabel)
+  expect(dialogPart('confirm-modal-cancel').textContent?.trim()).toBe('Cancel')
+}
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: Error) => void; const promise = new Promise<T>((yes,no) => {resolve=yes;reject=no}); return {promise,resolve,reject} }
 beforeEach(() => {
   vi.resetAllMocks()
@@ -86,7 +105,7 @@ describe('bot protection policy and effective rules', () => {
     mountPage(); await flushPromises()
     await wrapper.get('[data-testid="observation-limits-toggle"] button').trigger('click')
     expect(row('observation_requests').get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('240')
-    await select('lockdown')
+    await select('lockdown'); await answer('confirm')
     expect(row('observation_requests').get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('240')
     expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.policy':'lockdown'})
     expect(patchInstanceSettings).not.toHaveBeenCalledWith(expect.objectContaining({'crawler.observation_requests':expect.anything()}))
@@ -98,7 +117,7 @@ describe('bot protection policy and effective rules', () => {
 
     await requests.get<HTMLInputElement>('[data-testid="stepper-value"]').setValue('321')
     await flushPromises()
-    await select('lockdown')
+    await select('lockdown'); await answer('confirm')
 
     expect(requests.get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('321')
     await requests.get('[data-action="undo"]').trigger('click')
@@ -123,7 +142,7 @@ describe('bot protection policy and effective rules', () => {
     mountPage(); await flushPromises()
     const pending = deferred<Awaited<ReturnType<typeof patchInstanceSettings>>>()
     vi.mocked(patchInstanceSettings).mockReturnValueOnce(pending.promise)
-    await select('lockdown')
+    await select('lockdown'); await answer('confirm')
     expect(row('tarpit').get('[role="switch"]').attributes('disabled')).toBeDefined()
     await row('tarpit').get('[role="switch"]').trigger('click')
     expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
@@ -144,7 +163,7 @@ describe('bot protection policy and effective rules', () => {
   it('clears obsolete effective flags and exposes a retry after preview failure', async () => {
     mountPage(); await flushPromises()
     vi.mocked(getRobotsPreview).mockRejectedValueOnce(new Error('Preview unavailable'))
-    await select('lockdown')
+    await select('lockdown'); await answer('confirm')
     expect(values['crawler.policy']).toBe('lockdown')
     expect(row('seo_index').text()).not.toContain('Allowed')
     expect(wrapper.get('[data-testid="effective-error"]').text()).toContain('Preview unavailable')
@@ -165,5 +184,83 @@ describe('bot protection policy and effective rules', () => {
     await robots.trigger('click')
     expect(wrapper.get('pre').text()).toBe('# Server-generated open')
     expect(wrapper.text()).toContain('Canary')
+  })
+})
+describe('asking before search indexing is dropped', () => {
+  it('choosing Lockdown opens the dialog and sends no request', async () => {
+    mountPage(); await flushPromises()
+    await choose('lockdown')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(getRobotsPreview).toHaveBeenCalledTimes(1)
+    expectDialog('Turn on Lockdown?', 'Turn on Lockdown')
+  })
+  it('Cancel restores the previous preset with no request', async () => {
+    mountPage(); await flushPromises()
+    await choose('lockdown'); await answer('cancel')
+    expect(dialog()).toBeNull()
+    expect(radio('standard').element.checked).toBe(true)
+    expect(radio('lockdown').element.checked).toBe(false)
+    expect(row('policy').attributes('data-state')).toBe('idle')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+  it('Confirm sends the Lockdown request, then shows Saved with Undo', async () => {
+    mountPage(); await flushPromises()
+    await choose('lockdown'); await answer('confirm')
+    expect(dialog()).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.policy':'lockdown'})
+    expect(radio('lockdown').element.checked).toBe(true)
+    expect(row('policy').attributes('data-state')).toBe('saved')
+    expect(row('policy').find('[data-action="undo"]').exists()).toBe(true)
+    expect(wrapper.get('.setting-warning').text()).toBe(SEARCH_WARNING)
+  })
+  it('turning search indexing off opens the dialog and sends no request', async () => {
+    Object.assign(values, {'crawler.policy':'custom','crawler.seo_index':true})
+    mountPage(); await flushPromises()
+    await searchSwitch().trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(getRobotsPreview).toHaveBeenCalledTimes(1)
+    expectDialog('Turn off search indexing?', 'Turn off search indexing')
+  })
+  it('Cancel leaves search indexing on with no request', async () => {
+    Object.assign(values, {'crawler.policy':'custom','crawler.seo_index':true})
+    mountPage(); await flushPromises()
+    await searchSwitch().trigger('click'); await flushPromises(); await answer('cancel')
+    expect(dialog()).toBeNull()
+    expect(searchSwitch().attributes('aria-checked')).toBe('true')
+    expect(row('seo_index').attributes('data-state')).toBe('idle')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+  it('Confirm sends the search indexing request, then shows Saved with Undo', async () => {
+    Object.assign(values, {'crawler.policy':'custom','crawler.seo_index':true})
+    mountPage(); await flushPromises()
+    await searchSwitch().trigger('click'); await flushPromises(); await answer('confirm')
+    expect(dialog()).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.seo_index':false})
+    expect(searchSwitch().attributes('aria-checked')).toBe('false')
+    expect(row('seo_index').attributes('data-state')).toBe('saved')
+    expect(row('seo_index').find('[data-action="undo"]').exists()).toBe(true)
+    expect(wrapper.get('.setting-warning').text()).toBe(SEARCH_WARNING)
+  })
+  it('turning search indexing on, and Undo back to off, send their requests with no dialog', async () => {
+    values['crawler.policy'] = 'custom'
+    mountPage(); await flushPromises()
+    await searchSwitch().trigger('click'); await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({'crawler.seo_index':true})
+    await row('seo_index').get('[data-action="undo"]').trigger('click'); await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({'crawler.seo_index':false})
+  })
+  it('choosing a milder preset, and Undo back to Lockdown, send their requests with no dialog', async () => {
+    values['crawler.policy'] = 'lockdown'
+    mountPage(); await flushPromises()
+    await choose('restrictive')
+    expect(dialog()).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({'crawler.policy':'restrictive'})
+    await row('policy').get('[data-action="undo"]').trigger('click'); await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({'crawler.policy':'lockdown'})
   })
 })

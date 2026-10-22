@@ -1,4 +1,6 @@
 use super::Pool;
+use sakka_content::content::post_visibility::PostVisibility;
+use sakka_content::content::space_visibility::SpaceVisibility;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpaceRow {
@@ -11,7 +13,8 @@ pub struct SpaceRow {
     pub sections_json: Option<String>,
     pub cover: Option<String>,
     pub cover_remix_id: Option<i64>,
-    pub visibility: String,
+    #[sqlx(try_from = "StoredSpaceVisibility")]
+    pub visibility: SpaceVisibility,
     pub default_visibility: Option<String>,
     pub default_license: Option<String>,
     pub sort_order: i32,
@@ -31,6 +34,19 @@ pub struct SpaceRow {
     pub card_source: Option<String>,
     /// Curated card animation id, only when card_source="animation". NULL = none.
     pub card_animation: Option<String>,
+}
+
+/// The `visibility` column as stored. It decodes through
+/// [`SpaceVisibility::from_stored`], so a row holding a value other than
+/// public, unlisted or private reads as private.
+#[derive(sqlx::Type)]
+#[sqlx(transparent)]
+struct StoredSpaceVisibility(String);
+
+impl From<StoredSpaceVisibility> for SpaceVisibility {
+    fn from(stored: StoredSpaceVisibility) -> Self {
+        SpaceVisibility::from_stored(&stored.0)
+    }
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
@@ -77,7 +93,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.sections_json)
     .bind(&row.cover)
     .bind(row.cover_remix_id)
-    .bind(&row.visibility)
+    .bind(row.visibility.as_str())
     .bind(&row.default_visibility)
     .bind(&row.default_license)
     .bind(row.sort_order)
@@ -127,7 +143,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
             ));
         }
     }
-    if row.visibility == "private"
+    if !row.visibility.is_readable_without_role()
         && let Some(owner) =
             crate::content_references::at_address(&mut *tx, "space", "", "", slug).await?
     {
@@ -150,7 +166,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.sections_json)
     .bind(&row.cover)
     .bind(row.cover_remix_id)
-    .bind(&row.visibility)
+    .bind(row.visibility.as_str())
     .bind(&row.default_visibility)
     .bind(&row.default_license)
     .bind(row.sort_order)
@@ -288,6 +304,43 @@ pub async fn exists(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
     Ok(row.0 > 0)
 }
 
+/// The ingested settings of a space whose `_space.toml` cannot be read or
+/// parsed. Its intended visibility is unknown, so the space is private.
+fn unreadable_space_file(
+    path: &std::path::Path,
+    slug: &str,
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    SpaceVisibility,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
+    eprintln!(
+        "  warning: {}: cannot read the space settings; treating the space as private",
+        path.display()
+    );
+    (
+        slug.to_string(),
+        None,
+        None,
+        "blog".into(),
+        None,
+        None,
+        None,
+        SpaceVisibility::Private,
+        None,
+        None,
+        None,
+    )
+}
+
 /// Ingest existing _space.toml and _category.toml files into DB on first boot.
 /// Idempotent: skips spaces/categories that already exist in DB.
 pub async fn ingest_from_filesystem(
@@ -357,13 +410,15 @@ pub async fn ingest_from_filesystem(
                         t.get("layout").and_then(|v| v.as_str()).map(String::from),
                         sections_json,
                         t.get("cover").and_then(|v| v.as_str()).map(String::from),
-                        t.get("visibility")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("public")
-                            .to_string(),
+                        t.get("visibility").map_or(SpaceVisibility::Public, |v| {
+                            let written = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                            SpaceVisibility::from_stored_in(&written, &config_path.display())
+                        }),
+                        // Read like a post's visibility, since it becomes one.
                         t.get("default_visibility")
                             .and_then(|v| v.as_str())
-                            .map(String::from),
+                            .filter(|v| !v.is_empty())
+                            .map(|v| PostVisibility::from_stored(v).as_str().to_string()),
                         t.get("default_license")
                             .and_then(|v| v.as_str())
                             .map(String::from),
@@ -372,34 +427,10 @@ pub async fn ingest_from_filesystem(
                             .map(String::from),
                     )
                 } else {
-                    (
-                        slug.clone(),
-                        None,
-                        None,
-                        "blog".into(),
-                        None,
-                        None,
-                        None,
-                        "public".into(),
-                        None,
-                        None,
-                        None,
-                    )
+                    unreadable_space_file(&config_path, &slug)
                 }
             } else {
-                (
-                    slug.clone(),
-                    None,
-                    None,
-                    "blog".into(),
-                    None,
-                    None,
-                    None,
-                    "public".into(),
-                    None,
-                    None,
-                    None,
-                )
+                unreadable_space_file(&config_path, &slug)
             }
         } else {
             (
@@ -410,7 +441,7 @@ pub async fn ingest_from_filesystem(
                 None,
                 None,
                 None,
-                "public".into(),
+                SpaceVisibility::Public,
                 None,
                 None,
                 None,
@@ -511,6 +542,9 @@ pub async fn ingest_from_filesystem(
 }
 
 #[cfg(test)]
+mod visibility_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::pool as test_database;
@@ -530,7 +564,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: SpaceVisibility::Public,
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -553,7 +587,7 @@ mod tests {
         let fetched = get(&pool, "blog").await.unwrap().unwrap();
         assert_eq!(fetched.name, "My Blog");
         assert_eq!(fetched.space_type, "blog");
-        assert_eq!(fetched.visibility, "public");
+        assert_eq!(fetched.visibility, SpaceVisibility::Public);
     }
 
     #[tokio::test]
@@ -596,13 +630,13 @@ mod tests {
 
         space.name = "New Name".into();
         space.description = Some("Updated".into());
-        space.visibility = "private".into();
+        space.visibility = SpaceVisibility::Private;
         update(&pool, "blog", &space).await.unwrap();
 
         let fetched = get(&pool, "blog").await.unwrap().unwrap();
         assert_eq!(fetched.name, "New Name");
         assert_eq!(fetched.description.as_deref(), Some("Updated"));
-        assert_eq!(fetched.visibility, "private");
+        assert_eq!(fetched.visibility, SpaceVisibility::Private);
     }
 
     #[tokio::test]
@@ -792,7 +826,43 @@ mod tests {
         let space = get(&pool, "bare-space").await.unwrap().unwrap();
         assert_eq!(space.name, "bare-space"); // slug used as fallback name
         assert_eq!(space.space_type, "blog");
-        assert_eq!(space.visibility, "public");
+        assert_eq!(space.visibility, SpaceVisibility::Public);
+    }
+
+    /// `_space.toml` is written by hand and its default feeds new posts, so
+    /// the default is read like a post's visibility: case does not matter and
+    /// an unknown value is private. An empty value means no default.
+    #[tokio::test]
+    async fn ingest_reads_default_visibility_like_post_visibility() {
+        let pool = setup().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+        for (slug, written) in [
+            ("shouted", "UNLISTED"),
+            ("members", "members"),
+            ("empty", ""),
+            ("exact", "public"),
+        ] {
+            let dir = content.join(slug);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("_space.toml"),
+                format!("name = \"{slug}\"\ndefault_visibility = \"{written}\"\n"),
+            )
+            .unwrap();
+        }
+
+        ingest_from_filesystem(&pool, content).await.unwrap();
+
+        for (slug, stored) in [
+            ("shouted", Some("unlisted")),
+            ("members", Some("private")),
+            ("empty", None),
+            ("exact", Some("public")),
+        ] {
+            let space = get(&pool, slug).await.unwrap().unwrap();
+            assert_eq!(space.default_visibility.as_deref(), stored, "{slug}");
+        }
     }
 
     #[tokio::test]
@@ -819,7 +889,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: SpaceVisibility::Public,
             default_visibility: None,
             default_license: None,
             sort_order: 0,

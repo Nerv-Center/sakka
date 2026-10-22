@@ -172,8 +172,8 @@ pub async fn preview(
                         let data = graph.content(id);
                         let (_, category) = graph.parent_category(id);
                         let space = graph.space(sid);
-                        (space.config.is_public()
-                            && data.frontmatter.visibility == "public"
+                        (space.config.visibility.is_listed()
+                            && data.frontmatter.visibility.is_listed()
                             && !data.frontmatter.draft
                             && format!("{}/{}/{}", space.slug, category.slug, data.slug) == path)
                             .then_some(id)

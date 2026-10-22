@@ -34,8 +34,8 @@ pub enum SettingScope {
 pub enum Store {
     /// The instance key/value settings table.
     Kv,
-    /// `sakka.toml` — process config read at startup; changes need a
-    /// restart to take effect (see `SettingFlag::RestartRequired`).
+    /// `sakka.toml`, the process config file. A key the process reads only
+    /// at startup carries `SettingFlag::RestartRequired`.
     Toml,
     /// A typed column on the `spaces` table.
     SpaceColumn,
@@ -47,8 +47,9 @@ pub enum Store {
 #[derive(Debug, Clone, Copy)]
 pub enum SettingType {
     Bool,
-    /// Unsigned integer; inclusive upper bound (lower bound is always 0).
+    /// Unsigned integer; inclusive bounds on both ends.
     UInt {
+        min: u64,
         max: u64,
     },
     Int,
@@ -74,6 +75,10 @@ pub enum SettingFlag {
     Secret,
     /// Changing this value has no effect until the process restarts.
     RestartRequired,
+    /// The static site build reads this value, so the public pages show it
+    /// only after a rebuild. Saving it through the instance PATCH requests
+    /// one. Instance scope only: a space PATCH rebuilds for every key.
+    RebuildRequired,
     /// Only visible/settable to an authenticated admin — anonymous callers
     /// never see even a default value (fingerprinting risk).
     AdminPrivate,
@@ -132,6 +137,10 @@ pub struct SettingDef {
     /// Extra validation beyond what `ty` alone expresses (e.g. "is this
     /// string valid JSON matching a particular shape").
     pub validate: Option<fn(&serde_json::Value) -> Result<(), String>>,
+    /// Rewrites an incoming value before `ty` coercion and `validate` see it,
+    /// so the rewritten value is what gets checked and stored (e.g. dropping
+    /// a trailing slash from `base_url`).
+    pub normalize: Option<fn(&serde_json::Value) -> serde_json::Value>,
 }
 
 impl SettingDef {
@@ -149,22 +158,6 @@ impl SettingDef {
 pub fn find(scope: SettingScope, key: &str) -> Option<&'static SettingDef> {
     MANIFEST.iter().find(|d| d.scope == scope && d.key == key)
 }
-
-/// Default field values for a one-line manifest entry — combined with
-/// struct-update syntax (`..BASE`) so each row below only spells out what
-/// differs from an instance-scope, `Str`-typed, unflagged, KV-stored
-/// setting.
-const BASE: SettingDef = SettingDef {
-    key: "",
-    scope: SettingScope::Instance,
-    section: "general",
-    ty: SettingType::Str,
-    flags: &[],
-    store: Store::Kv,
-    legacy_field: None,
-    inherits_instance: None,
-    validate: None,
-};
 
 /// Validates `site.custom_snippets` / `site.nav_links`: the stored string
 /// must itself be a JSON-encoded array — matches the current
@@ -198,6 +191,62 @@ fn mac_config(v: &serde_json::Value) -> Result<(), String> {
         .map_err(|_| "invalid mac_config JSON".to_string())
 }
 
+/// Normalizes `base_url` (instance scope) before it is checked and stored:
+/// one trailing slash is dropped, because every consumer appends `/path`.
+fn base_url_without_trailing_slash(v: &serde_json::Value) -> serde_json::Value {
+    match v.as_str() {
+        Some(s) => serde_json::Value::String(sakka_content::config::trim_base_url(s).to_string()),
+        None => v.clone(),
+    }
+}
+
+/// Validates `base_url` (instance scope). Empty means "not set": public
+/// links stay root-relative and startup falls back to localhost for
+/// passkeys and CORS. Anything else must be an absolute `http`/`https` URL
+/// that feeds, sitemaps, social cards and page links can append `/path` to,
+/// so it may not carry a user name, query or fragment, nor still end with a
+/// slash once `base_url_without_trailing_slash` has dropped one.
+/// The host must be a name: startup refuses to run with an IP address here,
+/// because passkeys need a domain as their relying-party ID
+/// (`serve::bootstrap`). Spaces are checked on the raw string, because
+/// `Url::parse` silently drops spaces, tabs and newlines that would
+/// otherwise be stored and copied into every link.
+fn base_url(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.is_empty() {
+        return Ok(());
+    }
+    // Judge the shape without surrounding spaces, so a pasted URL with a
+    // stray space gets the space message below rather than this one.
+    let candidate = s.trim();
+    let is_http = ["http://", "https://"].iter().any(|prefix| {
+        candidate
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    });
+    let url = url::Url::parse(candidate)
+        .ok()
+        .filter(|_| is_http)
+        .ok_or("must be an absolute URL that starts with http:// or https://")?;
+    if s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("must not contain spaces".into());
+    }
+    if url.domain().is_none() {
+        return Err("must use a host name, not an IP address".into());
+    }
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("must not contain a user name, query or fragment".into());
+    }
+    if s.ends_with('/') {
+        return Err("must not end with a slash".into());
+    }
+    Ok(())
+}
+
 // ── Space-scope field validators ────────────────────────────────────────
 //
 // `spaces.rs`'s legacy `update()`/`update_settings` handlers ran these same
@@ -207,6 +256,24 @@ fn mac_config(v: &serde_json::Value) -> Result<(), String> {
 // they belong here as ordinary manifest `validate` hooks: the single path
 // every space-scope write goes through (`validate_patch`), rather than logic
 // a handler could forget to call.
+
+/// A space name must keep at least one character that is not white space.
+/// Creation refuses these names too, since they leave nothing to build a slug
+/// from; creation sets no maximum length, so neither does a rename. Shared by
+/// the `name` hook below (space settings PATCH) and `PUT /api/spaces/{slug}`.
+pub(crate) fn check_space_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() {
+        Err("Space name must not be empty")
+    } else {
+        Ok(())
+    }
+}
+
+/// Validates `name` (space scope) with [`check_space_name`].
+fn space_name(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    check_space_name(s).map_err(str::to_string)
+}
 
 /// Pure path-traversal / shape check for a media filename (e.g. `photo.jpg`
 /// or `space/photo.jpg`) — rejects empty strings, path traversal, null
@@ -253,22 +320,28 @@ fn card_label(v: &serde_json::Value) -> Result<(), String> {
     }
 }
 
-/// Validates `accent_color` (space scope): empty (clear) or a 3/6-digit hex
-/// color led by `#`. Ported from `spaces.rs`'s legacy `check_card_identity`.
-fn accent_color(v: &serde_json::Value) -> Result<(), String> {
-    let s = v.as_str().ok_or("expected a string")?;
-    if s.is_empty() {
-        return Ok(());
-    }
-    let ok = s
-        .strip_prefix('#')
-        .filter(|h| h.len() == 3 || h.len() == 6)
-        .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
+/// A space accent color is empty (clear, so the theme accent shows) or a
+/// 3- or 6-digit hex color led by `#`, the forms the admin color input
+/// produces. The card template writes it into a `style` attribute, so nothing
+/// looser gets through. Shared by the `accent_color` hook below (space
+/// settings PATCH) and space create and update.
+pub(crate) fn check_accent_color(accent: &str) -> Result<(), &'static str> {
+    let ok = accent.is_empty()
+        || accent
+            .strip_prefix('#')
+            .filter(|h| h.len() == 3 || h.len() == 6)
+            .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
     if ok {
         Ok(())
     } else {
-        Err("accent_color must be a hex color like #21bc6b".to_string())
+        Err("Accent color must be a hex color like #21bc6b")
     }
+}
+
+/// Validates `accent_color` (space scope) with [`check_accent_color`].
+fn accent_color(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    check_accent_color(s).map_err(str::to_string)
 }
 
 /// Validates `card_source` (space scope): empty (clear) or a known
@@ -311,867 +384,24 @@ fn sections_shape(v: &serde_json::Value) -> Result<(), String> {
     sakka_content::content::space::validate_sections(&sections)
 }
 
-/// The full settings manifest: every instance, space, and user setting the
-/// scoped settings API knows about.
-pub static MANIFEST: &[SettingDef] = &[
-    // --- general ---
-    SettingDef {
-        key: "site.title",
-        section: "general",
-        legacy_field: Some("title"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.description",
-        section: "general",
-        legacy_field: Some("description"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.locale",
-        section: "general",
-        legacy_field: Some("locale"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.date_format",
-        section: "general",
-        legacy_field: Some("date_format"),
-        ..BASE
-    },
-    // --- infra ---
-    SettingDef {
-        key: "base_url",
-        section: "infra",
-        flags: &[SettingFlag::RestartRequired],
-        store: Store::Toml,
-        legacy_field: Some("base_url"),
-        ..BASE
-    },
-    SettingDef {
-        key: "editor.tinymist_lsp",
-        section: "infra",
-        ty: SettingType::Bool,
-        flags: &[SettingFlag::RestartRequired],
-        store: Store::Toml,
-        legacy_field: Some("editor_tinymist_lsp"),
-        ..BASE
-    },
-    // --- registration ---
-    SettingDef {
-        key: "registration_open",
-        section: "registration",
-        ty: SettingType::Bool,
-        flags: &[SettingFlag::AdminPrivate],
-        legacy_field: Some("registration_open"),
-        ..BASE
-    },
-    SettingDef {
-        key: "default_role",
-        section: "registration",
-        ty: SettingType::Enum {
-            allowed: &["admin", "editor", "author"],
-        },
-        flags: &[SettingFlag::AdminPrivate],
-        legacy_field: Some("default_role"),
-        ..BASE
-    },
-    SettingDef {
-        key: "invite_ttl_hours",
-        section: "registration",
-        ty: SettingType::UInt { max: u64::MAX },
-        flags: &[SettingFlag::AdminPrivate],
-        legacy_field: Some("invite_ttl_hours"),
-        ..BASE
-    },
-    // --- content ---
-    SettingDef {
-        key: "site.default_theme",
-        section: "content",
-        legacy_field: Some("default_theme"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.posts_per_page",
-        section: "content",
-        ty: SettingType::UInt { max: u64::MAX },
-        legacy_field: Some("posts_per_page"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.default_license",
-        section: "content",
-        legacy_field: Some("default_license"),
-        ..BASE
-    },
-    // "" = unset (falls back to the config default at read time) — matches the legacy wire contract, like logo_position/logo_size below.
-    SettingDef {
-        key: "site.default_visibility",
-        section: "content",
-        ty: SettingType::Enum {
-            allowed: &["public", "unlisted", ""],
-        },
-        legacy_field: Some("default_visibility"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.show_license_footer",
-        section: "content",
-        ty: SettingType::Bool,
-        legacy_field: Some("show_license_footer"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.show_license_badge",
-        section: "content",
-        ty: SettingType::Bool,
-        legacy_field: Some("show_license_badge"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.homepage_theme",
-        section: "content",
-        legacy_field: Some("homepage_theme"),
-        ..BASE
-    },
-    // --- branding ---
-    SettingDef {
-        key: "site.admin_bar_style",
-        section: "branding",
-        ty: SettingType::Enum {
-            allowed: &["floating", "strip"],
-        },
-        legacy_field: Some("admin_bar_style"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.custom_snippets",
-        section: "branding",
-        ty: SettingType::Json,
-        validate: Some(json_array),
-        legacy_field: Some("custom_snippets"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.nav_links",
-        section: "branding",
-        ty: SettingType::Json,
-        validate: Some(json_array),
-        legacy_field: Some("nav_links"),
-        ..BASE
-    },
-    SettingDef {
-        key: "site.footer_text",
-        section: "branding",
-        legacy_field: Some("footer_text"),
-        ..BASE
-    },
-    SettingDef {
-        key: "header.logo_url",
-        section: "branding",
-        legacy_field: Some("logo_url"),
-        ..BASE
-    },
-    SettingDef {
-        key: "header.logo_position",
-        section: "branding",
-        ty: SettingType::Enum {
-            allowed: &["left", "right", ""],
-        },
-        legacy_field: Some("logo_position"),
-        ..BASE
-    },
-    SettingDef {
-        key: "header.logo_size",
-        section: "branding",
-        ty: SettingType::Enum {
-            allowed: &["small", "medium", "large", ""],
-        },
-        legacy_field: Some("logo_size"),
-        ..BASE
-    },
-    SettingDef {
-        key: "header.show_title",
-        section: "branding",
-        ty: SettingType::Bool,
-        legacy_field: Some("show_title"),
-        ..BASE
-    },
-    // --- crawler ---
-    // Observation is instance-wide and independent of the enforcement preset.
-    SettingDef {
-        key: "crawler.observation_mode",
-        section: "crawler",
-        ty: SettingType::Enum {
-            allowed: &["off", "observe"],
-        },
-        flags: &[SettingFlag::AdminPrivate],
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.observation_requests",
-        section: "crawler",
-        ty: SettingType::UInt { max: 100000 },
-        flags: &[SettingFlag::AdminPrivate],
-        validate: Some(positive_integer),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.observation_documents",
-        section: "crawler",
-        ty: SettingType::UInt { max: 500 },
-        flags: &[SettingFlag::AdminPrivate],
-        validate: Some(positive_integer),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.observation_mib",
-        section: "crawler",
-        ty: SettingType::UInt { max: 1024 },
-        flags: &[SettingFlag::AdminPrivate],
-        validate: Some(positive_integer),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.observation_concurrent",
-        section: "crawler",
-        ty: SettingType::UInt { max: 128 },
-        flags: &[SettingFlag::AdminPrivate],
-        validate: Some(positive_integer),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.policy",
-        section: "crawler",
-        ty: SettingType::Enum {
-            allowed: &["open", "standard", "restrictive", "lockdown", "custom"],
-        },
-        legacy_field: Some("crawler_policy"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.seo_index",
-        section: "crawler",
-        ty: SettingType::Bool,
-        legacy_field: Some("crawler_seo_index"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.ai_robots",
-        section: "crawler",
-        ty: SettingType::Bool,
-        legacy_field: Some("crawler_ai_robots"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.ai_403",
-        section: "crawler",
-        ty: SettingType::Bool,
-        legacy_field: Some("crawler_ai_403"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.ai_xrobots",
-        section: "crawler",
-        ty: SettingType::Bool,
-        legacy_field: Some("crawler_ai_xrobots"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.honeypot",
-        section: "crawler",
-        ty: SettingType::Bool,
-        legacy_field: Some("crawler_honeypot"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.tarpit",
-        section: "crawler",
-        ty: SettingType::Bool,
-        legacy_field: Some("crawler_tarpit"),
-        ..BASE
-    },
-    SettingDef {
-        key: "crawler.canary_secret",
-        section: "crawler",
-        flags: &[SettingFlag::Secret, SettingFlag::Internal],
-        ..BASE
-    },
-    // --- integrations (IP reputation, GeoIP) ---
-    SettingDef {
-        key: "security.ip_reputation_enabled",
-        section: "integrations",
-        ty: SettingType::Bool,
-        legacy_field: Some("ip_reputation_enabled"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.ip_reputation_threshold",
-        section: "integrations",
-        ty: SettingType::UInt { max: 255 },
-        legacy_field: Some("ip_reputation_threshold"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.abuseipdb_key",
-        section: "integrations",
-        flags: &[SettingFlag::Secret],
-        legacy_field: Some("abuseipdb_key"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.crowdsec_url",
-        section: "integrations",
-        legacy_field: Some("crowdsec_url"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.crowdsec_key",
-        section: "integrations",
-        flags: &[SettingFlag::Secret],
-        legacy_field: Some("crowdsec_key"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.block_tor",
-        section: "integrations",
-        ty: SettingType::Bool,
-        legacy_field: Some("block_tor"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.block_vpn",
-        section: "integrations",
-        ty: SettingType::Bool,
-        legacy_field: Some("block_vpn"),
-        ..BASE
-    },
-    SettingDef {
-        key: "security.getipintel_email",
-        section: "integrations",
-        flags: &[SettingFlag::Secret],
-        legacy_field: Some("getipintel_email"),
-        ..BASE
-    },
-    // Per-provider call allowances. Declared rather than discovered: the
-    // shape differs per provider (AbuseIPDB bounds a day, GetIPIntel a
-    // minute) and a daily allowance can't be learned safely — spend it
-    // exploring in the morning and you're refused until midnight. `0`
-    // means "use the provider's documented free tier".
-    //
-    // AdminPrivate: the numbers say which plan this instance is on, which
-    // is operational detail an anonymous caller has no business reading.
-    SettingDef {
-        key: "security.abuseipdb_daily_quota",
-        section: "integrations",
-        ty: SettingType::UInt { max: 10_000_000 },
-        flags: &[SettingFlag::AdminPrivate],
-        ..BASE
-    },
-    SettingDef {
-        key: "security.getipintel_minute_quota",
-        section: "integrations",
-        ty: SettingType::UInt { max: 100_000 },
-        flags: &[SettingFlag::AdminPrivate],
-        ..BASE
-    },
-    SettingDef {
-        key: "geoip.mmdb_path",
-        section: "integrations",
-        legacy_field: Some("geoip_path"),
-        ..BASE
-    },
-    SettingDef {
-        key: "geoip.blocked_countries",
-        section: "integrations",
-        legacy_field: Some("geoip_blocked_countries"),
-        ..BASE
-    },
-    SettingDef {
-        key: "geoip.allowed_countries",
-        section: "integrations",
-        legacy_field: Some("geoip_allowed_countries"),
-        ..BASE
-    },
-    // --- security ---
-    // `security.mac_config` is a POLICY DOCUMENT (which network zones may
-    // log in, whether MFA is required) — not a credential. An admin must be
-    // able to read the current policy back, the same as `registration_open`/
-    // `default_role` above. It used to be `Secret`-flagged, which meant
-    // every read handler stripped it unconditionally: `SecuritySettings.vue`
-    // always loaded `undefined` for it, silently rendered the page's
-    // built-in default policy over whatever was actually stored, and a save
-    // then clobbered the real stored policy with those defaults —
-    // `AdminPrivate` fixes that fidelity loss while still hiding the
-    // document from anonymous/non-admin callers (see `settings.rs`'s
-    // `PRIVATE_RUNTIME_KEYS`). The WAN-MFA floor's enforcement side
-    // (`enforce_admin_wan_mfa` in `engine/src/api/auth.rs`) is unaffected
-    // either way — it reads straight off `sakka_db::mac::load_config`, never
-    // through this API.
-    //
-    // The JSON shape check used to live only in the write-only secrets
-    // endpoint (`put_instance_secret`, `settings_scoped.rs`) — the sole
-    // write path while this key was `Secret`. It lives here now instead,
-    // ported verbatim as the `mac_config` validate hook above:
-    // `PATCH /settings/instance` is the only write path left for this key,
-    // and a manifest `validate` hook is the one place every write to it runs
-    // through.
-    SettingDef {
-        key: "security.mac_config",
-        section: "security",
-        ty: SettingType::Json,
-        flags: &[SettingFlag::AdminPrivate],
-        validate: Some(mac_config),
-        legacy_field: Some("mac_config"),
-        ..BASE
-    },
-    // --- media ---
-    SettingDef {
-        key: "media.convert.webp",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_webp"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.avif",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_avif"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.jxl",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_jxl"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.quality",
-        section: "media",
-        ty: SettingType::UInt { max: 255 },
-        legacy_field: Some("media_convert_quality"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.video_thumbnails",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_video_thumbnails"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.video.normalize",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_video_normalize"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.video.optimize",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_video_optimize"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.video.crf",
-        section: "media",
-        ty: SettingType::UInt { max: 255 },
-        legacy_field: Some("media_convert_video_crf"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.video.av1",
-        section: "media",
-        ty: SettingType::Bool,
-        legacy_field: Some("media_convert_video_av1"),
-        ..BASE
-    },
-    SettingDef {
-        key: "media.convert.video.max_height",
-        section: "media",
-        ty: SettingType::UInt {
-            max: u32::MAX as u64,
-        },
-        legacy_field: Some("media_convert_video_max_height"),
-        ..BASE
-    },
-    // === space scope ===
-    // All space settings live on typed `spaces` table columns and are
-    // space-admin territory — no infra fields (`git_remote`, `backend_name`,
-    // `space_type` stay system-admin-only via `PUT /spaces/{slug}`).
-    // `legacy_field` mirrors the deleted `SpaceSettingsUpdate` struct's field
-    // name, from before these fields moved into the manifest.
-    SettingDef {
-        key: "name",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Required, SettingFlag::Presentation],
-        legacy_field: Some("name"),
-        ..BASE
-    },
-    SettingDef {
-        key: "description",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        legacy_field: Some("description"),
-        ..BASE
-    },
-    SettingDef {
-        key: "visibility",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        ty: SettingType::Enum {
-            allowed: &["public", "unlisted", "private"],
-        },
-        flags: &[SettingFlag::Required],
-        legacy_field: Some("visibility"),
-        ..BASE
-    },
-    SettingDef {
-        key: "theme",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        legacy_field: Some("theme"),
-        inherits_instance: Some("site.default_theme"),
-        ..BASE
-    },
-    SettingDef {
-        key: "default_visibility",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        ty: SettingType::Enum {
-            allowed: &["public", "unlisted"],
-        },
-        legacy_field: Some("default_visibility"),
-        inherits_instance: Some("site.default_visibility"),
-        ..BASE
-    },
-    SettingDef {
-        key: "default_license",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        legacy_field: Some("default_license"),
-        inherits_instance: Some("site.default_license"),
-        ..BASE
-    },
-    SettingDef {
-        key: "layout",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        legacy_field: Some("layout"),
-        ..BASE
-    },
-    SettingDef {
-        key: "sections",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        ty: SettingType::Json,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(sections_shape),
-        legacy_field: Some("sections"),
-        ..BASE
-    },
-    SettingDef {
-        key: "cover",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(media_filename),
-        legacy_field: Some("cover"),
-        ..BASE
-    },
-    SettingDef {
-        key: "cover_remix_id",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        ty: SettingType::Int,
-        flags: &[SettingFlag::Presentation],
-        legacy_field: Some("cover_remix_id"),
-        ..BASE
-    },
-    SettingDef {
-        key: "cover_video",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(media_filename),
-        legacy_field: Some("cover_video"),
-        ..BASE
-    },
-    SettingDef {
-        key: "card_label",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(card_label),
-        legacy_field: Some("card_label"),
-        ..BASE
-    },
-    SettingDef {
-        key: "accent_color",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(accent_color),
-        legacy_field: Some("accent_color"),
-        ..BASE
-    },
-    SettingDef {
-        key: "card_source",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(card_source),
-        legacy_field: Some("card_source"),
-        ..BASE
-    },
-    SettingDef {
-        key: "card_animation",
-        scope: SettingScope::Space,
-        section: "space",
-        store: Store::SpaceColumn,
-        flags: &[SettingFlag::Presentation],
-        validate: Some(card_animation),
-        legacy_field: Some("card_animation"),
-        ..BASE
-    },
-    // === user scope ===
-    // Per-user preferences, stored as a free-form key/value map (`UserPref`)
-    // keyed by the exact kebab-case wire strings the editor's settings
-    // dialog and appearance panel already read/write — see
-    // `EditorSettingsDialog.vue`'s `PREF_KEYS` map and `storage-keys.ts`'s
-    // `ADMIN_*`/`EDITOR_THEME_OVERRIDE` entries. Server-side type-tightening
-    // of the enum-ish string prefs (e.g. `sidebar-side`, `admin-theme-mode`)
-    // is not done yet; this manifest's job for now is making key *existence*
-    // checkable.
+mod entries;
 
-    // --- editor-layout ---
-    SettingDef {
-        key: "sidebar-side",
-        scope: SettingScope::User,
-        section: "editor-layout",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "sidebar-mode",
-        scope: SettingScope::User,
-        section: "editor-layout",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "split-locked",
-        scope: SettingScope::User,
-        section: "editor-layout",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    // UI (`EditorSettingsDialog.vue`) clamps to 15–85; the bound here is the looser
-    // percentage domain so legacy fractional values are never rejected.
-    SettingDef {
-        key: "split-ratio",
-        scope: SettingScope::User,
-        section: "editor-layout",
-        ty: SettingType::Float {
-            min: 0.0,
-            max: 100.0,
-        },
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "preview-layout",
-        scope: SettingScope::User,
-        section: "editor-layout",
-        store: Store::UserPref,
-        ..BASE
-    },
-    // --- editor ---
-    SettingDef {
-        key: "word-wrap",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "font-size",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::UInt { max: 255 },
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "line-numbers",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "tab-size",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::UInt { max: 255 },
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "show-whitespace",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "vim-mode",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "spell-check",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "autosave-interval",
-        scope: SettingScope::User,
-        section: "editor",
-        ty: SettingType::UInt { max: u64::MAX },
-        store: Store::UserPref,
-        ..BASE
-    },
-    // --- accessibility ---
-    SettingDef {
-        key: "tab-moves-focus",
-        scope: SettingScope::User,
-        section: "accessibility",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "admin-contrast",
-        scope: SettingScope::User,
-        section: "accessibility",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "admin-focus-ring",
-        scope: SettingScope::User,
-        section: "accessibility",
-        store: Store::UserPref,
-        ..BASE
-    },
-    // Tri-state ('auto' | 'on' | 'off'), not a plain toggle — see useAdminTheme.ts's
-    // `AdminReduceMotion` type. `ty` defaults to `Str` via `..BASE`.
-    SettingDef {
-        key: "admin-reduce-motion",
-        scope: SettingScope::User,
-        section: "accessibility",
-        store: Store::UserPref,
-        ..BASE
-    },
-    // --- appearance ---
-    SettingDef {
-        key: "admin-theme-seed",
-        scope: SettingScope::User,
-        section: "appearance",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "admin-theme-mode",
-        scope: SettingScope::User,
-        section: "appearance",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "admin-rail-style",
-        scope: SettingScope::User,
-        section: "appearance",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "admin-font-display",
-        scope: SettingScope::User,
-        section: "appearance",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "admin-bg-preset",
-        scope: SettingScope::User,
-        section: "appearance",
-        store: Store::UserPref,
-        ..BASE
-    },
-    SettingDef {
-        key: "editor-theme-override",
-        scope: SettingScope::User,
-        section: "appearance",
-        store: Store::UserPref,
-        ..BASE
-    },
-    // ProfilePage's "Show 'New post' button on site" toggle (the public-page FAB).
-    SettingDef {
-        key: "editor_fab_visible",
-        scope: SettingScope::User,
-        section: "appearance",
-        ty: SettingType::Bool,
-        store: Store::UserPref,
-        ..BASE
-    },
-];
+pub use entries::MANIFEST;
 
 /// Serializes [`MANIFEST`] to the metadata shape the frontend codegen chain
 /// consumes: `schema_export::export::export_settings_manifest` writes this
 /// to `engine/schema/settings_manifest.meta.json`, and
 /// `web/scripts/gen-contracts.mjs` turns that into
 /// `web/src/api/generated/settings-manifest.ts`. Mirrors every `SettingDef`
-/// field except `validate` — a `fn` pointer can't be serialized, and its
-/// rules are enforced server-side by [`validate_patch`] regardless of what
-/// the client knows.
+/// field except `validate` and `normalize` — a `fn` pointer can't be
+/// serialized, and their rules are enforced server-side by
+/// [`validate_patch`] regardless of what the client knows.
 ///
 /// `Option` fields (`legacy_field`, `inherits_instance`, and `UInt`'s `max`
 /// when it's the unbounded sentinel below) are omitted entirely rather than
 /// emitted as `null`, so the generated TS type marks them optional
-/// (`field?: T`) instead of nullable.
+/// (`field?: T`) instead of nullable. `UInt`'s `min` is omitted when it is
+/// 0, the type's own floor, so only a real lower bound reaches the client.
 ///
 /// `UInt { max: u64::MAX }` is this manifest's spelling of "no upper bound"
 /// (see [`SettingType::UInt`]). But every consumer of this JSON is a JS/TS
@@ -1195,6 +425,7 @@ pub fn manifest_meta_json() -> serde_json::Value {
         match f {
             SettingFlag::Secret => "secret",
             SettingFlag::RestartRequired => "restart_required",
+            SettingFlag::RebuildRequired => "rebuild_required",
             SettingFlag::AdminPrivate => "admin_private",
             SettingFlag::Internal => "internal",
             SettingFlag::Required => "required",
@@ -1204,9 +435,12 @@ pub fn manifest_meta_json() -> serde_json::Value {
     fn type_json(ty: &SettingType) -> serde_json::Value {
         match *ty {
             SettingType::Bool => serde_json::json!({ "kind": "bool" }),
-            SettingType::UInt { max } => {
+            SettingType::UInt { min, max } => {
                 let mut obj = serde_json::Map::new();
                 obj.insert("kind".into(), "uint".into());
+                if min != 0 {
+                    obj.insert("min".into(), min.into());
+                }
                 if max != u64::MAX {
                     obj.insert("max".into(), max.into());
                 }
@@ -1267,7 +501,7 @@ pub struct ValidatedEntry {
 fn describe_type(ty: &SettingType) -> String {
     match ty {
         SettingType::Bool => "bool".to_string(),
-        SettingType::UInt { max } => format!("uint (0..={max})"),
+        SettingType::UInt { min, max } => format!("uint ({min}..={max})"),
         SettingType::Int => "int".to_string(),
         SettingType::Float { min, max } => format!("float ({min}..={max})"),
         SettingType::Str => "string".to_string(),
@@ -1310,13 +544,13 @@ fn coerce(ty: &SettingType, value: &serde_json::Value) -> Option<String> {
             serde_json::Value::String(s) if s == "1" || s == "0" => Some(s.clone()),
             _ => None,
         },
-        SettingType::UInt { max } => {
+        SettingType::UInt { min, max } => {
             let n = match value {
                 serde_json::Value::Number(n) => n.as_u64(),
                 serde_json::Value::String(s) => s.parse::<u64>().ok(),
                 _ => None,
             }?;
-            (n <= *max).then(|| n.to_string())
+            (*min..=*max).contains(&n).then(|| n.to_string())
         }
         SettingType::Int => {
             let n = match value {
@@ -1372,6 +606,8 @@ pub fn validate_patch(
             }
             return Err(format!("'{key}': null is not allowed"));
         }
+        let normalized = def.normalize.map(|normalize| normalize(value));
+        let value = normalized.as_ref().unwrap_or(value);
         let canonical = coerce(&def.ty, value)
             .ok_or_else(|| format!("'{key}': expected {}", describe_type(&def.ty)))?;
         if let Some(validate_fn) = def.validate {

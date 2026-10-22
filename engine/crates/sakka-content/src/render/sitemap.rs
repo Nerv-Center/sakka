@@ -14,7 +14,7 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
     urls.push_str(&sitemap_url(&format!("{}/", base_url), None, "1.0"));
 
     for (space_id, space_data) in graph.spaces() {
-        if !space_data.config.is_public() {
+        if !space_data.config.visibility.is_listed() {
             continue;
         }
         let prefix = type_prefix(&space_data.config.space_type);
@@ -31,7 +31,7 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
             urls.push_str(&sitemap_url(&cat_url, None, "0.6"));
 
             for (content_id, content_data) in graph.contents_of(cat_id) {
-                if content_data.frontmatter.visibility != "public" {
+                if !content_data.frontmatter.visibility.is_listed() {
                     continue;
                 }
                 if content_data.frontmatter.draft {

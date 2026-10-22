@@ -1,0 +1,56 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import type { PostEntry, SpaceInfo } from '@/api/types'
+import Badge from '@/components/ui/Badge.vue'
+import OverviewPanel from './OverviewPanel.vue'
+
+const api = vi.hoisted(() => ({ listSpacePosts: vi.fn() }))
+vi.mock('@/api/client', () => api)
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
+
+enableAutoUnmount(afterEach)
+
+const space = { slug: 'news', name: 'News', description: null, space_type: 'blog' } as SpaceInfo
+
+function post(slug: string, fields: Partial<PostEntry> = {}): PostEntry {
+  return {
+    slug, title: slug, category: 'general', space: 'news',
+    date: '2026-01-01', tags: [], draft: false, summary: null,
+    content_type: 'post', publish_at: null, visibility: 'public',
+    sticky: false, parent_category: null, parent_slug: null,
+    license: null, cover: null, modified: null, last_editor: null,
+    ...fields,
+  } as PostEntry
+}
+
+async function render(posts: PostEntry[]) {
+  api.listSpacePosts.mockResolvedValue(posts)
+  const wrapper = mount(OverviewPanel, {
+    props: { space, role: 'admin', canWrite: true },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => { vi.clearAllMocks() })
+
+describe('space overview recent posts', () => {
+  it('labels a draft, a scheduled post and a published post', async () => {
+    const wrapper = await render([
+      post('draft', { draft: true }),
+      post('scheduled', { publish_at: '2099-01-01T00:00:00Z' }),
+      post('published'),
+      post('went-live', { publish_at: '2020-01-01T00:00:00Z' }),
+    ])
+    expect(wrapper.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])).toEqual([
+      ['draft', 'Draft'],
+      ['scheduled', 'Scheduled'],
+      ['published', 'Published'],
+      ['published', 'Published'],
+    ])
+  })
+})

@@ -5,8 +5,10 @@ use crate::api::settings::tests_support::admin_state;
 
 /// Frozen copy of `UpdateSettings`' serde field names at the moment its
 /// fields moved into the settings manifest. If a field existed on the
-/// legacy struct, the manifest must carry it forever — dropping one
-/// here would silently un-migrate a setting no admin could then change.
+/// legacy struct, the manifest must carry it until the setting itself is
+/// removed — dropping one here by accident would silently un-migrate a
+/// setting no admin could then change. Removed on purpose since:
+/// `default_role` (self-registered accounts are always regular users).
 const LEGACY_UPDATE_SETTINGS_FIELDS: &[&str] = &[
     "title",
     "description",
@@ -19,7 +21,6 @@ const LEGACY_UPDATE_SETTINGS_FIELDS: &[&str] = &[
     "base_url",
     "editor_tinymist_lsp",
     "registration_open",
-    "default_role",
     "invite_ttl_hours",
     "admin_bar_style",
     "show_license_footer",
@@ -145,7 +146,7 @@ async fn every_writable_key_round_trips_through_its_scope() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -200,6 +201,8 @@ async fn every_writable_key_round_trips_through_its_scope() {
             "card_source" => serde_json::json!("auto"),
             "card_animation" => serde_json::json!("drift"),
             "cover" | "cover_video" => serde_json::json!("photo.jpg"),
+            // `base_url` must be an absolute http(s) URL with a host name.
+            "base_url" => serde_json::json!("https://parity.example"),
             _ => match def.ty {
                 SettingType::Bool => serde_json::json!(true),
                 SettingType::UInt { .. } => serde_json::json!(1),
@@ -231,8 +234,8 @@ async fn every_writable_key_round_trips_through_its_scope() {
 
     let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
     assert_eq!(
-        total_keys, 96,
-        "round-trip coverage drifted from 96 keys (57 instance + 15 space + 24 user); \
+        total_keys, 95,
+        "round-trip coverage drifted from 95 keys (56 instance + 15 space + 24 user); \
          a manifest key was added or removed — update this pin once the new count is confirmed intentional",
     );
 
@@ -249,7 +252,7 @@ async fn every_writable_key_round_trips_through_its_scope() {
         .unwrap();
     for (key, expected) in &instance_patch {
         assert_eq!(
-            read.0.values.get(key),
+            read.0.settings.values.get(key),
             Some(expected),
             "instance key '{key}' did not round-trip"
         );
@@ -259,7 +262,7 @@ async fn every_writable_key_round_trips_through_its_scope() {
     // own TOML reader agrees with itself.
     let config = SiteConfig::load(&state.project_dir).unwrap();
     assert_eq!(
-        config.base_url, "x",
+        config.base_url, "https://parity.example",
         "base_url must round-trip through sakka.toml directly"
     );
     assert!(
@@ -433,28 +436,27 @@ async fn secrets_never_appear_in_export() {
     );
 }
 
-// ── restart-flagged keys are exactly the TOML keys ──────────────────
+// ── restart-flagged keys are the ones read only at startup ──────────
 
+/// `base_url` feeds the passkey relying party, CORS and the public base
+/// URL, all set up at startup. The other `Store::Toml` key,
+/// `editor.tinymist_lsp`, is read on every editor connection.
 #[test]
-fn restart_flagged_keys_are_exactly_the_toml_keys() {
+fn restart_flagged_keys_are_the_ones_read_only_at_startup() {
     let restart_keys: std::collections::BTreeSet<&str> = MANIFEST
         .iter()
         .filter(|d| d.has(SettingFlag::RestartRequired))
         .map(|d| d.key)
         .collect();
-    let expected: std::collections::BTreeSet<&str> =
-        ["base_url", "editor.tinymist_lsp"].into_iter().collect();
-    assert_eq!(
-        restart_keys, expected,
-        "RestartRequired must apply to exactly the two Store::Toml keys"
-    );
+    let expected: std::collections::BTreeSet<&str> = ["base_url"].into_iter().collect();
+    assert_eq!(restart_keys, expected);
 }
 
 // ── AdminPrivate is Instance-only ────────────────────────────────────
 
 /// `AdminPrivate` is the third instance-only access flag, alongside
 /// `Secret`/`RestartRequired` (see `settings_manifest.rs`'s own
-/// `secrets_and_restart_are_instance_only_and_toml_is_flagged`, which
+/// `secrets_and_restart_are_instance_only`, which
 /// doesn't cover it). `read_scope`'s `include_private` gate only exists
 /// on the `Instance` branch — a Space or User key flagged `AdminPrivate`
 /// would have no code path enforcing it at all.

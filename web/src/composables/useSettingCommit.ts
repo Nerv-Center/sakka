@@ -1,6 +1,7 @@
 import { ref, computed, onScopeDispose, getCurrentScope, type Ref, type ComputedRef } from 'vue'
-import { lastRestartRequired } from '@/api/client'
+import type { PatchSettingsResponse } from '@/api/client'
 import { patchForScope, type SettingScopeRef } from '@/settings/scope'
+import { recordRestartPending } from '@/settings/restart'
 import { toErrorMessage } from '@/utils/error'
 
 export type CommitMode = 'atomic' | 'text'
@@ -53,8 +54,9 @@ export const SAVED_DWELL_MS = 6000
 /**
  * One setting, one request at a time. Atomic controls show `next` before the
  * request and go back on failure; text keeps the draft on failure so nothing
- * typed is lost. A second action while busy is ignored, never queued, so the
- * control never shows a value the server has not been asked to confirm.
+ * typed is lost, and after a save shows the value the server stored. A second
+ * action while busy is ignored, never queued, so the control never shows a
+ * value the server has not been asked to confirm.
  */
 export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommit<T> {
   const value = ref(opts.initial) as Ref<T>
@@ -86,6 +88,15 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     state.value = 'idle'
   }
 
+  /** What the server now stores for this key. A text field takes it from
+   *  the PATCH response, because the server may normalize free text (a URL
+   *  loses its trailing slash); atomic controls send fixed values. */
+  function storedAfter(resp: PatchSettingsResponse, next: T): T {
+    if (opts.mode !== 'text' || next === null || next === undefined) return next
+    const stored = (resp.values as Record<string, unknown> | null | undefined)?.[opts.key]
+    return stored === undefined ? next : stored as T
+  }
+
   function revert() {
     if (busy.value || pendingConfirm.value) return
     value.value = stored.value
@@ -103,20 +114,20 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     const visibleAtStart = value.value
     if (opts.mode === 'atomic') value.value = next
     let saved = false
+    let now = next
     try {
       if (opts.commitFn) {
         await opts.commitFn(next)
       } else {
         const resp = await patchForScope(opts.scope, { [opts.key]: next })
-        if (resp.restart_required.length > 0) {
-          lastRestartRequired.value = [...new Set([...lastRestartRequired.value, ...resp.restart_required])]
-        }
+        if (opts.scope.kind === 'instance') recordRestartPending(resp.restart_required)
+        now = storedAfter(resp, next)
       }
       previous = before
-      stored.value = next
+      stored.value = now
       // A text field remains editable while its request is in flight. Do not
       // replace a newer draft when the earlier request eventually completes.
-      if (opts.mode === 'atomic' || Object.is(value.value, visibleAtStart)) value.value = next
+      if (opts.mode === 'atomic' || Object.is(value.value, visibleAtStart)) value.value = now
       saved = true
       if (opts.mode === 'text' || opts.undoable) {
         state.value = 'saved'
@@ -132,7 +143,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       state.value = 'error'
       opts.onFailure?.(e)
     }
-    if (saved) opts.onSuccess?.(next)
+    if (saved) opts.onSuccess?.(now)
   }
 
   async function commit(next: T): Promise<void> {

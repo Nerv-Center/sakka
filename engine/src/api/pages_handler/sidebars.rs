@@ -49,7 +49,7 @@ async fn target_choices(state: &AppState) -> Result<Vec<SidebarTargetChoice>, Ap
         let mut items = Vec::new();
         for space in spaces
             .into_iter()
-            .filter(|s| matches!(s.visibility.as_str(), "public" | "unlisted"))
+            .filter(|s| s.visibility.is_readable_without_role())
         {
             items.push(SidebarTargetChoice {
                 theme: theme_for(&space.slug),

@@ -31,6 +31,14 @@ describe('PostInfo (/api/spaces/{s}/{c}/posts, createPost, updatePost)', () => {
   it('rejects a retyped field', () => {
     expect(Value.Check(PostInfo, { ...valid, tags: 'rust' })).toBe(false)
   })
+  it('accepts only public, unlisted and private as the visibility', () => {
+    for (const visibility of ['public', 'unlisted', 'private']) {
+      expect(Value.Check(PostInfo, { ...valid, visibility })).toBe(true)
+    }
+    for (const visibility of ['', 'Private', 'members']) {
+      expect(Value.Check(PostInfo, { ...valid, visibility })).toBe(false)
+    }
+  })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(PostInfo, { ...valid, new_backend_field: 42 })).toBe(true)
   })

@@ -10,7 +10,8 @@ pub(super) fn public_posts(graph: &ContentGraph, owner: owner::Owner<'_>) -> Vec
     // An unlisted space has a public URL, but its posts must not enter another
     // owner's global feeds. Its own Portal may show its public articles.
     if let Some(id) = owner.space()
-        && graph.space(id).config.is_unlisted()
+        && graph.space(id).config.visibility
+            == crate::content::space_visibility::SpaceVisibility::Unlisted
     {
         posts.extend(
             graph

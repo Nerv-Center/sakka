@@ -11,8 +11,8 @@ use crate::serve::AppState;
 use sakka_content::config::{SiteConfig, SiteConfigPublic};
 
 use super::ApiError;
-use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find};
-use super::settings_scoped::{apply_toml_field, rebuild_ip_reputation, toml_field};
+use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find, validate_patch};
+use super::settings_scoped::{apply_toml_field, decode, rebuild_ip_reputation, toml_field};
 
 /// Key prefixes that contain secrets and must never appear in the
 /// unauthenticated `GET /settings` response.
@@ -24,11 +24,10 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
 ];
 
 /// Operational/posture keys that are admin-only — registration policy,
-/// default role assignment, invite TTL, the MAC access-control policy
-/// document, and the firewall's own IP-reputation/GeoIP posture (master
-/// switch, confidence threshold, Tor/VPN blocking, the CrowdSec LAPI URL,
-/// the GeoIP database's host filesystem path, and the blocked/allowed
-/// country lists). Returning them anonymously fingerprints the deployment's
+/// invite TTL, the MAC access-control policy document, and the firewall's
+/// own IP-reputation/GeoIP posture (master switch, confidence threshold,
+/// Tor/VPN blocking, the CrowdSec LAPI URL, the GeoIP database's host
+/// filesystem path, and the blocked/allowed country lists). Returning them anonymously fingerprints the deployment's
 /// auth *and* firewall posture for free — e.g. `"security.block_tor":
 /// "false"` tells a scanner Tor exits aren't filtered here, and
 /// `geoip.mmdb_path` leaks a host filesystem path, the same disclosure
@@ -47,7 +46,6 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
 /// does.
 const PRIVATE_RUNTIME_KEYS: &[&str] = &[
     "registration_open",
-    "default_role",
     "invite_ttl_hours",
     "security.mac_config",
     "security.ip_reputation_enabled",
@@ -88,7 +86,7 @@ pub struct SettingsResponse {
     /// the only legitimate consumer (the editor) is always authenticated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_root_uri: Option<String>,
-    /// Runtime settings stored in the DB (e.g. `registration_open`, `default_role`).
+    /// Runtime settings stored in the DB (e.g. `registration_open`, `invite_ttl_hours`).
     pub runtime_settings: std::collections::HashMap<String, String>,
 }
 
@@ -413,6 +411,17 @@ pub async fn import_settings(
     // deliberate: figuring out which of the 11 keys an import actually
     // touched isn't worth it when the rebuild itself is cheap.
     rebuild_ip_reputation(&state).await;
+    // The same holds for the crawler policy and its custom rules, and for
+    // the crawler observation settings.
+    state.reload_crawler_cache().await;
+    if let Err(error) = crate::serve::crawler_observer::refresh_config(&state).await {
+        tracing::warn!(%error, "imported observation settings; retaining last known runtime configuration until refresh succeeds");
+    }
+
+    // An import can also change what the public pages show: manifest keys
+    // flagged `RebuildRequired`, and `extra` keys the manifest does not
+    // declare (layout, home sections, components). Rebuild the site.
+    state.build_queue.build_background();
 
     let detail = format!("imported {} settings", result.imported);
     let _ = sakka_db::audit::log(
@@ -438,7 +447,8 @@ pub async fn import_settings(
 /// defense against a key that's removed from the manifest, or renamed
 /// there, without the prefix list being updated to match. A key neither
 /// check catches still passes through unfiltered (legacy tolerance: inert
-/// data, not a disclosure risk).
+/// data, not a disclosure risk). Values of keys the manifest declares get
+/// the same checks as PATCH ([`check_import_values`]).
 async fn import_v1(
     state: &AppState,
     settings: HashMap<String, String>,
@@ -448,15 +458,18 @@ async fn import_v1(
     }
 
     let mut skipped_secrets = 0usize;
-    let mut entries: Vec<(&str, &str)> = Vec::with_capacity(settings.len());
-    for (key, value) in &settings {
-        if is_secret_or_internal(key) || is_legacy_secret_prefixed(key) {
+    let mut kept = HashMap::with_capacity(settings.len());
+    for (key, value) in settings {
+        if is_secret_or_internal(&key) || is_legacy_secret_prefixed(&key) {
             skipped_secrets += 1;
         } else {
-            entries.push((key.as_str(), value.as_str()));
+            kept.insert(key, value);
         }
     }
+    let (kept, refused) = check_import_values(kept);
+    refuse_invalid_values(refused)?;
 
+    let entries: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
     Ok(ImportResult {
         imported,
@@ -464,13 +477,62 @@ async fn import_v1(
     })
 }
 
+/// Checks imported instance-setting values the way `PATCH
+/// /settings/instance` does. Each value of a key the manifest declares is
+/// decoded to the JSON a PATCH would carry and run through
+/// [`validate_patch`], and comes back in the form PATCH stores (e.g. a base
+/// URL without its trailing slash). An empty value is kept unchecked:
+/// exports carry it for a setting that was never set (migrations seed
+/// `site.posts_per_page` empty), and writing it back restores "not set".
+/// Keys the manifest does not declare come back unchanged. Returns the
+/// values and, for each refused one, `'key': reason`.
+fn check_import_values(values: HashMap<String, String>) -> (HashMap<String, String>, Vec<String>) {
+    let mut checked = HashMap::with_capacity(values.len());
+    let mut refused = Vec::new();
+    for (key, raw) in values {
+        let Some(def) = find(SettingScope::Instance, &key).filter(|_| !raw.is_empty()) else {
+            checked.insert(key, raw);
+            continue;
+        };
+        let patch = serde_json::Map::from_iter([(key.clone(), decode(&def.ty, &raw))]);
+        match validate_patch(SettingScope::Instance, &patch) {
+            Ok(entries) => {
+                let stored = entries.into_iter().find_map(|entry| entry.value);
+                checked.insert(key, stored.unwrap_or(raw));
+            }
+            Err(reason) => refused.push(reason),
+        }
+    }
+    (checked, refused)
+}
+
+/// Refuses an import if [`check_import_values`] refused any value, naming
+/// each key with its reason.
+fn refuse_invalid_values(mut refused: Vec<String>) -> Result<(), ApiError> {
+    if refused.is_empty() {
+        return Ok(());
+    }
+    refused.sort_unstable();
+    Err(ApiError::bad_request(format!(
+        "invalid setting value(s): {}",
+        refused.join("; ")
+    )))
+}
+
+/// Settings removed on purpose. A v2 export made before a removal still
+/// lists the key under `settings`, so `import_v2` skips it instead of
+/// refusing the whole file as unknown.
+const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
+
 /// v2 import: validate `settings`/`infra` against the manifest before
 /// writing anything. An unknown key, a `Secret`/`Internal` key, or a
 /// `settings` key that's actually `Store::Toml`-backed (it belongs in
 /// `infra`, not `settings` — writing it here would land an inert orphan KV
 /// row `export_settings` never reads back) rejects the whole request with a
 /// 400 naming every offender, rather than silently dropping it (v1's
-/// tolerance) or partially applying the good keys.
+/// tolerance) or partially applying the good keys. Their values then get
+/// the same checks as PATCH ([`check_import_values`]), and one refused
+/// value refuses the whole request the same way.
 ///
 /// `extra` sits outside that strict loop entirely — it's never checked
 /// against the manifest (doing so would reject it wholesale, since by
@@ -483,12 +545,23 @@ async fn import_v1(
 /// strict validation of `settings`/`infra` still runs — and can still
 /// reject the whole request — before `extra` is touched, so a rejected
 /// import writes nothing from any of the three maps.
+///
+/// A key in [`RETIRED_SETTING_KEYS`] is dropped from `settings` before any
+/// of that, and logged: exports made before the setting was removed still
+/// list it, and those backups must restore.
 async fn import_v2(
     state: &AppState,
-    settings: HashMap<String, String>,
+    mut settings: HashMap<String, String>,
     infra: HashMap<String, String>,
     extra: HashMap<String, String>,
 ) -> Result<ImportResult, ApiError> {
+    settings.retain(|key, _| {
+        let retired = RETIRED_SETTING_KEYS.contains(&key.as_str());
+        if retired {
+            tracing::info!(%key, "settings import skipped a retired setting");
+        }
+        !retired
+    });
     if settings.is_empty() && infra.is_empty() && extra.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
     }
@@ -551,6 +624,13 @@ async fn import_v2(
             unknown_infra.join(", "),
         )));
     }
+
+    // Values get the same checks as PATCH; one refused value refuses the
+    // whole request before anything is written.
+    let (settings, mut refused) = check_import_values(settings);
+    let (infra, refused_infra) = check_import_values(infra);
+    refused.extend(refused_infra);
+    refuse_invalid_values(refused)?;
 
     // `extra`'s stripping pass — computed before any write, but it never
     // rejects the request by itself, so it doesn't need to run before the
@@ -626,11 +706,11 @@ mod project_root_uri_tests;
 
 // ── /api/settings: private runtime keys are admin-readable only ─────────
 //
-// Registration policy (`registration_open`, `default_role`,
-// `invite_ttl_hours`) is hidden from anonymous and non-admin callers
-// (fingerprints the deployment's auth posture) but MUST be returned to an
-// authenticated admin — the settings UI reads current values back. True
-// secrets (API keys) are stripped for everyone, admins included.
+// Registration policy (`registration_open`, `invite_ttl_hours`) is hidden
+// from anonymous and non-admin callers (fingerprints the deployment's auth
+// posture) but MUST be returned to an authenticated admin — the settings
+// UI reads current values back. True secrets (API keys) are stripped for
+// everyone, admins included.
 
 #[cfg(test)]
 mod private_runtime_keys_tests;

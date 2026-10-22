@@ -143,10 +143,14 @@ async fn preview_saturated_gets_503() {
     let (_, admin_token) =
         create_test_user(&state.pool, "preview-sat", sakka_db::users::Role::Admin).await;
 
-    // Builds and article previews share the actual native compiler budget.
-    let compiler = crate::compiler_process::supervisor::shared();
-    let _p1 = compiler.try_reserve().unwrap();
-    let _p2 = compiler.try_reserve().unwrap();
+    // The state's compiler pool is its own, so no other test holds or frees
+    // a permit while this one runs.
+    let _p1 = state.compiler.try_reserve().unwrap();
+    let _p2 = state.compiler.try_reserve().unwrap();
+    assert!(matches!(
+        state.compiler.try_reserve(),
+        Err(crate::compiler_process::CompileError::Busy)
+    ));
 
     let app = router(state.clone());
     let resp = app

@@ -1,4 +1,4 @@
-import { finishBuild } from './_build'
+import { finishBuild, finishBuildId } from './_build'
 import { test, expect } from './fixtures'
 
 test('Branding owns navigation; a stale Portal saves only its sections', async ({ page, context }, testInfo) => {
@@ -35,14 +35,20 @@ test('Branding owns navigation; a stale Portal saves only its sections', async (
     await expect(links.getByLabel('Label', { exact: true })).toHaveValue('About us')
     await branding.screenshot({ path: testInfo.outputPath(`branding-navigation-${width}.png`) })
   }
+  // The server starts the rebuild and names it in the save response; the page
+  // must not start a second one.
+  let clientBuilds = 0
+  branding.on('request', r => { if (r.url().endsWith('/api/build') && r.method() === 'POST') clientBuilds++ })
   const patched = branding.waitForResponse(r => r.url().endsWith('/api/settings/instance') && r.request().method() === 'PATCH')
-  const built = branding.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST', { timeout: 60000 })
   await links.getByRole('button', { name: 'Save links', exact: true }).click()
   const response = await patched
   expect(response.ok()).toBe(true)
   expect(response.request().postDataJSON()).toEqual({ 'site.nav_links': JSON.stringify([{ label: 'About us', url: '/about' }]) })
   await expect(links.getByRole('status')).toHaveText('Links saved')
-  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
+  const { build_id: buildId } = await response.json() as { build_id?: string }
+  expect(buildId, 'saving navigation links names the rebuild it started').toBeTruthy()
+  expect((await finishBuildId(page.request, buildId!)).status).toBe('succeeded')
+  expect(clientBuilds, 'the Branding page starts no build of its own').toBe(0)
   await branding.reload()
   await expect(links.getByLabel('Label', { exact: true })).toHaveValue('About us')
 

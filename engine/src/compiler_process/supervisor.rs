@@ -69,6 +69,8 @@ impl Drop for CompilePermit {
     }
 }
 
+/// The process-wide compiler pool. Builds and preview compiles share its two
+/// permits, so at most two compilers run at once.
 pub(crate) fn shared() -> &'static CompilerService {
     static SERVICE: OnceLock<CompilerService> = OnceLock::new();
     SERVICE.get_or_init(|| {
@@ -76,17 +78,29 @@ pub(crate) fn shared() -> &'static CompilerService {
         let image = crate::compiler_process::tests::support::probe_path();
         #[cfg(not(test))]
         let image = std::env::current_exe().unwrap_or_default();
-        CompilerService::new(
+        CompilerService::worker_pool(image)
+    })
+}
+
+impl CompilerService {
+    /// A pool that runs `image` as the compiler worker, with the permits and
+    /// time budget of [`shared`].
+    fn worker_pool(image: PathBuf) -> Self {
+        Self::new(
             image,
             vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
             ProcessPolicy::Compiler,
             2,
             COMPILE_TIMEOUT,
         )
-    })
-}
-
-impl CompilerService {
+    }
+    /// A pool with the settings of [`shared`] that only its owner uses, so a
+    /// test's previews neither wait for nor fill another test's compiles. The
+    /// probe worker has to be built only once something compiles.
+    #[cfg(test)]
+    pub(crate) fn standalone() -> Self {
+        Self::worker_pool(crate::compiler_process::tests::support::probe_location())
+    }
     fn new(
         image: PathBuf,
         args: Vec<OsString>,

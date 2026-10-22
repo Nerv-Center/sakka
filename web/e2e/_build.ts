@@ -4,8 +4,12 @@ import type { BuildOperation } from '../src/api/generated'
 /** Follow the accepted operation; HTTP 202 does not mean publication finished. */
 export async function finishBuild(request: APIRequestContext, accepted: APIResponse | Response): Promise<BuildOperation> {
   expect(accepted.status(), await accepted.text()).toBe(202)
-  let operation = await accepted.json() as BuildOperation
-  const id = operation.id
+  return finishBuildId(request, (await accepted.json() as BuildOperation).id)
+}
+
+/** Follow a build by id, such as the one a settings save names in `build_id`. */
+export async function finishBuildId(request: APIRequestContext, id: string): Promise<BuildOperation> {
+  let operation!: BuildOperation
   await expect.poll(async () => {
     const response = await request.get(`/api/build/${encodeURIComponent(id)}`)
     expect(response.ok(), await response.text()).toBe(true)

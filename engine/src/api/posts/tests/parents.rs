@@ -24,7 +24,7 @@ pub(super) async fn seed_post_with_parent(
             summary: None,
             draft: false,
             sticky: false,
-            visibility: "public".into(),
+            visibility: PostVisibility::Public,
             publish_at: None,
             content_type: "post".into(),
             parent_category: parent_category.map(str::to_owned),

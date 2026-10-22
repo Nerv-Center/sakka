@@ -12,6 +12,7 @@ export type {
   EncodingCatalog, EncodingPreset, EncodingBatchResponse,
 } from './generated'
 export type EncodingRecipe = import('./generated').EncodingCatalog['templates'][number]['recipe']
+export type PostVisibility = import('./generated').PostInfo['visibility']
 import type {
   UserInfo,
   InvitationListResponse as GenInvitationList,
@@ -131,7 +132,7 @@ export interface PostInfo {
   draft: boolean
   content_type: string
   publish_at?: string | null
-  visibility: string
+  visibility: PostVisibility
   sticky: boolean
   parent_category?: string | null
   parent_slug?: string | null
@@ -329,7 +330,6 @@ export interface UpdateSettings {
   description?: string
   // Registration policy (admin-only runtime settings)
   registration_open?: boolean
-  default_role?: string
   invite_ttl_hours?: number
   default_theme?: string
   posts_per_page?: number
@@ -784,15 +784,16 @@ export type LoginResult = AuthResponse | MfaRequiredResponse
 // --- Stats ---
 
 export interface DiskUsage {
-  media_bytes: number
-  content_bytes: number
-  output_bytes: number
+  /** Folder sizes; null when a folder could not be read. */
+  media_bytes?: number | null
+  content_bytes?: number | null
+  output_bytes?: number | null
   /** Size of the database files; null when it could not be read. */
   db_bytes?: number | null
-  /** Total of the measured sizes; leaves out a database that was not measured. */
+  /** Total of the measured sizes; leaves out sizes that were not measured. */
   total_bytes: number
-  /** Free space on the disk volume (0 if unavailable). */
-  disk_free: number
+  /** Free space on the disk volume; null when it could not be read. */
+  disk_free?: number | null
   /** Storage quota in bytes. 0 = unlimited (self-hosted). */
   quota: number
 }

@@ -15,6 +15,53 @@ pub async fn pool() -> crate::Pool {
     }
 }
 
+/// A database migrated up to and including `version`, so a test can store
+/// rows as they were before a later migration and then run it.
+#[cfg(test)]
+pub(crate) async fn pool_at_version(version: i64) -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        let options = sqlx::sqlite::SqliteConnectOptions::new().pragma("foreign_keys", "ON");
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations-sqlite")
+            .run_to(version, &pool)
+            .await
+            .unwrap();
+        pool
+    }
+    #[cfg(feature = "postgres")]
+    {
+        let mut migrations = sqlx::migrate!("./migrations-pg");
+        migrations.migrations = migrations
+            .iter()
+            .filter(|migration| migration.version <= version)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into();
+        postgres_pool(migrations).await
+    }
+}
+
+/// Run the migrations a [`pool_at_version`] database has not run yet.
+#[cfg(test)]
+pub(crate) async fn finish_migrations(pool: &crate::Pool) {
+    #[cfg(feature = "sqlite")]
+    sqlx::migrate!("./migrations-sqlite")
+        .run(pool)
+        .await
+        .unwrap();
+    #[cfg(feature = "postgres")]
+    sqlx::migrate!("./migrations-pg")
+        .set_locking(false)
+        .run(pool)
+        .await
+        .unwrap();
+}
+
 pub async fn firewall_pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {

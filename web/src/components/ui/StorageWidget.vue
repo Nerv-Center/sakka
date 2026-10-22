@@ -57,19 +57,23 @@ function barWidth(seg: Segment): string {
   return seg.bytes === null ? '0%' : `${Math.max(seg.pct, 0.5)}%`
 }
 
+/** Free space on the volume; null when the server could not read it. */
+const diskFree = computed(() => props.stats.disk.disk_free ?? null)
+
+/** The quota, or used plus free space; null when free space is unknown. */
 const capacity = computed(() => {
   const d = props.stats.disk
   if (d.quota > 0) return d.quota
-  return d.total_bytes + d.disk_free
+  return diskFree.value === null ? null : d.total_bytes + diskFree.value
 })
 
 const usedBytes = computed(() => {
   const d = props.stats.disk
-  return sizeMode.value === 'current' ? d.media_bytes + d.content_bytes : d.total_bytes
+  return sizeMode.value === 'current' ? (d.media_bytes ?? 0) + (d.content_bytes ?? 0) : d.total_bytes
 })
 
 const usedPct = computed(() => {
-  if (capacity.value === 0) return 0
+  if (!capacity.value) return 0
   return Math.min(100, usedBytes.value / capacity.value * 100)
 })
 
@@ -86,39 +90,36 @@ const segments = computed<Segment[]>(() => {
   const d = props.stats.disk
   const x = props.stats.media_types
   const total = usedBytes.value || 1
-  const dbBytes = d.db_bytes ?? null
-  const dbPct = (dbBytes ?? 0) / total * 100
+  // A size the server could not read (null) gets no share of the bar.
+  const seg = (label: string, bytes: number | null | undefined, color: string): Segment =>
+    ({ label, bytes: bytes ?? null, pct: (bytes ?? 0) / total * 100, color })
 
   if (groupMode.value === 'location') {
     if (sizeMode.value === 'current') {
       return [
-        { label: t('ui.storageWidget.segments.media'), bytes: d.media_bytes, pct: d.media_bytes / total * 100, color: 'bg-indigo-500' },
-        { label: t('ui.storageWidget.segments.content'), bytes: d.content_bytes, pct: d.content_bytes / total * 100, color: 'bg-emerald-500' },
+        seg(t('ui.storageWidget.segments.media'), d.media_bytes, 'bg-indigo-500'),
+        seg(t('ui.storageWidget.segments.content'), d.content_bytes, 'bg-emerald-500'),
       ]
     }
     return [
-      { label: t('ui.storageWidget.segments.media'), bytes: d.media_bytes, pct: d.media_bytes / total * 100, color: 'bg-indigo-500' },
-      { label: t('ui.storageWidget.segments.content'), bytes: d.content_bytes, pct: d.content_bytes / total * 100, color: 'bg-emerald-500' },
-      { label: t('ui.storageWidget.segments.build'), bytes: d.output_bytes, pct: d.output_bytes / total * 100, color: 'bg-amber-500' },
-      { label: t('ui.storageWidget.segments.database'), bytes: dbBytes, pct: dbPct, color: 'bg-gray-400' },
+      seg(t('ui.storageWidget.segments.media'), d.media_bytes, 'bg-indigo-500'),
+      seg(t('ui.storageWidget.segments.content'), d.content_bytes, 'bg-emerald-500'),
+      seg(t('ui.storageWidget.segments.build'), d.output_bytes, 'bg-amber-500'),
+      seg(t('ui.storageWidget.segments.database'), d.db_bytes, 'bg-gray-400'),
     ]
   }
 
   const segs: Segment[] = [
-    { label: t('ui.storageWidget.segments.images'), bytes: x.images, pct: x.images / total * 100, color: 'bg-indigo-400' },
-    { label: t('ui.storageWidget.segments.video'), bytes: x.video, pct: x.video / total * 100, color: 'bg-pink-400' },
-    { label: t('ui.storageWidget.segments.audio'), bytes: x.audio, pct: x.audio / total * 100, color: 'bg-emerald-400' },
-    { label: t('ui.storageWidget.segments.other'), bytes: x.other, pct: x.other / total * 100, color: 'bg-gray-300' },
+    seg(t('ui.storageWidget.segments.images'), x.images, 'bg-indigo-400'),
+    seg(t('ui.storageWidget.segments.video'), x.video, 'bg-pink-400'),
+    seg(t('ui.storageWidget.segments.audio'), x.audio, 'bg-emerald-400'),
+    seg(t('ui.storageWidget.segments.other'), x.other, 'bg-gray-300'),
+    seg(t('ui.storageWidget.segments.posts'), d.content_bytes, 'bg-blue-400'),
   ]
   if (sizeMode.value === 'total') {
     segs.push(
-      { label: t('ui.storageWidget.segments.posts'), bytes: d.content_bytes, pct: d.content_bytes / total * 100, color: 'bg-blue-400' },
-      { label: t('ui.storageWidget.segments.build'), bytes: d.output_bytes, pct: d.output_bytes / total * 100, color: 'bg-amber-400' },
-      { label: t('ui.storageWidget.segments.system'), bytes: dbBytes, pct: dbPct, color: 'bg-gray-400' },
-    )
-  } else {
-    segs.push(
-      { label: t('ui.storageWidget.segments.posts'), bytes: d.content_bytes, pct: d.content_bytes / total * 100, color: 'bg-blue-400' },
+      seg(t('ui.storageWidget.segments.build'), d.output_bytes, 'bg-amber-400'),
+      seg(t('ui.storageWidget.segments.system'), d.db_bytes, 'bg-gray-400'),
     )
   }
   return segs
@@ -144,8 +145,8 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         <div class="text-[11px] text-admin-muted">{{ sizeMode === 'current' ? t('ui.storageWidget.active') : t('ui.storageWidget.total') }}</div>
       </div>
       <div class="w-px h-8 bg-admin-border hidden sm:block"></div>
-      <div v-if="stats.disk.disk_free > 0" class="text-center">
-        <div class="text-lg font-bold text-emerald-600">{{ formatSize(stats.disk.disk_free) }}</div>
+      <div class="text-center">
+        <div class="text-lg font-bold" :class="diskFree === null ? 'text-admin-muted' : 'text-emerald-600'">{{ sizeLabel(diskFree) }}</div>
         <div class="text-[11px] text-admin-muted">{{ t('ui.storageWidget.free') }}</div>
       </div>
       <div class="flex-1"></div>
@@ -166,18 +167,19 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
           :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-red-600' : warning === 'warning' ? 'text-amber-600' : '']"
         >
           {{ filteredSeg ? sizeLabel(filteredSeg.bytes) : formatSize(usedBytes) }}
-          <span class="text-sm font-normal text-admin-muted" v-if="!filteredSeg">
-            / {{ formatSize(capacity) }}
-          </span>
-          <span class="text-sm font-normal text-admin-muted" v-else>
+          <span class="text-sm font-normal text-admin-muted" v-if="filteredSeg">
             {{ t('ui.storageWidget.ofTotal', { size: formatSize(usedBytes) }) }}
+          </span>
+          <span class="text-sm font-normal text-admin-muted" v-else-if="capacity !== null">
+            / {{ formatSize(capacity) }}
           </span>
         </div>
       </div>
       <div class="text-xs text-admin-muted">
         <template v-if="filteredSeg"><template v-if="filteredSeg.bytes !== null">{{ Math.round(filteredSeg.pct) }}%</template></template>
-        <template v-else-if="stats.disk.disk_free > 0 && stats.disk.quota === 0">{{ t('ui.storageWidget.diskFree', { size: formatSize(stats.disk.disk_free) }) }}</template>
         <template v-else-if="stats.disk.quota > 0">{{ t('ui.storageWidget.pctUsed', { pct: Math.round(usedPct) }) }}</template>
+        <template v-else-if="diskFree === null">{{ t('ui.storageWidget.freeNotMeasured') }}</template>
+        <template v-else>{{ t('ui.storageWidget.diskFree', { size: formatSize(diskFree) }) }}</template>
       </div>
     </div>
 

@@ -176,7 +176,7 @@ mod tests {
                 summary: None,
                 draft: true,
                 sticky: false,
-                visibility: "private".into(),
+                visibility: sakka_content::content::post_visibility::PostVisibility::Private,
                 publish_at: None,
                 content_type: "note".into(),
                 parent_category: None,

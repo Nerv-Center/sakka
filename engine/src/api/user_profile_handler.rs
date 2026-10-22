@@ -140,14 +140,21 @@ pub async fn get_profile(
         .unwrap_or_default();
 
     // Group existing posts by space, then resolve readability one space at a time.
-    let mut by_space: std::collections::HashMap<String, Vec<(String, String, String, bool)>> =
-        std::collections::HashMap::new();
+    let mut by_space: std::collections::HashMap<
+        String,
+        Vec<(
+            String,
+            String,
+            sakka_content::content::post_visibility::PostVisibility,
+            bool,
+        )>,
+    > = std::collections::HashMap::new();
     for (space, category, slug) in &unique_keys {
         if let Some(m) = metas.get(&(space.clone(), category.clone(), slug.clone())) {
             by_space.entry(space.clone()).or_default().push((
                 category.clone(),
                 slug.clone(),
-                m.visibility.clone(),
+                m.visibility,
                 m.draft,
             ));
         }
@@ -336,7 +343,7 @@ mod tests {
                 summary: None,
                 draft: true,
                 sticky: false,
-                visibility: "private".into(),
+                visibility: sakka_content::content::post_visibility::PostVisibility::Private,
                 publish_at: None,
                 content_type: "post".into(),
                 parent_category: None,
@@ -414,7 +421,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: "private".into(),
+                visibility: "private".parse().unwrap(),
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

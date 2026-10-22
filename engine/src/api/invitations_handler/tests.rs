@@ -80,6 +80,73 @@ async fn test_create_invitation_returns_token() {
     assert!(resp.expires_at > 0, "expires_at must be positive");
 }
 
+/// Create a site invitation with a stored `invite_ttl_hours` value written
+/// straight into the settings table, as a database from before the 1-8760
+/// hour bound can hold. Returns the response and the expiry it should have
+/// for `hours`, as a range covering the time the call took.
+async fn site_invitation_with_stored_lifetime(
+    stored: &str,
+    hours: i64,
+) -> (CreateInvitationResponse, std::ops::RangeInclusive<i64>) {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, auth) = create_db_admin(&state).await;
+    sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_TTL_HOURS, stored)
+        .await
+        .unwrap();
+    let before = chrono::Utc::now().timestamp();
+    let Json(resp) = create(
+        State(state.clone()),
+        Extension(auth),
+        Json(CreateInvitation {
+            email: None,
+            role: Some("user".into()),
+            identity_type: None,
+            identity_value: None,
+            scope_type: None,
+            scope_value: None,
+            max_uses: None,
+            theme: None,
+            message: None,
+        }),
+    )
+    .await
+    .unwrap();
+    let after = chrono::Utc::now().timestamp();
+    assert!(
+        sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
+            .await
+            .unwrap()
+            .is_some(),
+        "stored {stored}: the new invitation must be usable"
+    );
+    (resp, before + hours * 3600..=after + hours * 3600)
+}
+
+/// A stored lifetime of 0 gives the site invitation one hour instead of an
+/// invitation that has already expired.
+#[tokio::test]
+async fn site_invitation_with_a_stored_zero_lifetime_lasts_one_hour() {
+    let (resp, expected) = site_invitation_with_stored_lifetime("0", 1).await;
+    assert!(
+        expected.contains(&resp.expires_at),
+        "expires_at {} is not one hour from now ({expected:?})",
+        resp.expires_at
+    );
+}
+
+/// A huge stored lifetime gives the site invitation one year instead of
+/// overflowing the expiry arithmetic.
+#[tokio::test]
+async fn site_invitation_with_a_huge_stored_lifetime_lasts_one_year() {
+    let (resp, expected) = site_invitation_with_stored_lifetime("100000000000000000", 8760).await;
+    assert!(
+        expected.contains(&resp.expires_at),
+        "expires_at {} is not one year from now ({expected:?})",
+        resp.expires_at
+    );
+}
+
 // test_create_requires_admin removed — admin gate moved to enforce_policy
 // middleware (Admin label); covered by admin_routes_reject_viewer/author.
 
@@ -520,6 +587,56 @@ async fn space_create_clamps_max_uses_and_ttl_to_caps() {
         "TTL clamped to the 24h cap, got {ttl}s"
     );
     assert!(ttl > 23 * 3600, "TTL should be near the cap, got {ttl}s");
+}
+
+/// A stored invite lifetime too large for `i64` (saved before the 1-8760
+/// hour bound existed) gives a space invitation the space's cap, instead of
+/// wrapping negative and leaving it one hour.
+#[tokio::test]
+async fn space_invitation_with_a_huge_stored_lifetime_gets_the_cap() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let sa = space_member(&state, "sa", "tech", "space-admin").await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::INVITE_TTL_HOURS,
+        &u64::MAX.to_string(),
+    )
+    .await
+    .unwrap();
+    sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_TTL_CAP_HOURS, "48")
+        .await
+        .unwrap();
+
+    let before = chrono::Utc::now().timestamp();
+    let Json(resp) = create_for_space(
+        State(state.clone()),
+        Extension(member_user(sa)),
+        Path("tech".to_string()),
+        Json(CreateInvitation {
+            email: None,
+            role: Some("author".into()),
+            identity_type: None,
+            identity_value: None,
+            scope_type: None,
+            scope_value: None,
+            max_uses: None,
+            theme: None,
+            message: None,
+        }),
+    )
+    .await
+    .unwrap();
+    let after = chrono::Utc::now().timestamp();
+
+    let cap = 48 * 3600;
+    assert!(
+        (before + cap..=after + cap).contains(&resp.expires_at),
+        "expires_at {} is not the 48-hour cap from now ({}..={})",
+        resp.expires_at,
+        before + cap,
+        after + cap
+    );
 }
 
 #[tokio::test]

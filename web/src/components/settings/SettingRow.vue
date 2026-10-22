@@ -6,11 +6,10 @@
  * (Saved · Undo, an error with Retry) lives in the description line; the
  * icon lives in the input's reserved slot; nothing reflows.
  */
-import { computed, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { manifestEntry, controlFor, enumOptions } from '@/settings/manifest'
 import type { SettingScopeRef } from '@/settings/scope'
-import { scheduleRebuild } from '@/settings/rebuild'
 import { useSettingCommit, type CommitMode, type ConfirmRequest } from '@/composables/useSettingCommit'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -32,7 +31,6 @@ const props = withDefaults(defineProps<{
   placeholder?: string
   disabledReason?: string
   disabled?: boolean
-  rebuild?: boolean
   commitMode?: CommitMode
   undoable?: boolean
   confirmWhen?: (next: unknown, current: unknown) => ConfirmRequest | null
@@ -43,8 +41,12 @@ const props = withDefaults(defineProps<{
   numericMin?: number
   numericMax?: number
   numericStep?: number
+  /** Check a typed number on Enter or blur and show an error for one
+   *  outside the bounds, or not whole for an integer setting, instead of
+   *  saving a clamped value. */
+  numericStrict?: boolean
   control?: 'text' | 'textarea' | 'toggle'
-}>(), { multiline: false, disabled: false, rebuild: false })
+}>(), { multiline: false, disabled: false, numericStrict: false })
 
 const emit = defineEmits<{ committed: [next: unknown]; failed: [cause: unknown] }>()
 const { t, te } = useI18n()
@@ -59,10 +61,17 @@ const allowed = computed(() => (entry.value ? enumOptions(entry.value) : []))
 const numMin = computed(() => props.numericMin ?? entry.value?.type.min ?? 0)
 const numMax = computed(() => props.numericMax ?? entry.value?.type.max ?? 999999)
 const numStep = computed(() => props.numericStep ?? (entry.value?.type.kind === 'float' ? 0.1 : 1))
+const wholeNumbers = computed(() => entry.value?.type.kind === 'uint' || entry.value?.type.kind === 'int')
+/** A typed number `numericStrict` refused; nothing was sent for it. */
+const inputError = ref('')
 const mode = computed<CommitMode>(() => props.commitMode ?? ((control.value === 'text' || control.value === 'textarea') ? 'text' : 'atomic'))
 const isSpace = computed(() => props.scope.kind === 'space')
 const inheritsFrom = computed(() => props.inheritsFrom ?? entry.value?.inherits_instance)
 const inheritable = computed(() => isSpace.value && !!inheritsFrom.value)
+/** Override was chosen on an inherited row and nothing is saved yet: the
+ *  control holds the inherited value and its first change saves the
+ *  override. Cancel or Escape goes back to inherited. */
+const overriding = ref(false)
 
 const c = useSettingCommit<unknown>({
   scope: props.scope,
@@ -76,7 +85,7 @@ const c = useSettingCommit<unknown>({
   confirmWhen: props.confirmWhen,
   fallbackError: t('settings.row.couldNotSave'),
   // Must never throw: commit() rejects if this hook does.
-  onSuccess: (next) => { if (props.rebuild) scheduleRebuild(); emit('committed', next) },
+  onSuccess: (next) => { overriding.value = false; emit('committed', next) },
 })
 // The page may reload the scope (e.g. after an import). A clean saved field
 // accepts the imported value too, while a newer local text draft stays put.
@@ -107,12 +116,16 @@ const selectOptions = computed(() => allowed.value.map(v => ({ name: optionLabel
 
 const inherited = computed(() => inheritable.value && (c.value.value === null || c.value.value === undefined))
 const disabled = computed(() => props.disabled || !!props.disabledReason)
-watch(disabled, (locked) => { if (locked && c.pendingConfirm.value) c.confirmCancel() })
+watch(disabled, (locked) => {
+  if (!locked) return
+  if (c.pendingConfirm.value) c.confirmCancel()
+  cancelOverride()
+})
 const effectiveValue = computed(() => inherited.value && props.instanceDefault !== undefined ? props.instanceDefault : c.value.value)
 /** An instance default with no value reads as None rather than a blank. */
 const instanceDefaultText = computed(() =>
   props.instanceDefault === '' || props.instanceDefault === null ? t('settings.row.noValue') : String(props.instanceDefault))
-const controlDisabled = computed(() => disabled.value || inherited.value || c.busy.value)
+const controlDisabled = computed(() => disabled.value || (inherited.value && !overriding.value) || c.busy.value)
 const restart = computed(() => flags.value.includes('restart_required'))
 const secret = computed(() => flags.value.includes('secret'))
 const descriptionId = useId()
@@ -121,13 +134,22 @@ const controlAttrs = computed(() => ({
   'aria-label': labelText.value,
   'aria-describedby': descriptionId,
   'aria-busy': c.busy.value ? 'true' as const : undefined,
-  'aria-invalid': c.state.value === 'error' ? 'true' as const : undefined,
+  'aria-invalid': c.state.value === 'error' || inputError.value ? 'true' as const : undefined,
 }))
+
+/** The server names the key in front of a refused value's reason
+ *  (`'base_url': must …`). The row already shows which setting it is, so
+ *  its own key is left out; a prefix naming another key stays. */
+const commitError = computed(() => {
+  const ownKey = `'${props.keyName}': `
+  return c.error.value.startsWith(ownKey) ? c.error.value.slice(ownKey.length) : c.error.value
+})
 
 /** What the description line says right now, by state. */
 const descriptionText = computed(() => {
   if (props.disabledReason) return props.disabledReason
-  if (c.state.value === 'error') return t('settings.row.notSaved', { message: c.error.value })
+  if (inputError.value) return t('settings.row.notSaved', { message: inputError.value })
+  if (c.state.value === 'error') return t('settings.row.notSaved', { message: commitError.value })
   if (c.state.value === 'saved') return t('settings.row.saved')
   if (inherited.value && props.instanceDefault !== undefined) return t('settings.row.instanceDefault', { value: instanceDefaultText.value })
   return baseDescription.value
@@ -156,9 +178,48 @@ function onTextInput(e: Event) {
   if (c.state.value === 'error') c.clear()
 }
 function onTextBlur() { if (c.state.value !== 'error') void c.commit(c.value.value) }
-function commitNumber(v: number | null) { void c.commit(v ?? numMin.value) }
-function overrideNow() { void c.commit(props.instanceDefault ?? '') }
-function resetToInherit() { void c.commit(null) }
+function rejectNumber() {
+  const range = { min: numMin.value, max: numMax.value }
+  inputError.value = t(wholeNumbers.value ? 'settings.row.wholeNumberRange' : 'settings.row.numberRange', range)
+}
+function commitNumber(v: number | null) {
+  if (props.numericStrict && v !== null) {
+    if (wholeNumbers.value && !Number.isInteger(v)) {
+      rejectNumber()
+      return
+    }
+    inputError.value = ''
+  }
+  void c.commit(v ?? numMin.value)
+}
+/** The row's one inherit action, by state: Override on an inherited row,
+ *  Cancel while an override is chosen but not saved, Reset to inherited on a
+ *  saved override. One button, so keyboard focus survives the change. */
+const inheritAction = computed<'override' | 'cancel' | 'reset'>(() =>
+  overriding.value ? 'cancel' : inherited.value ? 'override' : 'reset')
+const inheritActionLabel = computed(() => ({
+  override: t('settings.row.override'),
+  cancel: t('settings.row.cancel'),
+  reset: t('settings.row.reset'),
+})[inheritAction.value])
+const inheritActionEl = ref<HTMLButtonElement | null>(null)
+
+function cancelOverride() {
+  if (!overriding.value || c.busy.value || c.pendingConfirm.value) return
+  overriding.value = false
+  c.revert()
+}
+function runInheritAction() {
+  if (inheritAction.value === 'override') overriding.value = true
+  else if (inheritAction.value === 'cancel') cancelOverride()
+  else void c.commit(null)
+}
+function onRowEscape(e: KeyboardEvent) {
+  if (e.isComposing || !overriding.value) return
+  cancelOverride()
+  // The control is disabled again, so focus moves to Override.
+  void nextTick(() => inheritActionEl.value?.focus())
+}
 </script>
 
 <template>
@@ -167,6 +228,7 @@ function resetToInherit() { void c.commit(null) }
     :class="[multiline && 'setting-row--multiline', stacked ? 'setting-row--stacked grid-cols-1 gap-y-1.5' : 'grid-cols-[minmax(0,1fr)_auto]']"
     :data-setting-id="keyName"
     :data-state="c.state.value"
+    @keydown.esc="onRowEscape"
   >
     <div class="min-w-0">
       <div class="text-[13.5px] text-admin-fg flex items-center gap-1.5 flex-wrap">
@@ -181,7 +243,7 @@ function resetToInherit() { void c.commit(null) }
       </div>
       <div
         class="grid text-xs min-h-[1lh] mt-0.5"
-        :class="c.state.value === 'error' ? 'text-admin-danger' : c.state.value === 'saved' ? 'text-admin-success' : 'text-admin-muted'"
+        :class="c.state.value === 'error' || inputError ? 'text-admin-danger' : c.state.value === 'saved' ? 'text-admin-success' : 'text-admin-muted'"
       >
         <span aria-hidden="true" class="invisible col-start-1 row-start-1">{{ baseDescription }}</span>
         <span :id="descriptionId" data-description aria-live="polite" class="col-start-1 row-start-1">
@@ -189,13 +251,21 @@ function resetToInherit() { void c.commit(null) }
         <template v-if="c.state.value === 'saved'">
           · <button type="button" class="link-inline" data-action="undo" :disabled="disabled" @click="c.undo()">{{ t('settings.row.undo') }}</button>
         </template>
-        <template v-else-if="c.state.value === 'error'">
+        <template v-else-if="c.state.value === 'error' && !inputError">
           <button type="button" class="link-inline ml-1" data-action="retry" :disabled="disabled" @click="c.retry()">{{ t('settings.row.retry') }}</button>
         </template>
-        <template v-if="inheritable && !disabled">
-          <button v-if="inherited" type="button" class="link-inline ml-1" data-action="override" :disabled="c.busy.value" @click="overrideNow">{{ t('settings.row.override') }}</button>
-          <button v-else type="button" class="link-inline ml-1" data-action="reset" :disabled="c.busy.value" @click="resetToInherit">{{ t('settings.row.reset') }}</button>
-        </template>
+        <!-- mousedown.prevent keeps focus in a text field, whose blur would
+             otherwise save its draft before Cancel or Reset runs. -->
+        <button
+          v-if="inheritable && !disabled"
+          ref="inheritActionEl"
+          type="button"
+          class="link-inline ml-1"
+          :data-action="inheritAction"
+          :disabled="c.busy.value"
+          @mousedown.prevent
+          @click="runInheritAction"
+        >{{ inheritActionLabel }}</button>
         </span>
       </div>
     </div>
@@ -236,12 +306,14 @@ function resetToInherit() { void c.commit(null) }
           :max="numMax"
           :step="numStep"
           :show-reset="false"
+          :strict="numericStrict"
           :disabled="controlDisabled"
           :aria-label="labelText"
           :aria-describedby="descriptionId"
           :aria-busy="c.busy.value ? 'true' : undefined"
-          :aria-invalid="c.state.value === 'error' ? 'true' : undefined"
+          :aria-invalid="c.state.value === 'error' || inputError ? 'true' : undefined"
           @update:model-value="commitNumber"
+          @invalid="rejectNumber"
         />
         <div v-else class="relative" :class="stacked ? 'w-full' : 'w-80 max-w-full'">
           <textarea

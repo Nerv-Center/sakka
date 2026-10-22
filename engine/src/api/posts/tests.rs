@@ -41,7 +41,7 @@ pub(crate) async fn create_post_in_db(
             summary: None,
             draft: false,
             sticky: false,
-            visibility: "public".into(),
+            visibility: PostVisibility::Public,
             publish_at: None,
             content_type: "post".into(),
             parent_category: None,
@@ -260,7 +260,7 @@ pub(crate) async fn create_public_space_in_db(pool: &sakka_db::Pool, slug: &str)
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -312,7 +312,7 @@ async fn create_uses_db_default_visibility_not_space_toml() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: Some("unlisted".into()),
             default_license: None,
             sort_order: 0,
@@ -364,7 +364,8 @@ async fn create_uses_db_default_visibility_not_space_toml() {
 
     let info = result.expect("create should succeed").0;
     assert_eq!(
-        info.visibility, "unlisted",
+        info.visibility,
+        PostVisibility::Unlisted,
         "new post must inherit the DB space default_visibility, got '{}'",
         info.visibility,
     );
@@ -403,7 +404,7 @@ async fn create_falls_back_to_instance_default_visibility() {
             sections_json: None,
             cover: None,
             cover_remix_id: None,
-            visibility: "public".into(),
+            visibility: "public".parse().unwrap(),
             default_visibility: None,
             default_license: None,
             sort_order: 0,
@@ -461,7 +462,8 @@ async fn create_falls_back_to_instance_default_visibility() {
 
     let info = result.expect("create should succeed").0;
     assert_eq!(
-        info.visibility, "unlisted",
+        info.visibility,
+        PostVisibility::Unlisted,
         "new post must inherit the instance default_visibility when space has none, got '{}'",
         info.visibility,
     );
@@ -485,7 +487,7 @@ async fn create_post_in_db_no_author(
             summary: None,
             draft: false,
             sticky: false,
-            visibility: "private".into(),
+            visibility: PostVisibility::Private,
             publish_at: None,
             content_type: "post".into(),
             parent_category: None,
@@ -983,3 +985,4 @@ mod listing;
 mod navigation_mutations;
 mod pagination;
 mod parents;
+mod visibility;

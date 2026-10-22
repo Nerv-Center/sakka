@@ -111,7 +111,7 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
   it('GeneralSettings covers every "general" entry', async () => {
     vi.mocked(getSettings).mockResolvedValue({
       config: { title: 'Test', base_url: 'http://localhost', description: '', locale: '', date_format: 'short' },
-      runtime_settings: { registration_open: 'false', default_role: 'author', invite_ttl_hours: '72' },
+      runtime_settings: { registration_open: 'false', invite_ttl_hours: '72' },
       themes: [],
     } as never)
     vi.mocked(updateSettings).mockResolvedValue(undefined as never)

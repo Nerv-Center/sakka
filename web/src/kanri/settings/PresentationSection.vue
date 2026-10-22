@@ -24,6 +24,8 @@ const values = ref<Record<string, unknown>>({})
 const cardSource = ref('')
 const cover = ref('')
 const cardLabelDraft = ref('')
+/** The accent the input shows until a save succeeds, so a refused value stays
+ *  in the field next to the server's message. */
 const accentDraft = ref<string | null>(null)
 const coverRemixes = ref<{ id: number; label: string }[]>([])
 const showCoverPicker = ref(false)
@@ -60,6 +62,7 @@ async function load() {
     cover.value = String(raw.cover ?? '')
     cardSource.value = String(raw.card_source ?? '')
     cardLabelDraft.value = String(raw.card_label ?? '')
+    accentDraft.value = null
   } catch (cause) {
     if (version === loadVersion) error.value = toErrorMessage(cause, t('kanri.settings.presentationSection.loadError'))
   } finally {
@@ -171,10 +174,10 @@ function coverCommitted(next: unknown) {
           </template>
         </SettingRow>
 
-        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="accent_color" :scope="scopeRef" :initial-value="values.accent_color" commit-mode="atomic">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="accent_color" :scope="scopeRef" :initial-value="values.accent_color" commit-mode="atomic" @committed="accentDraft = null">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="flex items-center gap-2" :class="disabled ? 'opacity-60' : ''">
-              <ColorSeedInput :model-value="accentDraft ?? String(value ?? '')" :disabled="disabled" v-bind="controlAttrs" @update:model-value="accentDraft = $event" @change="commit($event); accentDraft = null" />
+              <ColorSeedInput :model-value="accentDraft ?? String(value ?? '')" emit-invalid :disabled="disabled" v-bind="controlAttrs" @update:model-value="accentDraft = $event" @change="accentDraft = $event; commit($event)" />
               <button v-if="value" type="button" class="link-danger" :disabled="disabled" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="commit(null)">{{ t('kanri.settings.presentationSection.remove') }}</button>
             </div>
           </template>

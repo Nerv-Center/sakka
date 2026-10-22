@@ -48,7 +48,7 @@ fn collect_feed_items<'a>(
     let base_url = &graph.config().base_url;
     let mut items: Vec<FeedItem> = content_ids
         .iter()
-        .filter(|(cid, _, _)| graph.content(*cid).frontmatter.visibility == "public")
+        .filter(|(cid, _, _)| graph.content(*cid).frontmatter.visibility.is_listed())
         .map(|(cid, _, _)| {
             let data = graph.content(*cid);
             let url = graph.url_path(*cid, base_url);
@@ -74,7 +74,7 @@ pub fn render_global_feed(graph: &ContentGraph) -> String {
     let all: Vec<_> = graph
         .all_content()
         .into_iter()
-        .filter(|(_, space_id, _)| graph.space(*space_id).config.is_public())
+        .filter(|(_, space_id, _)| graph.space(*space_id).config.visibility.is_listed())
         .collect();
     let items = collect_feed_items(graph, &all);
     let rendered = render_items(&items);

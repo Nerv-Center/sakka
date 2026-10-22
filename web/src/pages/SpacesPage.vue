@@ -153,7 +153,7 @@ const themeOptions = computed(() => [
             </div>
             <div class="divide-y divide-admin-border">
               <ItemRow v-for="sb in spaces" :key="sb.slug" class="space-row">
-                <div class="space-name flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
+                <div class="space-name flex-1 min-w-0 cursor-pointer" @click="router.push(`/s/${sb.slug}`)">
                   <div class="text-sm font-medium text-admin-fg hover:text-admin-accent transition-colors">{{ sb.name }}</div>
                   <div class="text-xs text-admin-muted font-mono">{{ sb.slug }}</div>
                 </div>

@@ -114,9 +114,10 @@ pub(crate) async fn capture_for_owner(
                 .fetch_optional(&mut *conn)
                 .await?;
         ensure!(
-            visibility
-                .as_deref()
-                .is_some_and(|v| matches!(v, "public" | "unlisted")),
+            visibility.as_deref().is_some_and(|v| {
+                sakka_content::content::space_visibility::SpaceVisibility::from_stored(v)
+                    .is_readable_without_role()
+            }),
             "Destination space is private or unavailable"
         );
         let key = key.unwrap_or(owner_key);
@@ -155,7 +156,11 @@ pub(crate) async fn capture_for_owner(
                 let (draft, visibility, publish_at) =
                     row.ok_or_else(|| anyhow::anyhow!("Destination article is unavailable"))?;
                 ensure!(
-                    !draft && matches!(visibility.as_str(), "public" | "unlisted"),
+                    !draft
+                        && sakka_content::content::post_visibility::PostVisibility::from_stored(
+                            &visibility
+                        )
+                        .is_readable_without_grant(),
                     "Destination article is not public"
                 );
                 if let Some(date) = publish_at.filter(|s| !s.is_empty()) {

@@ -42,27 +42,57 @@ pub struct OidcFlowState {
     pub browser_bind: String,
 }
 
-/// Cached crawler policy + honeypot blocklist. Refreshed every 60 s by the
-/// cleanup loop so public requests never hit the DB for these checks.
+/// Cached crawler policy + honeypot blocklist, so public requests never hit
+/// the DB for these checks. Every admin path that saves a crawler setting
+/// reloads it (`AppState::reload_crawler_cache`); the cleanup loop also
+/// refreshes it every 60 s.
 pub struct CrawlerCache {
     pub flags: CrawlerFlags,
     pub honeypot_ips: std::collections::HashSet<String>,
 }
 
 impl CrawlerCache {
-    pub async fn load(pool: &db::Pool) -> Self {
-        let policy_str = db::settings::crawler_policy(pool).await;
+    /// The settings `load` reads: the policy, and the rules the custom
+    /// policy takes from the database.
+    pub const SETTINGS: &'static [&'static str] = &[
+        db::settings::CRAWLER_POLICY,
+        db::settings::CRAWLER_SEO_INDEX,
+        db::settings::CRAWLER_AI_ROBOTS,
+        db::settings::CRAWLER_AI_403,
+        db::settings::CRAWLER_AI_XROBOTS,
+        db::settings::CRAWLER_HONEYPOT,
+        db::settings::CRAWLER_TARPIT,
+    ];
+
+    /// Reads the policy and the honeypot blocklist from the database.
+    pub async fn load(pool: &db::Pool) -> anyhow::Result<Self> {
+        let policy_str = db::settings::build::crawler_policy(pool).await?;
         let policy = CrawlerPolicy::from_str_lossy(&policy_str);
         let flags = if policy == CrawlerPolicy::Custom {
-            let settings = db::settings::crawler_custom_flags(pool).await;
+            let settings = db::settings::build::crawler_custom_flags(pool).await?;
             CrawlerFlags::from_db_settings(&settings)
         } else {
             CrawlerFlags::from_policy(policy)
         };
-        let honeypot_ips = db::honeypot::blocked_ip_set(pool).await.unwrap_or_default();
-        CrawlerCache {
+        let honeypot_ips = db::honeypot::blocked_ip_set(pool).await?;
+        Ok(CrawlerCache {
             flags,
             honeypot_ips,
+        })
+    }
+
+    /// Reloads `cache` from the database. When the database cannot be read,
+    /// keeps the cache as it is and logs the error: falling back to the
+    /// standard policy with an empty blocklist would lift Lockdown and the
+    /// honeypot bans until the next good read.
+    pub async fn refresh(cache: &tokio::sync::RwLock<CrawlerCache>, pool: &db::Pool) {
+        match CrawlerCache::load(pool).await {
+            Ok(fresh) => *cache.write().await = fresh,
+            Err(error) => {
+                tracing::warn!(
+                    "Crawler cache refresh failed, keeping the current policy: {error:#}"
+                )
+            }
         }
     }
 }
@@ -271,6 +301,10 @@ pub struct AppState {
     /// Per-user token bucket for the preview compiler — one author may
     /// flurry-edit but cannot monopolise the shared compile budget.
     pub preview_rate_limiter: TokenBucket<i64>,
+    /// Compiler pool the article preview admits compiles through. The server
+    /// holds the process-wide pool here, so previews and builds share one
+    /// budget; each test state gets a pool of its own.
+    pub(crate) compiler: crate::compiler_process::supervisor::CompilerService,
     /// Per-API-key rate limit for the baitai worker plane, keyed by the token id.
     /// Baitai limits by API key, blind to which user/space holds it (see
     /// `api::baitai_handler` for the tuning) — keeps baitai a standalone service,
@@ -386,13 +420,18 @@ pub struct AppState {
     /// coalesces: several callers whose requests land while the mutex is
     /// busy collapse into exactly one extra rebuild, not one each.
     pub rebuild_requested: Arc<std::sync::atomic::AtomicBool>,
-    /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
-    /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
+    /// Cached crawler flags — reloaded when a crawler setting is saved and
+    /// every 60 s by the cleanup loop. Avoids 2 DB queries per public
+    /// request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Bound sleeping tarpit responses globally; saturation returns a cheap 403.
     pub crawler_tarpit_slots: Arc<tokio::sync::Semaphore>,
     pub collection_observer: Arc<sakka_security::crawlers::observation::CollectionObserver>,
     pub crawler_identity: sakka_security::crawlers::identity::IdentityStore,
+    /// The restart-required settings as this process loaded them at
+    /// startup. The settings API reports a stored value that differs as
+    /// waiting for a restart.
+    pub startup_settings: crate::api::settings_scoped::RestartSettings,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
     pub firewall_pool: db::Pool,
     /// In-memory snapshot of firewall allow/blocklist rules, refreshed every
@@ -411,6 +450,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Reloads `crawler_cache` from the database, so a saved crawler setting
+    /// applies to the next request instead of after the next 60 s refresh.
+    /// Every path that saves one of `CrawlerCache::SETTINGS` calls this. A
+    /// failed read keeps the current cache (`CrawlerCache::refresh`).
+    pub async fn reload_crawler_cache(&self) {
+        CrawlerCache::refresh(&self.crawler_cache, &self.pool).await;
+    }
+
     /// Get a backend by name, falling back to the default.
     pub fn backend(&self, name: &str) -> Option<&Arc<dyn MediaBackend>> {
         self.media_backends.get(name)
@@ -451,6 +498,14 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());
     let commit_queue =
         sakka_git::CommitQueue::spawn(project_dir.to_path_buf(), Duration::from_millis(10));
+    // Started with the `sakka.toml` the settings tests write (`admin_state`),
+    // the same base URL as `public_base_url` below.
+    let startup_settings = {
+        let config: sakka_content::config::SiteConfig =
+            toml::from_str("title = \"Test\"\nbase_url = \"http://localhost\"\n")
+                .expect("test config");
+        crate::api::settings_scoped::RestartSettings::read(&HashMap::new(), &config)
+    };
     let webauthn = {
         let origin = url::Url::parse("http://localhost:8080").expect("test origin");
         Arc::new(
@@ -490,6 +545,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
+        compiler: crate::compiler_process::supervisor::CompilerService::standalone(),
         baitai_api_limiter: TokenBucket::new(
             crate::api::baitai_handler::BAITAI_API_BURST,
             crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
@@ -516,6 +572,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
         })),
+        startup_settings,
         firewall_pool,
         firewall_cache: Arc::new(tokio::sync::RwLock::new(
             db::firewall::FirewallSnapshot::empty(),

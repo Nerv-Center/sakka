@@ -146,7 +146,7 @@ pub(super) async fn serve_media(
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
         };
-        if space.is_some_and(|space| space.visibility == "private") {
+        if space.is_some_and(|space| !space.visibility.is_readable_without_role()) {
             let Some(user) = crate::api::posts::try_extract_auth(&state, req.headers()).await
             else {
                 return StatusCode::NOT_FOUND.into_response();
@@ -345,7 +345,7 @@ pub(crate) async fn can_view_private_media(
         return false;
     };
 
-    if space.visibility == "private" {
+    if !space.visibility.is_readable_without_role() {
         sakka_db::permissions::has_any_role_in_space(&state.pool, u.id, space_slug)
             .await
             .unwrap_or(false)

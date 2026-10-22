@@ -76,12 +76,12 @@ const homepageThemeOptions = computed(() => [
     <template v-if="values">
       <SectionCard :title="t('settings.contentSettings.themes.title')" :subtitle="t('settings.appearanceSettings.themeScope')">
         <div class="theme-fields">
-          <SettingRow key-name="site.default_theme" :scope="INSTANCE_SCOPE" :initial-value="values['site.default_theme']" layout="stacked" commit-mode="atomic" undoable rebuild>
+          <SettingRow key-name="site.default_theme" :scope="INSTANCE_SCOPE" :initial-value="values['site.default_theme']" layout="stacked" commit-mode="atomic" undoable>
             <template #default="{ value, commit, disabled, controlAttrs }">
               <SearchSelect :model-value="String(value)" :options="themeOptions" :disabled="disabled" :clearable="false" size="lg" full-width v-bind="controlAttrs" @update:model-value="commit($event as string)" />
             </template>
           </SettingRow>
-          <SettingRow key-name="site.homepage_theme" :scope="INSTANCE_SCOPE" :initial-value="values['site.homepage_theme']" layout="stacked" commit-mode="atomic" undoable rebuild>
+          <SettingRow key-name="site.homepage_theme" :scope="INSTANCE_SCOPE" :initial-value="values['site.homepage_theme']" layout="stacked" commit-mode="atomic" undoable>
             <template #default="{ value, commit, disabled, controlAttrs }">
               <SearchSelect :model-value="String(value ?? '')" :options="homepageThemeOptions" :disabled="disabled" :clearable="false" size="lg" full-width v-bind="controlAttrs" @update:model-value="commit($event as string)" />
             </template>
@@ -90,13 +90,13 @@ const homepageThemeOptions = computed(() => [
       </SectionCard>
 
       <SectionCard :title="t('settings.appearanceSettings.blogTitle')" class="mt-5">
-        <SettingRow key-name="site.posts_per_page" :scope="INSTANCE_SCOPE" :initial-value="values['site.posts_per_page']" :numeric-min="1" :numeric-max="100" layout="stacked" undoable rebuild />
+        <SettingRow key-name="site.posts_per_page" :scope="INSTANCE_SCOPE" :initial-value="values['site.posts_per_page']" :numeric-min="1" :numeric-max="100" layout="stacked" undoable />
       </SectionCard>
 
       <SectionCard :title="t('settings.appearanceSettings.licenseTitle')" class="mt-5">
-        <SettingRow class="license-row" key-name="site.show_license_footer" :scope="INSTANCE_SCOPE" :initial-value="values['site.show_license_footer']" undoable rebuild @committed="footerEnabled = $event === true" />
+        <SettingRow class="license-row" key-name="site.show_license_footer" :scope="INSTANCE_SCOPE" :initial-value="values['site.show_license_footer']" undoable @committed="footerEnabled = $event === true" />
         <div class="badge-setting">
-          <SettingRow class="license-row" key-name="site.show_license_badge" :scope="INSTANCE_SCOPE" :initial-value="values['site.show_license_badge']" :disabled="!footerEnabled" :disabled-reason="!footerEnabled ? t('settings.fields.site.show_license_badge.needsFooter') : undefined" undoable rebuild />
+          <SettingRow class="license-row" key-name="site.show_license_badge" :scope="INSTANCE_SCOPE" :initial-value="values['site.show_license_badge']" :disabled="!footerEnabled" :disabled-reason="!footerEnabled ? t('settings.fields.site.show_license_badge.needsFooter') : undefined" undoable />
         </div>
       </SectionCard>
     </template>

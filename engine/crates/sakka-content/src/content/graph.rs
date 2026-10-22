@@ -12,7 +12,7 @@ use chrono::Utc;
 use crate::config::SiteConfig;
 
 use super::category::CategoryConfig;
-use super::frontmatter::{Frontmatter, parse_frontmatter};
+use super::frontmatter::{Frontmatter, parse_frontmatter_file};
 
 /// Map a space type to its URL prefix segment.
 ///
@@ -35,6 +35,7 @@ pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     }
 }
 use super::space::SpaceConfig;
+use super::space_visibility::SpaceVisibility;
 mod owned_pages;
 mod portals;
 
@@ -224,7 +225,7 @@ impl ContentGraph {
                         accent_color: None,
                         card_source: None,
                         card_animation: None,
-                        visibility: "public".to_string(),
+                        visibility: SpaceVisibility::Public,
                         default_visibility: None,
                         default_license: None,
                         backend_name: None,
@@ -234,7 +235,7 @@ impl ContentGraph {
                 let space_config_path = path.join("_space.toml");
                 if space_config_path.exists() {
                     let content = std::fs::read_to_string(&space_config_path)?;
-                    toml::from_str(&content)?
+                    SpaceConfig::from_toml_file(&content, &space_config_path)?
                 } else {
                     SpaceConfig {
                         name: slug.clone(),
@@ -251,7 +252,7 @@ impl ContentGraph {
                         accent_color: None,
                         card_source: None,
                         card_animation: None,
-                        visibility: "public".to_string(),
+                        visibility: SpaceVisibility::Public,
                         default_visibility: None,
                         default_license: None,
                         backend_name: None,
@@ -259,8 +260,8 @@ impl ContentGraph {
                 }
             };
 
-            // Skip private spaces unless include_drafts is set (admin preview)
-            if space_config.is_private() && !include_drafts {
+            // Skip spaces that need a role unless include_drafts is set (admin preview)
+            if !space_config.visibility.is_readable_without_role() && !include_drafts {
                 continue;
             }
 
@@ -345,11 +346,14 @@ impl ContentGraph {
                     let raw = std::fs::read_to_string(&post_path)
                         .with_context(|| format!("Failed to read post: {}", post_path.display()))?;
 
-                    let (frontmatter, typst_body) = parse_frontmatter(&raw).with_context(|| {
-                        format!("Failed to parse frontmatter: {}", post_path.display())
-                    })?;
+                    let (frontmatter, typst_body) = parse_frontmatter_file(&raw, &post_path)
+                        .with_context(|| {
+                            format!("Failed to parse frontmatter: {}", post_path.display())
+                        })?;
 
-                    if !include_drafts && (frontmatter.draft || frontmatter.visibility == "private")
+                    if !include_drafts
+                        && (frontmatter.draft
+                            || !frontmatter.visibility.is_readable_without_grant())
                     {
                         continue;
                     }
@@ -545,7 +549,7 @@ impl ContentGraph {
     pub fn public_spaces(&self) -> Vec<(SpaceId, &SpaceData)> {
         self.spaces()
             .into_iter()
-            .filter(|(_, data)| data.config.is_public())
+            .filter(|(_, data)| data.config.visibility.is_listed())
             .collect()
     }
 
@@ -711,8 +715,8 @@ impl ContentGraph {
 
         for (cat_id, _) in self.categories_of(space) {
             for (content_id, content) in self.contents_of(cat_id) {
-                // Skip unlisted posts so they don't generate tag index entries
-                if content.frontmatter.visibility != "public" {
+                // Only listed posts generate tag index entries.
+                if !content.frontmatter.visibility.is_listed() {
                     continue;
                 }
                 for tag in &content.frontmatter.tags {
@@ -859,14 +863,14 @@ impl ContentGraph {
             .sum()
     }
 
-    /// Posts the category's listings show: those with public visibility,
-    /// the filter the archive listings apply. The graph keeps unlisted posts
-    /// because they still get pages; a public build's graph never holds
-    /// drafts, private posts or posts scheduled for the future.
+    /// Posts the category's listings show: listed (public) posts, the filter
+    /// the archive listings apply. The graph keeps unlisted posts because
+    /// they still get pages; a public build's graph never holds drafts,
+    /// private posts or posts scheduled for the future.
     pub fn post_count_for_category(&self, category: CategoryId) -> usize {
         self.contents_of(category)
             .iter()
-            .filter(|(_, data)| data.frontmatter.visibility == "public")
+            .filter(|(_, data)| data.frontmatter.visibility.is_listed())
             .count()
     }
 

@@ -327,7 +327,7 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
             chrono::DateTime::parse_from_rfc3339(date)
                 .map_or(true, |date| date > chrono::Utc::now())
         });
-    if (row.draft || row.visibility == "private" || scheduled)
+    if (row.draft || !row.visibility.is_readable_without_grant() || scheduled)
         && let Some(reference) = references::owned(
             &mut *conn,
             "post",
@@ -381,7 +381,7 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     .bind(&row.summary)
     .bind(row.draft)
     .bind(row.sticky)
-    .bind(&row.visibility)
+    .bind(row.visibility.as_str())
     .bind(&row.publish_at)
     .bind(&row.content_type)
     .bind(&row.parent_category)

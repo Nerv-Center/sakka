@@ -1,6 +1,8 @@
 [
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.title",
     "legacy_field": "title",
     "scope": "instance",
@@ -10,7 +12,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.description",
     "legacy_field": "description",
     "scope": "instance",
@@ -41,7 +45,8 @@
   },
   {
     "flags": [
-      "restart_required"
+      "restart_required",
+      "rebuild_required"
     ],
     "key": "base_url",
     "legacy_field": "base_url",
@@ -52,9 +57,7 @@
     }
   },
   {
-    "flags": [
-      "restart_required"
-    ],
+    "flags": [],
     "key": "editor.tinymist_lsp",
     "legacy_field": "editor_tinymist_lsp",
     "scope": "instance",
@@ -79,33 +82,20 @@
     "flags": [
       "admin_private"
     ],
-    "key": "default_role",
-    "legacy_field": "default_role",
-    "scope": "instance",
-    "section": "registration",
-    "type": {
-      "allowed": [
-        "admin",
-        "editor",
-        "author"
-      ],
-      "kind": "enum"
-    }
-  },
-  {
-    "flags": [
-      "admin_private"
-    ],
     "key": "invite_ttl_hours",
     "legacy_field": "invite_ttl_hours",
     "scope": "instance",
     "section": "registration",
     "type": {
-      "kind": "uint"
+      "kind": "uint",
+      "max": 8760,
+      "min": 1
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.default_theme",
     "legacy_field": "default_theme",
     "scope": "instance",
@@ -115,7 +105,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.posts_per_page",
     "legacy_field": "posts_per_page",
     "scope": "instance",
@@ -125,7 +117,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.default_license",
     "legacy_field": "default_license",
     "scope": "instance",
@@ -150,7 +144,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.show_license_footer",
     "legacy_field": "show_license_footer",
     "scope": "instance",
@@ -160,7 +156,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.show_license_badge",
     "legacy_field": "show_license_badge",
     "scope": "instance",
@@ -170,7 +168,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.homepage_theme",
     "legacy_field": "homepage_theme",
     "scope": "instance",
@@ -180,7 +180,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.admin_bar_style",
     "legacy_field": "admin_bar_style",
     "scope": "instance",
@@ -194,7 +196,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.custom_snippets",
     "legacy_field": "custom_snippets",
     "scope": "instance",
@@ -204,7 +208,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.nav_links",
     "legacy_field": "nav_links",
     "scope": "instance",
@@ -214,7 +220,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.footer_text",
     "legacy_field": "footer_text",
     "scope": "instance",
@@ -224,7 +232,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "header.logo_url",
     "legacy_field": "logo_url",
     "scope": "instance",
@@ -234,7 +244,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "header.logo_position",
     "legacy_field": "logo_position",
     "scope": "instance",
@@ -249,7 +261,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "header.logo_size",
     "legacy_field": "logo_size",
     "scope": "instance",
@@ -265,7 +279,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "header.show_title",
     "legacy_field": "show_title",
     "scope": "instance",
@@ -338,7 +354,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "crawler.policy",
     "legacy_field": "crawler_policy",
     "scope": "instance",
@@ -365,7 +383,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "crawler.ai_robots",
     "legacy_field": "crawler_ai_robots",
     "scope": "instance",
@@ -375,7 +395,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "crawler.ai_403",
     "legacy_field": "crawler_ai_403",
     "scope": "instance",
@@ -385,7 +407,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "crawler.ai_xrobots",
     "legacy_field": "crawler_ai_xrobots",
     "scope": "instance",
@@ -395,7 +419,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "crawler.honeypot",
     "legacy_field": "crawler_honeypot",
     "scope": "instance",

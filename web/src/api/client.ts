@@ -52,7 +52,6 @@ import type {
 import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
 } from './types'
-import { ref } from 'vue'
 import { removeToken } from '@/utils/auth'
 import { Type, type Static } from '@sinclair/typebox'
 import { validateResponse, noContent, unvalidated } from './validate'
@@ -1035,16 +1034,17 @@ export interface ScopeSettings {
   secrets_set?: Record<string, boolean> | null
 }
 
-/** A scoped PATCH response: the freshly re-read scope plus which of the
- *  just-applied keys require a restart. Mirrors the engine's `PatchResponse`
- *  (`#[serde(flatten)]` on `settings` puts `values`/`secrets_set` alongside
- *  `restart_required` at the top level of the wire response). */
+/** A scoped PATCH response, and GET /settings/instance: the re-read scope,
+ *  the instance settings waiting for a restart, and the rebuild a save
+ *  started. Mirrors the engine's `PatchResponse` (`#[serde(flatten)]` puts
+ *  `values`/`secrets_set` beside the other fields on the wire). */
 export interface PatchSettingsResponse extends ScopeSettings {
-  restart_required: string[]
+  restart_required?: string[]
+  build_id?: string | null
 }
 
-export function getInstanceSettings(): Promise<ScopeSettings> {
-  return request('/settings/instance', {}, ScopeSettingsSchema)
+export function getInstanceSettings(): Promise<PatchSettingsResponse> {
+  return request('/settings/instance', {}, PatchSettingsResponseSchema)
 }
 
 export function patchInstanceSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
@@ -1107,13 +1107,6 @@ const secretLegacyFields = new Set(
     .map(entry => entry.legacy_field as string),
 )
 
-/** The restart-required keys (if any) from the most recent `updateSettings`
- *  PATCH — e.g. `['base_url']`. Reset to `[]` at the start of every call, so
- *  a secrets-only save (no PATCH issued) leaves it empty. Module-level
- *  shared state rather than a return value so SettingsPage can surface a
- *  notice regardless of which settings tab triggered the save. */
-export const lastRestartRequired = ref<string[]>([])
-
 /** Legacy adapter over PATCH /settings/instance — preserves the original PUT
  *  /settings signature and SettingsResponse return shape. Translates
  *  UpdateSettings' flat legacy field names onto manifest keys, routes
@@ -1123,7 +1116,6 @@ export const lastRestartRequired = ref<string[]>([])
 export async function updateSettings(data: UpdateSettings): Promise<SettingsResponse> {
   const record = data as unknown as Record<string, unknown>
   const patch: Record<string, unknown> = {}
-  lastRestartRequired.value = []
 
   for (const field of Object.keys(record)) {
     const value = record[field]
@@ -1148,8 +1140,7 @@ export async function updateSettings(data: UpdateSettings): Promise<SettingsResp
   }
 
   if (Object.keys(patch).length > 0) {
-    const patchResp = await patchInstanceSettings(patch)
-    lastRestartRequired.value = patchResp.restart_required
+    await patchInstanceSettings(patch)
   }
 
   return getSettings()
@@ -1531,7 +1522,7 @@ export function searchPackages(params?: PackageQuery): Promise<PackageListRespon
   return request(`/packages${query ? '?' + query : ''}`, {}, PackageListResponseSchema)
 }
 
-export { triggerBuild, preview } from './build'
+export { triggerBuild, waitForBuild, preview } from './build'
 
 // --- Auth ---
 

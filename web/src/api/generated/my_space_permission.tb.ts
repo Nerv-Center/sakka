@@ -55,10 +55,17 @@ export const MySpacePermission = /* @__PURE__ */ (() => (Type.Object(
         }
       )
     ),
-    space_visibility: Type.String({
-      description:
-        'Space visibility: "public" | "unlisted" | "private". Mirrors\n`SpaceInfo.visibility` — a direct passthrough of `spaces.visibility`,\nso it stays a plain string rather than a closed union for the same\nreason that field does.',
-    }),
+    space_visibility: Type.Union(
+      [
+        Type.Literal("public"),
+        Type.Literal("unlisted"),
+        Type.Literal("private"),
+      ],
+      {
+        description:
+          "The space's visibility, as `SpaceInfo.visibility` reports it.",
+      }
+    ),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -69,6 +76,12 @@ export const MySpacePermission = /* @__PURE__ */ (() => (Type.Object(
           'Per-space roles as defined by the locked RBAC model.\nHierarchical: `SpaceAdmin` > `Editor` > `Author` > `Reader`.\n\n`Serialize`/`JsonSchema` model the wire vocabulary as a closed set —\n`from_str` below is the single normalization point that keeps a\npre-4-tier `"admin"` row from ever reaching a response typed with this\nenum, so the closed contract holds even against un-migrated data.',
         type: "string",
         enum: ["reader", "author", "editor", "space-admin"],
+      },
+      SpaceVisibility: {
+        description:
+          "Who can read a space. `public` spaces are listed and readable by anyone,\n`unlisted` spaces are readable by anyone with the address but left out of\ndirectories, feeds and search, and `private` spaces need a role in the\nspace.",
+        type: "string",
+        enum: ["public", "unlisted", "private"],
       },
     },
     $id: "MySpacePermission",

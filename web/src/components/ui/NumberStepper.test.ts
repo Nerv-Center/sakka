@@ -164,4 +164,63 @@ describe('NumberStepper', () => {
     await w.find('[data-testid="stepper-value"]').setValue('99')
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
+
+  describe('strict', () => {
+    const value = (w: ReturnType<typeof mount>) =>
+      (w.find('[data-testid="stepper-value"]').element as HTMLInputElement).value
+
+    it('emits nothing while typing, then the typed number on Enter or blur', async () => {
+      const w = mount(NumberStepper, { props: { modelValue: 6, min: 1, max: 100, strict: true } })
+      const input = w.find('[data-testid="stepper-value"]')
+      await input.setValue('4')
+      await input.setValue('40')
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+      await input.trigger('keydown', { key: 'Enter' })
+      expect(w.emitted('update:modelValue')).toEqual([[40]])
+      await input.setValue('041')
+      await input.trigger('blur')
+      expect(w.emitted('update:modelValue')?.at(-1)).toEqual([41])
+      expect(value(w)).toBe('41')
+    })
+
+    it('reports text outside the bounds or not a number, and keeps it for correcting', async () => {
+      const w = mount(NumberStepper, { props: { modelValue: 6, min: 1, max: 100, strict: true } })
+      const input = w.find('[data-testid="stepper-value"]')
+      for (const typed of ['0', '-5', '101', 'abc']) {
+        await input.setValue(typed)
+        await input.trigger('blur')
+        expect(w.emitted('invalid')?.at(-1)).toEqual([typed])
+        expect(value(w)).toBe(typed)
+      }
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+    })
+
+    it('restores the current value when the text is cleared', async () => {
+      const w = mount(NumberStepper, { props: { modelValue: 6, strict: true } })
+      const input = w.find('[data-testid="stepper-value"]')
+      await input.setValue('')
+      await input.trigger('blur')
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+      expect(w.emitted('invalid')).toBeUndefined()
+      expect(value(w)).toBe('6')
+    })
+
+    it('shows the value the parent saved, even while focused', async () => {
+      const w = mount(NumberStepper, { props: { modelValue: 6, strict: true } })
+      const input = w.find('[data-testid="stepper-value"]')
+      await input.trigger('focus')
+      await input.setValue('9')
+      await input.trigger('keydown', { key: 'Enter' })
+      await w.setProps({ modelValue: 9 })
+      await w.setProps({ modelValue: 12 })
+      expect(value(w)).toBe('12')
+    })
+
+    it('still steps and clamps with the buttons', async () => {
+      const w = mount(NumberStepper, { props: { modelValue: 99, max: 100, strict: true } })
+      await w.find('[data-testid="stepper-inc"]').trigger('click')
+      await w.find('[data-testid="stepper-inc"]').trigger('click')
+      expect(w.emitted('update:modelValue')).toEqual([[100], [100]])
+    })
+  })
 })

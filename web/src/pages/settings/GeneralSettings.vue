@@ -109,14 +109,13 @@ function cancelImport() {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <SectionCard title="Deployment">
-        <SettingRow key-name="base_url" :scope="INSTANCE_SCOPE" :initial-value="values['base_url']" format="mono" :placeholder="t('settings.generalSettings.identity.baseUrlPlaceholder')" rebuild />
+        <SettingRow key-name="base_url" :scope="INSTANCE_SCOPE" :initial-value="values['base_url']" format="mono" :placeholder="t('settings.generalSettings.identity.baseUrlPlaceholder')" />
       </SectionCard>
 
 
       <SectionCard :title="t('settings.generalSettings.registration.title')" class="mt-5">
         <SettingRow key-name="registration_open" :scope="INSTANCE_SCOPE" :initial-value="values['registration_open']" />
-        <SettingRow key-name="default_role" :scope="INSTANCE_SCOPE" :initial-value="values['default_role']" />
-        <SettingRow key-name="invite_ttl_hours" :scope="INSTANCE_SCOPE" :initial-value="values['invite_ttl_hours']" :numeric-min="1" :numeric-max="8760" />
+        <SettingRow key-name="invite_ttl_hours" :scope="INSTANCE_SCOPE" :initial-value="values['invite_ttl_hours']" numeric-strict />
       </SectionCard>
 
       <SectionCard data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" :description="t('settings.generalSettings.exportImport.hint')" class="mt-5">

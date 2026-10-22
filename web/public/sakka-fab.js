@@ -6,16 +6,18 @@
 // reader/admin bar, which owns the bottom-right) that links to the kanri home,
 // where the "New Post" action opens the space/category picker modal.
 // Visible only when:
-//   - GET /api/auth/me confirms author+ role
-//   - The user's `editor_fab_visible` preference is not "false"
+//   - GET /api/auth/me confirms an admin account. The response carries the
+//     account role but not per-space write access, so other accounts do not
+//     get the button.
+//   - The `editor_fab_visible` user setting (GET /api/settings/user) is not
+//     false
 //
-// Right-clicking the FAB triggers a hide-this-button shortcut that flips
-// the preference inline.
+// Right-clicking the FAB hides it: the setting is saved with
+// PATCH /api/settings/user, and the button is removed only after that
+// succeeds.
 /* global fetch, document, confirm, alert */
 (function () {
   'use strict'
-
-  const ROLE_RANK = { viewer: 0, author: 1, editor: 2, moderator: 3, admin: 4 }
 
   async function main() {
     let me
@@ -27,14 +29,16 @@
       return // not logged in, network error, etc.
     }
 
-    if (!me || (ROLE_RANK[me.role] ?? -1) < ROLE_RANK.author) return
+    if (!me || me.role !== 'admin') return
 
     let prefVisible = true
     try {
-      const pr = await fetch('/api/user/preferences', { credentials: 'include' })
-      if (pr.ok) {
-        const data = await pr.json()
-        prefVisible = data.preferences?.editor_fab_visible !== 'false'
+      const res = await fetch('/api/settings/user', { credentials: 'include' })
+      if (res.ok) {
+        const data = await res.json()
+        // A saved boolean comes back as a JSON boolean; compare as text so the
+        // string form is also hidden.
+        prefVisible = String(data.values?.editor_fab_visible) !== 'false'
       }
     } catch {
       // fail open — show by default
@@ -80,21 +84,24 @@
       link.style.boxShadow = '0 4px 16px rgba(99,102,241,0.35)'
     })
 
-    // Right-click -> hide this button (flips the preference)
+    // Right-click -> hide this button (flips the setting)
     link.addEventListener('contextmenu', async (e) => {
       e.preventDefault()
       if (!confirm('Hide this "New post" button? You can re-enable it in your profile preferences.')) return
+      let saved = false
       try {
-        await fetch('/api/user/preferences', {
-          method: 'PUT',
+        const res = await fetch('/api/settings/user', {
+          method: 'PATCH',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preferences: { editor_fab_visible: 'false' } }),
+          body: JSON.stringify({ editor_fab_visible: 'false' }),
         })
-        link.remove()
+        saved = res.ok
       } catch {
-        alert('Failed to save preference. Try again in a moment.')
+        // network error: the setting was not saved
       }
+      if (saved) link.remove()
+      else alert('Failed to save preference. Try again in a moment.')
     })
 
     document.body.appendChild(link)

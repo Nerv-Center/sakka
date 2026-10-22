@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
+
+use super::space_visibility::SpaceVisibility;
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
 pub struct SpaceConfig {
@@ -44,9 +47,9 @@ pub struct SpaceConfig {
     /// card_source == "animation". None = none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_animation: Option<String>,
-    /// Space visibility: "public" (default), "unlisted", "private".
-    #[serde(default = "default_visibility")]
-    pub visibility: String,
+    /// Read leniently: an empty or unknown value is private.
+    #[serde(default, deserialize_with = "SpaceVisibility::deserialize_stored")]
+    pub visibility: SpaceVisibility,
     /// Default visibility for new posts created in this space.
     /// When set, new posts inherit this instead of "public".
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,21 +65,19 @@ pub struct SpaceConfig {
     pub backend_name: Option<String>,
 }
 
-pub const SPACE_VISIBILITIES: &[&str] = &["public", "unlisted", "private"];
-
-fn default_visibility() -> String {
-    "public".to_string()
-}
-
 impl SpaceConfig {
-    pub fn is_public(&self) -> bool {
-        self.visibility == "public"
-    }
-    pub fn is_unlisted(&self) -> bool {
-        self.visibility == "unlisted"
-    }
-    pub fn is_private(&self) -> bool {
-        self.visibility == "private"
+    /// Parse the `_space.toml` at `path`, warning on stderr, naming the file,
+    /// when its visibility is not public, unlisted or private, since the space
+    /// is then treated as private.
+    pub fn from_toml_file(text: &str, path: &Path) -> Result<Self, toml::de::Error> {
+        let mut config: Self = toml::from_str(text)?;
+        if let Some(written) = toml::from_str::<toml::Table>(text)?
+            .get("visibility")
+            .and_then(|value| value.as_str())
+        {
+            config.visibility = SpaceVisibility::from_stored_in(written, &path.display());
+        }
+        Ok(config)
     }
 }
 

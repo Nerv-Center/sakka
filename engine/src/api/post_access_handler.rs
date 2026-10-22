@@ -190,7 +190,7 @@ mod tests {
             summary: None,
             draft: false,
             sticky: false,
-            visibility: "private".into(),
+            visibility: sakka_content::content::post_visibility::PostVisibility::Private,
             publish_at: None,
             content_type: "post".into(),
             parent_category: None,

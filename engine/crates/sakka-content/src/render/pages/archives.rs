@@ -237,7 +237,7 @@ pub(super) fn render_blog_space_index(
             graph
                 .contents_of(*cat_id)
                 .into_iter()
-                .filter(|(_, data)| data.frontmatter.visibility == "public")
+                .filter(|(_, data)| data.frontmatter.visibility.is_listed())
                 .map(|(cid, _)| post_view_from_content(graph, cid))
         })
         .collect();
@@ -281,7 +281,7 @@ pub(super) fn render_wiki_index(
             graph
                 .contents_of(*cat_id)
                 .into_iter()
-                .filter(|(_, data)| data.frontmatter.visibility == "public")
+                .filter(|(_, data)| data.frontmatter.visibility.is_listed())
                 .map(|(cid, _)| post_view_from_content(graph, cid))
         })
         .collect();
@@ -367,7 +367,7 @@ pub(super) fn render_notes_index(
             graph
                 .contents_of(*cat_id)
                 .into_iter()
-                .filter(|(_, data)| data.frontmatter.visibility == "public")
+                .filter(|(_, data)| data.frontmatter.visibility.is_listed())
                 .map(|(cid, _)| (cid, post_view_from_content(graph, cid)))
         })
         .collect();
@@ -510,7 +510,7 @@ pub fn render_category_index(
     let mut all_posts: Vec<PostView> = graph
         .contents_of(category)
         .iter()
-        .filter(|(_, data)| data.frontmatter.visibility == "public")
+        .filter(|(_, data)| data.frontmatter.visibility.is_listed())
         .map(|(cid, _)| post_view_from_content(graph, *cid))
         .collect();
     sort_sticky_then_date(&mut all_posts);
@@ -603,7 +603,7 @@ pub fn render_tag_index(
 
     let mut all_posts: Vec<PostView> = content_ids
         .iter()
-        .filter(|(_, data)| data.frontmatter.visibility == "public")
+        .filter(|(_, data)| data.frontmatter.visibility.is_listed())
         .map(|(cid, _)| post_view_from_content(graph, *cid))
         .collect();
     sort_sticky_then_date(&mut all_posts);

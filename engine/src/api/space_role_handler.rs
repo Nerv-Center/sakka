@@ -19,15 +19,13 @@ use crate::api::ApiError;
 use crate::api::access::{SpaceRole, can_customize_space, user_space_role};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_content::content::space_visibility::SpaceVisibility;
 
 /// Response body for `GET /spaces/:space/permissions/me`.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct MySpacePermission {
-    /// Space visibility: "public" | "unlisted" | "private". Mirrors
-    /// `SpaceInfo.visibility` — a direct passthrough of `spaces.visibility`,
-    /// so it stays a plain string rather than a closed union for the same
-    /// reason that field does.
-    pub space_visibility: String,
+    /// The space's visibility, as `SpaceInfo.visibility` reports it.
+    pub space_visibility: SpaceVisibility,
     /// Caller's per-space role, or null when they have no explicit row.
     /// Anonymous on a public space → null (but this endpoint requires auth, so
     /// the caller is always authenticated here). Closed to the 4-tier model:
@@ -59,13 +57,13 @@ pub async fn get_my_permission(
         .map_err(|e| ApiError::internal(format!("space lookup failed: {e}")))?
         .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
 
-    let visibility = space.visibility.as_str();
+    let visibility = space.visibility;
 
     // Look up the caller's per-space role (None → no explicit row).
     let role_enum = user_space_role(&state, &auth_user, &space_slug).await?;
 
     // For private spaces, if the caller has no role, 404 to avoid leaking existence.
-    if visibility == "private" && role_enum.is_none() {
+    if !visibility.is_readable_without_role() && role_enum.is_none() {
         return Err(ApiError::not_found(format!(
             "Space '{space_slug}' not found"
         )));
@@ -73,7 +71,7 @@ pub async fn get_my_permission(
 
     // can_read: public/unlisted spaces are readable by any authenticated user;
     // private spaces require an explicit per-space role (which we checked above).
-    let can_read = matches!(visibility, "public" | "unlisted") || role_enum.is_some();
+    let can_read = visibility.is_readable_without_role() || role_enum.is_some();
 
     // can_write: author, editor, or space-admin per-space role required.
     let can_write = matches!(
@@ -83,7 +81,7 @@ pub async fn get_my_permission(
     let can_customize = can_customize_space(&state, &auth_user, &space_slug, role_enum).await;
 
     Ok(Json(MySpacePermission {
-        space_visibility: space.visibility,
+        space_visibility: visibility,
         role: role_enum,
         can_read,
         can_write,
@@ -114,7 +112,7 @@ mod tests {
                 sections_json: None,
                 cover: None,
                 cover_remix_id: None,
-                visibility: visibility.into(),
+                visibility: visibility.parse().unwrap(),
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,

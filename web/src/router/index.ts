@@ -120,8 +120,13 @@ const atomSubRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/SpaceEditorPage.vue'),
     meta: { requiredRole: 'admin', ownScroll: true },
   },
-  // Space management now lives in the scope-primary shell. Redirect the old
-  // per-space manage URL to the space's Settings view.
+  // Spaces live in the scope-primary shell at /s/<space>. Redirect the old
+  // per-space URLs: the bare one to the space home, /manage to its Settings
+  // view.
+  {
+    path: '/spaces/:space',
+    redirect: to => `/s/${to.params.space}`,
+  },
   {
     path: '/spaces/:space/manage',
     redirect: to => `/s/${to.params.space}/settings`,

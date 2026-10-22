@@ -28,11 +28,22 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
       })
     ),
     disk: Type.Object({
-      content_bytes: Type.Number({
-        description: "Size of the content directory in bytes.",
-        format: "uint64",
-        minimum: 0,
-      }),
+      content_bytes: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description:
+              "Size of the content directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description:
+              "Size of the content directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
       db_bytes: Type.Optional(
         Type.Union([
           Type.Number({
@@ -49,21 +60,54 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
           }),
         ])
       ),
-      disk_free: Type.Number({
-        description: "Free space on the disk volume (0 if unavailable).",
-        format: "uint64",
-        minimum: 0,
-      }),
-      media_bytes: Type.Number({
-        description: "Size of the media directory in bytes.",
-        format: "uint64",
-        minimum: 0,
-      }),
-      output_bytes: Type.Number({
-        description: "Size of the build output directory in bytes.",
-        format: "uint64",
-        minimum: 0,
-      }),
+      disk_free: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description:
+              "Free space on the disk volume in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description:
+              "Free space on the disk volume in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
+      media_bytes: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description:
+              "Size of the media directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description:
+              "Size of the media directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
+      output_bytes: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description:
+              "Size of the build output directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description:
+              "Size of the build output directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
       quota: Type.Number({
         description: "Storage quota in bytes. 0 = unlimited (self-hosted).",
         format: "uint64",
@@ -71,7 +115,7 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
       }),
       total_bytes: Type.Number({
         description:
-          "Total of the measured sizes; a database that was not measured is left out.",
+          "Total of the measured sizes; sizes that were not measured are left out.",
         format: "uint64",
         minimum: 0,
       }),
@@ -100,8 +144,9 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
         type: "object",
         properties: {
           content_bytes: {
-            description: "Size of the content directory in bytes.",
-            type: "integer",
+            description:
+              "Size of the content directory in bytes; null when it could not be read.",
+            type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
@@ -113,20 +158,23 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
             minimum: 0,
           },
           disk_free: {
-            description: "Free space on the disk volume (0 if unavailable).",
-            type: "integer",
+            description:
+              "Free space on the disk volume in bytes; null when it could not be read.",
+            type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
           media_bytes: {
-            description: "Size of the media directory in bytes.",
-            type: "integer",
+            description:
+              "Size of the media directory in bytes; null when it could not be read.",
+            type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
           output_bytes: {
-            description: "Size of the build output directory in bytes.",
-            type: "integer",
+            description:
+              "Size of the build output directory in bytes; null when it could not be read.",
+            type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
@@ -138,20 +186,13 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
           },
           total_bytes: {
             description:
-              "Total of the measured sizes; a database that was not measured is left out.",
+              "Total of the measured sizes; sizes that were not measured are left out.",
             type: "integer",
             format: "uint64",
             minimum: 0,
           },
         },
-        required: [
-          "media_bytes",
-          "content_bytes",
-          "output_bytes",
-          "total_bytes",
-          "disk_free",
-          "quota",
-        ],
+        required: ["total_bytes", "quota"],
       },
       MediaTypeBreakdown: {
         type: "object",

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { triggerBuild } from './build'
+import { triggerBuild, waitForBuild } from './build'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -52,4 +52,16 @@ it('reports a lost status after restart without submitting another rebuild', asy
   await vi.runAllTimersAsync()
   await result
   expect(calls).toBe(2)
+})
+
+it('waits for a build the server already started without submitting another', async () => {
+  vi.useFakeTimers()
+  const paths = server([
+    { id: 'job-three', status: 'building', result: null, error: null },
+    { id: 'job-three', status: 'succeeded', result: { theme_exclusions: [] }, error: null },
+  ])
+  const result = expect(waitForBuild('job-three')).resolves.toEqual({ status: 'ok', theme_exclusions: [] })
+  await vi.runAllTimersAsync()
+  await result
+  expect(paths).toEqual(['GET /api/build/job-three', 'GET /api/build/job-three'])
 })

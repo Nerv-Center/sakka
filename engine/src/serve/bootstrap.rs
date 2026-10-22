@@ -456,6 +456,12 @@ pub fn run(
             }
         };
 
+        // Read before `config` is partly moved into the state below.
+        let startup_settings = crate::api::settings_scoped::RestartSettings::read(
+            &db::settings::get_all(&pool).await?,
+            &config,
+        );
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
@@ -485,6 +491,7 @@ pub fn run(
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
+            compiler: crate::compiler_process::supervisor::shared().clone(),
             baitai_api_limiter: TokenBucket::new(
                 crate::api::baitai_handler::BAITAI_API_BURST,
                 crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
@@ -502,6 +509,7 @@ pub fn run(
             ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
             ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
             rebuild_requested:   Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_settings,
             firewall_pool: firewall_pool.clone(),
             crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
         collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
@@ -535,11 +543,9 @@ pub fn run(
             tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
         }
 
-        // Load initial crawler cache from DB
-        {
-            let cache = CrawlerCache::load(&pool).await;
-            *state.crawler_cache.write().await = cache;
-        }
+        // Load initial crawler cache from DB; a failed read keeps the
+        // standard policy it starts with.
+        CrawlerCache::refresh(&state.crawler_cache, &pool).await;
 
         if let Err(error) = crawler_observer::refresh_config(&state).await {
             tracing::warn!(%error, "could not load crawler observation configuration");

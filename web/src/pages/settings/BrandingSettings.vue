@@ -43,16 +43,16 @@ const { loading } = usePageLoad(loadSettings, error)
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <SectionCard :title="t('settings.brandingSettings.identity.title')" :subtitle="t('settings.brandingSettings.identity.subtitle')">
-        <SettingRow key-name="header.logo_url" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_url']" format="mono" rebuild />
-        <SettingRow key-name="header.logo_position" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_position']" rebuild />
-        <SettingRow key-name="header.logo_size" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_size']" commit-mode="atomic" rebuild>
+        <SettingRow key-name="header.logo_url" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_url']" format="mono" />
+        <SettingRow key-name="header.logo_position" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_position']" />
+        <SettingRow key-name="header.logo_size" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_size']" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <SegmentedControl :model-value="String(value ?? '')" :options="LOGO_SIZE_OPTIONS" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit($event)" />
           </template>
         </SettingRow>
-        <SettingRow key-name="header.show_title" :scope="INSTANCE_SCOPE" :initial-value="values['header.show_title']" rebuild />
-        <SettingRow key-name="site.footer_text" :scope="INSTANCE_SCOPE" :initial-value="values['site.footer_text']" rebuild />
-        <SettingRow key-name="site.admin_bar_style" :scope="INSTANCE_SCOPE" :initial-value="adminBarStyle" rebuild />
+        <SettingRow key-name="header.show_title" :scope="INSTANCE_SCOPE" :initial-value="values['header.show_title']" />
+        <SettingRow key-name="site.footer_text" :scope="INSTANCE_SCOPE" :initial-value="values['site.footer_text']" />
+        <SettingRow key-name="site.admin_bar_style" :scope="INSTANCE_SCOPE" :initial-value="adminBarStyle" />
       </SectionCard>
 
       <NavigationLinksSettings :initial-value="values['site.nav_links']" class="mt-5" />

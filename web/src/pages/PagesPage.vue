@@ -209,18 +209,18 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
   <BaseModal v-if="showNewModal" :title="t('pages.pagesPage.newPageModal.title')" @close="showNewModal = false">
     <div class="space-y-4">
       <div>
-        <label class="block text-xs text-white/50 mb-1">{{ t('pages.pagesPage.newPageModal.labelTitle') }}</label>
+        <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pagesPage.newPageModal.labelTitle') }}</label>
         <input v-model="newTitle" type="text" class="input-base w-full" :placeholder="t('pages.pagesPage.newPageModal.placeholderTitle')" autofocus>
       </div>
       <div>
-        <label class="block text-xs text-white/50 mb-1">{{ t('pages.pagesPage.newPageModal.labelUrlPath') }}</label>
+        <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pagesPage.newPageModal.labelUrlPath') }}</label>
         <div class="flex items-center gap-1">
-          <span class="text-white/30 text-sm">/</span>
+          <span class="text-admin-muted text-sm">/</span>
           <input v-model="newSlug" type="text" class="input-base flex-1" :placeholder="t('pages.pagesPage.newPageModal.placeholderSlug')">
         </div>
       </div>
       <div>
-        <label class="block text-xs text-white/50 mb-1">{{ t('pages.pagesPage.newPageModal.labelTemplate') }}</label>
+        <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pagesPage.newPageModal.labelTemplate') }}</label>
         <select v-model="newTemplate" class="input-base w-full">
           <option v-for="tmpl in templates" :key="tmpl.id" :value="tmpl.id">{{ tmpl.name }}</option>
         </select>

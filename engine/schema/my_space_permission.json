@@ -28,8 +28,8 @@
       ]
     },
     "space_visibility": {
-      "description": "Space visibility: \"public\" | \"unlisted\" | \"private\". Mirrors\n`SpaceInfo.visibility` — a direct passthrough of `spaces.visibility`,\nso it stays a plain string rather than a closed union for the same\nreason that field does.",
-      "type": "string"
+      "description": "The space's visibility, as `SpaceInfo.visibility` reports it.",
+      "$ref": "#/$defs/SpaceVisibility"
     }
   },
   "required": [
@@ -47,6 +47,15 @@
         "author",
         "editor",
         "space-admin"
+      ]
+    },
+    "SpaceVisibility": {
+      "description": "Who can read a space. `public` spaces are listed and readable by anyone,\n`unlisted` spaces are readable by anyone with the address but left out of\ndirectories, feeds and search, and `private` spaces need a role in the\nspace.",
+      "type": "string",
+      "enum": [
+        "public",
+        "unlisted",
+        "private"
       ]
     }
   }

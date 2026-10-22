@@ -112,7 +112,7 @@
       ]
     },
     "visibility": {
-      "type": "string"
+      "$ref": "#/$defs/SpaceVisibility"
     }
   },
   "required": [
@@ -121,5 +121,16 @@
     "category_count",
     "space_type",
     "visibility"
-  ]
+  ],
+  "$defs": {
+    "SpaceVisibility": {
+      "description": "Who can read a space. `public` spaces are listed and readable by anyone,\n`unlisted` spaces are readable by anyone with the address but left out of\ndirectories, feeds and search, and `private` spaces need a role in the\nspace.",
+      "type": "string",
+      "enum": [
+        "public",
+        "unlisted",
+        "private"
+      ]
+    }
+  }
 }

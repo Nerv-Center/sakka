@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { getInstanceSettings, patchInstanceSettings, getRobotsPreview } from '@/api/client'
 import type { RobotsPreviewResponse } from '@/api/types'
 import { INSTANCE_SCOPE } from '@/settings/scope'
+import type { ConfirmRequest } from '@/composables/useSettingCommit'
 import { toErrorMessage } from '@/utils/error'
 import SettingRow from '@/components/settings/SettingRow.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -102,6 +103,19 @@ async function commitSetting(key: string, next: unknown) {
 }
 const commitPolicy = (next: unknown) => commitSetting('crawler.policy', next)
 const flagCommitters = Object.fromEntries(groups.flatMap(group => group.fields.map(field => [field.key, (next: unknown) => commitSetting(field.key, next)])))
+// Lockdown and turning search indexing off can drop the site from search
+// results, so both ask first with the warning the page shows once applied.
+// Other presets, turning indexing on, and Undo apply at once.
+const confirmLockdown = (next: unknown): ConfirmRequest | null => next !== 'lockdown' ? null : {
+  title: t('settings.botProtectionSettings.lockdownConfirm.title'),
+  message: t('settings.botProtectionSettings.searchWarning'),
+  confirmLabel: t('settings.botProtectionSettings.lockdownConfirm.confirm'),
+}
+const confirmIndexingOff = (next: unknown): ConfirmRequest | null => next !== false ? null : {
+  title: t('settings.botProtectionSettings.indexingOffConfirm.title'),
+  message: t('settings.botProtectionSettings.searchWarning'),
+  confirmLabel: t('settings.botProtectionSettings.indexingOffConfirm.confirm'),
+}
 function customValue(key: string, flag: keyof Flags): boolean | undefined {
   const stored = values.value[key]
   if (typeof stored === 'boolean') return stored
@@ -123,7 +137,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
   </div>
   <div v-else class="bot-settings max-w-4xl space-y-5">
     <SectionCard>
-      <SettingRow key-name="crawler.policy" :scope="INSTANCE_SCOPE" :initial-value="policy" :disabled="writesBlocked" :commit-fn="commitPolicy" multiline undoable>
+      <SettingRow key-name="crawler.policy" :scope="INSTANCE_SCOPE" :initial-value="policy" :disabled="writesBlocked" :commit-fn="commitPolicy" :confirm-when="confirmLockdown" multiline undoable>
         <template #default="{ value, commit, disabled, controlAttrs }">
           <fieldset class="policy-options" v-bind="controlAttrs" :disabled="disabled">
             <label v-for="option in policies" :key="option" class="policy-option" :class="{ selected: value === option }">
@@ -147,7 +161,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
           <h3 :id="`${radioName}-${group.id}`" class="text-xs font-semibold text-admin-muted mb-3">{{ t(`settings.botProtectionSettings.groups.${group.id}`) }}</h3>
           <p v-if="group.id === 'active' && challengeActive" class="text-xs text-admin-muted mb-3">{{ t('settings.botProtectionSettings.challengeHint') }}</p>
           <template v-for="field in group.fields" :key="field.key">
-            <SettingRow :key-name="field.key" :scope="INSTANCE_SCOPE" :initial-value="customValue(field.key, field.flag)" :disabled="writesBlocked || policy !== 'custom' || customValue(field.key, field.flag) === undefined" :commit-fn="flagCommitters[field.key]" undoable>
+            <SettingRow :key-name="field.key" :scope="INSTANCE_SCOPE" :initial-value="customValue(field.key, field.flag)" :disabled="writesBlocked || policy !== 'custom' || customValue(field.key, field.flag) === undefined" :commit-fn="flagCommitters[field.key]" :confirm-when="field.flag === 'seo_index' ? confirmIndexingOff : undefined" undoable>
               <template #default="{ value, commit, disabled, controlAttrs }">
                 <label v-if="policy === 'custom' && customValue(field.key, field.flag) !== undefined" class="flag-control flex items-center justify-end gap-2 text-xs text-admin-muted min-h-11">
                   <span>{{ t(`settings.botProtectionSettings.status.${value ? 'on' : 'off'}`) }}</span>

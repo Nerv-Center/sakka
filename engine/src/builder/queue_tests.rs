@@ -56,6 +56,29 @@ async fn actual_queue_propagates_failure_to_all_callers() {
     assert!(second.unwrap().is_err());
 }
 
+/// A settings save must rebuild the site even when too many builds are
+/// tracked to give this one an id.
+#[tokio::test]
+async fn a_full_tracking_table_still_requests_the_background_build() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let queue = BuildQueue::new(temp.path().into(), temp.path().join("public"), pool);
+    {
+        // A build is running, so new requests wait for it instead of
+        // starting a worker, and every tracking slot holds a waiting job.
+        let mut requests = queue.requests.lock().unwrap();
+        requests.running = true;
+        let mut ticket = 1;
+        while requests.jobs.accept(ticket).is_some() {
+            ticket += 1;
+        }
+    }
+    let before = queue.requested();
+
+    assert!(queue.build_background_tracked().is_none());
+    assert_eq!(queue.requested(), before + 1);
+}
+
 fn page_draft(title: &str) -> sakka_content::page_document::PageDraft {
     sakka_content::page_document::PageDraft {
         title: title.into(),

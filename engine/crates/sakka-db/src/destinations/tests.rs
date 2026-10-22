@@ -121,6 +121,86 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
     cleanup(pool).await;
 }
 
+/// Another space's post is offered only when it is readable without a grant:
+/// public or unlisted. A stored visibility other than public, unlisted or
+/// private counts as private.
+#[tokio::test]
+async fn foreign_posts_are_offered_only_when_public_or_unlisted() {
+    let pool = pool().await;
+    seed(&pool).await;
+    for (slug, stored) in [
+        ("public", "public"),
+        ("unlisted", "unlisted"),
+        ("private", "private"),
+        ("empty", ""),
+        ("capitalised", "Private"),
+        ("members", "members"),
+    ] {
+        crate::posts::upsert(
+            &pool,
+            &crate::posts::PostRow {
+                space: "other".into(),
+                category: "general".into(),
+                slug: slug.into(),
+                title: slug.into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: Default::default(),
+                publish_at: None,
+                content_type: "post".into(),
+                parent_category: None,
+                parent_slug: None,
+                tags: "[]".into(),
+                file_mtime: 1,
+                author_id: None,
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE posts SET visibility = $1 WHERE slug = $2",
+        ))
+        .bind(stored)
+        .bind(slug)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let owner = crate::content_references::at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let other = crate::content_references::at_address(&pool, "space", "", "", "other")
+        .await
+        .unwrap()
+        .unwrap();
+
+    let mut offered: Vec<String> = search(
+        &pool,
+        &owner.key,
+        Search {
+            selected_owner: &other.key,
+            kind: "post",
+            query: "",
+            cursor: "",
+            key: "",
+            limit: 26,
+        },
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|row| row.slug)
+    .collect();
+    offered.sort();
+    assert_eq!(offered, ["public", "unlisted"]);
+    cleanup(pool).await;
+}
+
 #[tokio::test]
 async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
     let pool = pool().await;
