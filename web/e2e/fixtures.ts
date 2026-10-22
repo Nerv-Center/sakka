@@ -124,19 +124,35 @@ export async function pickWorkerPort(workerIndex: number, base = PORT_BASE): Pro
 }
 
 /** Stop this worker's child before deleting its own mkdtemp project. */
-export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDir: string): Promise<void> {
+export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDir: string, exitTimeoutMs = 10_000): Promise<void> {
   const ownedDir = resolve(tempDir)
   if (dirname(ownedDir) !== resolve(tmpdir()) || !/^sakka-e2e-w\d+-/.test(basename(ownedDir))) {
     throw new Error(`Refusing to remove a non-worker temp directory: ${tempDir}`)
   }
+  let notExited: string | null = null
   if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
-    await new Promise<void>((resolveExit, rejectExit) => {
-      const timeout = setTimeout(() => rejectExit(new Error(`Worker process did not exit: ${proc.pid}`)), 10_000)
-      proc.once('exit', () => { clearTimeout(timeout); resolveExit() })
+    const exited = await new Promise<boolean>(resolveExit => {
+      const timeout = setTimeout(() => resolveExit(false), exitTimeoutMs)
+      proc.once('exit', () => { clearTimeout(timeout); resolveExit(true) })
       proc.kill()
     })
+    // On Windows kill() is TerminateProcess, which the process cannot refuse, so
+    // only a driver (such as a firewall holding one of its connections) or a
+    // debugger can keep it from exiting. Such a process may already have closed
+    // its files, so removing the project is still attempted.
+    if (!exited) {
+      notExited = process.platform === 'win32'
+        ? `Worker process ${proc.pid} did not exit within ${exitTimeoutMs}ms of TerminateProcess; a driver or debugger is holding it`
+        : `Worker process ${proc.pid} did not exit within ${exitTimeoutMs}ms of SIGTERM`
+    }
   }
-  rmSync(ownedDir, { recursive: true, force: true })
+  try {
+    rmSync(ownedDir, { recursive: true, force: true })
+  } catch (error) {
+    if (!notExited) throw error
+    notExited += `; temp project left at ${ownedDir}`
+  }
+  if (notExited) throw new Error(notExited)
 }
 
 export async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerServer; proc: ChildProcess; tempDir: string }> {

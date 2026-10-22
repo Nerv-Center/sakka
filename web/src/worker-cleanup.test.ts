@@ -2,6 +2,7 @@
 
 import { afterEach, expect, test } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -29,6 +30,16 @@ test('stops the exact worker process before removing its owned temp project', as
   await cleanupWorkerServer(child, project)
 
   expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
+  expect(existsSync(project)).toBe(false)
+})
+
+test('removes the owned temp project when the worker process does not exit', async () => {
+  project = mkdtempSync(join(tmpdir(), 'sakka-e2e-w9997-'))
+  writeFileSync(join(project, 'owned-marker'), 'owned')
+  // kill() is sent but 'exit' never comes, as when a driver holds the process on Windows.
+  const stuck = Object.assign(new EventEmitter(), { pid: 424242, exitCode: null, signalCode: null, kill: () => true })
+
+  await expect(cleanupWorkerServer(stuck as unknown as ChildProcess, project, 100)).rejects.toThrow(/process 424242 did not exit within 100ms/)
   expect(existsSync(project)).toBe(false)
 })
 
