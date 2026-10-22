@@ -1,6 +1,7 @@
 import { ref, computed, onScopeDispose, getCurrentScope, type Ref, type ComputedRef } from 'vue'
-import { lastRestartRequired, type PatchSettingsResponse } from '@/api/client'
+import type { PatchSettingsResponse } from '@/api/client'
 import { patchForScope, type SettingScopeRef } from '@/settings/scope'
+import { recordRestartPending } from '@/settings/restart'
 import { toErrorMessage } from '@/utils/error'
 
 export type CommitMode = 'atomic' | 'text'
@@ -119,9 +120,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
         await opts.commitFn(next)
       } else {
         const resp = await patchForScope(opts.scope, { [opts.key]: next })
-        if (resp.restart_required.length > 0) {
-          lastRestartRequired.value = [...new Set([...lastRestartRequired.value, ...resp.restart_required])]
-        }
+        if (opts.scope.kind === 'instance') recordRestartPending(resp.restart_required)
         now = storedAfter(resp, next)
       }
       previous = before

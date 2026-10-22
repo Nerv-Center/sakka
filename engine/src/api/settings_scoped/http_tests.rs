@@ -163,7 +163,7 @@ async fn fresh_instance_settings_save_with_unset_default_visibility_succeeds() {
         .await
         .unwrap();
     assert_eq!(
-        read.0.values["site.default_visibility"],
+        read.0.settings.values["site.default_visibility"],
         serde_json::json!(""),
         "empty default_visibility must round-trip as a harmless empty string, not vanish or error",
     );
@@ -242,12 +242,12 @@ async fn get_instance_settings_includes_private_keys_and_secrets_set() {
         .unwrap();
 
     assert_eq!(
-        resp.0.values.get("registration_open"),
+        resp.0.settings.values.get("registration_open"),
         Some(&serde_json::json!(true)),
         "instance GET is Admin-gated, so include_private=true — AdminPrivate keys must show"
     );
     assert!(
-        resp.0.secrets_set.is_some(),
+        resp.0.settings.secrets_set.is_some(),
         "instance GET must carry the secrets-set fingerprint map"
     );
 }
@@ -308,7 +308,7 @@ async fn admin_reads_reflect_a_stored_custom_mac_config_not_defaults() {
         .await
         .unwrap();
     assert_eq!(
-        scoped.0.values.get("security.mac_config"),
+        scoped.0.settings.values.get("security.mac_config"),
         Some(&serde_json::json!(custom)),
         "the scoped instance GET must also carry the real stored MAC policy",
     );
@@ -344,7 +344,7 @@ async fn patch_instance_settings_mac_config_round_trips_and_rejects_invalid_json
         .await
         .unwrap();
     assert_eq!(
-        read.0.values["security.mac_config"],
+        read.0.settings.values["security.mac_config"],
         serde_json::json!(custom),
         "a genuine second GET must reflect the PATCHed value, not just the PATCH's own echo"
     );
@@ -930,6 +930,7 @@ async fn space_scope_responses_never_populate_secrets_set() {
 
 mod crawler_cache;
 mod reputation;
+mod restart;
 mod secrets;
 mod site_rebuild;
 mod validation;

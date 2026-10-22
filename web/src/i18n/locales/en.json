@@ -1760,7 +1760,7 @@
       "secretNotSet": "not set",
       "none": "Default"
     },
-    "restartNotice": "Saved. {keys} takes effect after a server restart.",
+    "restartNotice": "Saved. {keys} takes effect after a server restart. | Saved. {keys} take effect after a server restart.",
     "scopeEditor": "Your editor settings",
     "scopeInstance": "Instance",
     "searchIndex": {

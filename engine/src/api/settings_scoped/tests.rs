@@ -317,7 +317,7 @@ async fn geoip_path_round_trips() {
 }
 
 #[tokio::test]
-async fn toml_keys_write_config_and_report_restart() {
+async fn toml_keys_write_config() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
 
@@ -325,10 +325,9 @@ async fn toml_keys_write_config_and_report_restart() {
         SettingScope::Instance,
         &[("base_url", serde_json::json!("https://x.example"))],
     );
-    let restart = apply_patch(&state, ScopeRef::Instance, entries)
+    apply_patch(&state, ScopeRef::Instance, entries)
         .await
         .unwrap();
-    assert_eq!(restart, vec!["base_url"]);
 
     let config = SiteConfig::load(&state.project_dir).unwrap();
     assert_eq!(config.base_url, "https://x.example");
@@ -348,10 +347,9 @@ async fn toml_and_kv_keys_in_one_patch_both_persist() {
             ("site.title", serde_json::json!("Mixed Patch")),
         ],
     );
-    let restart = apply_patch(&state, ScopeRef::Instance, entries)
+    apply_patch(&state, ScopeRef::Instance, entries)
         .await
         .unwrap();
-    assert_eq!(restart, vec!["base_url"]);
 
     let config = SiteConfig::load(&state.project_dir).unwrap();
     assert_eq!(config.base_url, "https://mixed.example");
@@ -835,10 +833,9 @@ async fn user_scope_apply_round_trips() {
             ("font-size", serde_json::json!(16)),
         ],
     );
-    let restart = apply_patch(&state, ScopeRef::User(user_id), entries)
+    apply_patch(&state, ScopeRef::User(user_id), entries)
         .await
         .unwrap();
-    assert!(restart.is_empty(), "user settings never require a restart");
 
     let s = read_scope(&state, ScopeRef::User(user_id), false)
         .await

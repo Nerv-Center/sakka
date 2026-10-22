@@ -53,7 +53,7 @@ describe('SettingsResponse (getSettings)', () => {
   })
 })
 
-describe('ScopeSettings (getInstanceSettings, getScopedUserSettings, getSpaceScopedSettings, putInstanceSecret, deleteInstanceSecret)', () => {
+describe('ScopeSettings (getScopedUserSettings, getSpaceScopedSettings, putInstanceSecret, deleteInstanceSecret)', () => {
   const valid = {
     values: { 'site.title': 'My Site', 'site.posts_per_page': 10 },
     secrets_set: { 'security.abuseipdb_key': true },
@@ -73,7 +73,7 @@ describe('ScopeSettings (getInstanceSettings, getScopedUserSettings, getSpaceSco
   })
 })
 
-describe('PatchResponse (patchInstanceSettings, patchUserSettings, patchSpaceSettings)', () => {
+describe('PatchResponse (getInstanceSettings, patchInstanceSettings, patchUserSettings, patchSpaceSettings)', () => {
   const valid = {
     values: { 'site.title': 'My Site' },
     secrets_set: { 'security.abuseipdb_key': false },

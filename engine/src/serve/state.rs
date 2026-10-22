@@ -412,6 +412,10 @@ pub struct AppState {
     pub crawler_tarpit_slots: Arc<tokio::sync::Semaphore>,
     pub collection_observer: Arc<sakka_security::crawlers::observation::CollectionObserver>,
     pub crawler_identity: sakka_security::crawlers::identity::IdentityStore,
+    /// The restart-required settings as this process loaded them at
+    /// startup. The settings API reports a stored value that differs as
+    /// waiting for a restart.
+    pub startup_settings: crate::api::settings_scoped::RestartSettings,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
     pub firewall_pool: db::Pool,
     /// In-memory snapshot of firewall allow/blocklist rules, refreshed every
@@ -478,6 +482,14 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());
     let commit_queue =
         sakka_git::CommitQueue::spawn(project_dir.to_path_buf(), Duration::from_millis(10));
+    // Started with the `sakka.toml` the settings tests write (`admin_state`),
+    // the same base URL as `public_base_url` below.
+    let startup_settings = {
+        let config: sakka_content::config::SiteConfig =
+            toml::from_str("title = \"Test\"\nbase_url = \"http://localhost\"\n")
+                .expect("test config");
+        crate::api::settings_scoped::RestartSettings::read(&HashMap::new(), &config)
+    };
     let webauthn = {
         let origin = url::Url::parse("http://localhost:8080").expect("test origin");
         Arc::new(
@@ -544,6 +556,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
         })),
+        startup_settings,
         firewall_pool,
         firewall_cache: Arc::new(tokio::sync::RwLock::new(
             db::firewall::FirewallSnapshot::empty(),

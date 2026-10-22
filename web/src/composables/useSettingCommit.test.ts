@@ -4,16 +4,16 @@ vi.mock('@/api/client', () => ({
   patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(),
   patchSpaceSettings: vi.fn(),
-  lastRestartRequired: { value: [] as string[] },
 }))
-import { patchInstanceSettings, lastRestartRequired } from '@/api/client'
+import { patchInstanceSettings, patchUserSettings } from '@/api/client'
 import { useSettingCommit, TICK_MS, SAVED_DWELL_MS } from './useSettingCommit'
-import { INSTANCE_SCOPE } from '@/settings/scope'
+import { INSTANCE_SCOPE, USER_SCOPE } from '@/settings/scope'
+import { recordRestartPending, restartPending } from '@/settings/restart'
 
 const ok = (restart: string[] = []) => vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: {}, restart_required: restart })
 const fail = (msg = "'site.title': must not be empty") => vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(msg))
 
-beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); lastRestartRequired.value = [] })
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); recordRestartPending([]) })
 afterEach(() => { vi.useRealTimers() })
 
 describe('atomic mode', () => {
@@ -78,19 +78,27 @@ describe('atomic mode', () => {
     expect(patchInstanceSettings).not.toHaveBeenCalled()
   })
 
-  it('publishes restart_required from the response', async () => {
+  it('takes the restart list from an instance response', async () => {
     ok(['base_url'])
     const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'a', mode: 'atomic' })
     await c.commit('b')
-    expect(lastRestartRequired.value).toEqual(['base_url'])
+    expect(restartPending.value).toEqual(['base_url'])
   })
 
-  it('merges restart-required keys with notices from earlier patches', async () => {
-    lastRestartRequired.value = ['base_url']
-    ok(['editor.tinymist_lsp', 'base_url'])
-    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'editor.tinymist_lsp', initial: false, mode: 'atomic' })
+  it('clears the restart list when the server reports none, as after a value is put back', async () => {
+    recordRestartPending(['base_url'])
+    ok([])
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'b', mode: 'atomic' })
+    await c.commit('a')
+    expect(restartPending.value).toEqual([])
+  })
+
+  it('leaves the restart list alone on a user settings save', async () => {
+    recordRestartPending(['base_url'])
+    vi.mocked(patchUserSettings).mockResolvedValueOnce({ values: {}, restart_required: [] })
+    const c = useSettingCommit<boolean>({ scope: USER_SCOPE, key: 'vim-mode', initial: false, mode: 'atomic' })
     await c.commit(true)
-    expect(lastRestartRequired.value).toEqual(['base_url', 'editor.tinymist_lsp'])
+    expect(restartPending.value).toEqual(['base_url'])
   })
 
   it('calls onSuccess after a successful commit only', async () => {

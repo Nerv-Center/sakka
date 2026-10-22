@@ -20,7 +20,10 @@ import { Value } from "@sinclair/typebox/value";
 export type PatchResponse = Static<typeof PatchResponse>;
 export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
   {
-    restart_required: Type.Array(Type.String()),
+    restart_required: Type.Array(Type.String(), {
+      description:
+        "Instance scope: every `RestartRequired` setting whose stored value\ndiffers from the value the running server loaded at startup, so a\nsettings UI can say which saved settings wait for a restart. Empty\nfor user and space scope.",
+    }),
     secrets_set: Type.Optional(
       Type.Union([
         Type.Record(Type.String(), Type.Boolean()),
@@ -36,7 +39,7 @@ export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description:
-      'A PATCH response: the freshly re-read scope (never an echo of the request\nbody — a patch can be partial, coerced, or cross-field-adjusted, so the\ncaller must see what\'s actually now stored) plus which of the just-applied\nkeys are `SettingFlag::RestartRequired`, so a settings UI can badge those\nfields and toast "restart required" after save.',
+      "A PATCH response, and the `GET /api/settings/instance` response: the\nfreshly re-read scope (never an echo of the request body — a patch can be\npartial, coerced, or cross-field-adjusted, so the caller must see what's\nactually now stored) plus `restart_required`.",
     $id: "PatchResponse",
   }
 )))();

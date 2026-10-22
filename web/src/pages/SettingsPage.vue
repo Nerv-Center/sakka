@@ -1,25 +1,33 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { settingsSections } from './settings/sections'
-import { lastRestartRequired } from '@/api/client'
+import { getInstanceSettings } from '@/api/client'
+import { loadRestartPending, restartPending } from '@/settings/restart'
 import { useSettingAnchor } from '@/settings/useSettingAnchor'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const root = ref<HTMLElement | null>(null)
 useSettingAnchor(root)
 const activeSection = computed(() => settingsSections.find(s => route.path.endsWith(`/${s.id}`)))
+
+/** The settings waiting for a restart, named by their field labels. */
+const restartLabels = computed(() => restartPending.value
+  .map(key => te(`settings.fields.${key}.label`) ? t(`settings.fields.${key}.label`) : key)
+  .join(', '))
+// The section below shows its own error if the settings cannot be read.
+onMounted(() => { loadRestartPending(getInstanceSettings).catch(() => {}) })
 </script>
 
 <template>
   <div ref="root" class="flex-1 overflow-y-auto">
     <div class="p-4 md:p-8 max-w-5xl">
       <h2 v-if="activeSection" class="content-h2">{{ activeSection.label }}</h2>
-      <div v-if="lastRestartRequired.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between">
-        {{ t('settings.restartNotice', { keys: lastRestartRequired.join(', ') }) }}
-        <button class="icon-btn" :aria-label="t('common.close')" @click="lastRestartRequired = []"><span class="i-carbon-close" /></button>
+      <div v-if="restartPending.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between">
+        {{ t('settings.restartNotice', { keys: restartLabels }, restartPending.length) }}
+        <button class="icon-btn" :aria-label="t('common.close')" @click="restartPending = []"><span class="i-carbon-close" /></button>
       </div>
       <RouterView />
     </div>

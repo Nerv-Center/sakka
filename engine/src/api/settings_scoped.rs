@@ -29,7 +29,8 @@ use super::ApiError;
 use super::access::{can_customize_space, user_space_role};
 use super::auth::AuthUser;
 use super::settings_manifest::{
-    MANIFEST, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find, validate_patch,
+    MANIFEST, SettingDef, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find,
+    validate_patch,
 };
 use crate::serve::{AppState, CrawlerCache};
 
@@ -92,9 +93,35 @@ pub async fn read_scope(
 /// so a settings UI has a stable set of keys to render "configured" toggles
 /// for.
 async fn read_instance(state: &AppState, include_private: bool) -> Result<ScopeSettings, ApiError> {
+    let (kv, config) = load_instance_stores(state).await?;
+    Ok(instance_scope(&kv, &config, include_private))
+}
+
+/// The instance scope as an admin reads it, plus the restart-required
+/// settings whose stored value the running server has not loaded, from one
+/// read of the stores.
+async fn read_instance_with_restart(state: &AppState) -> Result<PatchResponse, ApiError> {
+    let (kv, config) = load_instance_stores(state).await?;
+    Ok(PatchResponse {
+        settings: instance_scope(&kv, &config, true),
+        restart_required: RestartSettings::read(&kv, &config)
+            .differing_from(&state.startup_settings),
+    })
+}
+
+async fn load_instance_stores(
+    state: &AppState,
+) -> Result<(HashMap<String, String>, SiteConfig), ApiError> {
     let kv = sakka_db::settings::get_all(&state.pool).await?;
     let config = SiteConfig::load(&state.project_dir)?;
+    Ok((kv, config))
+}
 
+fn instance_scope(
+    kv: &HashMap<String, String>,
+    config: &SiteConfig,
+    include_private: bool,
+) -> ScopeSettings {
     let mut values = serde_json::Map::new();
     let mut secrets_set = HashMap::new();
 
@@ -113,22 +140,62 @@ async fn read_instance(state: &AppState, include_private: bool) -> Result<ScopeS
         if def.has(SettingFlag::AdminPrivate) && !include_private {
             continue;
         }
-        let raw = match def.store {
-            Store::Kv => kv.get(def.key).cloned(),
-            Store::Toml => toml_field(def.key, &config),
-            // `settings_manifest::stores_match_scopes` guarantees an
-            // Instance-scope entry is never SpaceColumn/UserPref-backed.
-            Store::SpaceColumn | Store::UserPref => None,
-        };
-        if let Some(raw) = raw {
+        if let Some(raw) = instance_value(def, kv, config) {
             values.insert(def.key.to_string(), decode(&def.ty, &raw));
         }
     }
 
-    Ok(ScopeSettings {
+    ScopeSettings {
         values,
         secrets_set: Some(secrets_set),
-    })
+    }
+}
+
+/// An instance setting's stored value in its canonical string encoding.
+fn instance_value(
+    def: &SettingDef,
+    kv: &HashMap<String, String>,
+    config: &SiteConfig,
+) -> Option<String> {
+    match def.store {
+        Store::Kv => kv.get(def.key).cloned(),
+        Store::Toml => toml_field(def.key, config),
+        // `settings_manifest::stores_match_scopes` guarantees an
+        // Instance-scope entry is never SpaceColumn/UserPref-backed.
+        Store::SpaceColumn | Store::UserPref => None,
+    }
+}
+
+/// The stored value of every `SettingFlag::RestartRequired` instance
+/// setting, keyed by manifest key (`None`: not set). `AppState` keeps the
+/// values the process loaded at startup; a stored value that differs is
+/// saved but not in use until the next restart.
+#[derive(Debug)]
+pub struct RestartSettings(HashMap<&'static str, Option<String>>);
+
+impl RestartSettings {
+    /// Reads the values from the loaded instance stores.
+    pub fn read(kv: &HashMap<String, String>, config: &SiteConfig) -> Self {
+        Self(
+            restart_required_defs()
+                .map(|def| (def.key, instance_value(def, kv, config)))
+                .collect(),
+        )
+    }
+
+    /// The keys whose value differs from `loaded`, in manifest order.
+    pub fn differing_from(&self, loaded: &Self) -> Vec<String> {
+        restart_required_defs()
+            .filter(|def| self.0.get(def.key) != loaded.0.get(def.key))
+            .map(|def| def.key.to_string())
+            .collect()
+    }
+}
+
+fn restart_required_defs() -> impl Iterator<Item = &'static SettingDef> {
+    MANIFEST
+        .iter()
+        .filter(|d| d.scope == SettingScope::Instance && d.has(SettingFlag::RestartRequired))
 }
 
 /// The two `Store::Toml` instance keys, read off `SiteConfig` and reduced to
@@ -264,9 +331,7 @@ pub(crate) fn decode(ty: &SettingType, raw: &str) -> serde_json::Value {
 
 // ── apply engine (PATCH write side) ─────────────────────────────────────
 
-/// Persist an already-validated PATCH onto whichever store(s) back `scope`,
-/// returning the applied keys that are `SettingFlag::RestartRequired` so the
-/// caller can surface "restart needed" to the admin.
+/// Persist an already-validated PATCH onto whichever store(s) back `scope`.
 ///
 /// `entries` must come from `settings_manifest::validate_patch` called with
 /// the *same* `scope` — this function trusts the invariants that validation
@@ -277,7 +342,7 @@ pub async fn apply_patch(
     state: &AppState,
     scope: ScopeRef<'_>,
     entries: Vec<ValidatedEntry>,
-) -> Result<Vec<&'static str>, ApiError> {
+) -> Result<(), ApiError> {
     match scope {
         ScopeRef::Instance => apply_instance(state, entries).await,
         ScopeRef::Space(slug) => apply_space(state, slug, entries).await,
@@ -294,7 +359,7 @@ pub async fn apply_patch(
 async fn apply_instance(
     state: &AppState,
     mut entries: Vec<ValidatedEntry>,
-) -> Result<Vec<&'static str>, ApiError> {
+) -> Result<(), ApiError> {
     check_crawler_cross_field(state, &entries).await?;
 
     // `site.custom_snippets`: strip JS-typed snippets when custom JS isn't
@@ -325,13 +390,9 @@ async fn apply_instance(
             })?);
     }
 
-    let mut restart_keys = Vec::new();
     let mut kv_entries: Vec<(&str, &str)> = Vec::new();
     let mut toml_entries: Vec<&ValidatedEntry> = Vec::new();
     for entry in &entries {
-        if entry.def.has(SettingFlag::RestartRequired) {
-            restart_keys.push(entry.def.key);
-        }
         match entry.def.store {
             Store::Kv => kv_entries.push((
                 entry.def.key,
@@ -376,7 +437,7 @@ async fn apply_instance(
     {
         state.reload_crawler_cache().await;
     }
-    Ok(restart_keys)
+    Ok(())
 }
 
 /// Legacy `update_settings` silently dropped any `crawler.*` flag unless
@@ -439,7 +500,7 @@ async fn apply_space(
     state: &AppState,
     slug: &str,
     entries: Vec<ValidatedEntry>,
-) -> Result<Vec<&'static str>, ApiError> {
+) -> Result<(), ApiError> {
     crate::api::space_portals::check_legacy_write(
         state,
         slug,
@@ -520,7 +581,7 @@ async fn apply_space(
     }
 
     sakka_db::spaces::update(&state.pool, slug, &row).await?;
-    Ok(Vec::new())
+    Ok(())
 }
 
 /// User scope: every entry's canonical string goes straight into
@@ -533,7 +594,7 @@ async fn apply_user(
     state: &AppState,
     user_id: i64,
     entries: Vec<ValidatedEntry>,
-) -> Result<Vec<&'static str>, ApiError> {
+) -> Result<(), ApiError> {
     let mut prefs = HashMap::with_capacity(entries.len());
     for entry in entries {
         if let Some(v) = entry.value {
@@ -541,38 +602,42 @@ async fn apply_user(
         }
     }
     sakka_db::user_preferences::set_batch(&state.pool, user_id, &prefs).await?;
-    Ok(Vec::new())
+    Ok(())
 }
 
 // ── HTTP handlers (instance + user + space scope) ───────────────────────
 
-/// A PATCH response: the freshly re-read scope (never an echo of the request
-/// body — a patch can be partial, coerced, or cross-field-adjusted, so the
-/// caller must see what's actually now stored) plus which of the just-applied
-/// keys are `SettingFlag::RestartRequired`, so a settings UI can badge those
-/// fields and toast "restart required" after save.
+/// A PATCH response, and the `GET /api/settings/instance` response: the
+/// freshly re-read scope (never an echo of the request body — a patch can be
+/// partial, coerced, or cross-field-adjusted, so the caller must see what's
+/// actually now stored) plus `restart_required`.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct PatchResponse {
     #[serde(flatten)]
     pub settings: ScopeSettings,
+    /// Instance scope: every `RestartRequired` setting whose stored value
+    /// differs from the value the running server loaded at startup, so a
+    /// settings UI can say which saved settings wait for a restart. Empty
+    /// for user and space scope.
     pub restart_required: Vec<String>,
 }
 
 /// `GET /api/settings/instance` — Admin-gated by route policy (`policy.rs`),
 /// so `include_private = true` unconditionally: every caller that reaches
 /// this handler has already been proven an admin by the `enforce_policy`
-/// middleware.
+/// middleware. Like the PATCH response, it lists the saved settings that
+/// wait for a restart, so a page load still shows them.
 pub async fn get_instance_settings(
     State(state): State<Arc<AppState>>,
     Extension(_auth_user): Extension<AuthUser>,
-) -> Result<Json<ScopeSettings>, ApiError> {
-    Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
+) -> Result<Json<PatchResponse>, ApiError> {
+    Ok(Json(read_instance_with_restart(&state).await?))
 }
 
 /// `PATCH /api/settings/instance` — Admin-gated. Validates the patch against
 /// the manifest, applies it, audits the write (mirroring `settings.rs`'s
-/// `update_settings` handler it replaces), then returns a fresh `read_scope`
-/// rather than echoing the request.
+/// `update_settings` handler it replaces), then returns a fresh read with
+/// the restart list rather than echoing the request.
 ///
 /// When the patch touches any `REPUTATION_KEYS` entry, also calls
 /// `rebuild_ip_reputation` so the running `IpReputationChecker` picks up the
@@ -593,7 +658,7 @@ pub async fn patch_instance_settings(
     let rebuilds_site = entries
         .iter()
         .any(|e| e.def.has(SettingFlag::RebuildRequired));
-    let restart_keys = apply_patch(&state, ScopeRef::Instance, entries).await?;
+    apply_patch(&state, ScopeRef::Instance, entries).await?;
 
     if touches_reputation {
         rebuild_ip_reputation(&state).await;
@@ -613,11 +678,7 @@ pub async fn patch_instance_settings(
     )
     .await;
 
-    let settings = read_scope(&state, ScopeRef::Instance, true).await?;
-    Ok(Json(PatchResponse {
-        settings,
-        restart_required: restart_keys.into_iter().map(String::from).collect(),
-    }))
+    Ok(Json(read_instance_with_restart(&state).await?))
 }
 
 /// Request body for `PUT /api/settings/instance/secrets/{key}` — one raw
@@ -750,12 +811,12 @@ pub async fn patch_user_settings(
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::User, &patch).map_err(ApiError::bad_request)?;
-    let restart_keys = apply_patch(&state, ScopeRef::User(auth_user.id), entries).await?;
+    apply_patch(&state, ScopeRef::User(auth_user.id), entries).await?;
 
     let settings = read_scope(&state, ScopeRef::User(auth_user.id), false).await?;
     Ok(Json(PatchResponse {
         settings,
-        restart_required: restart_keys.into_iter().map(String::from).collect(),
+        restart_required: Vec::new(),
     }))
 }
 
@@ -804,7 +865,7 @@ pub async fn patch_space_settings(
             ));
         }
     }
-    let restart_keys = apply_patch(&state, ScopeRef::Space(&space), entries).await?;
+    apply_patch(&state, ScopeRef::Space(&space), entries).await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -830,7 +891,7 @@ pub async fn patch_space_settings(
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
     Ok(Json(PatchResponse {
         settings,
-        restart_required: restart_keys.into_iter().map(String::from).collect(),
+        restart_required: Vec::new(),
     }))
 }
 

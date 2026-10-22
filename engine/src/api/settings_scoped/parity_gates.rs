@@ -252,7 +252,7 @@ async fn every_writable_key_round_trips_through_its_scope() {
         .unwrap();
     for (key, expected) in &instance_patch {
         assert_eq!(
-            read.0.values.get(key),
+            read.0.settings.values.get(key),
             Some(expected),
             "instance key '{key}' did not round-trip"
         );

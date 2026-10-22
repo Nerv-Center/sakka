@@ -456,6 +456,12 @@ pub fn run(
             }
         };
 
+        // Read before `config` is partly moved into the state below.
+        let startup_settings = crate::api::settings_scoped::RestartSettings::read(
+            &db::settings::get_all(&pool).await?,
+            &config,
+        );
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
@@ -503,6 +509,7 @@ pub fn run(
             ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
             ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
             rebuild_requested:   Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_settings,
             firewall_pool: firewall_pool.clone(),
             crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
         collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
