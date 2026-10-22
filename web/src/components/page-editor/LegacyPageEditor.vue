@@ -126,8 +126,8 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
     <!-- Top bar -->
     <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-admin-border flex-shrink-0">
       <div class="flex items-center gap-3 min-w-0">
-        <router-link to="/pages" class="back-link text-admin-muted hover:text-admin-fg transition-colors">
-          <span class="i-carbon-arrow-left text-lg" />
+        <router-link to="/pages" class="back-link text-admin-muted hover:text-admin-fg transition-colors" :aria-label="t('pages.pageEditorPage.backToPages')">
+          <span class="i-carbon-arrow-left text-lg" aria-hidden="true" />
         </router-link>
         <input
           v-model="title"

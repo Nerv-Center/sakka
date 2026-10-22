@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import type { Plugin } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PageFull } from '@/api/types'
@@ -25,12 +26,12 @@ function page(): PageFull {
   }
 }
 
-async function render() {
+async function render(i18n: Plugin = createI18n({ legacy: false, locale: 'en', messages: { en } })) {
   api.getPage.mockResolvedValue(page())
   const wrapper = mount(LegacyPageEditor, {
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-      stubs: { RouterLink: { template: '<a><slot /></a>' } },
+      plugins: [i18n],
+      stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' } },
     },
   })
   await flushPromises()
@@ -56,6 +57,32 @@ describe('block page editor', () => {
       const fixed = wrapper.findAll('*').flatMap(el =>
         el.classes().filter(c => FIXED_COLOUR.test(c)).map(c => `<${el.element.tagName.toLowerCase()}> ${c}`))
       expect(fixed).toEqual([])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+/** A test locale, `xx`, that replaces some of the editor's English strings. */
+function testLocale(strings: Record<string, string>) {
+  const xx = { ...en, pages: { ...en.pages, pageEditorPage: { ...en.pages.pageEditorPage, ...strings } } }
+  return createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })
+}
+
+describe('block page editor labels', () => {
+  it('names the icon-only back link in the active locale', async () => {
+    const wrapper = await render(testLocale({ backToPages: 'xx Back to pages' }))
+    try {
+      expect(wrapper.get('a[href="/pages"]').attributes('aria-label')).toBe('xx Back to pages')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('hides the back link arrow from assistive technology', async () => {
+    const wrapper = await render()
+    try {
+      expect(wrapper.get('a[href="/pages"] .i-carbon-arrow-left').attributes('aria-hidden')).toBe('true')
     } finally {
       wrapper.unmount()
     }

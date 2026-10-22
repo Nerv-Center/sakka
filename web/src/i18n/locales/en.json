@@ -3172,6 +3172,7 @@
       "unsaved": "Unsaved"
     },
     "pageEditorPage": {
+      "backToPages": "Back to pages",
       "titlePlaceholder": "Page title",
       "saving": "Saving...",
       "saved": "Saved",
