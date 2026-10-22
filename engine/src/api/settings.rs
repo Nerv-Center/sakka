@@ -411,6 +411,8 @@ pub async fn import_settings(
     // deliberate: figuring out which of the 11 keys an import actually
     // touched isn't worth it when the rebuild itself is cheap.
     rebuild_ip_reputation(&state).await;
+    // The same holds for the crawler policy and its custom rules.
+    state.reload_crawler_cache().await;
 
     // An import can also change what the public pages show: manifest keys
     // flagged `RebuildRequired`, and `extra` keys the manifest does not

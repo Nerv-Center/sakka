@@ -42,14 +42,28 @@ pub struct OidcFlowState {
     pub browser_bind: String,
 }
 
-/// Cached crawler policy + honeypot blocklist. Refreshed every 60 s by the
-/// cleanup loop so public requests never hit the DB for these checks.
+/// Cached crawler policy + honeypot blocklist, so public requests never hit
+/// the DB for these checks. Every admin path that saves a crawler setting
+/// reloads it (`AppState::reload_crawler_cache`); the cleanup loop also
+/// refreshes it every 60 s.
 pub struct CrawlerCache {
     pub flags: CrawlerFlags,
     pub honeypot_ips: std::collections::HashSet<String>,
 }
 
 impl CrawlerCache {
+    /// The settings `load` reads: the policy, and the rules the custom
+    /// policy takes from the database.
+    pub const SETTINGS: &'static [&'static str] = &[
+        db::settings::CRAWLER_POLICY,
+        db::settings::CRAWLER_SEO_INDEX,
+        db::settings::CRAWLER_AI_ROBOTS,
+        db::settings::CRAWLER_AI_403,
+        db::settings::CRAWLER_AI_XROBOTS,
+        db::settings::CRAWLER_HONEYPOT,
+        db::settings::CRAWLER_TARPIT,
+    ];
+
     pub async fn load(pool: &db::Pool) -> Self {
         let policy_str = db::settings::crawler_policy(pool).await;
         let policy = CrawlerPolicy::from_str_lossy(&policy_str);
@@ -390,8 +404,9 @@ pub struct AppState {
     /// coalesces: several callers whose requests land while the mutex is
     /// busy collapse into exactly one extra rebuild, not one each.
     pub rebuild_requested: Arc<std::sync::atomic::AtomicBool>,
-    /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
-    /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
+    /// Cached crawler flags — reloaded when a crawler setting is saved and
+    /// every 60 s by the cleanup loop. Avoids 2 DB queries per public
+    /// request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Bound sleeping tarpit responses globally; saturation returns a cheap 403.
     pub crawler_tarpit_slots: Arc<tokio::sync::Semaphore>,
@@ -415,6 +430,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Reloads `crawler_cache` from the database, so a saved crawler setting
+    /// applies to the next request instead of after the next 60 s refresh.
+    /// Every path that saves one of `CrawlerCache::SETTINGS` calls this.
+    pub async fn reload_crawler_cache(&self) {
+        let fresh = CrawlerCache::load(&self.pool).await;
+        *self.crawler_cache.write().await = fresh;
+    }
+
     /// Get a backend by name, falling back to the default.
     pub fn backend(&self, name: &str) -> Option<&Arc<dyn MediaBackend>> {
         self.media_backends.get(name)

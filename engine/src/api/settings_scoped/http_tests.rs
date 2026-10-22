@@ -928,6 +928,7 @@ async fn space_scope_responses_never_populate_secrets_set() {
     );
 }
 
+mod crawler_cache;
 mod reputation;
 mod secrets;
 mod site_rebuild;

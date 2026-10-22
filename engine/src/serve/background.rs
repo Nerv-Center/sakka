@@ -211,7 +211,8 @@ pub(super) fn start(
             }
         });
 
-        // Refresh crawler cache: instant on PG (LISTEN/NOTIFY), 60s poll on SQLite
+        // Refresh crawler cache: instant on PG (LISTEN/NOTIFY), 60s poll on SQLite.
+        // Admin settings writes reload it themselves; this is the fallback.
         {
             let cache = state.crawler_cache.clone();
             let cache_pool = pool.clone();

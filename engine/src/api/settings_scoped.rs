@@ -31,7 +31,7 @@ use super::auth::AuthUser;
 use super::settings_manifest::{
     MANIFEST, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find, validate_patch,
 };
-use crate::serve::AppState;
+use crate::serve::{AppState, CrawlerCache};
 
 mod reputation;
 
@@ -289,7 +289,8 @@ pub async fn apply_patch(
 /// (`sakka.toml`) load/mutate/save — gated by the crawler cross-field rule
 /// and the `site.custom_snippets` JS-filter transform, both of which need
 /// `state` (a stored setting, a loaded `SiteConfig`) and so can't live in
-/// the pure `validate_patch`.
+/// the pure `validate_patch`. After the write, a saved crawler setting
+/// reaches the crawler observer and the crawler cache at once.
 async fn apply_instance(
     state: &AppState,
     mut entries: Vec<ValidatedEntry>,
@@ -368,6 +369,12 @@ async fn apply_instance(
         && let Err(error) = crate::serve::crawler_observer::refresh_config(state).await
     {
         tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
+    }
+    if entries
+        .iter()
+        .any(|e| CrawlerCache::SETTINGS.contains(&e.def.key))
+    {
+        state.reload_crawler_cache().await;
     }
     Ok(restart_keys)
 }
