@@ -95,6 +95,18 @@ async function lineCount(control: Locator): Promise<number> {
   })
 }
 
+/** The editor's links, buttons and inputs that are under 44px in either direction. */
+async function smallControls(editor: Locator): Promise<string[]> {
+  return editor.evaluate(root =>
+    [...root.querySelectorAll('a, button, input')]
+      .filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.width < 44 || box.height < 44) })
+      .map(el => {
+        const box = el.getBoundingClientRect()
+        const name = el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''
+        return `${el.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}x${Math.round(box.height)}`
+      }))
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`remix editor text follows the admin colours in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
@@ -154,6 +166,23 @@ test('remix editor top bar keeps its buttons whole on a phone', async ({ page },
     }
     if (width < 800) await page.screenshot({ path: testInfo.outputPath(`remix-editor-${width}.png`) })
   }
+})
+
+test('remix editor gives its controls 44px touch targets on a phone', async ({ page }, testInfo) => {
+  await openRemixEditor(page, `market-stall-touch-${process.pid}.png`)
+  const editor = page.locator('.remix-editor')
+
+  for (const width of [390, 320]) {
+    await resizeViewport(page, { width, height: 844 })
+    expect(await smallControls(editor), `${width}px: controls smaller than 44px`).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath(`remix-editor-touch-${width}.png`) })
+  }
+
+  // Without a remix the editor shows Create first remix instead.
+  for (const id of remixIds.splice(0)) await page.request.delete(`/api/admin/remixes/${id}`)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Create first remix', exact: true })).toBeVisible()
+  expect(await smallControls(editor), '320px without a remix: controls smaller than 44px').toEqual([])
 })
 
 test('remix editor puts its panels below the photo on a phone', async ({ page }) => {
