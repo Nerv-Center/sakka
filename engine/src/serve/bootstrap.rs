@@ -543,11 +543,9 @@ pub fn run(
             tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
         }
 
-        // Load initial crawler cache from DB
-        {
-            let cache = CrawlerCache::load(&pool).await;
-            *state.crawler_cache.write().await = cache;
-        }
+        // Load initial crawler cache from DB; a failed read keeps the
+        // standard policy it starts with.
+        CrawlerCache::refresh(&state.crawler_cache, &pool).await;
 
         if let Err(error) = crawler_observer::refresh_config(&state).await {
             tracing::warn!(%error, "could not load crawler observation configuration");

@@ -225,10 +225,7 @@ pub(super) fn start(
                 match db::notify::subscribe(&cache_pool, channels).await {
                     Ok(mut listener) => loop {
                         match listener.recv().await {
-                            Ok(_) => {
-                                let fresh = CrawlerCache::load(&cache_pool).await;
-                                *cache.write().await = fresh;
-                            }
+                            Ok(_) => CrawlerCache::refresh(&cache, &cache_pool).await,
                             Err(e) => {
                                 tracing::warn!("Crawler cache LISTEN error: {e}, retrying in 5s");
                                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -243,8 +240,7 @@ pub(super) fn start(
                         interval.tick().await;
                         loop {
                             interval.tick().await;
-                            let fresh = CrawlerCache::load(&cache_pool).await;
-                            *cache.write().await = fresh;
+                            CrawlerCache::refresh(&cache, &cache_pool).await;
                         }
                     }
                 }
@@ -255,8 +251,7 @@ pub(super) fn start(
                 interval.tick().await;
                 loop {
                     interval.tick().await;
-                    let fresh = CrawlerCache::load(&cache_pool).await;
-                    *cache.write().await = fresh;
+                    CrawlerCache::refresh(&cache, &cache_pool).await;
                 }
             });
         }

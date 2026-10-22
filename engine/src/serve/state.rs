@@ -64,19 +64,35 @@ impl CrawlerCache {
         db::settings::CRAWLER_TARPIT,
     ];
 
-    pub async fn load(pool: &db::Pool) -> Self {
-        let policy_str = db::settings::crawler_policy(pool).await;
+    /// Reads the policy and the honeypot blocklist from the database.
+    pub async fn load(pool: &db::Pool) -> anyhow::Result<Self> {
+        let policy_str = db::settings::build::crawler_policy(pool).await?;
         let policy = CrawlerPolicy::from_str_lossy(&policy_str);
         let flags = if policy == CrawlerPolicy::Custom {
-            let settings = db::settings::crawler_custom_flags(pool).await;
+            let settings = db::settings::build::crawler_custom_flags(pool).await?;
             CrawlerFlags::from_db_settings(&settings)
         } else {
             CrawlerFlags::from_policy(policy)
         };
-        let honeypot_ips = db::honeypot::blocked_ip_set(pool).await.unwrap_or_default();
-        CrawlerCache {
+        let honeypot_ips = db::honeypot::blocked_ip_set(pool).await?;
+        Ok(CrawlerCache {
             flags,
             honeypot_ips,
+        })
+    }
+
+    /// Reloads `cache` from the database. When the database cannot be read,
+    /// keeps the cache as it is and logs the error: falling back to the
+    /// standard policy with an empty blocklist would lift Lockdown and the
+    /// honeypot bans until the next good read.
+    pub async fn refresh(cache: &tokio::sync::RwLock<CrawlerCache>, pool: &db::Pool) {
+        match CrawlerCache::load(pool).await {
+            Ok(fresh) => *cache.write().await = fresh,
+            Err(error) => {
+                tracing::warn!(
+                    "Crawler cache refresh failed, keeping the current policy: {error:#}"
+                )
+            }
         }
     }
 }
@@ -436,10 +452,10 @@ pub struct AppState {
 impl AppState {
     /// Reloads `crawler_cache` from the database, so a saved crawler setting
     /// applies to the next request instead of after the next 60 s refresh.
-    /// Every path that saves one of `CrawlerCache::SETTINGS` calls this.
+    /// Every path that saves one of `CrawlerCache::SETTINGS` calls this. A
+    /// failed read keeps the current cache (`CrawlerCache::refresh`).
     pub async fn reload_crawler_cache(&self) {
-        let fresh = CrawlerCache::load(&self.pool).await;
-        *self.crawler_cache.write().await = fresh;
+        CrawlerCache::refresh(&self.crawler_cache, &self.pool).await;
     }
 
     /// Get a backend by name, falling back to the default.
