@@ -1,8 +1,9 @@
 # Sakka CI — test on every push, build + sign + release on tags.
 #
 # Pipeline strategy (test pyramid):
-#   Every push:  unit tests, dependency audits, schema checks and frontend build
-#   Tags only:   binary builds, full browser suite, sign and release
+#   Every push:         web tests and audit, schema checks, frontend build
+#   Rust-side changes:  Rust tests and cargo audits (paths under variables)
+#   Tags only:          binary builds, full browser suite, sign and release
 
 when:
   - event: push
@@ -17,13 +18,37 @@ when:
     # remain in history but no new ones get created.
     evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
 
+variables:
+  # The Rust steps (audit-deps, test-engine) run on a push only when it changes
+  # one of these paths; nothing they build or test reads web/. Tags ignore path
+  # conditions and run every step. test-web has no path filter, because it
+  # reads engine/schema, engine/scaffold and engine/src/api/components.rs.
+  #
+  # Woodpecker takes a push's changed files from the Forgejo push webhook,
+  # which lists at most 15 commits by default. For a longer push, put [ALL] in
+  # the last commit's message to run every step.
+  - &rust_changes
+    - event: tag
+    - event: push
+      path:
+        include:
+          - 'engine/**'
+          - 'Cargo.toml'
+          - 'Cargo.lock'
+          - 'rust-toolchain.toml'
+          - '.cargo/**'
+          - 'deny.toml'
+          - 'supply-chain/**'
+          - 'scripts/**'
+          - '.woodpecker.yml'
+        ignore_message: '[ALL]'
+
 steps:
-  # ── Fast checks (every push + tag) ─────────────────────────────────────
+  # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
 
   audit-deps:
     image: rust:1.94-bookworm
-    when:
-      - event: [push, tag]
+    when: *rust_changes
     commands:
       - cargo fetch --locked
       - cargo install cargo-deny cargo-audit --locked
@@ -34,8 +59,7 @@ steps:
 
   test-engine:
     image: rust:1.94-bookworm
-    when:
-      - event: [push, tag]
+    when: *rust_changes
     commands:
       - cargo check -p sakka --locked --no-default-features
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
