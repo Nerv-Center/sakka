@@ -109,6 +109,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const back = page.getByRole('link', { name: 'Back to media', exact: true })
     await expect(back).toHaveAttribute('href', /\/media$/)
     await expect(back).toHaveCSS('color', muted)
+    // So does each remix's delete button.
+    await expect(page.getByRole('button', { name: 'Delete remix', exact: true })).toHaveCount(2)
     for (const label of ['Label', 'Focal point']) await expect(page.getByText(label, { exact: true })).toHaveCSS('color', muted)
     await expect(page.getByText('50% 40%', { exact: true })).toHaveCSS('color', fg)
     await expect(page.getByRole('button', { name: 'Reset to center', exact: true })).toHaveCSS('color', muted)

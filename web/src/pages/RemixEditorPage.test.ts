@@ -99,6 +99,12 @@ describe('image remix editor labels', () => {
     expect(wrapper.get('a[href="/media"]').attributes('aria-label')).toBe('xx Back to media')
   })
 
+  it('names each icon-only delete button in the active locale', async () => {
+    const wrapper = await render(testLocale({ deleteRemix: 'xx Delete remix' }))
+    const rows = wrapper.findAll('span.truncate').map(label => label.element.parentElement!)
+    expect(rows.map(row => row.querySelector('button')?.getAttribute('aria-label'))).toEqual(['xx Delete remix', 'xx Delete remix'])
+  })
+
   it('titles its cards in the active locale', async () => {
     const wrapper = await render(testLocale({ remixesTitle: 'xx Remixes', settingsTitle: 'xx Settings', usedByTitle: 'xx Used by' }))
     expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['xx Remixes', 'xx Settings', 'xx Used by'])
