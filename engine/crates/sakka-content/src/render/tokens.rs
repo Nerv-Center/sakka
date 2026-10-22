@@ -13,9 +13,10 @@ use std::collections::BTreeMap;
 ///                present in base are inherited as-is.
 ///
 /// Output: a `:root { … }` block for light/base values, followed (when at
-/// least one color token carries a `dark` value) by a
-/// `[data-theme="dark"] { … }` block.  Declarations within each block are
-/// sorted by token path for determinism.
+/// least one color token carries a `dark` value) by the dark values in a
+/// `[data-theme="dark"] { … }` block and again in an OS-dark
+/// `@media (prefers-color-scheme: dark)` block for pages with no saved choice.
+/// Declarations within each block are sorted by token path for determinism.
 pub fn emit_css(base_json: &str, delta_json: Option<&str>) -> Result<String> {
     let resolved = resolve_merged(base_json, delta_json)?;
     emit_blocks(&resolved)
@@ -437,12 +438,7 @@ fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
         .collect();
 
     let mut out = String::new();
-    out.push_str(":root {\n");
-    for line in &root_lines {
-        out.push_str(line);
-        out.push('\n');
-    }
-    out.push_str("}\n");
+    push_rule(&mut out, "", ":root", &root_lines);
 
     if !dark_tokens.is_empty() {
         let mut dark_lines: Vec<String> = dark_tokens
@@ -457,15 +453,40 @@ fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
             .collect();
         dark_lines.sort();
 
-        out.push_str("[data-theme=\"dark\"] {\n");
-        for line in &dark_lines {
-            out.push_str(line);
-            out.push('\n');
-        }
-        out.push_str("}\n");
+        push_dark_rules(&mut out, &dark_lines);
     }
 
     Ok(out)
+}
+
+/// Selector of the reader's explicit dark choice (`<html data-theme="dark">`,
+/// set by the theme toggle).
+const DARK_SELECTOR: &str = "[data-theme=\"dark\"]";
+/// Media query and selector of the automatic dark mode: no saved choice and an
+/// OS that prefers dark. Mirrors the base theme's own `style.css` rule.
+const AUTO_DARK_MEDIA: &str = "@media (prefers-color-scheme: dark)";
+const AUTO_DARK_SELECTOR: &str = ":root:not([data-theme=\"light\"])";
+
+/// Append `selector { lines }`, every line prefixed by `indent`.
+fn push_rule(out: &mut String, indent: &str, selector: &str, lines: &[String]) {
+    out.push_str(&format!("{indent}{selector} {{\n"));
+    for line in lines {
+        out.push_str(indent);
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(&format!("{indent}}}\n"));
+}
+
+/// Append `lines` for both ways a page is dark: the explicit `data-theme`
+/// choice, and the OS preference when no choice is saved. The token sheets are
+/// unlayered, so they beat the base theme's layered dark rules; without the
+/// media rule an OS-dark page would get the light token values.
+fn push_dark_rules(out: &mut String, lines: &[String]) {
+    push_rule(out, "", DARK_SELECTOR, lines);
+    out.push_str(&format!("{AUTO_DARK_MEDIA} {{\n"));
+    push_rule(out, "  ", AUTO_DARK_SELECTOR, lines);
+    out.push_str("}\n");
 }
 
 // ---------------------------------------------------------------------------

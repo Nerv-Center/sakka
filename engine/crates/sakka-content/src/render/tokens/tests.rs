@@ -552,3 +552,144 @@ fn is_safe_css_value_rejects_injection() {
         "should reject overlong value"
     );
 }
+
+// -----------------------------------------------------------------------
+// Light / dark mode cascade
+//
+// A page is in dark mode when `<html data-theme="dark">` is set (the reader's
+// toggle, saved in localStorage) or when no choice is saved and the OS prefers
+// dark (`@media (prefers-color-scheme: dark)`). `ModeCase` covers every
+// combination; `computed` resolves a custom property on `<html>` the way a
+// browser does for these sheets: matching rules, then specificity, then source
+// order. The theme's own `@layer theme` rules are not modelled: the token
+// sheets are unlayered, so they win over layered rules whatever the selector.
+// -----------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+struct ModeCase {
+    attr: Option<&'static str>,
+    os_dark: bool,
+}
+
+const LIGHT_CASES: [ModeCase; 3] = [
+    ModeCase {
+        attr: Some("light"),
+        os_dark: false,
+    },
+    ModeCase {
+        attr: Some("light"),
+        os_dark: true,
+    },
+    ModeCase {
+        attr: None,
+        os_dark: false,
+    },
+];
+
+const DARK_CASES: [ModeCase; 3] = [
+    ModeCase {
+        attr: Some("dark"),
+        os_dark: false,
+    },
+    ModeCase {
+        attr: Some("dark"),
+        os_dark: true,
+    },
+    ModeCase {
+        attr: None,
+        os_dark: true,
+    },
+];
+
+/// Whether a media query applies. Panics on any query the emitters should not
+/// produce, so a new form has to be modelled here before it can pass.
+fn media_matches(query: &str, case: ModeCase) -> bool {
+    match query {
+        "@media (prefers-color-scheme: dark)" => case.os_dark,
+        "@media not all and (prefers-color-scheme: dark)" => !case.os_dark,
+        other => panic!("unmodelled media query: {other}"),
+    }
+}
+
+/// `(matches, specificity)` of a selector list against `<html>`.
+fn selector_matches(selector_list: &str, case: ModeCase) -> (bool, u32) {
+    let mut best: Option<u32> = None;
+    for selector in selector_list.split(',').map(str::trim) {
+        let (matches, specificity) = match selector {
+            ":root" => (true, 10),
+            "[data-theme=\"dark\"]" => (case.attr == Some("dark"), 10),
+            ":root[data-theme=\"light\"]" => (case.attr == Some("light"), 20),
+            ":root[data-theme=\"dark\"]" => (case.attr == Some("dark"), 20),
+            ":root:not([data-theme=\"light\"])" => (case.attr != Some("light"), 20),
+            ":root:not([data-theme=\"dark\"])" => (case.attr != Some("dark"), 20),
+            other => panic!("unmodelled selector: {other}"),
+        };
+        if matches {
+            best = Some(best.map_or(specificity, |b| b.max(specificity)));
+        }
+    }
+    (best.is_some(), best.unwrap_or(0))
+}
+
+/// The value `var` computes to on `<html>` for `css` in `case`.
+fn computed(css: &str, var: &str, case: ModeCase) -> Option<String> {
+    // (specificity, source order, value) of the winning declaration so far.
+    let mut winner: Option<(u32, usize, String)> = None;
+    let mut order = 0usize;
+    let mut media: Option<String> = None;
+    let mut rest = css;
+    while let Some(open) = rest.find('{') {
+        let prelude = rest[..open].trim().to_string();
+        rest = &rest[open + 1..];
+        if prelude.starts_with("@media") {
+            media = Some(prelude);
+            continue;
+        }
+        let close = rest.find('}').expect("unclosed rule");
+        let body = &rest[..close];
+        rest = &rest[close + 1..];
+        let media_ok = media.as_deref().is_none_or(|q| media_matches(q, case));
+        let (sel_ok, specificity) = selector_matches(&prelude, case);
+        for decl in body.split(';') {
+            let Some((name, value)) = decl.split_once(':') else {
+                continue;
+            };
+            if name.trim() != var {
+                continue;
+            }
+            order += 1;
+            if media_ok
+                && sel_ok
+                && winner
+                    .as_ref()
+                    .is_none_or(|(s, o, _)| (specificity, order) >= (*s, *o))
+            {
+                winner = Some((specificity, order, value.trim().to_string()));
+            }
+        }
+        // A closing brace right after a rule inside @media ends the media block.
+        let trimmed = rest.trim_start();
+        if media.is_some() && trimmed.starts_with('}') {
+            media = None;
+            rest = &trimmed[1..];
+        }
+    }
+    winner.map(|(_, _, v)| v)
+}
+
+fn assert_mode(css: &str, var: &str, cases: &[ModeCase], expected: &str) {
+    for case in cases {
+        assert_eq!(
+            computed(css, var, *case).as_deref(),
+            Some(expected),
+            "{var} in {case:?}\n{css}"
+        );
+    }
+}
+
+#[test]
+fn theme_dark_values_apply_when_the_os_prefers_dark() {
+    let css = emit_css(BASE_JSON, None).unwrap();
+    assert_mode(&css, "--accent", &LIGHT_CASES, "#2563eb");
+    assert_mode(&css, "--accent", &DARK_CASES, "#60a5fa");
+}
