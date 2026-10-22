@@ -2,8 +2,8 @@ import { test, expect, type Page, type Locator } from './fixtures'
 import { deflateSync } from 'zlib'
 import { apiBase, apiFetch, cookie, resizeViewport } from './_helpers'
 
-// A valid 4x4 RGB PNG. The server decodes and re-encodes every upload, so the
-// bytes must decode.
+// A valid black 640x400 RGB PNG, wide enough to show how much room the photo
+// gets. The server decodes and re-encodes every upload, so the bytes must decode.
 function crc32(buf: Buffer): number {
   let c = 0xffffffff
   for (let i = 0; i < buf.length; i++) {
@@ -18,13 +18,15 @@ function chunk(type: string, data: Buffer): Buffer {
   const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])))
   return Buffer.concat([len, t, data, crc])
 }
+const [WIDTH, HEIGHT] = [640, 400]
 const ihdr = Buffer.alloc(13)
-ihdr.writeUInt32BE(4, 0); ihdr.writeUInt32BE(4, 4)
+ihdr.writeUInt32BE(WIDTH, 0); ihdr.writeUInt32BE(HEIGHT, 4)
 ihdr[8] = 8; ihdr[9] = 2 // 8-bit RGB
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   chunk('IHDR', ihdr),
-  chunk('IDAT', deflateSync(Buffer.alloc(4 * 13))),
+  // Each row is a filter byte and three bytes per pixel, all zero.
+  chunk('IDAT', deflateSync(Buffer.alloc((1 + WIDTH * 3) * HEIGHT))),
   chunk('IEND', Buffer.alloc(0)),
 ])
 
@@ -147,4 +149,42 @@ test('remix editor top bar keeps its buttons whole on a phone', async ({ page },
     }
     if (width < 800) await page.screenshot({ path: testInfo.outputPath(`remix-editor-${width}.png`) })
   }
+})
+
+test('remix editor puts its panels below the photo on a phone', async ({ page }) => {
+  await openRemixEditor(page, `market-stall-panels-${process.pid}.png`)
+  const surface = page.locator('.kanri-surface')
+  const photo = surface.locator('img')
+  const remixes = page.getByRole('heading', { name: 'Remixes', exact: true })
+
+  for (const width of [1280, 390, 320]) {
+    await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
+
+    // Nothing is pushed past the right edge of the screen.
+    const offscreen = await surface.evaluate((root, right) =>
+      [...root.querySelectorAll('*')]
+        .filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && box.right > right + 1 })
+        .map(el => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`), width)
+    expect(offscreen, `${width}px: elements past the right edge`).toEqual([])
+
+    // The panels sit beside the photo on a wide screen. On a phone they move
+    // under it, so the photo keeps most of the screen's width.
+    const photoBox = (await photo.boundingBox())!
+    const panelsBox = (await remixes.boundingBox())!
+    if (width === 1280) {
+      expect(panelsBox.x, `${width}px: panels beside the photo`).toBeGreaterThanOrEqual(photoBox.x + photoBox.width)
+    } else {
+      expect(photoBox.width, `${width}px: photo width`).toBeGreaterThan((await surface.boundingBox())!.width / 2)
+      expect(panelsBox.y, `${width}px: panels below the photo`).toBeGreaterThanOrEqual(photoBox.y + photoBox.height)
+      expect(panelsBox.x, `${width}px: panels under the photo, not beside it`).toBeLessThan(photoBox.x + photoBox.width)
+    }
+  }
+
+  // Without a remix the photo's place holds Create first remix, which gets
+  // the same width.
+  for (const id of remixIds.splice(0)) await page.request.delete(`/api/admin/remixes/${id}`)
+  await page.reload()
+  const create = page.getByRole('button', { name: 'Create first remix', exact: true })
+  await expect(create).toBeVisible()
+  expect(await lineCount(create), 'Create first remix lines').toBe(1)
 })
