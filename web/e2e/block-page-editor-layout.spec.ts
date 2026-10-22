@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { blankIcons, tokenColour } from './_helpers'
+import { blankIcons, resizeViewport, tokenColour } from './_helpers'
 
 // A block-mode page with one block of every type and the nav-order field shown,
 // so every control of the block page editor is on screen.
@@ -50,7 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       const surface = page.locator('.kanri-surface')
       for (const width of [1280, 390, 320]) {
-        await page.setViewportSize({ width, height: width < 800 ? 844 : 900 })
+        await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
 
         // Nothing is pushed past the right edge of the screen.
         const offscreen = await surface.evaluate((root, right) =>

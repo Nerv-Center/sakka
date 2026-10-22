@@ -13,7 +13,7 @@
  */
 
 import { test, expect, workerServer } from './fixtures'
-import { apiBase, apiFetch, cookie, png } from './_helpers'
+import { apiBase, apiFetch, cookie, deleteMedia, png } from './_helpers'
 
 /** Bare site origin for the current worker (media is served at /media/{path},
  *  not under /api). */
@@ -72,10 +72,6 @@ async function uploadToSpace(spaceSlug: string, filename: string): Promise<strin
     throw new Error(`upload failed: ${res.status} ${await res.text()}`)
   }
   return `${spaceSlug}/${filename}`
-}
-
-async function deleteMedia(storedPath: string): Promise<void> {
-  await apiFetch(`/media/${encodeURIComponent(storedPath)}`, { method: 'DELETE' }).catch(() => {})
 }
 
 /** The upload's background variants briefly hold its filename claim. */

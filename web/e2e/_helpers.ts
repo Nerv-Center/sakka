@@ -109,6 +109,28 @@ export async function deletePost(
 }
 
 /**
+ * Delete a media file such as `example/photo.png`, and fail unless the server
+ * answers 200 or 404 (already gone). An upload makes its image variants in the
+ * background and holds the file until they finish, so a delete in that time
+ * answers 409; that answer is retried for up to 10 s.
+ */
+export async function deleteMedia(stored: string) {
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const response = await apiFetch(`/media/${encodeURIComponent(stored)}`, { method: 'DELETE' })
+    const body = await response.text()
+    if (response.status === 409 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      continue
+    }
+    if (response.status !== 200 && response.status !== 404) {
+      throw new Error(`deleteMedia(${stored}) failed: ${response.status} ${body}`)
+    }
+    return
+  }
+}
+
+/**
  * Icons inside `root` that are displayed but have no size, as `parent > classes`.
  * An icon class draws its icon as a mask over the element's own box, so an icon
  * with no size draws nothing. Icons hidden with display: none are left out.

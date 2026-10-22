@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { resizeViewport } from './_helpers'
 
 const url = '/_kanri/admin/settings/appearance'
 test.beforeEach(async ({ request }) => {
@@ -17,7 +18,7 @@ for (const theme of ['light', 'dark'] as const) {
     const homepage = page.getByRole('button', { name: 'Homepage theme', exact: true })
     await expect(site).toHaveText('Built-in (vanilla-base)')
     for (const width of [1280, 540, 390, 320]) {
-      await page.setViewportSize({ width, height: 1100 })
+      await resizeViewport(page, { width, height: 1100 })
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       for (const control of await panel.locator('.select-trigger, .num-stepper .group').all()) {
         const box = await control.boundingBox()
