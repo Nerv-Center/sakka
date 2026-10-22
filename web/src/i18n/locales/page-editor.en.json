@@ -177,6 +177,7 @@
   "addButton": "Add button",
   "label": "Label",
   "buttonUrl": "URL",
+  "buttonLinkMissing": "Enter a link for this button",
   "chooseImage": "Choose image",
   "removeImage": "Remove image",
   "limit": "Maximum 64 sections",

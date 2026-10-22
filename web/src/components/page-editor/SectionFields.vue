@@ -88,7 +88,7 @@ function selectImage(url: string) {
   <template v-else>
     <template v-for="field in fields" :key="field.name">
       <HeroBackground v-if="section.type === 'hero' && field.name === 'hero_image'" :section="section" @update="emit('update', $event)" />
-      <DestinationField v-else-if="destinationOwner && section.type === 'hero' && field.name === 'cta_url'" :model-value="section.cta_target ? { target: section.cta_target, section_id: section.cta_section_id ?? undefined } : null" :legacy-url="section.cta_url" removable @update:model-value="heroDestination" @update:legacy-url="emit('update', { cta_url: $event })" />
+      <DestinationField v-else-if="destinationOwner && section.type === 'hero' && field.name === 'cta_url'" :model-value="section.cta_target ? { target: section.cta_target, section_id: section.cta_section_id ?? undefined } : null" :legacy-url="section.cta_url" removable :error="section.cta_text.trim() && !section.cta_url.trim() && !section.cta_target ? t('buttonLinkMissing') : undefined" @update:model-value="heroDestination" @update:legacy-url="emit('update', { cta_url: $event })" />
       <SectionFieldRow class="shared-field" v-else-if="sharedTypes.includes(field.field_type)" :field="{ ...field, control: field.control ?? undefined, hint: field.hint ?? undefined }"
         :value="sectionValue(field.name)" :theme="theme" @update="emit('update', { [field.name]: $event })" />
       <PostsSectionBody v-else-if="section.type === 'featured_posts' && field.name === 'slugs'" selection-only :model-value="{ type: 'posts', source: 'featured', slugs: section.slugs }" :posts="posts" :spaces="spaces" :theme="theme" @update:model-value="emit('update', { slugs: $event.slugs })" />
