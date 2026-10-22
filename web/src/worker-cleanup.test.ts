@@ -2,10 +2,12 @@
 
 import { afterEach, expect, test } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanupWorkerServer, startWorkerServer } from '../e2e/fixtures'
+import { cleanupWorkerServer, pickWorkerPort, startWorkerServer, waitForServer } from '../e2e/fixtures'
 
 let child: ChildProcess | undefined
 let project: string | undefined
@@ -31,6 +33,16 @@ test('stops the exact worker process before removing its owned temp project', as
   expect(existsSync(project)).toBe(false)
 })
 
+test('removes the owned temp project when the worker process does not exit', async () => {
+  project = mkdtempSync(join(tmpdir(), 'sakka-e2e-w9997-'))
+  writeFileSync(join(project, 'owned-marker'), 'owned')
+  // kill() is sent but 'exit' never comes, as when a driver holds the process on Windows.
+  const stuck = Object.assign(new EventEmitter(), { pid: 424242, exitCode: null, signalCode: null, kill: () => true })
+
+  await expect(cleanupWorkerServer(stuck as unknown as ChildProcess, project, 100)).rejects.toThrow(/process 424242 did not exit within 100ms/)
+  expect(existsSync(project)).toBe(false)
+})
+
 test('removes the owned temp project when a worker process fails to spawn', async () => {
   project = mkdtempSync(join(tmpdir(), 'sakka-e2e-w9999-'))
   child = spawn(join(project, 'missing-server.exe'), [], { cwd: project })
@@ -39,6 +51,46 @@ test('removes the owned temp project when a worker process fails to spawn', asyn
   await cleanupWorkerServer(child, project)
 
   expect(existsSync(project)).toBe(false)
+})
+
+function listenOn(server: Server, port: number): Promise<void> {
+  return new Promise((resolveListen, rejectListen) => {
+    server.once('error', rejectListen)
+    server.listen(port, '127.0.0.1', () => resolveListen())
+  })
+}
+
+test('skips a port that an earlier server still listens on', async () => {
+  // A killed server that cannot finish exiting can keep its listening socket.
+  const held = createServer()
+  await listenOn(held, 4700 + 9997)
+  try {
+    const port = await pickWorkerPort(9997, 4700)
+
+    expect(port).not.toBe(4700 + 9997)
+    const probe = createServer()
+    await listenOn(probe, port)
+    await new Promise(resolveClose => probe.close(resolveClose))
+  } finally {
+    await new Promise(resolveClose => held.close(resolveClose))
+  }
+})
+
+test('gives up on a listener that accepts connections but never answers', async () => {
+  const sockets: Socket[] = []
+  const silent = createServer(socket => { sockets.push(socket) })
+  await listenOn(silent, 0)
+  const { port } = silent.address() as AddressInfo
+  try {
+    const started = Date.now()
+
+    await expect(waitForServer(`http://127.0.0.1:${port}/api/settings`, 1_000, () => null))
+      .rejects.toThrow(/did not start within 1000ms .*no response within/)
+    expect(Date.now() - started).toBeLessThan(3_000)
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    await new Promise(resolveClose => silent.close(resolveClose))
+  }
 })
 
 test('propagates a build failure and removes only its new worker project', async () => {

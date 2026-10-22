@@ -14,6 +14,7 @@
 import { test as base, expect } from '@playwright/test'
 import { execSync, spawn, type ChildProcess } from 'child_process'
 import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStream } from 'fs'
+import { createServer } from 'net'
 import { tmpdir } from 'os'
 import { join, resolve, dirname, basename } from 'path'
 import { fileURLToPath } from 'url'
@@ -63,13 +64,26 @@ function findBinary(): string {
   throw new Error('Could not find a release sakka binary (build it: just release)')
 }
 
-async function waitForServer(url: string, timeoutMs: number, startupFailure: () => Error | null) {
-  const start = Date.now()
-  while (Date.now() - start < timeoutMs) {
+// fetch waits up to 300 s for response headers, so a single request to a listener
+// that accepts connections but never answers would outlast the start timeout.
+const READY_REQUEST_TIMEOUT_MS = 5_000
+
+export async function waitForServer(url: string, timeoutMs: number, startupFailure: () => Error | null) {
+  const deadline = Date.now() + timeoutMs
+  let lastAttempt = 'none'
+  while (Date.now() < deadline) {
     const error = startupFailure()
     if (error) throw error
+    const requestTimeoutMs = Math.max(1, Math.min(READY_REQUEST_TIMEOUT_MS, deadline - Date.now()))
     let ready = false
-    try { ready = (await fetch(url)).ok } catch { /* not ready */ }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(requestTimeoutMs) })
+      ready = response.ok
+      lastAttempt = `HTTP ${response.status}`
+    } catch (fetchError) {
+      const { name, cause } = fetchError as { name?: string; cause?: { code?: string } }
+      lastAttempt = name === 'TimeoutError' ? `no response within ${requestTimeoutMs}ms` : cause?.code ?? String(fetchError)
+    }
     if (ready) {
       const error = startupFailure()
       if (error) throw error
@@ -77,27 +91,72 @@ async function waitForServer(url: string, timeoutMs: number, startupFailure: () 
     }
     await new Promise(r => setTimeout(r, 150))
   }
-  throw new Error(`Server did not start within ${timeoutMs}ms at ${url}`)
+  throw new Error(`Server did not start within ${timeoutMs}ms at ${url} (last attempt: ${lastAttempt})`)
+}
+
+// A killed server that cannot finish exiting can keep its listening socket until
+// reboot (seen on Windows when a firewall driver holds one of its connections).
+// Connections to that socket are accepted or held but never answered, so a run
+// that reuses the port waits on a server that is gone. Each worker therefore takes
+// the first free port of base + workerIndex, + PORT_STRIDE, + 2 * PORT_STRIDE, ...
+const PORT_STRIDE = 100
+const PORT_ATTEMPTS = 20
+
+/** True when nothing listens on 127.0.0.1:port, the address `sakka serve` binds. */
+function portIsFree(port: number): Promise<boolean> {
+  return new Promise(resolvePort => {
+    const probe = createServer()
+    probe.once('error', () => resolvePort(false))
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolvePort(true)))
+  })
+}
+
+export async function pickWorkerPort(workerIndex: number, base = PORT_BASE): Promise<number> {
+  for (let attempt = 0; attempt < PORT_ATTEMPTS; attempt++) {
+    const port = base + workerIndex + attempt * PORT_STRIDE
+    if (port > 65535) break
+    if (await portIsFree(port)) {
+      if (attempt > 0) console.warn(`worker ${workerIndex}: port ${base + workerIndex} is in use, using ${port}`)
+      return port
+    }
+  }
+  throw new Error(`worker ${workerIndex}: no free port among ${PORT_ATTEMPTS} tried from ${base + workerIndex}`)
 }
 
 /** Stop this worker's child before deleting its own mkdtemp project. */
-export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDir: string): Promise<void> {
+export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDir: string, exitTimeoutMs = 10_000): Promise<void> {
   const ownedDir = resolve(tempDir)
   if (dirname(ownedDir) !== resolve(tmpdir()) || !/^sakka-e2e-w\d+-/.test(basename(ownedDir))) {
     throw new Error(`Refusing to remove a non-worker temp directory: ${tempDir}`)
   }
+  let notExited: string | null = null
   if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
-    await new Promise<void>((resolveExit, rejectExit) => {
-      const timeout = setTimeout(() => rejectExit(new Error(`Worker process did not exit: ${proc.pid}`)), 10_000)
-      proc.once('exit', () => { clearTimeout(timeout); resolveExit() })
+    const exited = await new Promise<boolean>(resolveExit => {
+      const timeout = setTimeout(() => resolveExit(false), exitTimeoutMs)
+      proc.once('exit', () => { clearTimeout(timeout); resolveExit(true) })
       proc.kill()
     })
+    // On Windows kill() is TerminateProcess, which the process cannot refuse, so
+    // only a driver (such as a firewall holding one of its connections) or a
+    // debugger can keep it from exiting. Such a process may already have closed
+    // its files, so removing the project is still attempted.
+    if (!exited) {
+      notExited = process.platform === 'win32'
+        ? `Worker process ${proc.pid} did not exit within ${exitTimeoutMs}ms of TerminateProcess; a driver or debugger is holding it`
+        : `Worker process ${proc.pid} did not exit within ${exitTimeoutMs}ms of SIGTERM`
+    }
   }
-  rmSync(ownedDir, { recursive: true, force: true })
+  try {
+    rmSync(ownedDir, { recursive: true, force: true })
+  } catch (error) {
+    if (!notExited) throw error
+    notExited += `; temp project left at ${ownedDir}`
+  }
+  if (notExited) throw new Error(notExited)
 }
 
 export async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerServer; proc: ChildProcess; tempDir: string }> {
-  const port = PORT_BASE + workerIndex
+  const port = await pickWorkerPort(workerIndex)
   const tempDir = mkdtempSync(join(tmpdir(), `sakka-e2e-w${workerIndex}-`))
   let proc: ChildProcess | undefined
 
