@@ -1,29 +1,4 @@
 {
-  "nav": {
-    "dashboard": "Dashboard",
-    "content": "Content",
-    "posts": "Posts",
-    "media": "Media",
-    "library": "Library",
-    "spaces": "Spaces",
-    "trash": "Trash",
-    "appearance": "Appearance",
-    "portal": "Portal",
-    "themes": "Themes",
-    "addons": "Addons",
-    "layout": "Layout",
-    "components": "Components",
-    "snippets": "Snippets",
-    "pages": "Pages",
-    "contacts": "Contacts",
-    "configure": "Configure",
-    "settings": "Settings",
-    "users": "Users",
-    "invitations": "Invitations",
-    "firewall": "Firewall",
-    "logs": "Logs",
-    "baitai": "Encoding"
-  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",
@@ -1103,7 +1078,13 @@
         "save": "Save",
         "loading": "Loading settings…",
         "loadError": "Failed to load settings",
-        "saveError": "Save failed"
+        "saveError": "Save failed",
+        "cards": {
+          "identity": "Identity",
+          "appearance": "Appearance",
+          "access": "Access",
+          "publishing": "Publishing"
+        }
       }
     },
     "panels": {
@@ -1278,6 +1259,59 @@
         "membersAccessDenied": "You need space-admin access to manage members.",
         "invitationsAccessDenied": "You need space-admin access to manage invitations.",
         "unknownView": "Unknown view."
+      },
+      "nav": {
+        "areas": {
+          "manage": "Manage",
+          "customize": "Customize",
+          "settings": "Settings"
+        },
+        "groups": {
+          "acrossSpaces": "Across spaces",
+          "appearance": "Appearance",
+          "configuration": "Configuration",
+          "access": "Access",
+          "security": "Security",
+          "operations": "Operations",
+          "content": "Content",
+          "thisSpace": "This space"
+        },
+        "views": {
+          "home": "Home",
+          "posts": "Posts",
+          "media": "Media",
+          "encoding": "Encoding",
+          "library": "Library",
+          "spaces": "Spaces",
+          "trash": "Trash",
+          "pages": "Pages",
+          "identityLanguage": "Identity & language",
+          "appearance": "Appearance",
+          "branding": "Branding",
+          "themes": "Themes",
+          "portal": "Portal",
+          "layout": "Layout",
+          "snippets": "Snippets",
+          "general": "General",
+          "publishing": "Publishing",
+          "integrations": "Integrations",
+          "addons": "Addons",
+          "users": "Users",
+          "invitations": "Invitations",
+          "spacePermissions": "Space permissions",
+          "authentication": "Authentication",
+          "botProtection": "Bot Protection",
+          "firewall": "Firewall",
+          "mediaProcessing": "Media processing",
+          "versions": "Versions",
+          "logs": "Logs",
+          "overview": "Overview",
+          "write": "Write",
+          "identityAppearance": "Identity & appearance",
+          "navigation": "Navigation",
+          "accessPublishing": "Access & publishing",
+          "members": "Members"
+        }
       }
     }
   },

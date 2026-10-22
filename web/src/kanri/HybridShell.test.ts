@@ -133,6 +133,7 @@ describe('HybridShell', () => {
     const wrapper = await mountShell('/admin/settings/general', 'settings')
     const groups = wrapper.get('[aria-label="Views"]').findAll('[role="group"]')
     expect(groups.map(group => group.attributes('aria-label'))).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
+    expect(wrapper.findAll('.kanri-subnav-sec').map(heading => heading.text())).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
   })
 
   it('keeps the compact narrow-screen launcher button accessible by name', async () => {

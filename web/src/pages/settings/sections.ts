@@ -2,60 +2,61 @@ import type { Component } from 'vue'
 
 export interface SettingsSection {
   id: string
-  label: string
+  /** Locale key of the page heading; shared with the shell sub-nav item that opens the page. */
+  labelKey: string
   icon?: string
   component: () => Promise<{ default: Component }>
 }
 
 export const settingsSections: SettingsSection[] = [
-  { id: 'identity', label: 'Identity & language', icon: 'i-carbon-identification', component: () => import('./IdentitySettings.vue') },
-  { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette', component: () => import('./AppearanceSettings.vue') },
-  { id: 'space-permissions', label: 'Space permissions', icon: 'i-carbon-unlocked', component: () => import('./SpacePermissionsSettings.vue') },
+  { id: 'identity', labelKey: 'kanri.shell.nav.views.identityLanguage', icon: 'i-carbon-identification', component: () => import('./IdentitySettings.vue') },
+  { id: 'appearance', labelKey: 'kanri.shell.nav.views.appearance', icon: 'i-carbon-color-palette', component: () => import('./AppearanceSettings.vue') },
+  { id: 'space-permissions', labelKey: 'kanri.shell.nav.views.spacePermissions', icon: 'i-carbon-unlocked', component: () => import('./SpacePermissionsSettings.vue') },
   {
     id: 'general',
-    label: 'General',
+    labelKey: 'kanri.shell.nav.views.general',
     icon: 'i-carbon-settings',
     component: () => import('./GeneralSettings.vue'),
   },
   {
     id: 'content',
-    label: 'Publishing',
+    labelKey: 'kanri.shell.nav.views.publishing',
     icon: 'i-carbon-document',
     component: () => import('./ContentSettings.vue'),
   },
   {
     id: 'branding',
-    label: 'Branding',
+    labelKey: 'kanri.shell.nav.views.branding',
     icon: 'i-carbon-star',
     component: () => import('./BrandingSettings.vue'),
   },
   {
     id: 'git',
-    label: 'Versions',
+    labelKey: 'kanri.shell.nav.views.versions',
     icon: 'i-carbon-recently-viewed',
     component: () => import('./GitSettings.vue'),
   },
   {
     id: 'media',
-    label: 'Media processing',
+    labelKey: 'kanri.shell.nav.views.mediaProcessing',
     icon: 'i-carbon-image',
     component: () => import('./MediaSettings.vue'),
   },
   {
     id: 'integrations',
-    label: 'Integrations',
+    labelKey: 'kanri.shell.nav.views.integrations',
     icon: 'i-carbon-api',
     component: () => import('./IntegrationsSettings.vue'),
   },
   {
     id: 'security',
-    label: 'Authentication',
+    labelKey: 'kanri.shell.nav.views.authentication',
     icon: 'i-carbon-lock',
     component: () => import('./SecuritySettings.vue'),
   },
   {
     id: 'bot-protection',
-    label: 'Bot Protection',
+    labelKey: 'kanri.shell.nav.views.botProtection',
     icon: 'i-carbon-bot',
     component: () => import('./BotProtectionSection.vue'),
   },

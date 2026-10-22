@@ -24,7 +24,7 @@ onMounted(() => { loadRestartPending(getInstanceSettings).catch(() => {}) })
 <template>
   <div ref="root" class="flex-1 overflow-y-auto">
     <div class="p-4 md:p-8 max-w-5xl">
-      <h2 v-if="activeSection" class="content-h2">{{ activeSection.label }}</h2>
+      <h2 v-if="activeSection" class="content-h2">{{ t(activeSection.labelKey) }}</h2>
       <div v-if="restartPending.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between">
         {{ t('settings.restartNotice', { keys: restartLabels }, restartPending.length) }}
         <button class="icon-btn" :aria-label="t('common.close')" @click="restartPending = []"><span class="i-carbon-close" /></button>

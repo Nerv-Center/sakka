@@ -26,8 +26,6 @@ export interface AtomViews {
 export interface Atom {
   /** Stable identifier (URL segment): 'posts', 'media', 'firewall', ... */
   id: string
-  /** i18n key for the sidebar label (e.g., 'nav.posts'). */
-  label: string
   /** UnoCSS icon class (e.g., 'i-carbon-document'). */
   icon: string
   /** Sidebar grouping. */

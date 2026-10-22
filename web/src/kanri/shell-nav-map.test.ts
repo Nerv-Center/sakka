@@ -1,10 +1,33 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
 import { createRouter, createMemoryHistory, type RouteRecordRaw } from 'vue-router'
 import { resolveNav, HOUSE_DOMAINS, SPACE_DOMAINS, spaceViewPath } from './shell-nav-map'
 import { atoms } from '@/atoms'
 import { bundles } from '@/bundles'
 import { buildBundleRoutes } from '@/router/build-bundle-routes'
 import { settingsSections } from '@/pages/settings/sections'
+
+// Read the JSON source: imported locale files are compiled to message ASTs.
+const en = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../i18n/locales/en.json'), 'utf8')) as unknown
+
+/** The English text for a locale key, or undefined when the key does not resolve to text. */
+function english(key: unknown): string | undefined {
+  if (typeof key !== 'string') return undefined
+  const text = key.split('.').reduce<unknown>((node, part) =>
+    typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[part] : undefined, en)
+  return typeof text === 'string' ? text : undefined
+}
+
+describe('shell nav labels', () => {
+  it.each([['house', HOUSE_DOMAINS], ['space', SPACE_DOMAINS]] as const)(
+    'every %s tab, group title and view label is an English locale key', (_scope, domains) => {
+      const keys = domains.flatMap(d => [d.labelKey,
+        ...d.groups.flatMap(g => [g.titleKey, ...g.views.map(v => v.labelKey)])])
+      expect(keys.filter(key => english(key) === undefined)).toEqual([])
+    })
+})
 
 describe('resolveNav (house level)', () => {
   it('maps an atom route to its domain + view + group', () => {
@@ -25,7 +48,7 @@ describe('resolveNav (house level)', () => {
   it('HOUSE_DOMAINS lists Manage, Customize, Settings, each with grouped views', () => {
     expect(HOUSE_DOMAINS.map(d => d.id)).toEqual(['manage', 'customize', 'admin'])
     const admin = HOUSE_DOMAINS.find(d => d.id === 'admin')!
-    expect(admin.groups.map(g => g.title)).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
+    expect(admin.groups.map(g => english(g.titleKey))).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
   })
 })
 
@@ -174,6 +197,6 @@ describe('direct settings sections', () => {
 
   it('uses the same visible area names in both scopes', () => {
     for (const domains of [HOUSE_DOMAINS, SPACE_DOMAINS])
-      expect(domains.map(d => d.label)).toEqual(['Manage', 'Customize', 'Settings'])
+      expect(domains.map(d => english(d.labelKey))).toEqual(['Manage', 'Customize', 'Settings'])
   })
 })

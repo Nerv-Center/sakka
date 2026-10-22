@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { ResolvedGroupDef } from './useShellNav'
 import { EDITOR_SPLIT_MIN_WIDTH } from '@/composables/useEditorPanes'
+
+const { t } = useI18n()
 
 const props = withDefaults(defineProps<{
   groups: ResolvedGroupDef[]
@@ -61,14 +64,14 @@ watchPostEffect(() => {
   <div ref="root" class="workspace-navigation" :style="{ '--workspace-sidebar-width': `${sidebarWidth}px` }">
     <div class="workspace-layout" :class="{ 'workspace-layout--horizontal': horizontal }">
       <nav v-if="groups.length" ref="nav" class="kanri-subnav" :aria-label="label">
-        <div v-for="group in groups" :key="group.title" class="navigation-group" role="group" :aria-label="group.title">
-          <div v-if="groups.length > 1" class="kanri-subnav-sec" aria-hidden="true">{{ group.title }}</div>
+        <div v-for="group in groups" :key="group.id" class="navigation-group" role="group" :aria-label="t(group.titleKey)">
+          <div v-if="groups.length > 1" class="kanri-subnav-sec" aria-hidden="true">{{ t(group.titleKey) }}</div>
           <button v-for="view in group.views" :key="view.id" type="button"
             class="kanri-subnav-item" :class="{ on: activeId === view.id }"
             :data-testid="`kanri-view-${view.id}`"
             :aria-current="activeId === view.id ? 'page' : undefined"
             @click="emit('navigate', view.path)">
-            <span :class="view.icon" aria-hidden="true"></span>{{ view.label }}
+            <span :class="view.icon" aria-hidden="true"></span>{{ t(view.labelKey) }}
           </button>
         </div>
       </nav>

@@ -9,7 +9,6 @@ import type { Atom } from './atom-types'
 export const atoms: Atom[] = [
   {
     id: 'dashboard',
-    label: 'nav.dashboard',
     icon: 'i-carbon-dashboard',
     category: 'system',
     // Any authenticated user (not admin-only): dashboard is for contributors too.
@@ -21,7 +20,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'posts',
-    label: 'nav.posts',
     icon: 'i-carbon-document',
     category: 'content',
     requiredRole: 'user',
@@ -34,7 +32,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'media',
-    label: 'nav.media',
     icon: 'i-carbon-image',
     category: 'content',
     requiredRole: 'user',
@@ -45,7 +42,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'library',
-    label: 'nav.library',
     icon: 'i-carbon-catalog',
     category: 'content',
     requiredRole: 'user',
@@ -56,7 +52,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'spaces',
-    label: 'nav.spaces',
     icon: 'i-carbon-categories',
     category: 'content',
     requiredRole: 'admin',
@@ -67,7 +62,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'trash',
-    label: 'nav.trash',
     icon: 'i-carbon-trash-can',
     category: 'content',
     // Backend GET /trash requires admin after the 2-tier migration.
@@ -80,7 +74,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'themes',
-    label: 'nav.themes',
     icon: 'i-carbon-paint-brush',
     category: 'appearance',
     requiredRole: 'admin',
@@ -91,7 +84,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'addons',
-    label: 'nav.addons',
     icon: 'i-carbon-plug',
     category: 'appearance',
     requiredRole: 'admin',
@@ -106,7 +98,6 @@ export const atoms: Atom[] = [
     // fields moved to Settings -> Branding; this page keeps a read-only
     // preview of them plus nav link editing.
     id: 'portal',
-    label: 'nav.portal',
     icon: 'i-carbon-home',
     category: 'appearance',
     requiredRole: 'admin',
@@ -117,7 +108,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'layout',
-    label: 'nav.layout',
     icon: 'i-carbon-grid',
     category: 'appearance',
     requiredRole: 'admin',
@@ -128,7 +118,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'snippets',
-    label: 'nav.snippets',
     icon: 'i-carbon-terminal',
     category: 'appearance',
     requiredRole: 'admin',
@@ -139,7 +128,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'pages',
-    label: 'nav.pages',
     icon: 'i-carbon-document-blank',
     category: 'appearance',
     // Pages editing is a contributor feature; not admin-only.
@@ -151,7 +139,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'settings',
-    label: 'nav.settings',
     icon: 'i-carbon-settings',
     category: 'configure',
     requiredRole: 'admin',
@@ -162,7 +149,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'users',
-    label: 'nav.users',
     icon: 'i-carbon-user-multiple',
     category: 'configure',
     requiredRole: 'admin',
@@ -173,7 +159,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'invitations',
-    label: 'nav.invitations',
     icon: 'i-carbon-send-alt',
     category: 'configure',
     requiredRole: 'admin',
@@ -184,7 +169,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'firewall',
-    label: 'nav.firewall',
     icon: 'i-carbon-security',
     category: 'configure',
     requiredRole: 'admin',
@@ -195,7 +179,6 @@ export const atoms: Atom[] = [
   },
   {
     id: 'logs',
-    label: 'nav.logs',
     icon: 'i-carbon-catalog',
     category: 'configure',
     requiredRole: 'admin',
@@ -206,7 +189,6 @@ export const atoms: Atom[] = [
   },
     {
       id: 'baitai',
-      label: 'nav.baitai',
       icon: 'i-carbon-task',
       category: 'content',
     requiredRole: 'admin',
