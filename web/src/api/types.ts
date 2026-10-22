@@ -784,15 +784,16 @@ export type LoginResult = AuthResponse | MfaRequiredResponse
 // --- Stats ---
 
 export interface DiskUsage {
-  media_bytes: number
-  content_bytes: number
-  output_bytes: number
+  /** Folder sizes; null when a folder could not be read. */
+  media_bytes?: number | null
+  content_bytes?: number | null
+  output_bytes?: number | null
   /** Size of the database files; null when it could not be read. */
   db_bytes?: number | null
-  /** Total of the measured sizes; leaves out a database that was not measured. */
+  /** Total of the measured sizes; leaves out sizes that were not measured. */
   total_bytes: number
-  /** Free space on the disk volume (0 if unavailable). */
-  disk_free: number
+  /** Free space on the disk volume; null when it could not be read. */
+  disk_free?: number | null
   /** Storage quota in bytes. 0 = unlimited (self-hosted). */
   quota: number
 }

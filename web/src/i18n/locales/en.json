@@ -3643,6 +3643,7 @@
       "diskFree": "{size} free",
       "pctUsed": "{pct}% used",
       "notMeasured": "Not measured",
+      "freeNotMeasured": "Free space not measured",
       "showing": "Showing",
       "current": "Current",
       "byLocation": "By location",

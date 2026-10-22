@@ -108,6 +108,10 @@ describe('StatsResponse (getStats)', () => {
   it('accepts a database size that was not measured (null)', () => {
     expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, db_bytes: null } })).toBe(true)
   })
+  it('accepts folder sizes and free space that were not measured (null)', () => {
+    const unmeasured = { media_bytes: null, content_bytes: null, output_bytes: null, disk_free: null }
+    expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, ...unmeasured } })).toBe(true)
+  })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(StatsResponse, { ...valid, new_backend_field: 42 })).toBe(true)
   })
