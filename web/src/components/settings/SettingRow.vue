@@ -6,7 +6,7 @@
  * (Saved · Undo, an error with Retry) lives in the description line; the
  * icon lives in the input's reserved slot; nothing reflows.
  */
-import { computed, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { manifestEntry, controlFor, enumOptions } from '@/settings/manifest'
 import type { SettingScopeRef } from '@/settings/scope'
@@ -68,6 +68,10 @@ const mode = computed<CommitMode>(() => props.commitMode ?? ((control.value === 
 const isSpace = computed(() => props.scope.kind === 'space')
 const inheritsFrom = computed(() => props.inheritsFrom ?? entry.value?.inherits_instance)
 const inheritable = computed(() => isSpace.value && !!inheritsFrom.value)
+/** Override was chosen on an inherited row and nothing is saved yet: the
+ *  control holds the inherited value and its first change saves the
+ *  override. Cancel or Escape goes back to inherited. */
+const overriding = ref(false)
 
 const c = useSettingCommit<unknown>({
   scope: props.scope,
@@ -81,7 +85,7 @@ const c = useSettingCommit<unknown>({
   confirmWhen: props.confirmWhen,
   fallbackError: t('settings.row.couldNotSave'),
   // Must never throw: commit() rejects if this hook does.
-  onSuccess: (next) => emit('committed', next),
+  onSuccess: (next) => { overriding.value = false; emit('committed', next) },
 })
 // The page may reload the scope (e.g. after an import). A clean saved field
 // accepts the imported value too, while a newer local text draft stays put.
@@ -112,12 +116,16 @@ const selectOptions = computed(() => allowed.value.map(v => ({ name: optionLabel
 
 const inherited = computed(() => inheritable.value && (c.value.value === null || c.value.value === undefined))
 const disabled = computed(() => props.disabled || !!props.disabledReason)
-watch(disabled, (locked) => { if (locked && c.pendingConfirm.value) c.confirmCancel() })
+watch(disabled, (locked) => {
+  if (!locked) return
+  if (c.pendingConfirm.value) c.confirmCancel()
+  cancelOverride()
+})
 const effectiveValue = computed(() => inherited.value && props.instanceDefault !== undefined ? props.instanceDefault : c.value.value)
 /** An instance default with no value reads as None rather than a blank. */
 const instanceDefaultText = computed(() =>
   props.instanceDefault === '' || props.instanceDefault === null ? t('settings.row.noValue') : String(props.instanceDefault))
-const controlDisabled = computed(() => disabled.value || inherited.value || c.busy.value)
+const controlDisabled = computed(() => disabled.value || (inherited.value && !overriding.value) || c.busy.value)
 const restart = computed(() => flags.value.includes('restart_required'))
 const secret = computed(() => flags.value.includes('secret'))
 const descriptionId = useId()
@@ -184,8 +192,34 @@ function commitNumber(v: number | null) {
   }
   void c.commit(v ?? numMin.value)
 }
-function overrideNow() { void c.commit(props.instanceDefault ?? '') }
-function resetToInherit() { void c.commit(null) }
+/** The row's one inherit action, by state: Override on an inherited row,
+ *  Cancel while an override is chosen but not saved, Reset to inherited on a
+ *  saved override. One button, so keyboard focus survives the change. */
+const inheritAction = computed<'override' | 'cancel' | 'reset'>(() =>
+  overriding.value ? 'cancel' : inherited.value ? 'override' : 'reset')
+const inheritActionLabel = computed(() => ({
+  override: t('settings.row.override'),
+  cancel: t('settings.row.cancel'),
+  reset: t('settings.row.reset'),
+})[inheritAction.value])
+const inheritActionEl = ref<HTMLButtonElement | null>(null)
+
+function cancelOverride() {
+  if (!overriding.value || c.busy.value || c.pendingConfirm.value) return
+  overriding.value = false
+  c.revert()
+}
+function runInheritAction() {
+  if (inheritAction.value === 'override') overriding.value = true
+  else if (inheritAction.value === 'cancel') cancelOverride()
+  else void c.commit(null)
+}
+function onRowEscape(e: KeyboardEvent) {
+  if (e.isComposing || !overriding.value) return
+  cancelOverride()
+  // The control is disabled again, so focus moves to Override.
+  void nextTick(() => inheritActionEl.value?.focus())
+}
 </script>
 
 <template>
@@ -194,6 +228,7 @@ function resetToInherit() { void c.commit(null) }
     :class="[multiline && 'setting-row--multiline', stacked ? 'setting-row--stacked grid-cols-1 gap-y-1.5' : 'grid-cols-[minmax(0,1fr)_auto]']"
     :data-setting-id="keyName"
     :data-state="c.state.value"
+    @keydown.esc="onRowEscape"
   >
     <div class="min-w-0">
       <div class="text-[13.5px] text-admin-fg flex items-center gap-1.5 flex-wrap">
@@ -219,10 +254,18 @@ function resetToInherit() { void c.commit(null) }
         <template v-else-if="c.state.value === 'error' && !inputError">
           <button type="button" class="link-inline ml-1" data-action="retry" :disabled="disabled" @click="c.retry()">{{ t('settings.row.retry') }}</button>
         </template>
-        <template v-if="inheritable && !disabled">
-          <button v-if="inherited" type="button" class="link-inline ml-1" data-action="override" :disabled="c.busy.value" @click="overrideNow">{{ t('settings.row.override') }}</button>
-          <button v-else type="button" class="link-inline ml-1" data-action="reset" :disabled="c.busy.value" @click="resetToInherit">{{ t('settings.row.reset') }}</button>
-        </template>
+        <!-- mousedown.prevent keeps focus in a text field, whose blur would
+             otherwise save its draft before Cancel or Reset runs. -->
+        <button
+          v-if="inheritable && !disabled"
+          ref="inheritActionEl"
+          type="button"
+          class="link-inline ml-1"
+          :data-action="inheritAction"
+          :disabled="c.busy.value"
+          @mousedown.prevent
+          @click="runInheritAction"
+        >{{ inheritActionLabel }}</button>
         </span>
       </div>
     </div>

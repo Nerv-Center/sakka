@@ -353,7 +353,8 @@ describe('space scope inherit', () => {
     expect(w.text()).toContain(tr('settings.row.inherited'))
     expect(w.findAll('[role="radio"]')[0]!.attributes('aria-checked')).toBe('true')
     await w.get('[data-action="override"]').trigger('click'); await flushPromises()
-    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { default_visibility: 'public' })
+    await w.findAll('[role="radio"]')[1]!.trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { default_visibility: 'unlisted' })
     expect(w.text()).toContain(tr('settings.row.overridden'))
     await w.get('[data-action="reset"]').trigger('click'); await flushPromises()
     expect(patchSpaceSettings).toHaveBeenLastCalledWith('tech', { default_visibility: null })
@@ -388,6 +389,76 @@ describe('space scope inherit', () => {
     await flushPromises()
     expect(w.attributes('data-state')).toBe('saved')
     expect(w.find('[data-action="reset"]').exists()).toBe(true)
+  })
+})
+
+describe('space scope override', () => {
+  beforeEach(() => {
+    vi.mocked(patchSpaceSettings).mockReset()
+    vi.mocked(patchSpaceSettings).mockResolvedValue({ values: {}, restart_required: [] })
+  })
+  const mountInherited = () => mountRow({
+    keyName: 'default_visibility', scope: spaceScope('tech'), initialValue: null,
+    instanceDefault: 'public', label: 'Default visibility', description: 'Visibility given to new posts in this space.',
+  })
+  const radios = (w: ReturnType<typeof mountInherited>) => w.findAll('[role="radio"]')
+
+  it('Override shows the inherited value and sends nothing until the first change', async () => {
+    const w = mountInherited()
+    await w.get('[data-action="override"]').trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    expect(radios(w)[0]!.attributes('aria-checked')).toBe('true')
+    expect(radios(w)[1]!.attributes('disabled')).toBeUndefined()
+    expect(w.text()).toContain(tr('settings.row.inherited'))
+
+    await radios(w)[1]!.trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledTimes(1)
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { default_visibility: 'unlisted' })
+    expect(w.text()).toContain(tr('settings.row.overridden'))
+    expect(w.find('[data-action="reset"]').exists()).toBe(true)
+  })
+
+  it('Cancel returns to inherited without a request', async () => {
+    const w = mountInherited()
+    await w.get('[data-action="override"]').trigger('click'); await flushPromises()
+    await w.get('[data-action="cancel"]').trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    expect(radios(w)[1]!.attributes('disabled')).toBeDefined()
+    expect(w.find('[data-action="override"]').exists()).toBe(true)
+  })
+
+  it('Escape returns to inherited without a request', async () => {
+    const w = mountInherited()
+    await w.get('[data-action="override"]').trigger('click'); await flushPromises()
+    await radios(w)[0]!.trigger('keydown', { key: 'Escape' }); await flushPromises()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    expect(radios(w)[1]!.attributes('disabled')).toBeDefined()
+    expect(w.find('[data-action="override"]').exists()).toBe(true)
+  })
+
+  it('keeps a text override draft out of the request until it is committed', async () => {
+    const w = mountRow({
+      keyName: 'default_license', scope: spaceScope('tech'), initialValue: null,
+      instanceDefault: 'MIT', label: 'Default license', description: 'License for new posts.',
+    })
+    await w.get('[data-action="override"]').trigger('click'); await flushPromises()
+    const input = w.get('input')
+    expect(input.attributes('disabled')).toBeUndefined()
+    expect((input.element as HTMLInputElement).value).toBe('MIT')
+    await input.trigger('blur'); await flushPromises()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+
+    await input.setValue('Apache-2.0')
+    const cancel = w.get('[data-action="cancel"]')
+    // Pressing Cancel must not move focus out of the field, or the blur
+    // would save the draft before the click cancels it.
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    cancel.element.dispatchEvent(press)
+    expect(press.defaultPrevented).toBe(true)
+    await cancel.trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    expect((input.element as HTMLInputElement).value).toBe('MIT')
+    expect(input.attributes('disabled')).toBeDefined()
   })
 })
 

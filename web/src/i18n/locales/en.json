@@ -1752,6 +1752,7 @@
       "inherited": "Inherited",
       "overridden": "Overridden",
       "override": "Override",
+      "cancel": "Cancel",
       "reset": "Reset to inherited",
       "instanceDefault": "Instance default: {value}",
       "noValue": "None",

@@ -83,10 +83,11 @@ test.describe('Settings commit behavior', () => {
     const field = row(page, 'default_visibility')
     await expect(field.locator('[data-badge="inherit"]')).toHaveText('Inherited')
     await field.getByRole('button', { name: 'Override', exact: true }).click()
-    await expect(field).toHaveAttribute('data-state', 'idle')
-    await expect(field.locator('[data-badge="inherit"]')).toHaveText('Overridden')
+    // Nothing is saved until a value is picked.
+    await expect(field.locator('[data-badge="inherit"]')).toHaveText('Inherited')
     await field.getByRole('radio', { name: 'Public', exact: true }).click()
     await expect(field).toHaveAttribute('data-state', 'idle')
+    await expect(field.locator('[data-badge="inherit"]')).toHaveText('Overridden')
     await page.reload()
     await expect(field.getByRole('radio', { name: 'Public', exact: true })).toHaveAttribute('aria-checked', 'true')
     await field.getByRole('button', { name: 'Reset to inherited', exact: true }).click()
