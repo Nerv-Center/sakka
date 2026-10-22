@@ -3172,6 +3172,7 @@
       "unsaved": "Unsaved"
     },
     "pageEditorPage": {
+      "backToPages": "Back to pages",
       "titlePlaceholder": "Page title",
       "saving": "Saving...",
       "saved": "Saved",
@@ -3181,6 +3182,9 @@
       "blockLinks": "Links",
       "blockSpacer": "Spacer",
       "blockEmbed": "Embed",
+      "moveBlockUp": "Move block up",
+      "moveBlockDown": "Move block down",
+      "removeBlock": "Remove block",
       "headingPlaceholder": "Heading (optional)",
       "htmlContentPlaceholder": "HTML content...",
       "imageFilenamePlaceholder": "Image filename (from media library)",
@@ -3190,6 +3194,7 @@
       "linkLabelPlaceholder": "Label",
       "linkUrlPlaceholder": "URL",
       "linkIconPlaceholder": "Icon class",
+      "removeLink": "Remove link",
       "addLink": "+ Add link",
       "settingsTitle": "Settings",
       "modeLabel": "Mode",

@@ -126,8 +126,8 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
     <!-- Top bar -->
     <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-admin-border flex-shrink-0">
       <div class="flex items-center gap-3 min-w-0">
-        <router-link to="/pages" class="back-link text-admin-muted hover:text-admin-fg transition-colors">
-          <span class="i-carbon-arrow-left text-lg" />
+        <router-link to="/pages" class="back-link text-admin-muted hover:text-admin-fg transition-colors" :aria-label="t('pages.pageEditorPage.backToPages')">
+          <span class="i-carbon-arrow-left text-lg" aria-hidden="true" />
         </router-link>
         <input
           v-model="title"
@@ -165,14 +165,14 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                     {{ block.type }}
                   </span>
                   <div class="block-actions flex items-center gap-0.5">
-                    <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === 0" @click="moveBlock(i, -1)">
-                      <span class="i-carbon-chevron-up text-xs" />
+                    <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === 0" :aria-label="t('pages.pageEditorPage.moveBlockUp')" @click="moveBlock(i, -1)">
+                      <span class="i-carbon-chevron-up text-xs" aria-hidden="true" />
                     </button>
-                    <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === blocks.length - 1" @click="moveBlock(i, 1)">
-                      <span class="i-carbon-chevron-down text-xs" />
+                    <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === blocks.length - 1" :aria-label="t('pages.pageEditorPage.moveBlockDown')" @click="moveBlock(i, 1)">
+                      <span class="i-carbon-chevron-down text-xs" aria-hidden="true" />
                     </button>
-                    <button class="p-1 text-admin-muted hover:text-red-400" @click="removeBlock(i)">
-                      <span class="i-carbon-close text-xs" />
+                    <button class="p-1 text-admin-muted hover:text-red-400" :aria-label="t('pages.pageEditorPage.removeBlock')" @click="removeBlock(i)">
+                      <span class="i-carbon-close text-xs" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -213,8 +213,8 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                           <input v-model="item.url" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkUrlPlaceholder')">
                           <input v-model="item.icon" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkIconPlaceholder')">
                         </div>
-                        <button class="link-remove text-admin-muted hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
-                          <span class="i-carbon-close text-xs" />
+                        <button class="link-remove text-admin-muted hover:text-red-400 p-1" :aria-label="t('pages.pageEditorPage.removeLink')" @click="removeLinkItem(block, li as number)">
+                          <span class="i-carbon-close text-xs" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
