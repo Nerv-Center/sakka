@@ -111,6 +111,42 @@ describe('image remix editor labels', () => {
   })
 })
 
+describe('image remix editor messages', () => {
+  // An error without a message, so the editor falls back to its own text.
+  const failure = new Error()
+  const button = (wrapper: VueWrapper, text: string) => wrapper.findAll('button').find(b => b.text() === text)!
+
+  it('reports a failed load in the active locale', async () => {
+    api.listRemixesForFile.mockRejectedValue(failure)
+    const wrapper = await render(testLocale({ loadFailed: 'xx Failed to load remixes' }))
+    expect(wrapper.text()).toContain('xx Failed to load remixes')
+  })
+
+  it('reports a failed save in the active locale', async () => {
+    api.updateRemix.mockRejectedValue(failure)
+    const wrapper = await render(testLocale({ saveFailed: 'xx Failed to save' }))
+    await button(wrapper, 'Save').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('xx Failed to save')
+  })
+
+  it('reports a failed create in the active locale', async () => {
+    api.createRemix.mockRejectedValue(failure)
+    const wrapper = await render(testLocale({ createFailed: 'xx Failed to create' }))
+    await button(wrapper, 'New Remix').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('xx Failed to create')
+  })
+
+  it('names a new remix in the active locale', async () => {
+    api.createRemix.mockResolvedValue(remix(3, 'xx New remix'))
+    const wrapper = await render(testLocale({ defaultLabel: 'xx New remix' }))
+    await button(wrapper, 'New Remix').trigger('click')
+    await flushPromises()
+    expect(api.createRemix).toHaveBeenCalledWith({ filename: 'photo.jpg', label: 'xx New remix', transforms: { focal: '50% 50%' } })
+  })
+})
+
 describe('image remix editor without remixes', () => {
   it('leaves out the side panels until the first remix exists', async () => {
     api.listRemixesForFile.mockResolvedValue([])

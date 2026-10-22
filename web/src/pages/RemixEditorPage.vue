@@ -38,7 +38,7 @@ onMounted(async () => {
       usageMap.value[r.id] = await getRemixUsage(r.id)
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load remixes')
+    error.value = toErrorMessage(e, t('pages.remixEditorPage.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -74,7 +74,7 @@ async function saveRemix() {
     saved.value = true
     setTimeout(() => { saved.value = false }, 2000)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to save')
+    error.value = toErrorMessage(e, t('pages.remixEditorPage.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -85,14 +85,14 @@ async function createNew() {
   try {
     const remix = await createRemix({
       filename,
-      label: 'New remix',
+      label: t('pages.remixEditorPage.defaultLabel'),
       transforms: { focal: '50% 50%' },
     })
     remixes.value.push(remix)
     selectRemix(remix)
     usageMap.value[remix.id] = { spaces: [] }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create')
+    error.value = toErrorMessage(e, t('pages.remixEditorPage.createFailed'))
   }
 }
 
