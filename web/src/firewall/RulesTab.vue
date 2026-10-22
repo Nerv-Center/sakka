@@ -464,7 +464,6 @@ async function commitAdd() {
 .rule-error { padding: 12px; border: 1px solid var(--admin-danger); border-radius: 6px; background: color-mix(in srgb, var(--admin-danger) 10%, var(--admin-surface)); color: var(--admin-fg); font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; }
 .rule-error:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .rule-button { min-height: 40px; }
-.rule-button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 @media (max-width: 420px) { .rule-choices { grid-template-columns: 1fr; } }
 
 .rules-label {
