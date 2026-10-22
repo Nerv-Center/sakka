@@ -307,7 +307,7 @@ static COMPONENTS: &[ComponentDef] = &[
     ComponentDef {
         name: "cards",
         label: "Cards",
-        icon: "i-carbon-tile",
+        icon: "i-carbon-show-data-cards",
         description: "Depth, border, and image treatment for post cards, space cards, and other card-style elements. Shape comes from the global Shape preset.",
         keys: &[
             KeyDef {
