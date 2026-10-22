@@ -1,5 +1,5 @@
-import { test, expect, type Page } from './fixtures'
-import { blankIcons } from './_helpers'
+import { test, expect } from './fixtures'
+import { blankIcons, tokenColour } from './_helpers'
 
 // A block-mode page with one block of every type and the nav-order field shown,
 // so every control of the block page editor is on screen.
@@ -11,18 +11,6 @@ const BLOCKS = [
   { type: 'embed', html: '' },
 ]
 const ADD_BLOCK = ['Text', 'Image', 'Links', 'Spacer', 'Embed']
-
-/** The colour an admin token resolves to in the current colour scheme. */
-async function tokenColour(page: Page, name: string): Promise<string> {
-  return page.evaluate(variable => {
-    const probe = document.createElement('span')
-    probe.style.color = `var(${variable})`
-    document.body.append(probe)
-    const colour = getComputedStyle(probe).color
-    probe.remove()
-    return colour
-  }, name)
-}
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`block page editor is readable and fits phones in ${colorScheme}`, async ({ page }, testInfo) => {

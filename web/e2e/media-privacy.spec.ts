@@ -13,8 +13,7 @@
  */
 
 import { test, expect, workerServer } from './fixtures'
-import { apiBase, apiFetch, cookie } from './_helpers'
-import { deflateSync } from 'zlib'
+import { apiBase, apiFetch, cookie, png } from './_helpers'
 
 /** Bare site origin for the current worker (media is served at /media/{path},
  *  not under /api). */
@@ -38,40 +37,6 @@ const PRIVATE_SPACE_SLUG = `media-privacy-private-${SUFFIX}`
 const PUBLIC_SPACE_NAME = `Media Privacy Public ${SUFFIX}`
 const PUBLIC_SPACE_SLUG = `media-privacy-public-${SUFFIX}`
 
-// ── Minimal valid PNG (4x4 RGB) ──────────────────────────────────────────────
-//
-// The server strips and re-encodes images for sanitization, so the bytes must
-// decode cleanly. Reuse the same approach as media.spec.ts.
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i]
-    for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
-  }
-  return (c ^ 0xffffffff) >>> 0
-}
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
-  const t = Buffer.from(type, 'ascii')
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])))
-  return Buffer.concat([len, t, data, crc])
-}
-
-const IHDR = Buffer.alloc(13)
-IHDR.writeUInt32BE(4, 0); IHDR.writeUInt32BE(4, 4)
-IHDR[8] = 8; IHDR[9] = 2  // 8-bit RGB
-const rawPixels = Buffer.alloc(4 * 13)
-for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { rawPixels[y * 13 + 1 + x * 3] = 255 }
-
-const PNG_BYTES: Buffer = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  pngChunk('IHDR', IHDR),
-  pngChunk('IDAT', deflateSync(rawPixels)),
-  pngChunk('IEND', Buffer.alloc(0)),
-])
-
 // ── Space lifecycle ───────────────────────────────────────────────────────────
 
 async function ensureSpace(name: string, visibility: 'public' | 'private'): Promise<void> {
@@ -94,7 +59,7 @@ async function ensureSpace(name: string, visibility: 'public' | 'private'): Prom
 async function uploadToSpace(spaceSlug: string, filename: string): Promise<string> {
   const form = new FormData()
   form.append('space', spaceSlug)
-  form.append('file', new Blob([PNG_BYTES], { type: 'image/png' }), filename)
+  form.append('file', new Blob([png(4, 4)], { type: 'image/png' }), filename)
 
   // Raw fetch (not apiFetch): multipart must set its own boundary, so we can't
   // force a JSON Content-Type. Carry the worker admin cookie explicitly.

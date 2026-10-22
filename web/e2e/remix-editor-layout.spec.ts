@@ -1,34 +1,8 @@
 import { test, expect, type Page, type Locator } from './fixtures'
-import { deflateSync } from 'zlib'
-import { apiBase, apiFetch, cookie, resizeViewport } from './_helpers'
+import { apiBase, apiFetch, cookie, png, resizeViewport, tokenColour } from './_helpers'
 
-// A valid black 640x400 RGB PNG, wide enough to show how much room the photo
-// gets. The server decodes and re-encodes every upload, so the bytes must decode.
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i]
-    for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
-  }
-  return (c ^ 0xffffffff) >>> 0
-}
-function chunk(type: string, data: Buffer): Buffer {
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
-  const t = Buffer.from(type, 'ascii')
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])))
-  return Buffer.concat([len, t, data, crc])
-}
-const [WIDTH, HEIGHT] = [640, 400]
-const ihdr = Buffer.alloc(13)
-ihdr.writeUInt32BE(WIDTH, 0); ihdr.writeUInt32BE(HEIGHT, 4)
-ihdr[8] = 8; ihdr[9] = 2 // 8-bit RGB
-const PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  chunk('IHDR', ihdr),
-  // Each row is a filter byte and three bytes per pixel, all zero.
-  chunk('IDAT', deflateSync(Buffer.alloc((1 + WIDTH * 3) * HEIGHT))),
-  chunk('IEND', Buffer.alloc(0)),
-])
+// Wide enough to show how much room the photo gets.
+const PNG = png(640, 400)
 
 // What each test created, removed after it. Tests on one worker run one at a time.
 const uploads: string[] = []
@@ -71,18 +45,6 @@ async function openRemixEditor(page: Page, name: string): Promise<string> {
   await expect(page.getByText(`Remix: ${stored}`, { exact: true })).toBeVisible()
   await expect(page.getByText('50% 40%', { exact: true })).toBeVisible()
   return stored
-}
-
-/** The colour an admin token resolves to in the current colour scheme. */
-async function tokenColour(page: Page, name: string): Promise<string> {
-  return page.evaluate(variable => {
-    const probe = document.createElement('span')
-    probe.style.color = `var(${variable})`
-    document.body.append(probe)
-    const colour = getComputedStyle(probe).color
-    probe.remove()
-    return colour
-  }, name)
 }
 
 /** How many lines a control's content takes, its icon included. */
