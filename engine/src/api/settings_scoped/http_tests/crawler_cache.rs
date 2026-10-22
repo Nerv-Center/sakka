@@ -1,6 +1,7 @@
 //! A saved crawler setting applies to the next request. Every write path
-//! reloads the crawler cache the request middleware reads; the 60-second
-//! poll is only a fallback.
+//! reloads the crawler cache the request middleware reads, and an import
+//! also refreshes the observation settings; the 60-second refreshes are
+//! only a fallback.
 
 use super::*;
 use sakka_security::crawlers::{CrawlerFlags, CrawlerPolicy};
@@ -82,5 +83,37 @@ async fn importing_a_crawler_policy_reaches_the_crawler_cache_at_once() {
     assert_eq!(
         as_json(state.crawler_cache.read().await.flags),
         as_json(CrawlerFlags::from_policy(CrawlerPolicy::Lockdown)),
+    );
+}
+
+/// An import applies crawler observation settings at once, as a PATCH
+/// does, instead of after the observer's 60-second refresh.
+#[tokio::test]
+async fn importing_observation_settings_applies_them_at_once() {
+    use sakka_security::crawlers::observation::ObservationMode;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    assert_eq!(
+        state.collection_observer.config().mode,
+        ObservationMode::Observe
+    );
+
+    let Json(result) = crate::api::settings::import_settings(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(crate::api::settings::SettingsImport {
+            version: 2,
+            settings: HashMap::from([("crawler.observation_mode".to_string(), "off".to_string())]),
+            infra: HashMap::new(),
+            extra: HashMap::new(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(result.imported, 1);
+    assert_eq!(
+        state.collection_observer.config().mode,
+        ObservationMode::Off
     );
 }
