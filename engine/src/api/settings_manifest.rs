@@ -320,22 +320,28 @@ fn card_label(v: &serde_json::Value) -> Result<(), String> {
     }
 }
 
-/// Validates `accent_color` (space scope): empty (clear) or a 3/6-digit hex
-/// color led by `#`. Ported from `spaces.rs`'s legacy `check_card_identity`.
-fn accent_color(v: &serde_json::Value) -> Result<(), String> {
-    let s = v.as_str().ok_or("expected a string")?;
-    if s.is_empty() {
-        return Ok(());
-    }
-    let ok = s
-        .strip_prefix('#')
-        .filter(|h| h.len() == 3 || h.len() == 6)
-        .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
+/// A space accent color is empty (clear, so the theme accent shows) or a
+/// 3- or 6-digit hex color led by `#`, the forms the admin color input
+/// produces. The card template writes it into a `style` attribute, so nothing
+/// looser gets through. Shared by the `accent_color` hook below (space
+/// settings PATCH) and space create and update.
+pub(crate) fn check_accent_color(accent: &str) -> Result<(), &'static str> {
+    let ok = accent.is_empty()
+        || accent
+            .strip_prefix('#')
+            .filter(|h| h.len() == 3 || h.len() == 6)
+            .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
     if ok {
         Ok(())
     } else {
-        Err("accent_color must be a hex color like #21bc6b".to_string())
+        Err("Accent color must be a hex color like #21bc6b")
     }
+}
+
+/// Validates `accent_color` (space scope) with [`check_accent_color`].
+fn accent_color(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    check_accent_color(s).map_err(str::to_string)
 }
 
 /// Validates `card_source` (space scope): empty (clear) or a known

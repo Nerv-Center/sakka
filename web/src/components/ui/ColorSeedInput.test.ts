@@ -101,6 +101,34 @@ describe('ColorSeedInput', () => {
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
+  it('puts the stored color back over text that is not a hex color', async () => {
+    const w = makeWrapper()
+    const text = w.find('input[type="text"]')
+    await text.setValue('bluish')
+    await text.trigger('blur')
+    expect(w.emitted('change')).toBeUndefined()
+    expect((text.element as HTMLInputElement).value).toBe('#1e3d6f')
+  })
+
+  it('with emitInvalid, keeps text that is not a hex color and emits it as a change', async () => {
+    const w = makeWrapper({ emitInvalid: true })
+    const text = w.find('input[type="text"]')
+    await text.setValue('bluish')
+    await text.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('change')).toEqual([['bluish']])
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect((text.element as HTMLInputElement).value).toBe('bluish')
+  })
+
+  it('with emitInvalid, an emptied field still goes back to the stored color', async () => {
+    const w = makeWrapper({ emitInvalid: true })
+    const text = w.find('input[type="text"]')
+    await text.setValue('')
+    await text.trigger('blur')
+    expect(w.emitted('change')).toBeUndefined()
+    expect((text.element as HTMLInputElement).value).toBe('#1e3d6f')
+  })
+
   it('forwards disabled and row status attributes to both focus targets', () => {
     const w = makeWrapper({ disabled: true, ariaDescribedby: 'row-help', ariaBusy: 'true', ariaInvalid: 'true' })
     for (const control of [w.get('button.swatch'), w.get('input[type="text"]')]) {

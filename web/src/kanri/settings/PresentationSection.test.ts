@@ -180,6 +180,49 @@ describe('PresentationSection', () => {
   })
 })
 
+describe('accent color typed as text', () => {
+  // clearAllMocks keeps queued once-results, so one test's unused rejection
+  // would answer the next test's request.
+  beforeEach(() => {
+    vi.mocked(patchSpaceSettings).mockReset()
+    vi.mocked(patchSpaceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
+  })
+
+  async function mountWithColorInput() {
+    const wrapper = mount(PresentationSection, {
+      props: { space: SPACE, canCustomize: true },
+      global: { stubs: { RouterLink: true, MediaPickerModal: true, ChromePicker: true } },
+    })
+    await flushPromises()
+    const row = wrapper.get('[data-setting-id="accent_color"]')
+    return { row, text: row.get('input[type="text"]') }
+  }
+
+  it('keeps an accent the server refuses and shows its message', async () => {
+    vi.mocked(patchSpaceSettings).mockRejectedValueOnce(
+      Object.assign(new Error("'accent_color': Accent color must be a hex color like #21bc6b"), { status: 400 }))
+    const { row, text } = await mountWithColorInput()
+    await text.setValue('bluish')
+    await text.trigger('blur')
+    await flushPromises()
+
+    expect(patchSpaceSettings).toHaveBeenCalledWith('docs', { accent_color: 'bluish' })
+    expect((text.element as HTMLInputElement).value).toBe('bluish')
+    expect(row.get('[data-description]').text()).toContain('Not saved: Accent color must be a hex color like #21bc6b')
+  })
+
+  it('still saves a hex color typed into the field', async () => {
+    const { row, text } = await mountWithColorInput()
+    await text.setValue('#123456')
+    await text.trigger('blur')
+    await flushPromises()
+
+    expect(patchSpaceSettings).toHaveBeenCalledWith('docs', { accent_color: '#123456' })
+    expect((text.element as HTMLInputElement).value).toBe('#123456')
+    expect(row.text()).not.toContain('Not saved')
+  })
+})
+
 it('keeps cover and card values visible but prevents picker and reset writes when locked', async () => {
   const wrapper = await mountSection()
   await wrapper.setProps({ canCustomize: false })

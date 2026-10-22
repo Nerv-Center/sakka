@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
-use crate::api::settings_manifest::check_space_name;
+use crate::api::settings_manifest::{check_accent_color, check_space_name};
 use crate::serve::AppState;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space::{Section, validate_sections};
@@ -109,18 +109,8 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
             "card_label must be 40 characters or fewer",
         ));
     }
-    if let Some(a) = accent
-        && !a.is_empty()
-    {
-        let ok = a
-            .strip_prefix('#')
-            .filter(|h| h.len() == 3 || h.len() == 6)
-            .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
-        if !ok {
-            return Err(ApiError::bad_request(
-                "accent_color must be a hex color like #21bc6b",
-            ));
-        }
+    if let Some(a) = accent {
+        check_accent_color(a).map_err(ApiError::bad_request)?;
     }
     Ok(())
 }
@@ -795,6 +785,8 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
     ]
 }
 
+#[cfg(test)]
+mod accent_tests;
 #[cfg(test)]
 mod name_tests;
 #[cfg(test)]
