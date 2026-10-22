@@ -1,0 +1,105 @@
+import { test, expect, type Page } from './fixtures'
+import { deflateSync } from 'zlib'
+import { apiBase, apiFetch, cookie } from './_helpers'
+
+// A valid 4x4 RGB PNG. The server decodes and re-encodes every upload, so the
+// bytes must decode.
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i]
+    for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+function chunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+  const t = Buffer.from(type, 'ascii')
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])))
+  return Buffer.concat([len, t, data, crc])
+}
+const ihdr = Buffer.alloc(13)
+ihdr.writeUInt32BE(4, 0); ihdr.writeUInt32BE(4, 4)
+ihdr[8] = 8; ihdr[9] = 2 // 8-bit RGB
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  chunk('IHDR', ihdr),
+  chunk('IDAT', deflateSync(Buffer.alloc(4 * 13))),
+  chunk('IEND', Buffer.alloc(0)),
+])
+
+// What each test created, removed after it. Tests on one worker run one at a time.
+const uploads: string[] = []
+const remixIds: number[] = []
+
+test.afterEach(async ({ page }) => {
+  for (const id of remixIds.splice(0)) await page.request.delete(`/api/admin/remixes/${id}`)
+  for (const stored of uploads.splice(0)) {
+    // The upload's image variants are made in the background and hold the file
+    // until they finish, so the delete answers 409 until then.
+    let status = 0
+    await expect.poll(async () => {
+      status = (await apiFetch(`/media/${encodeURIComponent(stored)}`, { method: 'DELETE' })).status
+      return status
+    }, { timeout: 10_000 }).not.toBe(409)
+    expect([200, 404], `delete ${stored}`).toContain(status)
+  }
+})
+
+/**
+ * Upload `name` to the example space, give it two remixes and open the Remix
+ * editor for it. Remixes are listed by label, so "Banner" is selected.
+ * Returns the stored file name, `example/<name>`.
+ */
+async function openRemixEditor(page: Page, name: string): Promise<string> {
+  const form = new FormData()
+  form.append('space', 'example')
+  form.append('file', new Blob([PNG], { type: 'image/png' }), name)
+  // Multipart sets its own Content-Type, so this is a plain fetch with the session cookie.
+  const uploaded = await fetch(`${apiBase()}/media`, { method: 'POST', headers: { Cookie: cookie() }, body: form })
+  expect(uploaded.ok, await uploaded.text()).toBe(true)
+  const stored = `example/${name}`
+  uploads.push(stored)
+  for (const [label, focal] of [['Banner', '50% 40%'], ['Square crop', '68% 30%']]) {
+    const created = await page.request.post('/api/admin/remixes', { data: { filename: stored, label, transforms: { focal } } })
+    expect(created.ok(), await created.text()).toBe(true)
+    remixIds.push((await created.json()).id)
+  }
+  await page.goto(`/_kanri/admin/media/remix/${encodeURIComponent(stored)}`)
+  await expect(page.getByText(`Remix: ${stored}`, { exact: true })).toBeVisible()
+  await expect(page.getByText('50% 40%', { exact: true })).toBeVisible()
+  return stored
+}
+
+/** The colour an admin token resolves to in the current colour scheme. */
+async function tokenColour(page: Page, name: string): Promise<string> {
+  return page.evaluate(variable => {
+    const probe = document.createElement('span')
+    probe.style.color = `var(${variable})`
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  }, name)
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`remix editor text follows the admin colours in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1280, height: 900 })
+    const stored = await openRemixEditor(page, `market-stall-${colorScheme}-${process.pid}.png`)
+
+    // Text follows the admin colour tokens, so it reads in both schemes.
+    const fg = await tokenColour(page, '--admin-fg')
+    const muted = await tokenColour(page, '--admin-muted')
+    await expect(page.getByText(`Remix: ${stored}`, { exact: true })).toHaveCSS('color', fg)
+    await expect(page.locator('.kanri-surface a[href$="/media"]')).toHaveCSS('color', muted)
+    for (const label of ['Label', 'Focal point']) await expect(page.getByText(label, { exact: true })).toHaveCSS('color', muted)
+    await expect(page.getByText('50% 40%', { exact: true })).toHaveCSS('color', fg)
+    await expect(page.getByRole('button', { name: 'Reset to center', exact: true })).toHaveCSS('color', muted)
+    await expect(page.getByText('Not used by any space.', { exact: true })).toHaveCSS('color', muted)
+    // The selected remix reads against its tint; the others are muted.
+    await expect(page.getByText('Banner', { exact: true })).toHaveCSS('color', fg)
+    await expect(page.getByText('Square crop', { exact: true })).toHaveCSS('color', muted)
+  })
+}
