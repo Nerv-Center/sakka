@@ -212,6 +212,10 @@ pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
         .execute(&mut *tx)
         .await?;
     }
+    sqlx::query(crate::sq("DELETE FROM theme_assignments WHERE scope = $1"))
+        .bind(format!("space.{slug}"))
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(crate::sq("DELETE FROM spaces WHERE slug = $1"))
         .bind(slug)
         .execute(&mut *tx)
@@ -248,6 +252,21 @@ pub async fn rename(pool: &Pool, old_slug: &str, new_slug: &str) -> Result<(), s
     ))
     .bind(new_slug)
     .bind(old_slug)
+    .execute(&mut *tx)
+    .await?;
+    // The space's theme assignment follows it. A row already under the new
+    // slug belongs to no space (one deleted before delete removed its row)
+    // and would otherwise theme the renamed space.
+    let new_scope = format!("space.{new_slug}");
+    sqlx::query(crate::sq("DELETE FROM theme_assignments WHERE scope = $1"))
+        .bind(&new_scope)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(crate::sq(
+        "UPDATE theme_assignments SET scope = $1 WHERE scope = $2",
+    ))
+    .bind(&new_scope)
+    .bind(format!("space.{old_slug}"))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

@@ -415,3 +415,83 @@ async fn db_allows_orphaned_git_remote_reference() {
     let fetched = get(&pool, "blog").await.unwrap().unwrap();
     assert_eq!(fetched.git_remote.as_deref(), Some("ghost"));
 }
+
+/// A space's theme assignment (`space.<slug>`) goes with the space: delete
+/// removes it, and leaves every other row alone.
+#[tokio::test]
+async fn delete_removes_the_space_theme_assignment() {
+    let pool = setup().await;
+    insert(&pool, &test_space("blog", "Blog")).await.unwrap();
+    insert(&pool, &test_space("blogs", "Blogs")).await.unwrap();
+    crate::theme_assignments::set(&pool, "space.blog", "harbour")
+        .await
+        .unwrap();
+    crate::theme_assignments::set(&pool, "space.blogs", "harbour")
+        .await
+        .unwrap();
+    crate::theme_assignments::set(&pool, "login", "harbour")
+        .await
+        .unwrap();
+
+    delete(&pool, "blog").await.unwrap();
+
+    let mut rows = crate::theme_assignments::get_all(&pool).await.unwrap();
+    rows.sort();
+    assert_eq!(
+        rows,
+        vec![
+            ("login".to_string(), "harbour".to_string()),
+            ("space.blogs".to_string(), "harbour".to_string()),
+        ]
+    );
+}
+
+/// Rename moves the space's theme assignment to the new slug. A row left
+/// under the new slug (from a space deleted before assignments followed
+/// their space) gives way to the renamed space's own.
+#[tokio::test]
+async fn rename_moves_the_space_theme_assignment() {
+    let pool = setup().await;
+    insert(&pool, &test_space("blog", "Blog")).await.unwrap();
+    crate::theme_assignments::set(&pool, "space.blog", "harbour")
+        .await
+        .unwrap();
+    crate::theme_assignments::set(&pool, "space.journal", "stale")
+        .await
+        .unwrap();
+    crate::theme_assignments::set(&pool, "login", "harbour")
+        .await
+        .unwrap();
+
+    rename(&pool, "blog", "journal").await.unwrap();
+
+    let mut rows = crate::theme_assignments::get_all(&pool).await.unwrap();
+    rows.sort();
+    assert_eq!(
+        rows,
+        vec![
+            ("login".to_string(), "harbour".to_string()),
+            ("space.journal".to_string(), "harbour".to_string()),
+        ]
+    );
+}
+
+/// A space without an assignment renames without taking one, including a
+/// row left under the new slug.
+#[tokio::test]
+async fn rename_without_a_theme_assignment_adds_none() {
+    let pool = setup().await;
+    insert(&pool, &test_space("blog", "Blog")).await.unwrap();
+    crate::theme_assignments::set(&pool, "space.journal", "stale")
+        .await
+        .unwrap();
+
+    rename(&pool, "blog", "journal").await.unwrap();
+
+    assert!(
+        crate::theme_assignments::get_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
