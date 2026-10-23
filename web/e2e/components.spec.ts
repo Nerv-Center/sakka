@@ -276,4 +276,19 @@ test.describe('Shape editor', () => {
       ).toContain(css)
     })
   }
+
+  test('an overridden value stays readable in the inheritance list', async ({ page }) => {
+    await page.goto(`${COMPONENTS}/shape`)
+    await page.getByRole('radio', { name: 'Rounded', exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+    const row = page.getByTestId('component-cascade-panel').locator('.cascade-row', { hasText: 'preset' })
+    await expect(row.getByRole('button', { name: 'Reset' })).toBeVisible()
+    const value = row.locator('.cascade-val')
+    await expect(value).toHaveText('rounded')
+    // The chip and Reset button must not squeeze the value out of sight.
+    const clipped = await value.evaluate(el => el.clientWidth === 0 || el.scrollWidth > el.clientWidth)
+    expect(clipped, 'the value "rounded" is clipped').toBe(false)
+  })
 })

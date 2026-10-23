@@ -264,13 +264,20 @@ function onCustomVideo(e: Event) {
   padding: 0.25rem 0;
   font-size: 0.75rem;
 }
+/* In a narrow panel the key gives way first, so the chip and Reset button
+   never squeeze the value out of sight. */
 .cascade-key {
   font-family: ui-monospace, monospace;
   color: var(--admin-muted, #6b7280);
-  min-width: 7.5rem;
+  flex: 0 1 7.5rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cascade-val {
   color: var(--admin-fg, #374151);
+  flex: 0 0 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
