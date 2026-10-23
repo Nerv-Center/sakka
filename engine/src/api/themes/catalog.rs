@@ -360,6 +360,22 @@ pub(super) mod tests {
         assert!(css.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 18%);"));
     }
 
+    /// A copy of a theme with no stored settings starts with none, even when
+    /// rows were left under its name by a deleted theme.
+    #[tokio::test]
+    async fn copying_a_theme_without_settings_clears_rows_left_under_the_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        edit_accent(&state, "harbour-night").await;
+
+        create_from_vanilla_base(&state, "Harbour Night", true).await;
+
+        let settings = sakka_db::theme_configs::get_all(&state.pool, "harbour-night")
+            .await
+            .unwrap();
+        assert!(settings.is_empty(), "{settings:?}");
+    }
+
     /// Without `copy_settings` only the files are copied.
     #[tokio::test]
     async fn create_without_copy_settings_copies_only_the_files() {

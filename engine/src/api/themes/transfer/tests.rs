@@ -608,11 +608,12 @@ async fn importing_an_export_restores_its_settings() {
     );
 }
 
-#[test]
-fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
+#[tokio::test]
+async fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
     let tmp = tempfile::TempDir::new().unwrap();
-    let themes = tmp.path().join("themes");
-    std::fs::create_dir_all(&themes).unwrap();
+    let state = project_state(tmp.path()).await;
     let bad = make_zip(&[
         ("theme.toml", VALID_MANIFEST.as_bytes()),
         (
@@ -621,8 +622,100 @@ fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
         ),
     ]);
 
-    let err = install_theme_from_zip_bytes(&bad, &themes, "badsettings").unwrap_err();
+    let error = import(
+        State(state.clone()),
+        Extension(admin_auth()),
+        upload("badsettings.zip", &bad).await,
+    )
+    .await
+    .err()
+    .expect("the import fails");
 
-    assert!(matches!(err, ImportError::BadArchive(_)), "{err:?}");
-    assert!(!themes.join("badsettings").exists());
+    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert!(!state.project_dir.join("themes/badsettings").exists());
+    assert!(
+        sakka_db::theme_configs::get_all(&state.pool, "badsettings")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// Only the archive root's settings file is the theme's settings; one in a
+/// subfolder is an ordinary theme file.
+#[test]
+fn a_settings_file_in_a_subfolder_is_an_ordinary_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    let package = make_zip(&[
+        ("theme.toml", VALID_MANIFEST.as_bytes()),
+        ("static/theme-settings.json", b"not settings"),
+    ]);
+
+    let installed = install_theme_from_zip_bytes(&package, &themes, "nested").unwrap();
+
+    assert!(installed.settings.is_empty());
+    assert_eq!(
+        std::fs::read(themes.join("nested/static/theme-settings.json")).unwrap(),
+        b"not settings"
+    );
+}
+
+/// A settings file left in a theme folder (by an importer without settings
+/// support) is never exported; the database is the source.
+#[test]
+fn export_skips_a_stale_settings_file_in_the_theme_folder() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let theme = tmp.path().join("mytheme");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), VALID_MANIFEST).unwrap();
+    std::fs::write(theme.join("theme-settings.json"), "stale").unwrap();
+    let settings_of = |bytes: Vec<u8>| -> Option<String> {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut file = archive.by_name("theme-settings.json").ok()?;
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        Some(text)
+    };
+
+    assert_eq!(
+        settings_of(export_theme_to_zip_bytes(&theme, &[]).unwrap()),
+        None
+    );
+
+    let rows = vec![(
+        "default".to_string(),
+        "tokens".to_string(),
+        serde_json::json!({"color.accent": "#0f766e"}),
+    )];
+    let exported = settings_of(export_theme_to_zip_bytes(&theme, &rows).unwrap()).unwrap();
+    assert!(
+        exported.contains("#0f766e") && !exported.contains("stale"),
+        "{exported}"
+    );
+}
+
+/// When the settings can't be stored, the import fails closed: the installed
+/// theme folder is removed again.
+#[tokio::test]
+async fn an_import_whose_settings_cannot_be_stored_removes_the_theme() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let package = make_zip(&[
+        ("theme.toml", VALID_MANIFEST.as_bytes()),
+        (
+            "theme-settings.json",
+            br#"{"version": 1, "settings": [{"scope": "default", "key": "tokens", "config": {}}]}"#,
+        ),
+    ]);
+    let upload = upload("unstored.zip", &package).await;
+    state.pool.close().await;
+
+    let result = import(State(state.clone()), Extension(admin_auth()), upload).await;
+
+    assert!(result.is_err());
+    assert!(!state.project_dir.join("themes/unstored").exists());
 }
