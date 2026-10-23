@@ -347,7 +347,9 @@ async function doDelete() {
 </template>
 
 <style scoped>
-.theme-workspace { container: theme-workspace / inline-size; }
+/* A control scrolled into view (keyboard focus, find) stops clear of the
+   edge instead of flush with it, where a sub-pixel offset clips it. */
+.theme-workspace { container: theme-workspace / inline-size; scroll-padding-block: 1rem; }
 .mono { font-family: ui-monospace, monospace; }
 .crumb { font-size: 0.78rem; color: var(--admin-muted); margin-bottom: 0.9rem; display: flex; align-items: center; gap: 0.45rem; }
 .crumb a { color: var(--admin-muted); text-decoration: none; }
