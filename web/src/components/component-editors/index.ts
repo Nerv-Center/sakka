@@ -12,8 +12,6 @@ import CardsConfig from './CardsConfig.vue'
 import * as cards from './cards'
 import ShapeConfig from './ShapeConfig.vue'
 import * as shape from './shape'
-import ButtonsConfig from './ButtonsConfig.vue'
-import * as buttons from './buttons'
 
 export type { ComponentEditor } from './types'
 
@@ -54,11 +52,5 @@ export const EDITORS: Record<string, ComponentEditor> = {
     component: markRaw(ShapeConfig),
     syncPreview: shape.syncPreview,
     onConfigChange: shape.onConfigChange,
-  },
-  buttons: {
-    groups: buttons.groups,
-    component: markRaw(ButtonsConfig),
-    syncPreview: buttons.syncPreview,
-    onConfigChange: buttons.onConfigChange,
   },
 }

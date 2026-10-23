@@ -249,15 +249,13 @@ test.describe('Spoiler Editor', () => {
 })
 
 
-test.describe('Shape and Buttons editors', () => {
+test.describe('Shape editor', () => {
   test.afterEach(async ({ request }) => {
     await request.put(`/api/components/shape/config?theme=${THEME}`, { data: { reset: ['preset'] } })
-    await request.put(`/api/components/buttons/config?theme=${THEME}`, { data: { reset: ['depth', 'borders'] } })
   })
 
   for (const { name, choice, css } of [
     { name: 'shape', choice: 'Rounded', css: '--radius: 0.75rem;' },
-    { name: 'buttons', choice: 'Raised', css: '--btn-shadow: 0 2px 4px rgb(0 0 0 / 12%);' },
   ]) {
     test(`${name}: controls, preview and a save that reaches the public CSS`, async ({ page, request }) => {
       await page.goto(`${COMPONENTS}/${name}`)

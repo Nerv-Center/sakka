@@ -10,9 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::api::ApiError;
-use crate::api::components::{
-    ComponentDef, button_shadow, chrome_border, find_component, resolve_theme, shape_radii,
-};
+use crate::api::components::{ComponentDef, find_component, resolve_theme, shape_radii};
 use crate::serve::AppState;
 
 /// Escape HTML special characters in user-supplied text before
@@ -69,8 +67,7 @@ pub async fn fixture(
         "compare" => compare_fixture(&state, output).await,
         "figure" => figure_fixture(&state, output).await,
         "cards" => cards_fixture(&state).await,
-        "shape" => chrome_fixture(&state, "Shape preview").await,
-        "buttons" => chrome_fixture(&state, "Buttons preview").await,
+        "shape" => shape_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -798,16 +795,16 @@ fn html_response(html: String) -> Result<Response, ApiError> {
         .into_response())
 }
 
-/// Shared page for the Shape and Buttons previews: a card, buttons, a field and
-/// tags, drawn with the radius and button variables the build writes.
-fn chrome_page(title: &str, root_vars: &str) -> String {
+/// The Shape preview page: a card, buttons, a field, tags and a panel, drawn
+/// with the radius variables the build writes.
+fn shape_page(root_vars: &str) -> String {
     format!(
         r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title}</title>
+  <title>Shape preview</title>
   <style>
     :root {{
       {root_vars}
@@ -821,7 +818,7 @@ fn chrome_page(title: &str, root_vars: &str) -> String {
     .card p {{ margin: 0; font-size: 0.82rem; color: var(--muted); }}
     .row {{ display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.5rem; }}
     .btn {{ font: inherit; font-size: 0.85rem; padding: 0.45rem 1rem; cursor: pointer;
-            border-radius: var(--radius-sm); border: var(--btn-border); box-shadow: var(--btn-shadow); }}
+            border-radius: var(--radius-sm); border: 1px solid var(--border); }}
     .btn-primary {{ background: var(--accent); color: #fff; }}
     .btn-secondary {{ background: var(--card-bg); color: var(--fg); }}
     input {{ font: inherit; font-size: 0.85rem; padding: 0.45rem 0.6rem; border: 1px solid var(--border);
@@ -849,17 +846,11 @@ fn chrome_page(title: &str, root_vars: &str) -> String {
     )
 }
 
-/// Shape and Buttons preview: the saved Shape preset's corners and the saved
-/// Buttons depth and border, on cards, buttons, fields, tags and panels.
-async fn chrome_fixture(state: &AppState, title: &str) -> Result<Response, ApiError> {
+/// Shape preview: the saved Shape preset's corners on cards, buttons, fields,
+/// tags and panels.
+async fn shape_fixture(state: &AppState) -> Result<Response, ApiError> {
     let shape = saved_config(state, "shape").await?;
-    let buttons = saved_config(state, "buttons").await?;
     let (radius, radius_sm, radius_lg) = shape_radii(&shape["preset"]);
-    let vars = format!(
-        "--radius: {radius}; --radius-sm: {radius_sm}; --radius-lg: {radius_lg}; \
-         --btn-shadow: {}; --btn-border: {};",
-        button_shadow(&buttons["depth"]),
-        chrome_border(&buttons["borders"]),
-    );
-    html_response(chrome_page(title, &vars))
+    let vars = format!("--radius: {radius}; --radius-sm: {radius_sm}; --radius-lg: {radius_lg};");
+    html_response(shape_page(&vars))
 }

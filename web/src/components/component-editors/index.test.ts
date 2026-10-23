@@ -8,7 +8,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 
 // Every component the server's registry has (engine/src/api/components.rs).
 // A component without an editor opens a blank page with no controls.
-const SERVER_COMPONENTS = ['spoiler', 'carousel', 'compare', 'figure', 'cards', 'shape', 'buttons']
+const SERVER_COMPONENTS = ['spoiler', 'carousel', 'compare', 'figure', 'cards', 'shape']
 
 async function emittedSettings(name: string): Promise<Record<string, string[]>> {
   const editor = EDITORS[name]!
@@ -42,22 +42,9 @@ describe('component editors', () => {
     expect(await emittedSettings('shape')).toEqual({ preset: ['sharp', 'soft', 'rounded'] })
   })
 
-  it('offers the Buttons depths and borders the server accepts', async () => {
-    expect(await emittedSettings('buttons')).toEqual({
-      depth: ['flat', 'subtle', 'raised'],
-      borders: ['none', 'hairline', 'visible'],
-    })
-  })
-
   it('previews a Shape preset with the radius scale the build writes', () => {
     expect(injected('shape', { preset: 'rounded' })).toEqual({
       '--radius': '0.75rem', '--radius-sm': '0.375rem', '--radius-lg': '1rem',
-    })
-  })
-
-  it('previews Buttons settings with the values the build writes', () => {
-    expect(injected('buttons', { depth: 'raised', borders: 'none' })).toEqual({
-      '--btn-shadow': '0 2px 4px rgb(0 0 0 / 12%)', '--btn-border': 'none',
     })
   })
 })

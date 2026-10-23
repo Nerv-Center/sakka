@@ -330,6 +330,17 @@ fn test_list_components_includes_all() {
     assert!(names.contains(&"figure"), "must list figure");
 }
 
+/// No public element uses the Buttons settings yet, so the admin doesn't offer
+/// them: the list leaves Buttons out and its config can't be read or saved.
+#[test]
+fn buttons_are_not_offered() {
+    let Json(list) = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(list_components());
+    assert!(!list.iter().any(|c| c.name == "buttons"));
+    assert!(find_component("buttons").is_none());
+}
+
 // ── Handler-level round-trip tests ──────────────────────────────
 
 use tempfile::TempDir;
@@ -606,25 +617,6 @@ fn test_shape_preset_validates() {
 }
 
 #[test]
-fn test_registry_contains_buttons() {
-    let def = find_component("buttons").unwrap();
-    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
-    assert!(keys.contains(&"depth"));
-    assert!(keys.contains(&"borders"));
-    assert_eq!(keys.len(), 2);
-}
-
-#[test]
-fn test_buttons_depth_validates() {
-    let def = find_component("buttons").unwrap();
-    let depth = def.keys.iter().find(|k| k.key == "depth").unwrap();
-    assert!(depth.kind.validate("flat"));
-    assert!(depth.kind.validate("subtle"));
-    assert!(depth.kind.validate("raised"));
-    assert!(!depth.kind.validate("elevated")); // cards uses elevated, buttons uses raised
-}
-
-#[test]
 fn test_cards_no_longer_has_shape() {
     let def = find_component("cards").unwrap();
     let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
@@ -840,28 +832,16 @@ async fn every_component_has_a_preview_fixture() {
 }
 
 #[tokio::test]
-async fn shape_and_buttons_fixtures_show_the_saved_settings() {
+async fn shape_fixture_shows_the_saved_preset() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     let theme = resolve_theme(&state.pool, None).await;
-    for (name, config) in [
-        ("shape", serde_json::json!({ "preset": "rounded" })),
-        (
-            "buttons",
-            serde_json::json!({ "depth": "raised", "borders": "none" }),
-        ),
-    ] {
-        sakka_db::theme_configs::set(&state.pool, &theme, "component", name, &config)
-            .await
-            .unwrap();
-    }
+    let rounded = serde_json::json!({ "preset": "rounded" });
+    sakka_db::theme_configs::set(&state.pool, &theme, "component", "shape", &rounded)
+        .await
+        .unwrap();
 
-    let shape = fixture_html(state.clone(), "shape").await;
+    let shape = fixture_html(state, "shape").await;
+
     assert!(shape.contains("--radius: 0.75rem;"), "{shape}");
-    let buttons = fixture_html(state, "buttons").await;
-    assert!(
-        buttons.contains("--btn-shadow: 0 2px 4px rgb(0 0 0 / 12%);"),
-        "{buttons}"
-    );
-    assert!(buttons.contains("--btn-border: none;"), "{buttons}");
 }

@@ -346,28 +346,6 @@ static COMPONENTS: &[ComponentDef] = &[
             default: "soft",
         }],
     },
-    ComponentDef {
-        name: "buttons",
-        label: "Buttons",
-        icon: "i-carbon-touch-1",
-        description: "Depth and border treatment for buttons. Shape comes from the global Shape preset.",
-        keys: &[
-            KeyDef {
-                key: "depth",
-                kind: ValueKind::Enum {
-                    variants: &["flat", "subtle", "raised"],
-                },
-                default: "subtle",
-            },
-            KeyDef {
-                key: "borders",
-                kind: ValueKind::Enum {
-                    variants: &["none", "hairline", "visible"],
-                },
-                default: "hairline",
-            },
-        ],
-    },
 ];
 
 /// The `--radius`, `--radius-sm` and `--radius-lg` values of a Shape preset.
