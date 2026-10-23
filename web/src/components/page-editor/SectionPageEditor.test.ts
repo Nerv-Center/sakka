@@ -37,6 +37,38 @@ function button(wrapper: Awaited<ReturnType<typeof render>>, text: string) { ret
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers() })
 
 describe('section composer', () => {
+  it('opens another preview page at the top', async () => {
+    // Set up the API mocks, then mount with a second assigned page to switch to.
+    const wrapper = await render(true)
+    const base = initial()
+    sidebarApi.listSidebarTargets.mockResolvedValue([
+      { target: { kind: 'page', slug: 'news' }, name: 'News', theme: 'vanilla-base' },
+      { target: { kind: 'page', slug: 'about' }, name: 'About', theme: 'vanilla-base' },
+    ])
+    wrapper.unmount()
+    sidebarApi.getSidebar.mockResolvedValue({ ...base, draft: { title: 'Sidebar', document: { ...base.draft.document, theme: 'vanilla-base' }, targets: [{ kind: 'page', slug: 'news' }, { kind: 'page', slug: 'about' }] } })
+    const editor = mount(SectionPageEditor, { props: { slug: 'release', sidebar: true }, global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+      stubs: { RouterLink: { template: '<a><slot /></a>' }, SectionFields: true, BaseModal: { template: '<div><slot /></div>' } },
+    }, attachTo: document.body })
+    await flushPromises()
+    await editor.get('button[aria-label="Refresh preview"]').trigger('click')
+    await flushPromises()
+
+    const frame = () => editor.get('iframe').element as HTMLIFrameElement
+    const preview = frame().contentWindow!
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'sakka:preview-scroll', y: 400 }, source: preview }))
+    await editor.get('.route-picker select').setValue('page:about')
+    await flushPromises()
+    const sent: unknown[] = []
+    const next = frame().contentWindow!
+    next.postMessage = ((message: unknown) => { sent.push(message) }) as typeof next.postMessage
+    frame().dispatchEvent(new Event('load'))
+
+    expect(sent).toContainEqual({ type: 'sakka:restore-scroll', y: 0 })
+    editor.unmount()
+  })
+
   it('edits shared scope and previews the assigned page through the sidebar API', async () => {
     const wrapper = await render(true)
     expect(wrapper.get('.used-on').text()).toContain('News')

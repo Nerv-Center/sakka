@@ -135,7 +135,8 @@ function onFrameLoad() {
 }
 watch(draft, () => { clearTimeout(timer); timer = setTimeout(() => { void requestPreview() }, 450) }, { deep: true })
 watch(previewUrl, () => { previewReady.value = false })
-watch(previewRoute, () => { void requestPreview() })
+// Another page opens at the top.
+watch(previewRoute, () => { previewScrollY = 0; void requestPreview() })
 watch(advanced, () => { if (inspector.value) inspector.value.scrollTop = 0 }, { flush: 'post' })
 function canLeave() {
   if (!dirty.value && (!busy.value || publicationAccepted.value)) return true
