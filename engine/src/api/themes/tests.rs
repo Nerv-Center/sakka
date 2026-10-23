@@ -41,3 +41,55 @@ fn theme_file_allows_valid_subpath() {
     let result = resolve_theme_file(tmp.path(), "default", "partials/header.html");
     assert!(result.is_ok());
 }
+
+// ── delete: the theme's stored settings go with it ─────────────────
+
+#[tokio::test]
+async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let new_theme = || {
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        )
+    };
+
+    let _ = create(State(state.clone()), Extension(admin_auth()), new_theme())
+        .await
+        .unwrap();
+    let accent = serde_json::json!({ "color.accent": "#0f766e" });
+    sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
+        .await
+        .unwrap();
+
+    let _ = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await
+    .unwrap();
+    assert!(
+        sakka_db::theme_configs::get_all(&state.pool, "harbour")
+            .await
+            .unwrap()
+            .is_empty(),
+        "deleting a theme removes its stored settings"
+    );
+
+    let _ = create(State(state.clone()), Extension(admin_auth()), new_theme())
+        .await
+        .unwrap();
+    assert!(
+        sakka_db::theme_configs::get_all(&state.pool, "harbour")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

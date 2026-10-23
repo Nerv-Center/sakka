@@ -168,6 +168,25 @@ pub async fn delete_theme(pool: &Pool, theme: &str) -> Result<u64> {
     Ok(result.rows_affected())
 }
 
+/// Delete every config entry of `theme` and run `remove_files` (the theme
+/// folder) in one write transaction: the rows are committed as deleted only
+/// when `remove_files` succeeds, and stay when it fails.
+pub async fn delete_theme_with(
+    pool: &Pool,
+    theme: &str,
+    remove_files: impl FnOnce() -> std::io::Result<()>,
+) -> Result<u64> {
+    let mut tx = crate::begin_write(pool).await?;
+    let deleted = sqlx::query(crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1"))
+        .bind(theme)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    remove_files()?;
+    tx.commit().await?;
+    Ok(deleted)
+}
+
 /// Every config entry of a theme (all scopes), ordered by scope then key.
 pub async fn get_all(pool: &Pool, theme: &str) -> Result<Vec<ThemeConfigRow>> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(crate::sq(
@@ -353,6 +372,20 @@ mod tests {
             get_all(&pool, "dst").await.unwrap(),
             vec![("default".to_string(), "tokens".to_string(), accent)]
         );
+    }
+
+    #[tokio::test]
+    async fn delete_theme_with_keeps_rows_when_removing_files_fails() {
+        let pool = test_database().await;
+        let accent = serde_json::json!({"color.accent": "#0f766e"});
+        set(&pool, "t", "default", "tokens", &accent).await.unwrap();
+
+        let failed = delete_theme_with(&pool, "t", || Err(std::io::Error::other("locked"))).await;
+        assert!(failed.is_err());
+        assert_eq!(get_all(&pool, "t").await.unwrap().len(), 1);
+
+        assert_eq!(delete_theme_with(&pool, "t", || Ok(())).await.unwrap(), 1);
+        assert!(get_all(&pool, "t").await.unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -721,7 +721,12 @@ pub async fn delete(
         }
     }
 
-    std::fs::remove_dir_all(&target)?;
+    // The stored settings go with the folder, so a later theme with this
+    // name doesn't inherit them.
+    sakka_db::theme_configs::delete_theme_with(&state.pool, &name, || {
+        std::fs::remove_dir_all(&target)
+    })
+    .await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
