@@ -55,7 +55,7 @@ fn export_contains_manifest_and_files_skips_dotfiles() {
     std::fs::write(theme.join(".DS_Store"), "junk").unwrap();
     std::fs::write(theme.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
-    let bytes = export_theme_to_zip_bytes(&theme, &[]).unwrap();
+    let bytes = export_theme_to_zip_bytes(&theme, None).unwrap();
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
 
     let mut names: Vec<String> = (0..archive.len())
@@ -326,7 +326,7 @@ fn export_then_import_round_trips() {
     std::fs::write(src.join("partials/header.html"), "<header/>").unwrap();
 
     // Export → import under a fresh slug.
-    let zip = export_theme_to_zip_bytes(&src, &[]).unwrap();
+    let zip = export_theme_to_zip_bytes(&src, None).unwrap();
     let themes = tmp.path().join("themes");
     let templates = install_theme_from_zip_bytes(&zip, &themes, "copy")
         .unwrap()
@@ -523,8 +523,10 @@ fn import_rejects_homepage_and_space_settings_and_writes_nothing() {
     }
 }
 
-/// A settings entry over the size cap is rejected from its declared size,
-/// before it is written out or read.
+/// A settings entry over the size cap is rejected from its declared size while
+/// the archive is extracted: the entry after it, which would fail for another
+/// reason, is never reached, so the oversized file is neither written out nor
+/// read.
 #[test]
 fn import_rejects_an_oversized_settings_file_and_writes_nothing() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -534,6 +536,7 @@ fn import_rejects_an_oversized_settings_file_and_writes_nothing() {
     let package = make_zip(&[
         ("theme.toml", VALID_MANIFEST.as_bytes()),
         ("theme-settings.json", &oversized),
+        ("../escape.txt", b"rejected for its path, if ever reached"),
     ]);
 
     let err = install_theme_from_zip_bytes(&package, &themes, "big").unwrap_err();
@@ -680,7 +683,7 @@ fn export_skips_a_stale_settings_file_in_the_theme_folder() {
     };
 
     assert_eq!(
-        settings_of(export_theme_to_zip_bytes(&theme, &[]).unwrap()),
+        settings_of(export_theme_to_zip_bytes(&theme, None).unwrap()),
         None
     );
 
@@ -689,7 +692,8 @@ fn export_skips_a_stale_settings_file_in_the_theme_folder() {
         "tokens".to_string(),
         serde_json::json!({"color.accent": "#0f766e"}),
     )];
-    let exported = settings_of(export_theme_to_zip_bytes(&theme, &rows).unwrap()).unwrap();
+    let file = settings::to_file(&rows).unwrap();
+    let exported = settings_of(export_theme_to_zip_bytes(&theme, Some(&file)).unwrap()).unwrap();
     assert!(
         exported.contains("#0f766e") && !exported.contains("stale"),
         "{exported}"

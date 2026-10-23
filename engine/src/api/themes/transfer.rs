@@ -100,8 +100,8 @@ impl From<ImportError> for ApiError {
 
 /// Build an in-memory `.zip` of a theme directory, with files at the archive
 /// root (so `theme.toml` sits at the top — symmetric with what import expects),
-/// plus the theme's stored `settings` in [`settings::SETTINGS_FILE`] when there
-/// are any.
+/// plus `settings_file` (the theme's stored settings, from
+/// [`settings::to_file`]) as [`settings::SETTINGS_FILE`] when given.
 ///
 /// Dotfiles and dot-directories are skipped, matching the rest of the theme
 /// tooling (see [`super`]'s `collect_files_recursive`): `.git`, `.DS_Store`,
@@ -109,7 +109,7 @@ impl From<ImportError> for ApiError {
 /// (left by an older importer) is skipped too: the database is the source.
 pub fn export_theme_to_zip_bytes(
     theme_dir: &Path,
-    settings: &[ThemeConfigRow],
+    settings_file: Option<&[u8]>,
 ) -> anyhow::Result<Vec<u8>> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_exportable_files(theme_dir, &mut files);
@@ -130,10 +130,9 @@ pub fn export_theme_to_zip_bytes(
         zip.start_file(archive_name, options)?;
         zip.write_all(&data)?;
     }
-    if !settings.is_empty() {
+    if let Some(file) = settings_file {
         zip.start_file(settings::SETTINGS_FILE, options)?;
-        let file = settings::to_file(settings).map_err(anyhow::Error::msg)?;
-        zip.write_all(&file)?;
+        zip.write_all(file)?;
     }
 
     let cursor = zip.finish()?;
@@ -510,8 +509,13 @@ pub async fn export(
     settings.retain(|(scope, _, _)| settings::is_theme_wide(scope));
     // Fail clearly, before building the archive, when the settings exceed
     // what an import accepts.
-    settings::to_file(&settings).map_err(ApiError::conflict)?;
-    let bytes = export_theme_to_zip_bytes(&theme_dir, &settings).map_err(ApiError::from)?;
+    let settings_file = if settings.is_empty() {
+        None
+    } else {
+        Some(settings::to_file(&settings).map_err(ApiError::conflict)?)
+    };
+    let bytes =
+        export_theme_to_zip_bytes(&theme_dir, settings_file.as_deref()).map_err(ApiError::from)?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
