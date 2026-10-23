@@ -442,22 +442,30 @@ async fn apply_instance(
     Ok(())
 }
 
-/// Legacy `update_settings` silently dropped any `crawler.*` flag unless
-/// `crawler_policy` was already `"custom"` — a control a settings UI could
-/// toggle with no visible effect on save. The scoped API rejects such a
-/// patch outright instead (a behavior change from the legacy endpoint): the
-/// six custom enforcement flags require `crawler.policy == "custom"`, either
-/// set in the same patch or already stored. Observation settings are
-/// independent of the enforcement preset.
-/// The site default and homepage theme settings must name a theme with a
-/// folder under `themes/`: every build loads both, so a missing one would
-/// fail each later build. An empty value means unset and is always allowed.
 async fn check_theme_settings(
     state: &AppState,
     entries: &[ValidatedEntry],
 ) -> Result<(), ApiError> {
-    for entry in entries {
-        let theme = match (entry.def.key, entry.value.as_deref()) {
+    check_theme_values(
+        &state.project_dir,
+        &entries
+            .iter()
+            .map(|entry| (entry.def.key, entry.value.as_deref()))
+            .collect::<Vec<_>>(),
+    )
+    .await
+}
+
+/// The site default and homepage theme settings must name a theme with a
+/// folder under `themes/`: every build loads both, so a missing one would
+/// fail each later build. An empty value means unset and is always allowed.
+/// Other keys are ignored. Checks instance PATCHes and settings imports.
+pub(crate) async fn check_theme_values(
+    project_dir: &std::path::Path,
+    values: &[(&str, Option<&str>)],
+) -> Result<(), ApiError> {
+    for &(key, value) in values {
+        let theme = match (key, value) {
             (_, None | Some("")) => continue,
             ("site.default_theme", Some(value)) => {
                 sakka_content::config::effective_default_theme(Some(value))
@@ -465,16 +473,22 @@ async fn check_theme_settings(
             ("site.homepage_theme", Some(value)) => value,
             _ => continue,
         };
-        if !crate::site_themes::theme_exists(&state.project_dir.join("themes"), theme).await {
+        if !crate::site_themes::theme_exists(&project_dir.join("themes"), theme).await {
             return Err(ApiError::bad_request(format!(
-                "'{}': Theme '{theme}' does not exist",
-                entry.def.key
+                "'{key}': Theme '{theme}' does not exist"
             )));
         }
     }
     Ok(())
 }
 
+/// Legacy `update_settings` silently dropped any `crawler.*` flag unless
+/// `crawler_policy` was already `"custom"` — a control a settings UI could
+/// toggle with no visible effect on save. The scoped API rejects such a
+/// patch outright instead (a behavior change from the legacy endpoint): the
+/// six custom enforcement flags require `crawler.policy == "custom"`, either
+/// set in the same patch or already stored. Observation settings are
+/// independent of the enforcement preset.
 async fn check_crawler_cross_field(
     state: &AppState,
     entries: &[ValidatedEntry],

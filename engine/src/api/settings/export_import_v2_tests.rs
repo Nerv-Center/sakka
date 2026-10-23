@@ -880,3 +880,74 @@ async fn import_settings_hot_applies_reputation_settings() {
         "import must hot-apply the reputation settings it just wrote, dropping the checker like the PATCH handler does",
     );
 }
+
+/// Every build loads the site default and homepage themes from `themes/`,
+/// so an import naming a theme without a folder is refused as a whole, in
+/// v1 and v2, and writes nothing.
+#[tokio::test]
+async fn import_refuses_a_theme_setting_naming_a_missing_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    std::fs::create_dir_all(state.project_dir.join("themes/harbour")).unwrap();
+
+    for version in [1, EXPORT_VERSION] {
+        for key in ["site.default_theme", "site.homepage_theme"] {
+            let kv_before = sakka_db::settings::get_all(&state.pool).await.unwrap();
+            let settings = HashMap::from([
+                (key.to_string(), "missing".to_string()),
+                ("site.title".to_string(), "Should Not Persist".to_string()),
+            ]);
+
+            let err = import_settings(
+                axum::extract::State(state.clone()),
+                Extension(admin_auth()),
+                Json(SettingsImport {
+                    version,
+                    settings,
+                    infra: HashMap::new(),
+                    extra: HashMap::new(),
+                }),
+            )
+            .await
+            .unwrap_err();
+
+            assert_eq!(
+                err.0,
+                axum::http::StatusCode::BAD_REQUEST,
+                "v{version} {key}"
+            );
+            assert_eq!(
+                err.1,
+                format!("'{key}': Theme 'missing' does not exist"),
+                "v{version} {key}"
+            );
+            assert_eq!(
+                sakka_db::settings::get_all(&state.pool).await.unwrap(),
+                kv_before,
+                "v{version} {key}: a refused import must not write any setting"
+            );
+        }
+    }
+
+    // A theme with a folder imports.
+    let settings = HashMap::from([("site.homepage_theme".to_string(), "harbour".to_string())]);
+    let _ = import_settings(
+        axum::extract::State(state.clone()),
+        Extension(admin_auth()),
+        Json(SettingsImport {
+            version: EXPORT_VERSION,
+            settings,
+            infra: HashMap::new(),
+            extra: HashMap::new(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        sakka_db::settings::get(&state.pool, "site.homepage_theme")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("harbour")
+    );
+}
