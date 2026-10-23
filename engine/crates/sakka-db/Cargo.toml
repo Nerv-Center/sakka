@@ -19,7 +19,7 @@ baitai-types  = { path = "../baitai-types" }
 
 schemars = { workspace = true }
 sqlx    = { workspace = true }
-tokio   = { workspace = true, features = ["rt"] }
+tokio   = { workspace = true, features = ["rt", "sync"] }
 chrono  = { workspace = true }
 serde   = { workspace = true }
 serde_json = { workspace = true }

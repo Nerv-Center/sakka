@@ -9,7 +9,7 @@ use {
 };
 
 pub mod dialect;
-pub use dialect::{begin_write, q, sq};
+pub use dialect::{WriteTransaction, begin_write, q, sq};
 
 pub mod encoding_presets;
 
