@@ -10,7 +10,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
-  getThemeAssignments, setThemeAssignment, listAdminSpaces, waitForBuild,
+  getThemeAssignments, setThemeAssignment, listAdminSpaces, waitForBuild, getSettings,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -43,11 +43,12 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref('')
 
 const { loading } = usePageLoad(async () => {
-  const [thms, assigns, spaces] = await Promise.all([
-    listThemes(), getThemeAssignments(), listAdminSpaces(),
+  const [thms, assigns, spaces, settings] = await Promise.all([
+    listThemes(), getThemeAssignments(), listAdminSpaces(), getSettings(),
   ])
   themeList.value = thms
   assignments.value = assigns
+  homepageTheme.value = settings.config.homepage_theme
   spaceSlugs.value = spaces.map(space => space.slug)
 }, error)
 
@@ -55,12 +56,16 @@ async function reloadAssignments() {
   assignments.value = await getThemeAssignments()
 }
 
+// The theme the homepage renders with (Settings, Appearance), as the server
+// resolves it. A homepage assignment is never read.
+const homepageTheme = ref('')
+
 function themeChips(slug: string): string[] {
   const chips: string[] = []
+  if (homepageTheme.value === slug) chips.push('Homepage')
   for (const [scope, theme] of assignments.value) {
     if (theme !== slug) continue
-    if (scope === 'default') chips.push('Default')
-    else if (scope === 'homepage') chips.push('Homepage')
+    if (scope === 'default') chips.unshift('Default')
     else if (scope.startsWith('space.')) chips.push(scope.slice(6))
   }
   return chips
@@ -85,13 +90,13 @@ function themeUsage(slug: string) {
 
 function spacesLabel(slug: string): string {
   const { isHomepage, usedBy, byDefault, spaceCount } = themeUsage(slug)
-  if (isHomepage) return t('pages.themesPage.homepageTheme')
   if (byDefault > 0) {
     return usedBy.length > 0
       ? t('pages.themesPage.spacesPartlyByDefault', { total: spaceCount, n: byDefault })
       : t('pages.themesPage.spacesByDefault', { n: byDefault })
   }
-  return usedBy.length > 0 ? usedBy.join(', ') : t('pages.themesPage.noSpaces')
+  if (usedBy.length > 0) return usedBy.join(', ')
+  return isHomepage ? t('pages.themesPage.homepageTheme') : t('pages.themesPage.noSpaces')
 }
 
 async function makeDefault(slug: string) {

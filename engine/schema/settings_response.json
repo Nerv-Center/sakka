@@ -87,6 +87,10 @@
         "editor": {
           "$ref": "#/$defs/EditorConfig"
         },
+        "homepage_theme": {
+          "description": "The theme the homepage renders with: the `homepage_theme` setting,\nelse the site's default theme.",
+          "type": "string"
+        },
         "locale": {
           "type": [
             "string",
@@ -114,6 +118,7 @@
       "required": [
         "title",
         "base_url",
+        "homepage_theme",
         "editor",
         "allow_custom_js",
         "show_license_footer",

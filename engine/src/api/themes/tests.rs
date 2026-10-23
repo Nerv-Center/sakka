@@ -138,7 +138,10 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
     .expect("an assigned theme is not deleted");
 
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
-    assert!(format!("{error:?}").contains("space 'example'"), "{error:?}");
+    assert!(
+        format!("{error:?}").contains("space 'example'"),
+        "{error:?}"
+    );
     assert!(state.project_dir.join("themes/harbour").is_dir());
     assert_eq!(
         sakka_db::theme_configs::get_all(&state.pool, "harbour")

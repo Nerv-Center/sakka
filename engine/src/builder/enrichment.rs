@@ -403,11 +403,13 @@ pub(super) async fn build_in_generation(
     // pass, so their precompressed variants would otherwise be served stale.
     refresh_appended_static_variants(&output_dir).await?;
 
-    // Inject per-scope background effect config into all HTML pages
-    inject_bg_effect(&output_dir, &pool, &themes_dir).await?;
-
-    // Inject per-scope decoration layer config into all HTML pages
-    inject_deco_layers(&output_dir, &pool, &themes_dir).await?;
+    // Inject per-scope background effect and decoration layer config into
+    // all HTML pages. The homepage scope follows the homepage theme setting.
+    let homepage_theme = crate::site_themes::resolve(&pool, &project_dir)
+        .await?
+        .homepage;
+    inject_bg_effect(&output_dir, &pool, &themes_dir, &homepage_theme).await?;
+    inject_deco_layers(&output_dir, &pool, &themes_dir, &homepage_theme).await?;
 
     // Inject analytics script into all HTML pages (only if feature enabled)
     #[cfg(feature = "analytics")]
@@ -509,11 +511,12 @@ pub(super) async fn inject_bg_effect(
     output_dir: &Path,
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    homepage_theme: &str,
 ) -> Result<()> {
     use crate::api::themes::appearance::{BACKGROUND_KEY, resolve_scope_map};
 
     let map: serde_json::Map<String, serde_json::Value> =
-        resolve_scope_map(pool, themes_dir, BACKGROUND_KEY).await?;
+        resolve_scope_map(pool, themes_dir, homepage_theme, BACKGROUND_KEY).await?;
     if map.is_empty() {
         return Ok(());
     }
@@ -591,11 +594,12 @@ pub(super) async fn inject_deco_layers(
     output_dir: &Path,
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    homepage_theme: &str,
 ) -> Result<()> {
     use crate::api::themes::appearance::{DECORATION_KEY, resolve_scope_map};
 
     let map: serde_json::Map<String, serde_json::Value> =
-        resolve_scope_map(pool, themes_dir, DECORATION_KEY).await?;
+        resolve_scope_map(pool, themes_dir, homepage_theme, DECORATION_KEY).await?;
     if map.is_empty() {
         return Ok(());
     }

@@ -6,7 +6,7 @@ import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import { createTheme, getThemeAssignments, listAdminSpaces, waitForBuild } from '@/api/client'
+import { createTheme, getSettings, getThemeAssignments, listAdminSpaces, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
@@ -14,6 +14,7 @@ vi.mock('@/api/client', () => ({
   listAdminSpaces: vi.fn(async () => ['example', 'kyoto', 'release-notes', 'team-handbook'].map(slug => ({ slug, name: slug }))),
   createTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), exportTheme: vi.fn(), setThemeAssignment: vi.fn(),
   waitForBuild: vi.fn(async () => ({ status: 'ok', theme_exclusions: [] })),
+  getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base' } })),
 }))
 enableAutoUnmount(afterEach)
 
@@ -83,6 +84,17 @@ describe('theme space usage', () => {
     expect(defaultCard.get('.theme-spaces').text()).toBe('3 spaces, 2 by default')
     expect(defaultCard.get('.theme-meta').text()).toContain('3 spaces')
     expect(card(wrapper, 'terminal').get('.theme-spaces').text()).toBe('example')
+  })
+
+  // The homepage renders with the theme Settings, Appearance sets; a homepage
+  // assignment row is never read.
+  it('marks the homepage theme from the settings, not from an assignment', async () => {
+    vi.mocked(getThemeAssignments).mockResolvedValueOnce([['default', 'vanilla-base'], ['homepage', 'codex']])
+    vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+    const wrapper = await render()
+    const badges = (slug: string) => card(wrapper, slug).findAll('.theme-badge').map(b => b.text())
+    expect(badges('terminal')).toContain('Homepage')
+    expect(badges('codex')).not.toContain('Homepage')
   })
 
   it('names a single space on the default theme in the singular', async () => {

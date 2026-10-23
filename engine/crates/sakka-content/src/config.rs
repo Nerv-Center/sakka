@@ -529,6 +529,9 @@ pub struct SiteConfigPublic {
     pub base_url: String,
     pub description: Option<String>,
     pub default_theme: Option<String>,
+    /// The theme the homepage renders with: the `homepage_theme` setting,
+    /// else the site's default theme.
+    pub homepage_theme: String,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
@@ -547,6 +550,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             base_url: c.base_url.clone(),
             description: c.description.clone(),
             default_theme: c.default_theme.clone(),
+            homepage_theme: c.home_theme().to_string(),
             posts_per_page: c.posts_per_page,
             locale: c.locale.clone(),
             date_format: c.date_format.clone(),

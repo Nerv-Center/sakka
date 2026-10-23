@@ -48,6 +48,10 @@ export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
               "Editor feature flags — stored in `[editor]` in sakka.toml.\n\nThe path to the tinymist binary is intentionally NOT configurable from\nthis file: `sakka.toml` is writable by the runtime user, so any setting\nhere would let a low-privilege caller with write access (or the LSP\nwrite primitive) point spawning at an arbitrary binary. The operator\ncontrols the path via the `SAKKA_TINYMIST_PATH` env var instead, or\nrelies on `PATH` resolution.",
           }
         ),
+        homepage_theme: Type.String({
+          description:
+            "The theme the homepage renders with: the `homepage_theme` setting,\nelse the site's default theme.",
+        }),
         locale: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         posts_per_page: Type.Optional(
           Type.Union([
@@ -120,6 +124,11 @@ export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
               },
             },
           },
+          homepage_theme: {
+            description:
+              "The theme the homepage renders with: the `homepage_theme` setting,\nelse the site's default theme.",
+            type: "string",
+          },
           locale: { type: ["string", "null"] },
           posts_per_page: {
             type: ["integer", "null"],
@@ -133,6 +142,7 @@ export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
         required: [
           "title",
           "base_url",
+          "homepage_theme",
           "editor",
           "allow_custom_js",
           "show_license_footer",

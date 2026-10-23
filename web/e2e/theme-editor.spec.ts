@@ -242,11 +242,11 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('switching scope with unsaved edits asks: Stay keeps, Discard drops, a failed Save stays', async ({ page, request }) => {
     const theme = 'e2e-edit-scope-switch'
-    await request.delete(`/api/theme-assignments/homepage`).catch(() => {})
+    await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': '' } })
     await request.delete(`/api/themes/${theme}`).catch(() => {})
     await request.post(`/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
-    // The Homepage scope is offered when the homepage uses this theme.
-    expect((await request.put('/api/theme-assignments', { data: { scope: 'homepage', theme_slug: theme } })).ok()).toBe(true)
+    // The Homepage scope is offered for the theme the homepage renders with.
+    expect((await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': theme } })).ok()).toBe(true)
     const hexInput = page.locator('.pl-9 input[type="text"]').first()
     const prompt = page.getByRole('dialog', { name: 'Leave without saving?' })
     const scopeTrigger = page.locator('.ui-toolbar .select-trigger')
@@ -299,7 +299,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await expect(page.getByText('Unsaved changes')).toBeVisible()
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' })
-      await request.delete(`/api/theme-assignments/homepage`).catch(() => {})
+      await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': '' } })
       await request.delete(`/api/themes/${theme}`).catch(() => {})
     }
   })

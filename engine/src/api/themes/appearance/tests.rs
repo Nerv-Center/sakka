@@ -37,7 +37,7 @@ async fn backdrop_only_background_is_emitted() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
         .await
         .unwrap();
     let v = map
@@ -61,7 +61,7 @@ async fn backdrop_only_background_is_emitted() {
     )
     .await
     .unwrap();
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
         .await
         .unwrap();
     assert!(
@@ -183,7 +183,7 @@ async fn resolve_scope_map_theme_aware_filters_none() {
         .await
         .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
         .await
         .unwrap();
 
@@ -580,7 +580,7 @@ async fn resolve_scope_map_drops_css_unsafe_values() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
         .await
         .unwrap();
     // Only the unsafe value is dropped; the rest of the scope still renders.
@@ -622,6 +622,7 @@ async fn a_decoration_with_an_apostrophe_in_its_file_name_saves_and_renders() {
     let map = resolve_scope_map(
         &state.pool,
         &state.project_dir.join("themes"),
+        "cosmos",
         DECORATION_KEY,
     )
     .await
@@ -653,7 +654,7 @@ async fn an_old_decoration_with_one_bad_value_loses_only_that_value() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, DECORATION_KEY)
+    let map = resolve_scope_map(&pool, &themes, "cosmos", DECORATION_KEY)
         .await
         .unwrap();
 
@@ -711,7 +712,7 @@ async fn resolve_scope_map_propagates_database_failure() {
     let pool = sakka_db::test_support::pool().await;
     pool.close().await;
     assert!(
-        resolve_scope_map(&pool, Path::new("."), BACKGROUND_KEY)
+        resolve_scope_map(&pool, Path::new("."), "vanilla-base", BACKGROUND_KEY)
             .await
             .is_err()
     );
@@ -746,4 +747,24 @@ async fn saving_background_or_decoration_requests_one_rebuild_each() {
             "{key} save {body} must request one rebuild"
         );
     }
+}
+
+/// The homepage takes its background from the theme it renders with, the
+/// `site.homepage_theme` setting, not from a `theme_assignments` row.
+#[tokio::test]
+async fn the_homepage_background_comes_from_the_homepage_theme() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    write_theme(&themes); // cosmos, starfield by default
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::theme_assignments::set(&pool, "default", "vanilla-base")
+        .await
+        .unwrap();
+
+    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
+        .await
+        .unwrap();
+
+    assert_eq!(map["homepage"]["effect"], "starfield");
+    assert!(!map.contains_key("default"));
 }

@@ -304,6 +304,9 @@ export interface SiteConfig {
   // contract allows the key to be absent, not just null.
   description?: string | null
   default_theme?: string | null
+  /** The theme the homepage renders with: the homepage theme setting, else the
+   *  site's default theme. */
+  homepage_theme: string
   posts_per_page?: number | null
   locale?: string | null
   date_format?: string | null

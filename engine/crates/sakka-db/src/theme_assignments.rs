@@ -1,7 +1,8 @@
 //! Theme-to-scope assignment mapping.
 //!
 //! Schema: `theme_assignments(scope PK, theme_slug, updated_at)`
-//! Scopes: "default", "homepage", "space.{slug}"
+//! Scopes: "default", "space.{slug}", "login", "invitation". The homepage
+//! theme is the `site.homepage_theme` setting, never a row here.
 //! Resolution: exact scope → "default" fallback.
 
 use anyhow::Result;

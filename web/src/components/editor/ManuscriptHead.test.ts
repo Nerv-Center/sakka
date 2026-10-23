@@ -40,7 +40,7 @@ function makeProps(overrides: Partial<InstanceType<typeof ManuscriptHead>['$prop
 describe('ManuscriptHead — shell', () => {
   it('uses saved date preferences from the ordinary editor settings response on a cold load', async () => {
     const settings = {
-      config: { title: 'Site', base_url: 'https://example.test', locale: 'en-GB', date_format: 'numeric', editor: {}, allow_custom_js: false, show_license_badge: false, show_license_footer: false },
+      config: { title: 'Site', base_url: 'https://example.test', homepage_theme: 'vanilla-base', locale: 'en-GB', date_format: 'numeric', editor: {}, allow_custom_js: false, show_license_badge: false, show_license_footer: false },
       themes: [], runtime_settings: {},
     }
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(settings), { status: 200 }))

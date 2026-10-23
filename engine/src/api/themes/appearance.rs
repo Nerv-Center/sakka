@@ -515,10 +515,14 @@ pub async fn put_decoration(
 /// theme + scope. Only entries with a real effect (background) or a non-empty
 /// array (decoration) are included — `none`/null values are filtered out.
 ///
+/// The homepage renders with `homepage_theme` (see `crate::site_themes`);
+/// every other scope with its `theme_assignments` row or the default row.
+///
 /// `key` must be `BACKGROUND_KEY` or `DECORATION_KEY`.
 pub(crate) async fn resolve_scope_map(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    homepage_theme: &str,
     key: &str,
 ) -> anyhow::Result<serde_json::Map<String, Value>> {
     let assigned: std::collections::HashMap<String, String> =
@@ -537,10 +541,14 @@ pub(crate) async fn resolve_scope_map(
     let scope_theme: Vec<(String, String)> = scopes
         .iter()
         .map(|scope| {
-            let theme = assigned
-                .get(scope)
-                .cloned()
-                .unwrap_or_else(|| default_theme.clone());
+            let theme = if scope == "homepage" {
+                homepage_theme.to_string()
+            } else {
+                assigned
+                    .get(scope)
+                    .cloned()
+                    .unwrap_or_else(|| default_theme.clone())
+            };
             (scope.clone(), theme)
         })
         .collect();

@@ -1,5 +1,5 @@
 import { ref, computed } from 'vue'
-import { listSpaces, getThemeAssignments } from '@/api/client'
+import { listSpaces, getThemeAssignments, getSettings } from '@/api/client'
 import type { ThemeScope } from '@/api/client'
 
 /** An option for the token-scope selector (matches SearchSelect's label/value/icon keys). */
@@ -32,11 +32,12 @@ export function useTokenScope(themeSlug: string) {
   const homepageUsesTheme = ref(false)
 
   async function loadScopes() {
-    const [spaces, assignments] = await Promise.all([listSpaces(), getThemeAssignments()])
+    const [spaces, assignments, settings] = await Promise.all([listSpaces(), getThemeAssignments(), getSettings()])
     const assigned = new Map(assignments) // scope -> theme slug
     const defaultTheme = assigned.get('default') ?? FALLBACK_THEME
-    const homeTheme = assigned.get('homepage') ?? defaultTheme
-    homepageUsesTheme.value = homeTheme === themeSlug
+    // The homepage renders with the theme Settings, Appearance sets, which
+    // the server resolves; it never reads a homepage assignment.
+    homepageUsesTheme.value = settings.config.homepage_theme === themeSlug
 
     spaceOptions.value = spaces
       .filter(s => (s.theme ?? defaultTheme) === themeSlug)

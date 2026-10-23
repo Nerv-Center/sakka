@@ -16,6 +16,8 @@ mod layout_cascade;
 mod maintenance;
 mod page_controls;
 mod publication;
+#[cfg(feature = "serve")]
+mod site_themes;
 
 #[cfg(feature = "serve")]
 mod api;
