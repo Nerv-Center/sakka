@@ -2,6 +2,14 @@ use super::*;
 use serde_json::json;
 use tempfile::TempDir;
 
+/// The site default and homepage themes a build resolved.
+fn site(default: &str, homepage: &str) -> crate::site_themes::SiteThemes {
+    crate::site_themes::SiteThemes {
+        default: default.to_string(),
+        homepage: homepage.to_string(),
+    }
+}
+
 fn write_theme(themes: &std::path::Path) {
     let t = themes.join("cosmos");
     std::fs::create_dir_all(&t).unwrap();
@@ -37,9 +45,14 @@ async fn backdrop_only_background_is_emitted() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
-        .await
-        .unwrap();
+    let map = resolve_scope_map(
+        &pool,
+        &themes,
+        &site("vanilla-base", "vanilla-base"),
+        BACKGROUND_KEY,
+    )
+    .await
+    .unwrap();
     let v = map
         .get("default")
         .expect("backdrop-only scope must be kept");
@@ -61,9 +74,14 @@ async fn backdrop_only_background_is_emitted() {
     )
     .await
     .unwrap();
-    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
-        .await
-        .unwrap();
+    let map = resolve_scope_map(
+        &pool,
+        &themes,
+        &site("vanilla-base", "vanilla-base"),
+        BACKGROUND_KEY,
+    )
+    .await
+    .unwrap();
     assert!(
         map.get("default").is_none(),
         "hidden backdrop is not emitted"
@@ -172,9 +190,6 @@ async fn resolve_scope_map_theme_aware_filters_none() {
     let pool = sakka_db::test_support::pool().await;
 
     // cosmos is the site default (→ "default" and "homepage" scopes use it).
-    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
-        .await
-        .unwrap();
     // The "kernel" space is assigned the terminal theme (effect = none → excluded).
     sakka_db::theme_assignments::set(&pool, "space.kernel", "terminal")
         .await
@@ -183,7 +198,7 @@ async fn resolve_scope_map_theme_aware_filters_none() {
         .await
         .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), BACKGROUND_KEY)
         .await
         .unwrap();
 
@@ -565,9 +580,6 @@ async fn resolve_scope_map_drops_css_unsafe_values() {
     let themes = tmp.path().join("themes");
     write_theme(&themes); // cosmos
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
-        .await
-        .unwrap();
 
     // A malicious background as if written through the generic config door.
     sakka_db::theme_configs::set(
@@ -580,7 +592,7 @@ async fn resolve_scope_map_drops_css_unsafe_values() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), BACKGROUND_KEY)
         .await
         .unwrap();
     // Only the unsafe value is dropped; the rest of the scope still renders.
@@ -604,9 +616,6 @@ fn apostrophe_layer() -> Value {
 async fn a_decoration_with_an_apostrophe_in_its_file_name_saves_and_renders() {
     let tmp = TempDir::new().unwrap();
     let state = put_test_state(tmp.path()).await;
-    sakka_db::theme_assignments::set(&state.pool, "default", "cosmos")
-        .await
-        .unwrap();
 
     let _ = put_appearance(
         &state,
@@ -622,7 +631,7 @@ async fn a_decoration_with_an_apostrophe_in_its_file_name_saves_and_renders() {
     let map = resolve_scope_map(
         &state.pool,
         &state.project_dir.join("themes"),
-        "cosmos",
+        &site("cosmos", "cosmos"),
         DECORATION_KEY,
     )
     .await
@@ -638,9 +647,6 @@ async fn an_old_decoration_with_one_bad_value_loses_only_that_value() {
     let themes = tmp.path().join("themes");
     write_theme(&themes);
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
-        .await
-        .unwrap();
     let mut bad = apostrophe_layer();
     bad["size"] = json!("x(");
     bad["id"] = json!("b");
@@ -654,7 +660,7 @@ async fn an_old_decoration_with_one_bad_value_loses_only_that_value() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, "cosmos", DECORATION_KEY)
+    let map = resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), DECORATION_KEY)
         .await
         .unwrap();
 
@@ -712,9 +718,14 @@ async fn resolve_scope_map_propagates_database_failure() {
     let pool = sakka_db::test_support::pool().await;
     pool.close().await;
     assert!(
-        resolve_scope_map(&pool, Path::new("."), "vanilla-base", BACKGROUND_KEY)
-            .await
-            .is_err()
+        resolve_scope_map(
+            &pool,
+            Path::new("."),
+            &site("vanilla-base", "vanilla-base"),
+            BACKGROUND_KEY
+        )
+        .await
+        .is_err()
     );
 }
 
@@ -757,13 +768,15 @@ async fn the_homepage_background_comes_from_the_homepage_theme() {
     let themes = tmp.path().join("themes");
     write_theme(&themes); // cosmos, starfield by default
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_assignments::set(&pool, "default", "vanilla-base")
-        .await
-        .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, "cosmos", BACKGROUND_KEY)
-        .await
-        .unwrap();
+    let map = resolve_scope_map(
+        &pool,
+        &themes,
+        &site("vanilla-base", "cosmos"),
+        BACKGROUND_KEY,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(map["homepage"]["effect"], "starfield");
     assert!(!map.contains_key("default"));

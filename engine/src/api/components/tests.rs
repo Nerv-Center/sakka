@@ -796,7 +796,7 @@ async fn a_rejected_component_setting_requests_no_rebuild() {
 async fn cards_fixture_uses_the_shape_preset() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     sakka_db::theme_configs::set(
         &state.pool,
         &theme,
@@ -835,7 +835,7 @@ async fn every_component_has_a_preview_fixture() {
 async fn shape_fixture_shows_the_saved_preset() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let rounded = serde_json::json!({ "preset": "rounded" });
     sakka_db::theme_configs::set(&state.pool, &theme, "component", "shape", &rounded)
         .await
@@ -852,7 +852,7 @@ async fn shape_fixture_shows_the_saved_preset() {
 async fn cards_fixture_escapes_stored_values() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     for (name, config) in [
         (
             "cards",

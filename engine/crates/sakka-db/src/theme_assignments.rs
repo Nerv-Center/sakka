@@ -1,9 +1,10 @@
 //! Theme-to-scope assignment mapping.
 //!
 //! Schema: `theme_assignments(scope PK, theme_slug, updated_at)`
-//! Scopes: "default", "space.{slug}", "login", "invitation". The homepage
-//! theme is the `site.homepage_theme` setting, never a row here.
-//! Resolution: exact scope → "default" fallback.
+//! Scopes: "space.{slug}", "login", "invitation". The site default and the
+//! homepage theme are the `site.default_theme` and `site.homepage_theme`
+//! settings, never rows here; a scope without a row renders with the site
+//! default, which the server resolves (`crate::site_themes` in the engine).
 
 use anyhow::Result;
 
@@ -11,8 +12,6 @@ use super::Pool;
 
 /// The slug of the built-in read-only theme.
 pub const BUILTIN_THEME: &str = "vanilla-base";
-
-const FALLBACK_THEME: &str = BUILTIN_THEME;
 
 /// Get the theme assigned to a specific scope.
 /// Returns `None` if no assignment exists.
@@ -24,14 +23,6 @@ pub async fn get(pool: &Pool, scope: &str) -> Result<Option<String>> {
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|(s,)| s))
-}
-
-/// Resolve the theme for a scope: exact match → "default" fallback → hardcoded.
-pub async fn resolve(pool: &Pool, scope: &str) -> Result<String> {
-    if let Some(theme) = get(pool, scope).await? {
-        return Ok(theme);
-    }
-    get_default(pool).await
 }
 
 /// Set (upsert) a theme assignment for a scope.
@@ -51,7 +42,7 @@ pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
     Ok(())
 }
 
-/// Delete a scope assignment (reverts to default fallback).
+/// Delete a scope assignment (the scope then renders with the site default).
 pub async fn delete(pool: &Pool, scope: &str) -> Result<bool> {
     let result = sqlx::query(crate::sq("DELETE FROM theme_assignments WHERE scope = $1"))
         .bind(scope)
@@ -69,13 +60,6 @@ pub async fn list_for_theme(pool: &Pool, theme_slug: &str) -> Result<Vec<String>
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|(s,)| s).collect())
-}
-
-/// Get the default theme (scope = "default"), falling back to the hardcoded name.
-pub async fn get_default(pool: &Pool) -> Result<String> {
-    Ok(get(pool, "default")
-        .await?
-        .unwrap_or_else(|| FALLBACK_THEME.to_string()))
 }
 
 /// List all assignments as (scope, theme_slug) pairs.
@@ -181,44 +165,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolve_falls_back_to_default() {
+    async fn get_reads_each_scope_on_its_own() {
         let pool = test_database().await;
-        set(&pool, "default", "vanilla-base").await.unwrap();
-        assert_eq!(
-            resolve(&pool, "space.photography").await.unwrap(),
-            "vanilla-base"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_uses_specific_over_default() {
-        let pool = test_database().await;
-        set(&pool, "default", "vanilla-base").await.unwrap();
         set(&pool, "space.photography", "dark").await.unwrap();
 
-        assert_eq!(resolve(&pool, "space.photography").await.unwrap(), "dark");
         assert_eq!(
-            resolve(&pool, "space.travel").await.unwrap(),
-            "vanilla-base"
+            get(&pool, "space.photography").await.unwrap().unwrap(),
+            "dark"
         );
-    }
-
-    #[tokio::test]
-    async fn resolve_homepage_falls_back_to_default() {
-        let pool = test_database().await;
-        set(&pool, "default", "vanilla-base").await.unwrap();
-        assert_eq!(resolve(&pool, "homepage").await.unwrap(), "vanilla-base");
-
-        set(&pool, "homepage", "landing").await.unwrap();
-        assert_eq!(resolve(&pool, "homepage").await.unwrap(), "landing");
-    }
-
-    #[tokio::test]
-    async fn resolve_with_no_default_uses_fallback() {
-        let pool = test_database().await;
-        // Remove the migration-seeded default row to test the hardcoded fallback.
-        delete(&pool, "default").await.unwrap();
-        assert_eq!(resolve(&pool, "space.foo").await.unwrap(), "vanilla-base");
+        assert!(get(&pool, "space.travel").await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -262,21 +217,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_default_returns_fallback_when_unset() {
-        let pool = test_database().await;
-        // Remove the migration-seeded default row to test the hardcoded fallback.
-        delete(&pool, "default").await.unwrap();
-        assert_eq!(get_default(&pool).await.unwrap(), "vanilla-base");
-    }
-
-    #[tokio::test]
-    async fn get_default_returns_configured_value() {
-        let pool = test_database().await;
-        set(&pool, "default", "custom").await.unwrap();
-        assert_eq!(get_default(&pool).await.unwrap(), "custom");
-    }
-
-    #[tokio::test]
     async fn migrate_space_themes_moves_to_assignments() {
         let pool = test_database().await;
         // Create a space with a theme set.
@@ -312,7 +252,7 @@ mod tests {
         assert!(migrated);
 
         // Assignment should exist.
-        assert_eq!(resolve(&pool, "space.blog").await.unwrap(), "dark");
+        assert_eq!(get(&pool, "space.blog").await.unwrap().unwrap(), "dark");
         // Space theme column should be null.
         let space = crate::spaces::get(&pool, "blog").await.unwrap().unwrap();
         assert!(space.theme.is_none());
@@ -392,7 +332,7 @@ mod tests {
         assert!(!migrated);
 
         // Should keep the existing assignment, not overwrite.
-        assert_eq!(resolve(&pool, "space.photos").await.unwrap(), "light");
+        assert_eq!(get(&pool, "space.photos").await.unwrap().unwrap(), "light");
     }
 
     // Regression: space create must not write theme to spaces.theme column.
@@ -441,17 +381,8 @@ mod tests {
         );
 
         // But resolve should return the assigned theme.
-        assert_eq!(resolve(&pool, "space.test").await.unwrap(), "dark");
+        assert_eq!(get(&pool, "space.test").await.unwrap().unwrap(), "dark");
     }
 
     // Regression: resolve must fall back to default when space has no assignment.
-    #[tokio::test]
-    async fn regression_space_without_assignment_falls_back_to_default() {
-        let pool = test_database().await;
-        set(&pool, "default", "vanilla-base").await.unwrap();
-
-        // No space-specific assignment exists.
-        let theme = resolve(&pool, "space.unassigned").await.unwrap();
-        assert_eq!(theme, "vanilla-base");
-    }
 }

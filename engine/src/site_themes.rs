@@ -1,8 +1,9 @@
-//! The themes the public site renders its ordinary pages and its homepage
-//! with, resolved the way the build resolves them: `sakka.toml` with the
-//! database settings `site.default_theme` and `site.homepage_theme` laid over
-//! it. The homepage theme lives only there; a `homepage` row in
-//! `theme_assignments` is never read.
+//! The themes the public site renders with, resolved the way the build
+//! resolves them: `sakka.toml` with the database settings `site.default_theme`
+//! and `site.homepage_theme` laid over it. The site default and the homepage
+//! theme live only there; `theme_assignments` holds the other scopes (each
+//! space, the login and invitation pages), which fall back to the site
+//! default.
 
 use std::path::Path;
 
@@ -45,18 +46,30 @@ pub(crate) async fn resolve(
     })
 }
 
-/// The theme a customization scope renders with: the homepage from
-/// [`resolve`], every other scope from its `theme_assignments` row (falling back
-/// to the `default` row).
+/// The site's default theme (see [`resolve`]).
+pub(crate) async fn default_theme(
+    pool: &sakka_db::Pool,
+    project_dir: &Path,
+) -> anyhow::Result<String> {
+    Ok(resolve(pool, project_dir).await?.default)
+}
+
+/// The theme a customization scope renders with: `default` and `homepage`
+/// from [`resolve`], every other scope from its `theme_assignments` row, else
+/// the site default.
 pub(crate) async fn scope_theme(
     pool: &sakka_db::Pool,
     project_dir: &Path,
     scope: &str,
 ) -> anyhow::Result<String> {
-    if scope == "homepage" {
-        return Ok(resolve(pool, project_dir).await?.homepage);
-    }
-    sakka_db::theme_assignments::resolve(pool, scope).await
+    let site = resolve(pool, project_dir).await?;
+    Ok(match scope {
+        "default" => site.default,
+        "homepage" => site.homepage,
+        other => sakka_db::theme_assignments::get(pool, other)
+            .await?
+            .unwrap_or(site.default),
+    })
 }
 
 #[cfg(test)]

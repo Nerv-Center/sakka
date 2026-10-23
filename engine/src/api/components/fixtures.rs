@@ -161,7 +161,7 @@ pub(super) async fn spoiler_fixture(
     output: Option<&FsPath>,
 ) -> Result<Response, ApiError> {
     let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     // HexColor / Integer / Float values are validated on write, so direct
@@ -383,7 +383,7 @@ pub(super) async fn spoiler_fixture(
 
 async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("carousel").expect("carousel is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let speed = cfg
@@ -487,7 +487,7 @@ async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<R
 
 async fn compare_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("compare").expect("compare is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let color = cfg
@@ -575,7 +575,7 @@ async fn compare_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Re
 
 async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("figure").expect("figure is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let style = cfg.get("style").map(|s| s.as_str()).unwrap_or("none");
@@ -665,7 +665,7 @@ async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Res
 
 async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("cards").expect("cards is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let shape_def = find_component("shape").expect("shape is always in COMPONENTS");
@@ -787,7 +787,7 @@ async fn saved_config(
     name: &str,
 ) -> Result<HashMap<&'static str, String>, ApiError> {
     let def = find_component(name).expect("fixture components are in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     load_component_config(&state.pool, &theme, def).await
 }
 

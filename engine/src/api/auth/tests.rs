@@ -183,14 +183,9 @@ fn theme_token_css_empty_when_no_tokens() {
 #[tokio::test]
 async fn auth_theme_envelope_has_all_fields() {
     let tmp = TempDir::new().unwrap();
-    let themes = write_tokens_theme(tmp.path(), "vanilla-base");
+    write_tokens_theme(tmp.path(), "vanilla-base");
     let pool = sakka_db::test_support::pool().await;
-    // Pin the default assignment so `resolve("login")` is deterministic.
-    sakka_db::theme_assignments::set(&pool, "default", "vanilla-base")
-        .await
-        .unwrap();
-
-    let env = auth_theme(&pool, &themes, "login").await;
+    let env = auth_theme(&pool, tmp.path(), "login").await;
 
     assert_eq!(env.theme, "vanilla-base");
     assert_eq!(env.card_style, "glass-default");
@@ -1695,7 +1690,7 @@ async fn auth_theme_uses_assigned_theme_for_login() {
         .await
         .unwrap();
 
-    let env = auth_theme(&pool, &themes, "login").await;
+    let env = auth_theme(&pool, tmp.path(), "login").await;
     assert_eq!(env.theme, "cosmos");
     assert_eq!(
         env.effect
@@ -1717,12 +1712,12 @@ async fn auth_theme_login_falls_back_to_default_theme() {
     write_starfield_theme(&themes);
     let pool = sakka_db::test_support::pool().await;
 
-    // No login-specific assignment; default points to cosmos.
-    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
+    // No login-specific assignment; the site default theme setting is cosmos.
+    sakka_db::settings::set(&pool, sakka_db::settings::SITE_DEFAULT_THEME, "cosmos")
         .await
         .unwrap();
 
-    let env = auth_theme(&pool, &themes, "login").await;
+    let env = auth_theme(&pool, tmp.path(), "login").await;
     assert_eq!(env.theme, "cosmos");
     assert_eq!(
         env.effect

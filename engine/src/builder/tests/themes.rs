@@ -236,6 +236,32 @@ async fn resolve_space_theme_dangling_assignment_falls_back_card_default_too() {
     );
 }
 
+/// A space without its own assignment renders with the site default theme
+/// the build resolved (the `site.default_theme` setting over `sakka.toml`),
+/// not with a `default` row in `theme_assignments`.
+#[tokio::test]
+async fn resolve_space_theme_without_an_assignment_uses_the_site_default() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("editorial")).unwrap();
+    fs::write(
+        themes_dir.join("editorial/theme.toml"),
+        "name = \"Editorial\"\ninherits = \"vanilla-base\"\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+
+    let mut cache = std::collections::HashMap::new();
+    let (theme, _, notice) =
+        resolve_space_theme(&pool, &themes_dir, "space.kernel", "editorial", &mut cache)
+            .await
+            .unwrap();
+
+    assert_eq!(theme.as_deref(), Some("editorial"));
+    assert!(notice.is_none());
+}
+
 /// The healthy case: a live assignment is used as-is, its own card
 /// default resolves, and no exclusion notice is produced.
 #[tokio::test]

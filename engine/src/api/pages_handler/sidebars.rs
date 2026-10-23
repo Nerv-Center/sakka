@@ -37,7 +37,7 @@ async fn target_choices(state: &AppState) -> Result<Vec<SidebarTargetChoice>, Ap
             .await?
             .into_iter()
             .collect();
-    let default = sakka_db::theme_assignments::get_default(&state.pool).await?;
+    let default = crate::site_themes::default_theme(&state.pool, &state.project_dir).await?;
     let root = state.project_dir.join("themes");
     tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
         let theme_for = |space: &str| {

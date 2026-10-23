@@ -12,6 +12,7 @@ pub(in crate::builder) async fn append_component_vars(
     output_dir: &Path,
     themes_dir: &Path,
     pool: &sakka_db::Pool,
+    default_theme: &str,
 ) -> Result<()> {
     use crate::api::components::pattern_to_css;
     use sakka_db::settings as s;
@@ -35,7 +36,7 @@ pub(in crate::builder) async fn append_component_vars(
     // default, and every theme folder, so an unassigned theme previews in the
     // editor with its own component settings. A theme without a built
     // stylesheet is skipped below.
-    let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
+    let default_theme = default_theme.to_string();
     let all_assignments = sakka_db::theme_assignments::get_all(pool).await?;
     let mut themes: std::collections::BTreeSet<String> =
         all_assignments.into_iter().map(|(_, t)| t).collect();

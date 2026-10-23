@@ -297,11 +297,10 @@ pub async fn get_overrides(
     if !themes_dir.join(&name).exists() {
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
-    let homepage_theme = crate::site_themes::resolve(&state.pool, &state.project_dir)
+    let site = crate::site_themes::resolve(&state.pool, &state.project_dir)
         .await
-        .map_err(|e| ApiError::internal(format!("failed to resolve the homepage theme: {e:#}")))?
-        .homepage;
-    collect_theme_overrides(&state.pool, &themes_dir, &homepage_theme, &name)
+        .map_err(|e| ApiError::internal(format!("failed to resolve the site themes: {e:#}")))?;
+    collect_theme_overrides(&state.pool, &themes_dir, &site, &name)
         .await
         .map(Json)
         .map_err(|e| ApiError::bad_request(format!("failed to collect overrides: {e:#}")))
@@ -352,7 +351,7 @@ pub(crate) fn select_theme_scopes(
 pub(crate) async fn collect_theme_overrides(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
-    homepage_theme: &str,
+    site: &crate::site_themes::SiteThemes,
     theme: &str,
 ) -> anyhow::Result<ThemeOverrides> {
     let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
@@ -365,9 +364,6 @@ pub(crate) async fn collect_theme_overrides(
             .unwrap_or_default()
             .into_iter()
             .collect();
-    let default_theme = sakka_db::theme_assignments::get_default(pool)
-        .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
     let spaces: Vec<(String, String)> = sakka_db::spaces::list(pool)
         .await
         .unwrap_or_default()
@@ -375,7 +371,7 @@ pub(crate) async fn collect_theme_overrides(
         .map(|r| (r.slug, r.name))
         .collect();
 
-    let specs = select_theme_scopes(theme, &default_theme, homepage_theme, &assigned, &spaces);
+    let specs = select_theme_scopes(theme, &site.default, &site.homepage, &assigned, &spaces);
     let mut scopes = Vec::with_capacity(specs.len());
     for (scope, kind, label) in specs {
         let light = load_scope_delta(pool, theme, &scope, TOKENS_KEY).await?;
@@ -756,9 +752,6 @@ mod tests {
         let pool = sakka_db::test_support::pool().await;
 
         // terminal is the default theme; "kernel" inherits it, "paper" overrides to vanilla-base.
-        sakka_db::theme_assignments::set(&pool, "default", "terminal")
-            .await
-            .unwrap();
         sakka_db::theme_assignments::set(&pool, "space.paper", "vanilla-base")
             .await
             .unwrap();
@@ -779,7 +772,11 @@ mod tests {
         )
         .await;
 
-        let out = collect_theme_overrides(&pool, &themes, "terminal", "terminal")
+        let site = crate::site_themes::SiteThemes {
+            default: "terminal".into(),
+            homepage: "terminal".into(),
+        };
+        let out = collect_theme_overrides(&pool, &themes, &site, "terminal")
             .await
             .unwrap();
         let by_scope: std::collections::HashMap<&str, &ScopeOverrideEntry> =

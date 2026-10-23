@@ -162,4 +162,35 @@ mod tests {
         .expect("an invalid theme name is refused");
         assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
     }
+
+    /// Without their own assignment the login and invitation pages use the
+    /// site default theme, which Settings, Appearance sets.
+    #[tokio::test]
+    async fn the_login_page_falls_back_to_the_site_default_setting() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        sakka_db::settings::set(
+            &state.pool,
+            sakka_db::settings::SITE_DEFAULT_THEME,
+            "terminal",
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            crate::api::auth::login_theme(State(state.clone()))
+                .await
+                .0
+                .theme,
+            "terminal"
+        );
+        assert_eq!(
+            crate::api::auth::invite_theme(State(state.clone()))
+                .await
+                .0
+                .theme,
+            "terminal"
+        );
+    }
 }

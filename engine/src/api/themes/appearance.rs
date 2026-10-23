@@ -515,14 +515,14 @@ pub async fn put_decoration(
 /// theme + scope. Only entries with a real effect (background) or a non-empty
 /// array (decoration) are included — `none`/null values are filtered out.
 ///
-/// The homepage renders with `homepage_theme` (see `crate::site_themes`);
-/// every other scope with its `theme_assignments` row or the default row.
+/// `site` gives the site default and homepage themes (see `crate::site_themes`);
+/// each space renders with its `theme_assignments` row, else the site default.
 ///
 /// `key` must be `BACKGROUND_KEY` or `DECORATION_KEY`.
 pub(crate) async fn resolve_scope_map(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
-    homepage_theme: &str,
+    site: &crate::site_themes::SiteThemes,
     key: &str,
 ) -> anyhow::Result<serde_json::Map<String, Value>> {
     let assigned: std::collections::HashMap<String, String> =
@@ -530,7 +530,7 @@ pub(crate) async fn resolve_scope_map(
             .await?
             .into_iter()
             .collect();
-    let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
+    let default_theme = site.default.clone();
 
     let mut scopes = vec!["default".to_string(), "homepage".to_string()];
     for r in sakka_db::spaces::list(pool).await? {
@@ -541,13 +541,13 @@ pub(crate) async fn resolve_scope_map(
     let scope_theme: Vec<(String, String)> = scopes
         .iter()
         .map(|scope| {
-            let theme = if scope == "homepage" {
-                homepage_theme.to_string()
-            } else {
-                assigned
+            let theme = match scope.as_str() {
+                "default" => site.default.clone(),
+                "homepage" => site.homepage.clone(),
+                _ => assigned
                     .get(scope)
                     .cloned()
-                    .unwrap_or_else(|| default_theme.clone())
+                    .unwrap_or_else(|| default_theme.clone()),
             };
             (scope.clone(), theme)
         })
