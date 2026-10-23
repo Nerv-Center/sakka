@@ -251,6 +251,8 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     const prompt = page.getByRole('dialog', { name: 'Leave without saving?' })
     const scopeTrigger = page.locator('.ui-toolbar .select-trigger')
     async function edit(value: string) {
+      // A scope switch reloads the controls; they take input once it ends.
+      await expect(page.locator('.panel-body[aria-busy="true"]')).toHaveCount(0)
       await hexInput.clear()
       await hexInput.fill(value)
       await hexInput.press('Enter')

@@ -399,6 +399,9 @@ const leave = useLeaveGuard({ isDirty: () => isDirty.value, save })
 // the edited scope while the prompt is open, so Save writes the edits to the
 // scope they belong to; on Discard or a successful save it moves on.
 let scopeReady = false
+// True while a scope switch reloads the controls; an edit made meanwhile
+// would be overwritten by the load.
+const scopeLoading = ref(false)
 let suppressScopeWatch = false
 let scopeSwitchConfirmed = false
 watch(() => tscope.scope.value, async (newScope, oldScope) => {
@@ -414,7 +417,12 @@ watch(() => tscope.scope.value, async (newScope, oldScope) => {
     return
   }
   scopeSwitchConfirmed = false
-  await Promise.all([loadTokens(newScope), ps.loadForScope(newScope)])
+  scopeLoading.value = true
+  try {
+    await Promise.all([loadTokens(newScope), ps.loadForScope(newScope)])
+  } finally {
+    scopeLoading.value = false
+  }
   refreshPreview()
 })
 
@@ -582,6 +590,7 @@ function resetAll() {
       :saving="saving"
       :save-status="saveStatus"
       :building="building"
+      :busy="scopeLoading"
       :hide-config="false"
       @save="save"
       @reset="resetAll"
