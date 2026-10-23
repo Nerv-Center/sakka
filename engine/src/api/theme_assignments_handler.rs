@@ -41,8 +41,26 @@ pub async fn set_assignment(
         ));
     }
 
-    // Validate the theme slug (rejects empty, path traversal, slashes, null bytes)
+    // Validate the theme slug (rejects empty, path traversal, slashes, null
+    // bytes), then require the theme and, for a space scope, the space.
     crate::api::validate_slug(&body.theme_slug)?;
+    if !tokio::fs::metadata(state.project_dir.join("themes").join(&body.theme_slug))
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
+        return Err(ApiError::bad_request(format!(
+            "Theme '{}' does not exist",
+            body.theme_slug
+        )));
+    }
+    if let Some(space) = body.scope.strip_prefix("space.") {
+        crate::api::validate_slug(space)?;
+        if sakka_db::spaces::get(&state.pool, space).await?.is_none() {
+            return Err(ApiError::bad_request(format!(
+                "Space '{space}' does not exist"
+            )));
+        }
+    }
 
     sakka_db::theme_assignments::set(&state.pool, &body.scope, &body.theme_slug).await?;
     state.build_queue.build_background();
@@ -234,6 +252,85 @@ mod tests {
         }
         assert_ne!(
             sakka_db::theme_assignments::get(&state.pool, "default")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("harbour")
+        );
+    }
+
+    /// An assignment must name a theme that exists, and a space scope a space
+    /// that exists; otherwise it would point at nothing.
+    #[tokio::test]
+    async fn assignments_must_name_an_existing_theme_and_space() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("themes/harbour")).unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        sakka_db::spaces::insert(
+            &state.pool,
+            &sakka_db::spaces::SpaceRow {
+                slug: "blog".into(),
+                name: "Blog".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_remix_id: None,
+                visibility: "public".parse().unwrap(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+                backend_name: None,
+                git_remote: None,
+                cover_video: None,
+                card_label: None,
+                accent_color: None,
+                card_source: None,
+                card_animation: None,
+            },
+        )
+        .await
+        .unwrap();
+        let assign = |scope: &str, theme: &str| {
+            set_assignment(
+                State(state.clone()),
+                Json(AssignBody {
+                    scope: scope.into(),
+                    theme_slug: theme.into(),
+                }),
+            )
+        };
+
+        for (scope, theme) in [
+            ("login", "missing"),
+            ("space.blog", "missing"),
+            ("space.nope", "harbour"),
+            ("space.Bad Slug", "harbour"),
+        ] {
+            let error = assign(scope, theme)
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("{scope} {theme}"));
+            assert_eq!(
+                error.status(),
+                axum::http::StatusCode::BAD_REQUEST,
+                "{scope} {theme}"
+            );
+        }
+        assert!(
+            sakka_db::theme_assignments::get_all(&state.pool)
+                .await
+                .unwrap()
+                .iter()
+                .all(|(scope, _)| scope == "default")
+        );
+
+        let _ = assign("space.blog", "harbour").await.unwrap();
+        assert_eq!(
+            sakka_db::theme_assignments::get(&state.pool, "space.blog")
                 .await
                 .unwrap()
                 .as_deref(),

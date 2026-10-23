@@ -118,6 +118,9 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
     sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
         .await
         .unwrap();
+    sakka_db::spaces::insert(&state.pool, &space_row("example"))
+        .await
+        .unwrap();
     let _ = set_assignment(
         State(state.clone()),
         Json(AssignBody {
@@ -273,5 +276,31 @@ async fn the_theme_the_settings_use_cannot_be_deleted() {
         assert!(format!("{error:?}").contains(place), "{key}: {error:?}");
         assert!(state.project_dir.join("themes/harbour").is_dir(), "{key}");
         assert_eq!(rows_of_harbour(&state).await, 1, "{key}");
+    }
+}
+
+/// A minimal space row.
+fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
+    sakka_db::spaces::SpaceRow {
+        slug: slug.into(),
+        name: slug.into(),
+        description: None,
+        theme: None,
+        space_type: "blog".into(),
+        layout: None,
+        sections_json: None,
+        cover: None,
+        cover_remix_id: None,
+        visibility: "public".parse().unwrap(),
+        default_visibility: None,
+        default_license: None,
+        sort_order: 0,
+        backend_name: None,
+        git_remote: None,
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
     }
 }
