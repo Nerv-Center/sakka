@@ -13,9 +13,9 @@ const mockSpaces = vi.mocked(listSpaces)
 const mockAssignments = vi.mocked(getThemeAssignments)
 const mockSettings = vi.mocked(getSettings)
 
-/** The settings response with the theme the homepage renders with. */
-function homepageTheme(theme: string) {
-  mockSettings.mockResolvedValue({ config: { homepage_theme: theme } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+/** The settings response: the site default and the homepage theme. */
+function siteThemes(defaultTheme: string, homepage = defaultTheme) {
+  mockSettings.mockResolvedValue({ config: { default_theme: defaultTheme, homepage_theme: homepage } } as unknown as Awaited<ReturnType<typeof getSettings>>)
 }
 
 // Minimal SpaceInfo for the selector (only slug/name/theme matter here).
@@ -38,7 +38,7 @@ describe('isTokenScope', () => {
 })
 
 describe('useTokenScope', () => {
-  beforeEach(() => { vi.clearAllMocks(); homepageTheme('vanilla-base') })
+  beforeEach(() => { vi.clearAllMocks(); siteThemes('vanilla-base') })
 
   it('always offers Site-wide and starts there', async () => {
     mockSpaces.mockResolvedValue([])
@@ -50,8 +50,10 @@ describe('useTokenScope', () => {
   })
 
   it('lists only spaces that render with this theme (explicit, or via the default)', async () => {
-    // editorial is the site default; one space overrides to terminal.
-    mockAssignments.mockResolvedValue([['default', 'editorial']])
+    // editorial is the site default (a setting, not an assignment); one space
+    // overrides to terminal.
+    siteThemes('editorial')
+    mockAssignments.mockResolvedValue([['default', 'vanilla-base']])
     mockSpaces.mockResolvedValue([
       space('news', 'News', null),               // inherits default → editorial ✓
       space('politics', 'Politics', 'terminal'), // explicit terminal ✗
@@ -70,7 +72,7 @@ describe('useTokenScope', () => {
   it('offers Homepage only for the theme the homepage renders with', async () => {
     mockSpaces.mockResolvedValue([])
     mockAssignments.mockResolvedValue([['default', 'vanilla-base'], ['homepage', 'vanilla-base']])
-    homepageTheme('editorial')
+    siteThemes('vanilla-base', 'editorial')
 
     const editorial = useTokenScope('editorial')
     await editorial.loadScopes()

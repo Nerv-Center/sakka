@@ -6,6 +6,7 @@ import en from '@/i18n/locales/en.json'
 vi.mock('@/api/client', () => ({
   listSpaces: vi.fn(async () => [{ slug: 'example', name: 'Example', space_type: 'blog' }]),
   getThemeAssignments: vi.fn(async () => [['default', 'vanilla-base']]),
+  getSettings: vi.fn(async () => ({ config: { default_theme: 'editorial', homepage_theme: 'editorial' } })),
   setThemeAssignment: vi.fn(),
   deleteThemeAssignment: vi.fn(),
 }))
@@ -26,5 +27,7 @@ describe('AssignThemeModal', () => {
     await flushPromises()
     const rows = wrapper.findAll('.assign-row').map(row => row.find('.text-sm').text())
     expect(rows).toEqual(['Login', 'Invitation', 'Example'])
+    // A scope without its own row renders with the site default setting.
+    expect(wrapper.findAll('.assign-current').map(c => c.text())).toEqual(['editorial', 'editorial', 'editorial'])
   })
 })
