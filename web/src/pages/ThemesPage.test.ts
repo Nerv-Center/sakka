@@ -200,12 +200,18 @@ describe('theme build after create', () => {
   })
 })
 
+/** Buttons whose name (text, title or aria-label) mentions "default". */
+function defaultButtons(wrapper: VueWrapper) {
+  return wrapper.findAll('button').filter(b =>
+    [b.text(), b.attributes('title'), b.attributes('aria-label')].some(name => /default/i.test(name ?? '')))
+}
+
 describe('theme gallery site default', () => {
   // The site default theme is set in Settings, Appearance only.
   it('has no Make default action and labels the settings default as Site default', async () => {
     vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal', default_theme: 'editorial' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
     const wrapper = await render()
-    expect(wrapper.findAll('button[title="Make Default"]')).toHaveLength(0)
+    expect(defaultButtons(wrapper)).toHaveLength(0)
     const label = (slug: string) => card(wrapper, slug).findAll('a.theme-site-default')
     expect(label('editorial').map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
     for (const slug of ['codex', 'terminal', 'vanilla-base']) expect(label(slug), slug).toHaveLength(0)

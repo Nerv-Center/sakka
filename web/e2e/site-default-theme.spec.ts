@@ -21,8 +21,19 @@ async function rendersWith(request: APIRequestContext, path: string, theme: stri
 }
 
 test.describe('Site default theme', () => {
+  // The value before the test, put back afterwards (a stale THEME from an
+  // aborted run counts as unset, so the theme can still be deleted).
+  let previous = ''
+  test.beforeAll(async ({ request }) => {
+    const response = await request.get('/api/settings/instance')
+    expect(response.ok(), await response.text()).toBe(true)
+    const { values } = await response.json() as { values: Record<string, unknown> }
+    const value = values['site.default_theme']
+    previous = typeof value === 'string' && value !== THEME ? value : ''
+  })
+
   test.afterAll(async ({ request }) => {
-    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': '' } }))
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
     await request.delete(`/api/themes/${THEME}`)
   })
 

@@ -20,8 +20,10 @@ test.describe('Theme Assign dialog', () => {
     await card.getByTitle('Assign to scopes').click()
     const dialog = page.getByRole('dialog')
     await dialog.locator('.assign-row', { hasText: 'Login' }).click()
-    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    // The row turns active once the save and the reload of the assignments
+    // finish; only then is the absence of an error meaningful.
     await expect(dialog.locator('.assign-row', { hasText: 'Login' })).toHaveClass(/assign-row-active/)
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
 
     await expect.poll(loginTheme).toBe(THEME)
   })

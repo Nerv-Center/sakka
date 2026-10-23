@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { reactive } from 'vue'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 
@@ -76,10 +76,16 @@ describe('theme page Duplicate', () => {
   })
 })
 
+/** Buttons whose name (text, title or aria-label) mentions "default". */
+function defaultButtons(wrapper: VueWrapper) {
+  return wrapper.findAll('button').filter(b =>
+    [b.text(), b.attributes('title'), b.attributes('aria-label')].some(name => /default/i.test(name ?? '')))
+}
+
 describe('theme page site default', () => {
   it('has no Make default action and labels the site default theme', async () => {
     const wrapper = await render()
-    expect(wrapper.findAll('button[title="Make default"]')).toHaveLength(0)
+    expect(defaultButtons(wrapper)).toHaveLength(0)
     const label = wrapper.findAll('a.site-default')
     expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
   })
