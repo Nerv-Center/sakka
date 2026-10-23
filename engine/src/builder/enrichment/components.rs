@@ -40,15 +40,38 @@ pub(in crate::builder) async fn append_component_vars(
     let mut themes: std::collections::BTreeSet<String> =
         all_assignments.into_iter().map(|(_, t)| t).collect();
     themes.insert(default_theme.clone());
-    if let Ok(mut entries) = tokio::fs::read_dir(themes_dir).await {
-        while let Some(entry) = entries.next_entry().await? {
-            if entry.file_type().await.is_ok_and(|t| t.is_dir())
-                && let Ok(name) = entry.file_name().into_string()
-                && !name.starts_with('.')
-            {
-                themes.insert(name);
+    // A themes folder that can't be listed (or read to the end) is logged, and
+    // the build goes on with the themes found so far.
+    match tokio::fs::read_dir(themes_dir).await {
+        Ok(mut entries) => loop {
+            match entries.next_entry().await {
+                Ok(Some(entry)) => {
+                    if entry.file_type().await.is_ok_and(|t| t.is_dir())
+                        && let Ok(name) = entry.file_name().into_string()
+                        && !name.starts_with('.')
+                    {
+                        themes.insert(name);
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    tracing::warn!("Reading {} failed: {error}", themes_dir.display());
+                    break;
+                }
             }
-        }
+        },
+        Err(error) => tracing::warn!("Reading {} failed: {error}", themes_dir.display()),
+    }
+
+    // Every theme's stored component settings, in one query: theme -> name -> config.
+    let mut stored: std::collections::HashMap<
+        String,
+        std::collections::HashMap<String, serde_json::Value>,
+    > = std::collections::HashMap::new();
+    for (theme, name, config) in
+        sakka_db::theme_configs::get_all_in_scope(pool, "component").await?
+    {
+        stored.entry(theme).or_default().insert(name, config);
     }
 
     // Generate CSS for each theme from its own component configs.
@@ -157,42 +180,20 @@ pub(in crate::builder) async fn append_component_vars(
             .map(|m| m.components.clone())
             .unwrap_or_default();
 
-        let spoiler_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
-                .await?
-                .unwrap_or_default(),
-            mc.get("spoiler"),
-        );
-        let carousel_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "carousel")
-                .await?
-                .unwrap_or_default(),
-            mc.get("carousel"),
-        );
-        let compare_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "compare")
-                .await?
-                .unwrap_or_default(),
-            mc.get("compare"),
-        );
-        let cards_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "cards")
-                .await?
-                .unwrap_or_default(),
-            mc.get("cards"),
-        );
-        let shape_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "shape")
-                .await?
-                .unwrap_or_default(),
-            mc.get("shape"),
-        );
-        let buttons_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "buttons")
-                .await?
-                .unwrap_or_default(),
-            mc.get("buttons"),
-        );
+        let own = stored.get(theme.as_str());
+        let cfg = |name: &str| {
+            merge_component_cfg(
+                own.and_then(|configs| configs.get(name))
+                    .unwrap_or(&serde_json::Value::Null),
+                mc.get(name),
+            )
+        };
+        let spoiler_cfg = cfg("spoiler");
+        let carousel_cfg = cfg("carousel");
+        let compare_cfg = cfg("compare");
+        let cards_cfg = cfg("cards");
+        let shape_cfg = cfg("shape");
+        let buttons_cfg = cfg("buttons");
 
         let component_css = generate_component_css(
             &spoiler_cfg,

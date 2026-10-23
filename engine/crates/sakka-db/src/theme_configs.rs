@@ -89,6 +89,21 @@ pub async fn get_many_for_key(
     Ok(out)
 }
 
+/// Every config entry in `scope` across all themes, as `(theme, key, config)`,
+/// ordered by theme then key. One query for what the build needs per theme.
+pub async fn get_all_in_scope(pool: &Pool, scope: &str) -> Result<Vec<(String, String, Value)>> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(crate::sq(
+        "SELECT theme_slug, key, config FROM theme_configs WHERE scope = $1 ORDER BY theme_slug, key",
+    ))
+    .bind(scope)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(theme, key, json)| Ok((theme, key, serde_json::from_str(&json)?)))
+        .collect()
+}
+
 /// Set (upsert) a config blob for a theme/scope/key.
 pub async fn set(pool: &Pool, theme: &str, scope: &str, key: &str, config: &Value) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
@@ -352,6 +367,34 @@ mod tests {
         assert_eq!(
             get_all(&pool, "dst").await.unwrap(),
             vec![("default".to_string(), "tokens".to_string(), accent)]
+        );
+    }
+
+    #[tokio::test]
+    async fn get_all_in_scope_reads_one_scope_of_every_theme() {
+        let pool = test_database().await;
+        let cards = serde_json::json!({"depth": "elevated"});
+        let shape = serde_json::json!({"preset": "sharp"});
+        set(&pool, "a", "component", "cards", &cards).await.unwrap();
+        set(&pool, "b", "component", "shape", &shape).await.unwrap();
+        set(&pool, "a", "default", "tokens", &serde_json::json!({}))
+            .await
+            .unwrap();
+
+        // Migrations seed rows of their own; look at the themes made here.
+        let rows: Vec<_> = get_all_in_scope(&pool, "component")
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|(theme, _, _)| theme == "a" || theme == "b")
+            .collect();
+
+        assert_eq!(
+            rows,
+            vec![
+                ("a".to_string(), "cards".to_string(), cards),
+                ("b".to_string(), "shape".to_string(), shape),
+            ]
         );
     }
 
