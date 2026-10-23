@@ -140,6 +140,73 @@ mod tests {
         assert_eq!(scopes, ["default", "login", "space.blog"]);
     }
 
+    /// The default row and the site.default_theme setting were two stores for
+    /// the site default. The migration keeps the setting when it is set and
+    /// otherwise moves the row's theme into it; the row goes either way.
+    #[tokio::test]
+    async fn the_migration_moves_the_default_row_into_the_setting() {
+        use crate::settings::{SITE_DEFAULT_THEME, get as setting, set as set_setting};
+
+        #[cfg(feature = "sqlite")]
+        let migration = include_str!("../migrations-sqlite/0094_site_default_theme_setting.sql");
+        #[cfg(feature = "postgres")]
+        let migration = include_str!("../migrations-pg/0094_site_default_theme_setting.sql");
+        let migrate = |pool: crate::Pool| async move {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(migration))
+                .execute(&pool)
+                .await
+                .unwrap();
+        };
+
+        // The setting is set: it wins and the row goes.
+        let pool = test_database().await;
+        set_setting(&pool, SITE_DEFAULT_THEME, "editorial")
+            .await
+            .unwrap();
+        set(&pool, "default", "terminal").await.unwrap();
+        set(&pool, "space.blog", "terminal").await.unwrap();
+        migrate(pool.clone()).await;
+        assert_eq!(
+            setting(&pool, SITE_DEFAULT_THEME).await.unwrap().as_deref(),
+            Some("editorial")
+        );
+        assert!(get(&pool, "default").await.unwrap().is_none());
+        assert_eq!(
+            get(&pool, "space.blog").await.unwrap().as_deref(),
+            Some("terminal")
+        );
+
+        // The setting is unset or empty: the row's theme moves into it.
+        for unset in [None, Some("")] {
+            let pool = test_database().await;
+            crate::settings::delete(&pool, SITE_DEFAULT_THEME)
+                .await
+                .unwrap();
+            if let Some(value) = unset {
+                set_setting(&pool, SITE_DEFAULT_THEME, value).await.unwrap();
+            }
+            set(&pool, "default", "terminal").await.unwrap();
+            migrate(pool.clone()).await;
+            assert_eq!(
+                setting(&pool, SITE_DEFAULT_THEME).await.unwrap().as_deref(),
+                Some("terminal"),
+                "{unset:?}"
+            );
+            assert!(get(&pool, "default").await.unwrap().is_none());
+        }
+
+        // The seeded built-in row records no choice: the setting stays unset,
+        // so sakka.toml's default_theme still applies.
+        let pool = test_database().await;
+        crate::settings::delete(&pool, SITE_DEFAULT_THEME)
+            .await
+            .unwrap();
+        set(&pool, "default", "vanilla-base").await.unwrap();
+        migrate(pool.clone()).await;
+        assert!(setting(&pool, SITE_DEFAULT_THEME).await.unwrap().is_none());
+        assert!(get(&pool, "default").await.unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn get_returns_none_for_missing() {
         let pool = test_database().await;
