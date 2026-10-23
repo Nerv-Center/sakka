@@ -583,10 +583,128 @@ async fn resolve_scope_map_drops_css_unsafe_values() {
     let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
         .await
         .unwrap();
-    assert!(
-        !map.contains_key("default"),
-        "a scope with CSS-unsafe strings must be dropped from the emitted config",
+    // Only the unsafe value is dropped; the rest of the scope still renders.
+    assert_eq!(map.get("default"), Some(&json!({"effect": "starfield"})));
+}
+
+// ── Decoration media names ───────────────────────────────────────────
+
+fn apostrophe_layer() -> Value {
+    json!({
+        "id": "a", "placement": "wallpaper", "visible": true,
+        "url": "/media/Bob's%20banner.png", "filename": "Bob's banner.png",
+        "size": "cover", "position": "center center"
+    })
+}
+
+/// Media names keep apostrophes (`sanitize_filename` keeps them and
+/// `encodeURIComponent` leaves them alone), so a layer's url and filename are
+/// media references and display text, not CSS values.
+#[tokio::test]
+async fn a_decoration_with_an_apostrophe_in_its_file_name_saves_and_renders() {
+    let tmp = TempDir::new().unwrap();
+    let state = put_test_state(tmp.path()).await;
+    sakka_db::theme_assignments::set(&state.pool, "default", "cosmos")
+        .await
+        .unwrap();
+
+    let _ = put_appearance(
+        &state,
+        &test_auth(),
+        "cosmos",
+        "default",
+        DECORATION_KEY,
+        json!([apostrophe_layer()]),
+    )
+    .await
+    .expect("an apostrophe in a media name is accepted");
+
+    let map = resolve_scope_map(
+        &state.pool,
+        &state.project_dir.join("themes"),
+        DECORATION_KEY,
+    )
+    .await
+    .unwrap();
+    assert_eq!(map.get("default"), Some(&json!([apostrophe_layer()])));
+}
+
+/// A row saved before a stricter check must not lose the whole scope: only the
+/// value that fails is left out of the emitted config.
+#[tokio::test]
+async fn an_old_decoration_with_one_bad_value_loses_only_that_value() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    write_theme(&themes);
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
+        .await
+        .unwrap();
+    let mut bad = apostrophe_layer();
+    bad["size"] = json!("x(");
+    bad["id"] = json!("b");
+    sakka_db::theme_configs::set(
+        &pool,
+        "cosmos",
+        "default",
+        DECORATION_KEY,
+        &json!([apostrophe_layer(), bad]),
+    )
+    .await
+    .unwrap();
+
+    let map = resolve_scope_map(&pool, &themes, DECORATION_KEY)
+        .await
+        .unwrap();
+
+    let mut expected_bad = apostrophe_layer();
+    expected_bad["id"] = json!("b");
+    expected_bad.as_object_mut().unwrap().remove("size");
+    assert_eq!(
+        map.get("default"),
+        Some(&json!([apostrophe_layer(), expected_bad]))
     );
+}
+
+#[tokio::test]
+async fn a_rejected_appearance_save_names_the_field() {
+    let tmp = TempDir::new().unwrap();
+    let state = put_test_state(tmp.path()).await;
+    let mut bad = apostrophe_layer();
+    bad["size"] = json!("x(");
+
+    let error = put_appearance(
+        &state,
+        &test_auth(),
+        "cosmos",
+        "default",
+        DECORATION_KEY,
+        json!([apostrophe_layer(), bad]),
+    )
+    .await
+    .expect_err("an unbalanced size is rejected");
+
+    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert!(format!("{error:?}").contains("[1].size"), "{error:?}");
+}
+
+#[test]
+fn decoration_media_urls_are_checked_as_urls() {
+    let layer = |url: &str| json!([{ "url": url, "placement": "wallpaper" }]);
+    assert!(appearance_value_is_safe(&layer("/media/a(1).png")));
+    assert!(appearance_value_is_safe(&layer(
+        "https://cdn.example/x.png"
+    )));
+    for url in [
+        "//evil.example/x.png",
+        "javascript:alert(1)",
+        "/media/a\"b.png",
+        "/media/a b.png",
+        "/media/a
+b",
+    ] {
+        assert!(!appearance_value_is_safe(&layer(url)), "{url:?}");
+    }
 }
 #[tokio::test]
 async fn resolve_scope_map_propagates_database_failure() {
