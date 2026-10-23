@@ -182,7 +182,9 @@ pub(super) async fn build_in_generation(
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     // The site and homepage themes, from the same sakka.toml and overrides
     // the render uses.
-    let site = crate::site_themes::SiteThemes::from(&config, &overrides);
+    let site = crate::site_themes::SiteThemes::from(&config, &overrides)
+        .with_rendered_homepage(&project_dir.join("themes"))
+        .await;
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &site.default).await?;
     // Home sections are instance data (settings), not theme data.
     let home_sections = sakka_db::settings::build::home_sections(&pool).await?;

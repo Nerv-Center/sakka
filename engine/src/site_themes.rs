@@ -34,6 +34,16 @@ impl SiteThemes {
         )
     }
 
+    /// The same themes with a homepage theme whose folder is missing replaced
+    /// by the default, as the render does (`clear_unavailable_themes`), so
+    /// everything that follows the homepage theme matches what is rendered.
+    pub(crate) async fn with_rendered_homepage(mut self, themes_dir: &Path) -> Self {
+        if !theme_exists(themes_dir, &self.homepage).await {
+            self.homepage = self.default.clone();
+        }
+        self
+    }
+
     fn from_values(default_theme: Option<&str>, homepage_theme: Option<&str>) -> Self {
         let default = effective_default_theme(default_theme);
         SiteThemes {
@@ -68,7 +78,16 @@ pub(crate) async fn resolve(
         homepage_setting
             .as_deref()
             .or(toml.homepage_theme.as_deref()),
-    ))
+    )
+    .with_rendered_homepage(&project_dir.join("themes"))
+    .await)
+}
+
+/// Whether `themes_dir/<theme>` is a directory.
+async fn theme_exists(themes_dir: &Path, theme: &str) -> bool {
+    tokio::fs::metadata(themes_dir.join(theme))
+        .await
+        .is_ok_and(|meta| meta.is_dir())
 }
 
 /// The site's default theme (see [`resolve`]).
@@ -80,8 +99,9 @@ pub(crate) async fn default_theme(
 }
 
 /// The theme a customization scope renders with: `default` and `homepage`
-/// from [`resolve`], every other scope from its `theme_assignments` row, else
-/// the site default.
+/// from [`resolve`], every other scope from its `theme_assignments` row when
+/// that theme's folder exists (as the build checks for spaces), else the site
+/// default.
 pub(crate) async fn scope_theme(
     pool: &sakka_db::Pool,
     project_dir: &Path,
@@ -91,9 +111,10 @@ pub(crate) async fn scope_theme(
     Ok(match scope {
         "default" => site.default,
         "homepage" => site.homepage,
-        other => sakka_db::theme_assignments::get(pool, other)
-            .await?
-            .unwrap_or(site.default),
+        other => match sakka_db::theme_assignments::get(pool, other).await? {
+            Some(theme) if theme_exists(&project_dir.join("themes"), &theme).await => theme,
+            _ => site.default,
+        },
     })
 }
 
@@ -219,5 +240,60 @@ homepage_theme = \"\"
         let broken = tempfile::TempDir::new().unwrap();
         std::fs::write(broken.path().join("sakka.toml"), "default_theme = [").unwrap();
         assert!(resolve(&pool, broken.path()).await.is_err());
+    }
+
+    /// The render falls back to the default when the homepage theme's folder
+    /// is missing; the resolution says so too, so everything that follows the
+    /// homepage theme matches what is rendered.
+    #[tokio::test]
+    async fn a_missing_homepage_theme_resolves_to_the_default() {
+        let tmp = project(
+            "default_theme = \"editorial\"
+",
+            THEMES,
+        );
+        let pool = sakka_db::test_support::pool().await;
+        sakka_db::settings::set(&pool, HOMEPAGE_THEME, "deleted")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            resolve(&pool, tmp.path()).await.unwrap().homepage,
+            "editorial"
+        );
+        assert_eq!(
+            scope_theme(&pool, tmp.path(), "homepage").await.unwrap(),
+            "editorial"
+        );
+    }
+
+    /// An assignment naming a theme without a folder falls back to the site
+    /// default, as the build does for spaces.
+    #[tokio::test]
+    async fn a_dangling_assignment_resolves_to_the_default() {
+        let tmp = project(
+            "default_theme = \"editorial\"
+",
+            THEMES,
+        );
+        let pool = sakka_db::test_support::pool().await;
+        for scope in ["login", "invitation", "space.blog"] {
+            sakka_db::theme_assignments::set(&pool, scope, "deleted")
+                .await
+                .unwrap();
+            assert_eq!(
+                scope_theme(&pool, tmp.path(), scope).await.unwrap(),
+                "editorial",
+                "{scope}"
+            );
+            sakka_db::theme_assignments::set(&pool, scope, "terminal")
+                .await
+                .unwrap();
+            assert_eq!(
+                scope_theme(&pool, tmp.path(), scope).await.unwrap(),
+                "terminal",
+                "{scope}"
+            );
+        }
     }
 }

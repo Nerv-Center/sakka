@@ -119,6 +119,7 @@ mod tests {
     #[tokio::test]
     async fn login_and_invitation_assignments_save_and_clear() {
         let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("themes/harbour")).unwrap();
         let pool = sakka_db::test_support::pool().await;
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
         let fallback = crate::api::auth::login_theme(State(state.clone()))
