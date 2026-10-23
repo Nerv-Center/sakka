@@ -8,7 +8,6 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use sakka_content::config::SiteConfig;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -153,28 +152,30 @@ pub async fn delete(
         return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
     }
 
-    // Guard: cannot delete a theme that's in use
-    let config = SiteConfig::load(&state.project_dir)?;
-    let site_theme = config
-        .default_theme
-        .as_deref()
-        .unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
-    if site_theme == name {
-        return Err(ApiError::conflict("Cannot delete the active site theme"));
+    // Refuse while the site uses the theme: as its default or homepage theme
+    // (sakka.toml with the settings laid over it, as the build resolves them),
+    // or through any assignment (the default row, login, invitation, a space).
+    // Those surfaces would lose their theme and its stored settings.
+    let site = crate::site_themes::resolve(&state.pool, &state.project_dir).await?;
+    let mut places: Vec<String> = Vec::new();
+    if site.default == name {
+        places.push("the site default".to_string());
     }
-
-    // Refuse while any assignment (site default, homepage, a space) names it:
-    // those surfaces would lose their theme and its stored settings.
-    let assigned = sakka_db::theme_assignments::list_for_theme(&state.pool, &name).await?;
-    if !assigned.is_empty() {
-        let places: Vec<String> = assigned
-            .iter()
-            .map(|scope| match scope.as_str() {
-                "default" => "the site default".to_string(),
-                "homepage" => "the homepage".to_string(),
-                other => format!("space '{}'", other.strip_prefix("space.").unwrap_or(other)),
-            })
-            .collect();
+    if site.homepage == name {
+        places.push("the homepage".to_string());
+    }
+    for scope in sakka_db::theme_assignments::list_for_theme(&state.pool, &name).await? {
+        let place = match scope.as_str() {
+            "default" => "the site default".to_string(),
+            "login" => "the login page".to_string(),
+            "invitation" => "the invitation page".to_string(),
+            other => format!("space '{}'", other.strip_prefix("space.").unwrap_or(other)),
+        };
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    if !places.is_empty() {
         return Err(ApiError::conflict(format!(
             "Theme '{}' is in use by {}",
             name,

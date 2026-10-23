@@ -238,3 +238,40 @@ async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
     );
     assert_eq!(rows_of_harbour(&state).await, 1);
 }
+
+/// The homepage and the site's default pages render with the themes the
+/// settings name; deleting either would break the site.
+#[tokio::test]
+async fn the_theme_the_settings_use_cannot_be_deleted() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::settings_scoped::patch_instance_settings;
+    use crate::api::themes::catalog::tests::project_state;
+
+    for (key, place) in [
+        ("site.homepage_theme", "the homepage"),
+        ("site.default_theme", "the site default"),
+    ] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        theme_with_a_setting(&state).await;
+        let mut patch = serde_json::Map::new();
+        patch.insert(key.to_string(), serde_json::json!("harbour"));
+        let _ = patch_instance_settings(State(state.clone()), Extension(admin_auth()), Json(patch))
+            .await
+            .unwrap();
+
+        let error = delete(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("harbour".to_string()),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("the theme in {key} is not deleted"));
+
+        assert_eq!(error.status(), axum::http::StatusCode::CONFLICT, "{key}");
+        assert!(format!("{error:?}").contains(place), "{key}: {error:?}");
+        assert!(state.project_dir.join("themes/harbour").is_dir(), "{key}");
+        assert_eq!(rows_of_harbour(&state).await, 1, "{key}");
+    }
+}
