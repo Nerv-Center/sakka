@@ -36,6 +36,12 @@ describe('ColorSeedInput', () => {
     expect(w.find('input[type="text"]').exists()).toBe(true)
   })
 
+  it('names its controls after the label it is given', () => {
+    const w = makeWrapper({ label: 'Background color' })
+    expect(w.get('input[type="text"]').attributes('aria-label')).toBe('Background color')
+    expect(w.get('button.swatch').attributes('aria-label')).toBe('Background color picker')
+  })
+
   it('swatch background reflects the modelValue', () => {
     const w = makeWrapper({ modelValue: '#a04848' })
     const swatch = w.find('button.swatch').element as HTMLButtonElement

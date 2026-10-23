@@ -35,7 +35,7 @@ function commitColor(value: string) {
     <SectionFieldRow v-for="field in fields" :key="field.name" :field="field" :value="modelValue[field.name]" :theme="theme" @update="update(field.name, $event)" />
     <label v-if="modelValue.sticky"><span>{{ t('scrollDistance') }}</span><input :value="modelValue.sticky_height" placeholder="200vh" @change="update('sticky_height', ($event.target as HTMLInputElement).value)"></label>
     <div class="color-field"><span>{{ t('backgroundColor') }}</span>
-      <ColorSeedInput :model-value="colorDraft" emit-invalid clearable :maxlength="32" :aria-invalid="colorInvalid ? 'true' : undefined" :aria-describedby="colorInvalid ? colorErrorId : undefined"
+      <ColorSeedInput :model-value="colorDraft" emit-invalid clearable :maxlength="32" :label="t('backgroundColor')" :aria-invalid="colorInvalid ? 'true' : undefined" :aria-describedby="colorInvalid ? colorErrorId : undefined"
         @update:model-value="colorDraft = $event" @change="commitColor" />
       <p v-if="colorInvalid" :id="colorErrorId" role="alert" class="field-error">{{ t('invalidColor') }}</p>
     </div>

@@ -16,6 +16,9 @@ const props = withDefaults(defineProps<{
   clearable?: boolean
   /** Longest text the field accepts; raise it for callers that take color names. */
   maxlength?: number
+  /** What the color is for; names the text field and the swatch. Without it
+   *  they are named for the theme seed color. */
+  label?: string
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
@@ -160,7 +163,7 @@ onBeforeUnmount(() => {
       type="button"
       class="swatch"
       :style="{ backgroundColor: modelValue }"
-      :aria-label="t('admin.theme.seedSwatchLabel')"
+      :aria-label="label ? t('admin.theme.colorPickerLabel', { label }) : t('admin.theme.seedSwatchLabel')"
       :aria-expanded="open"
       :aria-describedby="ariaDescribedby"
       :aria-busy="ariaBusy"
@@ -172,7 +175,7 @@ onBeforeUnmount(() => {
       type="text"
       v-model="textValue"
       class="hex-input"
-      :aria-label="t('admin.theme.seedHexLabel')"
+      :aria-label="label ?? t('admin.theme.seedHexLabel')"
       :maxlength="maxlength"
       spellcheck="false"
       autocapitalize="off"

@@ -729,6 +729,7 @@
     "theme": {
       "seedSwatchLabel": "Seed color swatch",
       "seedHexLabel": "Seed color hex value",
+      "colorPickerLabel": "{label} picker",
       "modeHeading": "Theme mode",
       "modeAuto": "Auto (follows your OS preference)",
       "modeLight": "Light",

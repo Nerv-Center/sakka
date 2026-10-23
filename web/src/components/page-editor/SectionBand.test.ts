@@ -32,6 +32,11 @@ describe('section band background color', () => {
     expect(wrapper.find('input[type="color"]').exists()).toBe(false)
   })
 
+  it('names the color field after the band background color', () => {
+    const wrapper = render()
+    expect(wrapper.get('.color-seed-input input[type="text"]').attributes('aria-label')).toBe('Background color')
+  })
+
   it('shows one error for an invalid color and keeps it out of the section', async () => {
     const wrapper = render()
     await typeColor(wrapper, 'light blue')
