@@ -134,7 +134,7 @@ pub async fn replace_theme(pool: &Pool, theme: &str, rows: &[ThemeConfigRow]) ->
     let mut tx = crate::begin_write(pool).await?;
     sqlx::query(crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1"))
         .bind(theme)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     for (scope, key, config) in rows {
         sqlx::query(crate::sq(
@@ -146,7 +146,7 @@ pub async fn replace_theme(pool: &Pool, theme: &str, rows: &[ThemeConfigRow]) ->
         .bind(key)
         .bind(serde_json::to_string(config)?)
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
     tx.commit().await?;
