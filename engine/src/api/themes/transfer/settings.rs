@@ -2,9 +2,15 @@
 //!
 //! A theme's files live in its folder, but its edits live in the database
 //! (`theme_configs`): token overrides, structure, background, decoration and
-//! component settings, per scope. Export writes them to [`SETTINGS_FILE`] at
-//! the archive root and import writes them back, so a theme moves between
-//! instances with its edits.
+//! component settings, per scope. Export writes the theme-wide ones to
+//! [`SETTINGS_FILE`] at the archive root and import writes them back, so a
+//! theme moves between instances with its edits.
+//!
+//! Only theme-wide rows travel ([`is_theme_wide`]). Homepage and per-space rows
+//! are this instance's data: they name its spaces, would attach to an
+//! unrelated space with the same slug elsewhere, and their backdrops and
+//! decorations point at media the archive doesn't carry. Duplicate, on the same
+//! instance, copies those rows too.
 //!
 //! The file is an addition to the archive, not a format change: an importer
 //! without this module installs the file into the theme folder, where nothing
@@ -88,6 +94,12 @@ pub(super) fn from_file(bytes: &[u8]) -> Result<Vec<ThemeConfigRow>, String> {
                 return Err(format!("{SETTINGS_FILE} has an invalid name: '{name}'"));
             }
         }
+        if !is_theme_wide(&setting.scope) {
+            return Err(format!(
+                "{SETTINGS_FILE} has settings for '{}'; only theme-wide settings can be imported",
+                setting.scope
+            ));
+        }
         if !seen.insert((setting.scope.clone(), setting.key.clone())) {
             return Err(format!(
                 "{SETTINGS_FILE} sets '{}' '{}' twice",
@@ -97,6 +109,13 @@ pub(super) fn from_file(bytes: &[u8]) -> Result<Vec<ThemeConfigRow>, String> {
         rows.push((setting.scope, setting.key, setting.config));
     }
     Ok(rows)
+}
+
+/// Whether a stored row belongs to the theme itself rather than to where this
+/// instance uses it: the site-wide `default` scope, component settings, and
+/// the `style` rows (the login card style).
+pub(super) fn is_theme_wide(scope: &str) -> bool {
+    matches!(scope, "default" | "component" | "style")
 }
 
 /// Scope and key names as the server writes them: `default`, `space.<slug>`,
@@ -131,9 +150,9 @@ mod tests {
                 serde_json::json!({"color.accent": "#0f766e"}),
             ),
             row(
-                "space.example",
-                "background",
-                serde_json::json!({"effect": "grain"}),
+                "style",
+                "bg_effects",
+                serde_json::json!({"_cardStyle": "glass"}),
             ),
         ];
         assert_eq!(from_file(&to_file(&rows).unwrap()).unwrap(), rows);

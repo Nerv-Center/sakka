@@ -480,7 +480,8 @@ pub async fn export(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
 
-    let settings = sakka_db::theme_configs::get_all(&state.pool, &name).await?;
+    let mut settings = sakka_db::theme_configs::get_all(&state.pool, &name).await?;
+    settings.retain(|(scope, _, _)| settings::is_theme_wide(scope));
     let bytes = export_theme_to_zip_bytes(&theme_dir, &settings).map_err(ApiError::from)?;
 
     let pool = state.pool.clone();

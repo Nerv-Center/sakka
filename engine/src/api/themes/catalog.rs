@@ -304,6 +304,30 @@ pub(super) mod tests {
         assert_eq!(copy, source);
     }
 
+    /// On the same instance a copy keeps the homepage and per-space rows too, so
+    /// assigning it where the source was assigned looks the same.
+    #[tokio::test]
+    async fn duplicating_a_theme_copies_its_homepage_and_space_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        for scope in ["default", "homepage", "space.example"] {
+            let accent = serde_json::json!({"color.accent": "#0f766e"});
+            sakka_db::theme_configs::set(&state.pool, "vanilla-base", scope, "tokens", &accent)
+                .await
+                .unwrap();
+        }
+
+        create_from_vanilla_base(&state, "Harbour Night", true).await;
+
+        let scopes: Vec<String> = sakka_db::theme_configs::get_all(&state.pool, "harbour-night")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(scope, _, _)| scope)
+            .collect();
+        assert_eq!(scopes, ["default", "homepage", "space.example"]);
+    }
+
     /// Without `copy_settings` only the files are copied.
     #[tokio::test]
     async fn create_without_copy_settings_copies_only_the_files() {

@@ -457,6 +457,72 @@ async fn the_export_carries_the_theme_settings() {
     assert!(settings.contains("#0f766e"), "{settings}");
 }
 
+/// Homepage and per-space rows are this instance's data: they name its
+/// spaces, would attach to unrelated spaces elsewhere, and point at media the
+/// archive doesn't carry. Only theme-wide rows travel.
+#[tokio::test]
+async fn the_export_carries_only_theme_wide_settings() {
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let value = serde_json::json!({"x": "1"});
+    for (scope, key) in [
+        ("default", "tokens"),
+        ("homepage", "tokens"),
+        ("space.private-diary", "background"),
+        ("component", "cards"),
+        ("style", "bg_effects"),
+    ] {
+        sakka_db::theme_configs::set(&state.pool, "vanilla-base", scope, key, &value)
+            .await
+            .unwrap();
+    }
+
+    let bytes = export_archive(&state, "vanilla-base").await;
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut file = Vec::new();
+    archive
+        .by_name("theme-settings.json")
+        .unwrap()
+        .read_to_end(&mut file)
+        .unwrap();
+    let scopes: Vec<String> = settings::from_file(&file)
+        .unwrap()
+        .into_iter()
+        .map(|(scope, key, _)| format!("{scope}/{key}"))
+        .collect();
+    assert_eq!(
+        scopes,
+        ["component/cards", "default/tokens", "style/bg_effects"]
+    );
+    assert!(!String::from_utf8_lossy(&file).contains("private-diary"));
+}
+
+#[test]
+fn import_rejects_homepage_and_space_settings_and_writes_nothing() {
+    for scope in ["homepage", "space.example"] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        let file = format!(
+            r#"{{"version": 1, "settings": [{{"scope": "{scope}", "key": "tokens", "config": {{}}}}]}}"#
+        );
+        let package = make_zip(&[
+            ("theme.toml", VALID_MANIFEST.as_bytes()),
+            ("theme-settings.json", file.as_bytes()),
+        ]);
+
+        let err = install_theme_from_zip_bytes(&package, &themes, "scoped").unwrap_err();
+
+        assert!(
+            matches!(err, ImportError::BadArchive(_)),
+            "{scope}: {err:?}"
+        );
+        assert!(!themes.join("scoped").exists());
+    }
+}
+
 #[tokio::test]
 async fn importing_an_export_restores_its_settings() {
     use crate::api::settings::tests_support::admin_auth;
