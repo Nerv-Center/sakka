@@ -8,7 +8,7 @@ use crate::compiler_process::{
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,13 +33,18 @@ fn failed(error: impl std::fmt::Display) -> CompileError {
     CompileError::IsolationUnavailable(format!("Compiler recovery journal failed: {error}"))
 }
 
-fn directory() -> Result<PathBuf, CompileError> {
+/// The folder every Sakka process of this user shares, so a launch can
+/// reclaim records left by any crashed owner.
+pub(super) fn default_root() -> Result<PathBuf, CompileError> {
     let base =
         std::env::var_os("LOCALAPPDATA").ok_or_else(|| failed("LOCALAPPDATA unavailable"))?;
-    let root = PathBuf::from(base).join("Sakka/compiler-workers");
-    std::fs::create_dir_all(&root).map_err(failed)?;
+    Ok(PathBuf::from(base).join("Sakka/compiler-workers"))
+}
+
+fn directory(root: &Path) -> Result<PathBuf, CompileError> {
+    std::fs::create_dir_all(root).map_err(failed)?;
     use std::os::windows::fs::MetadataExt;
-    if std::fs::symlink_metadata(&root)
+    if std::fs::symlink_metadata(root)
         .map_err(failed)?
         .file_attributes()
         & 0x400
@@ -51,10 +56,10 @@ fn directory() -> Result<PathBuf, CompileError> {
 }
 
 impl Journal {
-    pub fn begin(name: &str) -> Result<Self, CompileError> {
+    pub fn begin(root: &Path, name: &str) -> Result<Self, CompileError> {
         let _lock = Lock::acquire()?;
-        Self::recover()?;
-        let path = directory()?.join(format!("{name}.jsonl"));
+        Self::recover(root)?;
+        let path = directory(root)?.join(format!("{name}.jsonl"));
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -84,9 +89,12 @@ impl Journal {
         drop(self.file.take());
         std::fs::remove_file(&self.path).map_err(failed)
     }
-    pub fn recover() -> Result<(), CompileError> {
+    pub fn recover(root: &Path) -> Result<(), CompileError> {
         let _lock = Lock::acquire()?;
-        for (count, entry) in std::fs::read_dir(directory()?).map_err(failed)?.enumerate() {
+        for (count, entry) in std::fs::read_dir(directory(root)?)
+            .map_err(failed)?
+            .enumerate()
+        {
             if count > 4096 {
                 return Err(failed("too many recovery records"));
             }
@@ -171,12 +179,13 @@ mod tests {
     #[test]
     fn incomplete_profile_creation_is_recoverable_and_live_owners_are_left_alone() {
         let name = format!("Sakka.Compiler.{:032x}", rand::random::<u128>());
-        let journal = Journal::begin(&name).unwrap();
+        let root = default_root().unwrap();
+        let journal = Journal::begin(&root, &name).unwrap();
         let path = journal.path.clone();
-        assert!(Journal::recover().is_ok());
+        assert!(Journal::recover(&root).is_ok());
         assert!(path.exists(), "A live journal owner must be left alone");
         drop(journal);
-        let recovered = Journal::recover();
+        let recovered = Journal::recover(&root);
         let removed = !path.exists();
         // Remove only this test's unfulfilled creation intent if recovery fails.
         if !removed {

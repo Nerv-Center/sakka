@@ -2,7 +2,10 @@
 //! Only their three pipe handles are inherited; dropping the job kills the child.
 #![allow(unsafe_code)]
 
-use crate::compiler_process::os::windows_profile::{Profile, failure, wide};
+use crate::compiler_process::os::{
+    windows_journal,
+    windows_profile::{Profile, failure, wide},
+};
 use crate::compiler_process::{CompileError, os::LaunchSpec, process::ProcessObservation};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -12,6 +15,7 @@ use std::os::windows::{
     ffi::OsStrExt,
     io::{AsRawHandle, FromRawHandle, OwnedHandle},
 };
+use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 use windows_sys::Win32::{
@@ -282,11 +286,21 @@ fn environment(
 }
 
 pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
+    spawn_with_journal(spec, &windows_journal::default_root()?)
+}
+
+/// Like [`spawn`], but keeps the crash-recovery record in `journal_root`.
+/// Tests pass a folder of their own so concurrent launches elsewhere on the
+/// machine do not change what they count.
+pub(super) fn spawn_with_journal(
+    spec: LaunchSpec,
+    journal_root: &Path,
+) -> Result<OwnedProcess, CompileError> {
     let image = spec
         .executable
         .canonicalize()
         .map_err(|_| failure("Compiler image unavailable"))?;
-    let mut profile = Profile::create()?;
+    let mut profile = Profile::create(journal_root)?;
     profile.grant(&image, true)?;
     for path in &spec.runtime_reads {
         profile.grant(
