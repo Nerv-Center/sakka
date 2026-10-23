@@ -95,7 +95,7 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
 }
 
 #[tokio::test]
-async fn a_theme_assigned_to_the_homepage_cannot_be_deleted() {
+async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
     use crate::api::settings::tests_support::admin_auth;
     use crate::api::theme_assignments_handler::{AssignBody, set_assignment};
     use crate::api::themes::catalog::tests::project_state;
@@ -121,7 +121,7 @@ async fn a_theme_assigned_to_the_homepage_cannot_be_deleted() {
     let _ = set_assignment(
         State(state.clone()),
         Json(AssignBody {
-            scope: "homepage".into(),
+            scope: "space.example".into(),
             theme_slug: "harbour".into(),
         }),
     )
@@ -138,7 +138,7 @@ async fn a_theme_assigned_to_the_homepage_cannot_be_deleted() {
     .expect("an assigned theme is not deleted");
 
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
-    assert!(format!("{error:?}").contains("homepage"), "{error:?}");
+    assert!(format!("{error:?}").contains("space 'example'"), "{error:?}");
     assert!(state.project_dir.join("themes/harbour").is_dir());
     assert_eq!(
         sakka_db::theme_configs::get_all(&state.pool, "harbour")

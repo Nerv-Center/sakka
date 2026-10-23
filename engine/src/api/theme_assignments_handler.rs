@@ -27,10 +27,17 @@ pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    // Validate scope format
-    if body.scope != "default" && body.scope != "homepage" && !body.scope.starts_with("space.") {
+    // The homepage reads its theme from the `site.homepage_theme` setting
+    // only; a homepage assignment would be stored and never used.
+    if body.scope == "homepage" {
         return Err(ApiError::bad_request(
-            "Invalid scope. Must be 'default', 'homepage', or 'space.<slug>'",
+            "The homepage theme is set in Settings, Appearance.",
+        ));
+    }
+    // Validate scope format
+    if body.scope != "default" && !body.scope.starts_with("space.") {
+        return Err(ApiError::bad_request(
+            "Invalid scope. Must be 'default' or 'space.<slug>'",
         ));
     }
 
@@ -58,4 +65,41 @@ pub async fn delete_assignment(
     state.build_queue.build_background();
 
     Ok(Json(OkResponse { ok: true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The homepage reads its theme from the `site.homepage_theme` setting, so
+    /// a homepage assignment would be stored and never used.
+    #[tokio::test]
+    async fn assigning_a_theme_to_the_homepage_is_refused() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+
+        let error = set_assignment(
+            State(state.clone()),
+            Json(AssignBody {
+                scope: "homepage".into(),
+                theme_slug: "vanilla-base".into(),
+            }),
+        )
+        .await
+        .err()
+        .expect("a homepage assignment is refused");
+
+        assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+        assert!(
+            format!("{error:?}").contains("Settings, Appearance"),
+            "{error:?}"
+        );
+        assert!(
+            sakka_db::theme_assignments::get(&state.pool, "homepage")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 }
