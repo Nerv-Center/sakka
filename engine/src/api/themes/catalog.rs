@@ -328,6 +328,38 @@ pub(super) mod tests {
         assert_eq!(scopes, ["default", "homepage", "space.example"]);
     }
 
+    /// The editor previews an unassigned theme with its built stylesheet, so
+    /// that stylesheet must carry the theme's component settings too.
+    #[tokio::test]
+    async fn an_unassigned_duplicate_has_its_component_settings_built() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        let elevated = serde_json::json!({ "depth": "elevated" });
+        sakka_db::theme_configs::set(&state.pool, "vanilla-base", "component", "cards", &elevated)
+            .await
+            .unwrap();
+
+        let Json(theme) = create(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(CreateTheme {
+                name: "Harbour Night".into(),
+                from: Some("vanilla-base".into()),
+                theme_type: None,
+                copy_settings: true,
+            }),
+        )
+        .await
+        .unwrap();
+        finish_build(&state, &theme.build_id.unwrap()).await;
+
+        let site = crate::publication::Snapshot::open(&state.output_dir).unwrap();
+        let css =
+            std::fs::read_to_string(site.path().join("static/themes/harbour-night/style.css"))
+                .unwrap();
+        assert!(css.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 18%);"));
+    }
+
     /// Without `copy_settings` only the files are copied.
     #[tokio::test]
     async fn create_without_copy_settings_copies_only_the_files() {

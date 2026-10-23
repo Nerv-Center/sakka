@@ -31,12 +31,25 @@ pub(in crate::builder) async fn append_component_vars(
     let layout_ov = s::build::layout_overrides(pool).await?;
 
     // ── Per-theme component vars ─────────────────────────────────────
-    // Collect all themes from assignments + the default.
+    // Every theme the build publishes a stylesheet for: the assigned ones, the
+    // default, and every theme folder, so an unassigned theme previews in the
+    // editor with its own component settings. A theme without a built
+    // stylesheet is skipped below.
     let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
     let all_assignments = sakka_db::theme_assignments::get_all(pool).await?;
     let mut themes: std::collections::BTreeSet<String> =
         all_assignments.into_iter().map(|(_, t)| t).collect();
     themes.insert(default_theme.clone());
+    if let Ok(mut entries) = tokio::fs::read_dir(themes_dir).await {
+        while let Some(entry) = entries.next_entry().await? {
+            if entry.file_type().await.is_ok_and(|t| t.is_dir())
+                && let Ok(name) = entry.file_name().into_string()
+                && !name.starts_with('.')
+            {
+                themes.insert(name);
+            }
+        }
+    }
 
     // Generate CSS for each theme from its own component configs.
     let generate_component_css = |spoiler_cfg: &serde_json::Value,
