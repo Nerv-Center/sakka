@@ -203,11 +203,32 @@ pub async fn delete(
     }
 
     // The stored settings go with the folder, so a later theme with this
-    // name doesn't inherit them.
-    sakka_db::theme_configs::delete_theme_with(&state.pool, &name, || {
-        std::fs::remove_dir_all(&target)
-    })
-    .await?;
+    // name doesn't inherit them. Move the folder aside first (a rename on the
+    // same volume), then delete the rows; if that fails, put the folder back.
+    // The slow recursive removal runs last, off the async workers and outside
+    // any database transaction.
+    let trash = state
+        .project_dir
+        .join(".theme-trash")
+        .join(format!("{name}-{}", uuid::Uuid::new_v4()));
+    if let Some(parent) = trash.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::rename(&target, &trash).await?;
+    if let Err(error) = sakka_db::theme_configs::delete_theme(&state.pool, &name).await {
+        if let Err(restore) = tokio::fs::rename(&trash, &target).await {
+            tracing::error!(
+                "Theme '{name}' kept its settings but its folder is at {}: {restore}",
+                trash.display()
+            );
+        }
+        return Err(error.into());
+    }
+    tokio::task::spawn_blocking(move || {
+        if let Err(error) = std::fs::remove_dir_all(&trash) {
+            tracing::warn!("Could not remove {}: {error}", trash.display());
+        }
+    });
 
     let pool = state.pool.clone();
     let uid = auth_user.id;

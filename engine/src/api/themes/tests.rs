@@ -148,3 +148,90 @@ async fn a_theme_assigned_to_the_homepage_cannot_be_deleted() {
         1
     );
 }
+
+// ── delete: folder and rows go together, without holding the write lock ──
+
+async fn theme_with_a_setting(state: &Arc<AppState>) {
+    use crate::api::settings::tests_support::admin_auth;
+    let _ = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let accent = serde_json::json!({ "color.accent": "#0f766e" });
+    sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
+        .await
+        .unwrap();
+}
+
+async fn rows_of_harbour(state: &AppState) -> usize {
+    sakka_db::theme_configs::get_all(&state.pool, "harbour")
+        .await
+        .unwrap()
+        .len()
+}
+
+/// The folder is moved aside before the rows go, so a folder that can't be
+/// moved leaves the theme and its settings as they were.
+#[tokio::test]
+async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    theme_with_a_setting(&state).await;
+    // A file where the trash folder goes makes the move fail.
+    std::fs::write(state.project_dir.join(".theme-trash"), "").unwrap();
+
+    let result = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert!(state.project_dir.join("themes/harbour").is_dir());
+    assert_eq!(rows_of_harbour(&state).await, 1);
+}
+
+/// When the rows can't be deleted, the moved folder is put back.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    theme_with_a_setting(&state).await;
+    sqlx::query(
+        "CREATE TRIGGER refuse_delete BEFORE DELETE ON theme_configs \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    let result = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert!(
+        state
+            .project_dir
+            .join("themes/harbour/theme.toml")
+            .is_file()
+    );
+    assert_eq!(rows_of_harbour(&state).await, 1);
+}
