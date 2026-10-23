@@ -1,5 +1,5 @@
 mod catalog;
-pub use catalog::{ThemeInfo, create, list};
+pub use catalog::{ThemeInfo, create, delete, list};
 
 pub(crate) mod appearance;
 pub mod fonts;
@@ -17,10 +17,9 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::api::responses::{DeletedName, OkResponse};
+use crate::api::responses::OkResponse;
 use crate::commands::copy_dir_recursive;
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 
 use super::{ApiError, validate_slug, validate_style_key};
 
@@ -671,80 +670,6 @@ pub struct UpdateFilePayload {
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SavedPath {
     pub saved: String,
-}
-
-pub async fn delete(
-    State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
-    Path(name): Path<String>,
-) -> Result<Json<DeletedName>, ApiError> {
-    validate_slug(&name)?;
-
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("Cannot delete the built-in theme"));
-    }
-
-    let themes_dir = state.project_dir.join("themes");
-    let target = themes_dir.join(&name);
-
-    if !target.exists() {
-        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-    }
-
-    // Guard: cannot delete a theme that's in use
-    let config = SiteConfig::load(&state.project_dir)?;
-    let site_theme = config
-        .default_theme
-        .as_deref()
-        .unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
-    if site_theme == name {
-        return Err(ApiError::conflict("Cannot delete the active site theme"));
-    }
-
-    // Check if any space uses this theme
-    let content_dir = state.project_dir.join("content");
-    if content_dir.exists() {
-        for entry in std::fs::read_dir(&content_dir)? {
-            let entry = entry?;
-            let config_path = entry.path().join("_space.toml");
-            if config_path.exists() {
-                let content = std::fs::read_to_string(&config_path)?;
-                let space_config: sakka_content::content::space::SpaceConfig =
-                    toml::from_str(&content)?;
-                if space_config.theme.as_deref() == Some(&name) {
-                    return Err(ApiError::conflict(format!(
-                        "Theme '{}' is in use by space '{}'",
-                        name, space_config.name
-                    )));
-                }
-            }
-        }
-    }
-
-    // The stored settings go with the folder, so a later theme with this
-    // name doesn't inherit them.
-    sakka_db::theme_configs::delete_theme_with(&state.pool, &name, || {
-        std::fs::remove_dir_all(&target)
-    })
-    .await?;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::THEME_DELETE,
-            Some("theme"),
-            Some(&name_audit),
-            None,
-            None,
-        )
-        .await;
-    });
-
-    Ok(Json(DeletedName { deleted: name }))
 }
 
 // --- Theme file management ---
