@@ -491,7 +491,10 @@ fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
     std::fs::create_dir_all(&themes).unwrap();
     let bad = make_zip(&[
         ("theme.toml", VALID_MANIFEST.as_bytes()),
-        ("theme-settings.json", b"{\"version\": 1, \"settings\": \"oops\"}"),
+        (
+            "theme-settings.json",
+            b"{\"version\": 1, \"settings\": \"oops\"}",
+        ),
     ]);
 
     let err = install_theme_from_zip_bytes(&bad, &themes, "badsettings").unwrap_err();
