@@ -10,7 +10,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::api::ApiError;
-use crate::api::components::{ComponentDef, find_component, resolve_theme, shape_radii};
+use crate::api::components::{ComponentDef, find_component, resolve_theme};
+use crate::component_chrome::shape_radii;
 use crate::serve::AppState;
 
 /// Escape HTML special characters in user-supplied text before

@@ -121,15 +121,15 @@ pub(in crate::builder) async fn append_component_vars(
         let btn_borders = v(buttons_cfg, "borders", "hairline");
 
         let (card_radius, card_radius_sm, card_radius_lg) =
-            crate::api::components::shape_radii(&shape_preset);
+            crate::component_chrome::shape_radii(&shape_preset);
         let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
             "flat" => ("none", "none"),
             "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
             _ => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
         };
-        let card_border = crate::api::components::chrome_border(&cd_borders);
-        let btn_shadow = crate::api::components::button_shadow(&btn_depth);
-        let btn_border = crate::api::components::chrome_border(&btn_borders);
+        let card_border = crate::component_chrome::chrome_border(&cd_borders);
+        let btn_shadow = crate::component_chrome::button_shadow(&btn_depth);
+        let btn_border = crate::component_chrome::chrome_border(&btn_borders);
 
         let mut css = format!(
             "\n/* component vars — auto-generated */\n\

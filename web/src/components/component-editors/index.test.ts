@@ -42,6 +42,15 @@ describe('component editors', () => {
     expect(await emittedSettings('shape')).toEqual({ preset: ['sharp', 'soft', 'rounded'] })
   })
 
+  it('names the Shape choices as one radio group', async () => {
+    const editor = EDITORS.shape!
+    const w = mount(editor.component, { props: { config: { preset: 'rounded' }, activeGroup: 'corners' } })
+    await flushPromises()
+    const group = w.get('[role="radiogroup"]')
+    expect(group.attributes('aria-label')).toBe('Corners')
+    expect(group.findAll('[role="radio"]').map(r => r.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
+  })
+
   it('previews a Shape preset with the radius scale the build writes', () => {
     expect(injected('shape', { preset: 'rounded' })).toEqual({
       '--radius': '0.75rem', '--radius-sm': '0.375rem', '--radius-lg': '1rem',

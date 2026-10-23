@@ -265,7 +265,7 @@ test.describe('Shape editor', () => {
       await expect(page.frameLocator('iframe').getByRole('button', { name: 'Subscribe' })).toBeVisible()
       await expect(page.getByTestId('component-cascade-panel')).toBeVisible()
 
-      await page.getByRole('button', { name: choice, exact: true }).click()
+      await page.getByRole('radio', { name: choice, exact: true }).click()
       await expect(page.getByText('Unsaved changes')).toBeVisible()
       await page.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page.getByText('Unsaved changes')).not.toBeVisible()
