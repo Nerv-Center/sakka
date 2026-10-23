@@ -1,10 +1,18 @@
-import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import { computed } from 'vue'
+import { mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import SectionFields from './SectionFields.vue'
 import PostsSectionBody from '@/kanri/panels/PostsSectionBody.vue'
 import type { PostEntry } from '@/api/types'
+import type { PageSection } from '@/api/page-editor'
+import { destinationOwner } from '@/components/navigation/destination-context'
+
+vi.mock('@/api/space-navigation', () => ({
+  getDestinationSections: vi.fn().mockResolvedValue([]),
+  searchDestinations: vi.fn().mockResolvedValue({ items: [], next_cursor: null }),
+}))
 
 describe('authored posts section controls', () => {
   it('offers byline filtering and keeps a saved value missing from the post pool', async () => {
@@ -47,5 +55,33 @@ describe('formatted section content', () => {
     expect(wrapper.text()).toContain('formatted')
     expect(wrapper.emitted('update')).toBeUndefined()
     wrapper.unmount()
+  })
+})
+
+describe('hero button link', () => {
+  const band = { full_bleed: false, background_color: '', background_image: '', sticky: false, sticky_height: '' }
+  const hero = (values: Record<string, unknown>) => ({
+    id: 'hero', style: '', reveal: 'none', band, name: 'Hero', type: 'hero', title: 'Game', body: '', hero_image: '', cta_text: '', cta_url: '',
+    layout: 'split', layers: [], buttons: [], css: '', css_enabled: false, script: null, script_enabled: false, ...values,
+  }) as unknown as PageSection
+  const definition = { name: 'hero', label: 'Hero', fields: [
+    { name: 'cta_text', label: 'Button label', field_type: 'text', default: '' },
+    { name: 'cta_url', label: 'Button URL', field_type: 'text', default: '' },
+  ] }
+  function render(section: PageSection) {
+    return mount(SectionFields, { props: { section, definition, posts: [], spaces: [], theme: 'vanilla-base' }, global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+      provide: { [destinationOwner as symbol]: computed(() => 'example') },
+      stubs: { RouterLink: RouterLinkStub, MediaPickerModal: true },
+    } })
+  }
+
+  it('shows an error when the hero button has a label and no link, until a link is entered', async () => {
+    const wrapper = render(hero({ cta_text: 'Buy now' }))
+    try {
+      expect(wrapper.findAll('[role="alert"]').map(error => error.text())).toEqual(['Enter a link for this button'])
+      await wrapper.setProps({ section: hero({ cta_text: 'Buy now', cta_target: { kind: 'url', url: 'https://example.com/buy' } }) })
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
   })
 })

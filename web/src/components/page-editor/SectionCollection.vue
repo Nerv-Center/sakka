@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import SlideDetails from './SlideDetails.vue'
@@ -36,6 +36,11 @@ const string = (value: unknown) => typeof value === 'string' ? value : ''
 const details = (item: Item) => (item.details ?? []) as { label: string; value: string }[]
 const label = (field: string) => t(fieldLabels[field as keyof typeof fieldLabels])
 const mediaUrl = (src: string) => /^(https?:\/\/|\/)/.test(src) ? src : `/media/${src}`
+// The page leaves out a button with no link, so a labelled button without one
+// would vanish from the page without a word.
+const missingLink = (item: Item) => props.kind === 'buttons' && string(item.label).trim() !== '' && string(item.url).trim() === '' && !item.target
+const linkError = (item: Item) => missingLink(item) ? t('buttonLinkMissing') : undefined
+const linkErrorId = useId()
 function update(index: number, field: string, value: unknown) { emit('update', props.items.map((item, i) => i === index ? { ...item, [field]: value } : item)) }
 function add() {
   const item: Item = Object.fromEntries(fields.value.map(field => [field, field === 'placement' ? 'foreground' : '']))
@@ -72,13 +77,15 @@ function choose(url: string) {
           </div>
         </div>
         <RichTextField v-else-if="field === 'body'" :model-value="string(item[field])" :label="label(field)" :links="links" @apply="(body, links) => emit('update', items.map((entry, i) => i === index ? { ...entry, body } : entry), links)" @update:model-value="update(index, field, $event)" />
-        <DestinationField v-else-if="field === 'url' && destinationOwner" :model-value="destination(item)" :legacy-url="string(item.url)" removable @update:model-value="updateDestination(index, $event)" @update:legacy-url="update(index, 'url', $event)" />
+        <DestinationField v-else-if="field === 'url' && destinationOwner" :model-value="destination(item)" :legacy-url="string(item.url)" removable :error="linkError(item)" @update:model-value="updateDestination(index, $event)" @update:legacy-url="update(index, 'url', $event)" />
         <label v-else class="field"><span>{{ label(field) }}</span>
           <select v-if="field === 'placement'" :value="item[field]" @change="update(index, field, ($event.target as HTMLSelectElement).value)">
             <option v-for="placement in ['background','foreground','left','right','logo']" :key="placement" :value="placement">{{ t(placement as 'background') }}</option>
           </select>
-          <input v-else :value="item[field]" @input="update(index, field, ($event.target as HTMLInputElement).value)">
+          <input v-else :value="item[field]" :aria-invalid="field === 'url' && linkError(item) ? 'true' : undefined"
+            :aria-describedby="field === 'url' && linkError(item) ? `${linkErrorId}-${index}` : undefined" @input="update(index, field, ($event.target as HTMLInputElement).value)">
         </label>
+        <p v-if="field === 'url' && !destinationOwner && linkError(item)" :id="`${linkErrorId}-${index}`" role="alert" class="field-error">{{ linkError(item) }}</p>
       </template>
       <SlideDetails v-if="kind === 'slides'" :details="details(item)" @update="update(index, 'details', $event)" />
     </div>
@@ -92,6 +99,7 @@ function choose(url: string) {
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 12px; }
 .field input, .field textarea, .field select { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--admin-border); border-radius: 5px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 14px; }
 .field textarea { resize: vertical; }
+.field-error { margin: -6px 0 12px; font-size: 12px; color: var(--admin-danger); }
 .row-actions, .media-field { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .row-actions strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .media-field img { width: 64px; height: 64px; object-fit: contain; background: var(--admin-bg); }

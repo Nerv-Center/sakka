@@ -36,6 +36,12 @@ describe('ColorSeedInput', () => {
     expect(w.find('input[type="text"]').exists()).toBe(true)
   })
 
+  it('names its controls after the label it is given', () => {
+    const w = makeWrapper({ label: 'Background color' })
+    expect(w.get('input[type="text"]').attributes('aria-label')).toBe('Background color')
+    expect(w.get('button.swatch').attributes('aria-label')).toBe('Background color picker')
+  })
+
   it('swatch background reflects the modelValue', () => {
     const w = makeWrapper({ modelValue: '#a04848' })
     const swatch = w.find('button.swatch').element as HTMLButtonElement
@@ -127,6 +133,16 @@ describe('ColorSeedInput', () => {
     await text.trigger('blur')
     expect(w.emitted('change')).toBeUndefined()
     expect((text.element as HTMLInputElement).value).toBe('#1e3d6f')
+  })
+
+  it('with clearable, an emptied field clears the color', async () => {
+    const w = makeWrapper({ clearable: true })
+    const text = w.find('input[type="text"]')
+    await text.setValue('')
+    await text.trigger('blur')
+    expect(w.emitted('update:modelValue')).toEqual([['']])
+    expect(w.emitted('change')).toEqual([['']])
+    expect((text.element as HTMLInputElement).value).toBe('')
   })
 
   it('forwards disabled and row status attributes to both focus targets', () => {

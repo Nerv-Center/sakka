@@ -12,10 +12,17 @@ const props = withDefaults(defineProps<{
    *  caller's save can refuse it with a message. Without this the text goes
    *  back to `modelValue`. An emptied field always goes back. */
   emitInvalid?: boolean
+  /** An emptied field emits an empty color instead of going back. */
+  clearable?: boolean
+  /** Longest text the field accepts; raise it for callers that take color names. */
+  maxlength?: number
+  /** What the color is for; names the text field and the swatch. Without it
+   *  they are named for the theme seed color. */
+  label?: string
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
-}>(), { disabled: false, emitInvalid: false })
+}>(), { disabled: false, emitInvalid: false, clearable: false, maxlength: 7 })
 const emit = defineEmits<{
   'update:modelValue': [hex: string]
   change: [hex: string]
@@ -90,7 +97,13 @@ function handlePickerChange(c: string | { hex?: string; hex8?: string }) {
 }
 
 function handleTextBlur() {
-  if (HEX_RE.test(textValue.value)) {
+  if (props.clearable && textValue.value.trim() === '') {
+    textValue.value = ''
+    if (props.modelValue !== '') {
+      emit('update:modelValue', '')
+      emit('change', '')
+    }
+  } else if (HEX_RE.test(textValue.value)) {
     const value = textValue.value.toLowerCase()
     emit('update:modelValue', value)
     emit('change', value)
@@ -150,7 +163,7 @@ onBeforeUnmount(() => {
       type="button"
       class="swatch"
       :style="{ backgroundColor: modelValue }"
-      :aria-label="t('admin.theme.seedSwatchLabel')"
+      :aria-label="label ? t('admin.theme.colorPickerLabel', { label }) : t('admin.theme.seedSwatchLabel')"
       :aria-expanded="open"
       :aria-describedby="ariaDescribedby"
       :aria-busy="ariaBusy"
@@ -162,8 +175,8 @@ onBeforeUnmount(() => {
       type="text"
       v-model="textValue"
       class="hex-input"
-      :aria-label="t('admin.theme.seedHexLabel')"
-      maxlength="7"
+      :aria-label="label ?? t('admin.theme.seedHexLabel')"
+      :maxlength="maxlength"
       spellcheck="false"
       autocapitalize="off"
       :aria-describedby="ariaDescribedby"
