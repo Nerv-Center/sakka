@@ -24,6 +24,7 @@ vi.mock('@/api/client', () => ({
   exportTheme: vi.fn(),
   createTheme: vi.fn(),
   waitForBuild: vi.fn(),
+  getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base', default_theme: 'harbour' } })),
 }))
 
 import { createTheme, getThemeOverrides, waitForBuild } from '@/api/client'
@@ -37,7 +38,7 @@ async function render() {
   push.mockImplementation(async (path: string) => { route.value!.params.slug = path.split('/').pop()! })
   const wrapper = mount(ThemeDetailPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-    stubs: { AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
+    stubs: { AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
   } })
   await flushPromises()
   return wrapper
@@ -72,5 +73,14 @@ describe('theme page Duplicate', () => {
 
     expect(push).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Theme already exists')
+  })
+})
+
+describe('theme page site default', () => {
+  it('has no Make default action and labels the site default theme', async () => {
+    const wrapper = await render()
+    expect(wrapper.findAll('button[title="Make default"]')).toHaveLength(0)
+    const label = wrapper.findAll('a.site-default')
+    expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
   })
 })

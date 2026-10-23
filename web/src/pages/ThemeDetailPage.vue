@@ -7,8 +7,8 @@ import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  getThemeOverrides, putThemeTokens, getThemeManifest, getThemeAssignments,
-  setThemeAssignment, deleteTheme, exportTheme, createTheme, waitForBuild,
+  getThemeOverrides, putThemeTokens, getThemeManifest,
+  deleteTheme, exportTheme, createTheme, waitForBuild, getSettings,
   listComponents, getComponentConfig, updateComponentConfig,
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,
 } from '@/api/client'
@@ -80,8 +80,9 @@ async function reload() {
   } catch {
     manifest.value = null
   }
-  const assignments = await getThemeAssignments()
-  isDefault.value = assignments.some(([s, t]) => s === 'default' && t === slug.value)
+  // The site default is set in Settings, Appearance; the server resolves it.
+  const settings = await getSettings()
+  isDefault.value = (settings.config.default_theme ?? 'vanilla-base') === slug.value
   await loadChromeOverrides()
 }
 
@@ -163,15 +164,6 @@ async function resetScope(s: ThemeScopeOverrides) {
     busy.value = ''
   }
 }
-async function makeDefault() {
-  error.value = ''
-  try {
-    await setThemeAssignment('default', slug.value)
-    isDefault.value = true
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to set default theme')
-  }
-}
 async function duplicate() {
   const name = prompt('Name for the duplicate:', `${slug.value}-copy`)
   if (!name?.trim()) return
@@ -250,7 +242,7 @@ async function doDelete() {
             {{ slug }}
             <span v-if="isTokenTheme" class="badge token">{{ t('pages.themeDetailPage.badgeToken') }}</span>
             <span v-if="isBuiltin" class="badge builtin">{{ t('pages.themeDetailPage.badgeBuiltin') }}</span>
-            <span v-if="isDefault" class="badge default">{{ t('pages.themeDetailPage.badgeDefault') }}</span>
+            <RouterLink v-if="isDefault" to="/admin/settings/appearance" class="badge default site-default">{{ t('pages.themesPage.siteDefault') }}</RouterLink>
           </div>
           <div class="ident-sub">
             <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span> · </template>
@@ -274,7 +266,6 @@ async function doDelete() {
         </div>
 
         <div class="ident-actions">
-          <button v-if="!isDefault" class="ibtn" :title="t('pages.themeDetailPage.actionMakeDefault')" @click="makeDefault"><div class="i-carbon-star"></div></button>
           <button class="ibtn" :title="t('pages.themeDetailPage.actionDuplicate')" :disabled="busy === 'duplicate'" @click="duplicate"><div class="i-carbon-copy"></div></button>
           <button class="ibtn" :title="t('pages.themeDetailPage.actionExport')" @click="doExport"><div class="i-carbon-download"></div></button>
           <button v-if="!isBuiltin" class="ibtn danger" :title="t('pages.themeDetailPage.actionDelete')" :disabled="busy === 'delete'" @click="doDelete"><div class="i-carbon-trash-can"></div></button>
@@ -380,6 +371,8 @@ async function doDelete() {
 .badge.token { color: var(--admin-accent); background: var(--admin-accent-soft); }
 .badge.builtin { color: var(--admin-muted); background: var(--admin-bg); }
 .badge.default { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.site-default { text-decoration: none; }
+.site-default:hover { text-decoration: underline; }
 .ident-sub { font-size: 0.74rem; color: var(--admin-muted); margin-top: 0.2rem; }
 .palette { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
 .palette .lab { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--admin-muted); font-weight: 700; }

@@ -28,7 +28,18 @@ export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
         default_license: Type.Optional(
           Type.Union([Type.String(), Type.Null()])
         ),
-        default_theme: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+        default_theme: Type.Optional(
+          Type.Union([
+            Type.String({
+              description:
+                "The site's default theme. The settings API fills it with the resolved\ntheme: the `default_theme` setting over `sakka.toml`, else the built-in.",
+            }),
+            Type.Null({
+              description:
+                "The site's default theme. The settings API fills it with the resolved\ntheme: the `default_theme` setting over `sakka.toml`, else the built-in.",
+            }),
+          ])
+        ),
         default_visibility: Type.Optional(
           Type.Union([Type.String(), Type.Null()])
         ),
@@ -108,7 +119,11 @@ export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
           base_url: { type: "string" },
           date_format: { type: ["string", "null"] },
           default_license: { type: ["string", "null"] },
-          default_theme: { type: ["string", "null"] },
+          default_theme: {
+            description:
+              "The site's default theme. The settings API fills it with the resolved\ntheme: the `default_theme` setting over `sakka.toml`, else the built-in.",
+            type: ["string", "null"],
+          },
           default_visibility: { type: ["string", "null"] },
           description: { type: ["string", "null"] },
           editor: {

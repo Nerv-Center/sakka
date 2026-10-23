@@ -98,18 +98,14 @@ pub async fn get_settings(
     let config = SiteConfig::load(&state.project_dir)?;
     // Mutable site settings from DB (override TOML values)
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
-    let homepage_theme = crate::site_themes::resolve(&state.pool, &state.project_dir)
-        .await?
-        .homepage;
+    let site_themes = crate::site_themes::resolve(&state.pool, &state.project_dir).await?;
 
     let public_config = SiteConfigPublic {
         title: overrides.title.unwrap_or_else(|| config.title.clone()),
         base_url: config.base_url.clone(),
         description: overrides.description.or_else(|| config.description.clone()),
-        default_theme: overrides
-            .default_theme
-            .or_else(|| config.default_theme.clone()),
-        homepage_theme,
+        default_theme: Some(site_themes.default),
+        homepage_theme: site_themes.homepage,
         posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
         locale: overrides.locale.or_else(|| config.locale.clone()),
         date_format: overrides.date_format.or_else(|| config.date_format.clone()),

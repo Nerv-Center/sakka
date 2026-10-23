@@ -27,20 +27,17 @@ pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    // The homepage reads its theme from the `site.homepage_theme` setting
-    // only; a homepage assignment would be stored and never used.
-    if body.scope == "homepage" {
-        return Err(ApiError::bad_request(
-            "The homepage theme is set in Settings, Appearance.",
-        ));
+    // The site default and the homepage read their themes from the
+    // `site.default_theme` and `site.homepage_theme` settings only; an
+    // assignment for either would be stored and never used.
+    if let Some(error) = settings_scope_error(&body.scope) {
+        return Err(error);
     }
     // Validate scope format. The login and invitation pages read their own
     // assignment (`auth::auth_theme`).
-    if !matches!(body.scope.as_str(), "default" | "login" | "invitation")
-        && !body.scope.starts_with("space.")
-    {
+    if !matches!(body.scope.as_str(), "login" | "invitation") && !body.scope.starts_with("space.") {
         return Err(ApiError::bad_request(
-            "Invalid scope. Must be 'default', 'login', 'invitation' or 'space.<slug>'",
+            "Invalid scope. Must be 'login', 'invitation' or 'space.<slug>'",
         ));
     }
 
@@ -53,15 +50,26 @@ pub async fn set_assignment(
     Ok(Json(OkResponse { ok: true }))
 }
 
+/// The 400 for a scope whose theme is a setting, not an assignment.
+fn settings_scope_error(scope: &str) -> Option<ApiError> {
+    match scope {
+        "default" => Some(ApiError::bad_request(
+            "The default theme is set in Settings, Appearance.",
+        )),
+        "homepage" => Some(ApiError::bad_request(
+            "The homepage theme is set in Settings, Appearance.",
+        )),
+        _ => None,
+    }
+}
+
 /// `DELETE /api/theme-assignments/:scope` — remove a scope assignment (reverts to default).
 pub async fn delete_assignment(
     State(state): State<Arc<AppState>>,
     Path(scope): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    if scope == "default" {
-        return Err(ApiError::bad_request(
-            "Cannot delete the default assignment",
-        ));
+    if let Some(error) = settings_scope_error(&scope) {
+        return Err(error);
     }
 
     sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
@@ -191,6 +199,44 @@ mod tests {
                 .0
                 .theme,
             "terminal"
+        );
+    }
+
+    /// The site default theme lives in the `site.default_theme` setting only.
+    #[tokio::test]
+    async fn setting_or_clearing_a_default_assignment_is_refused() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+
+        let set = set_assignment(
+            State(state.clone()),
+            Json(AssignBody {
+                scope: "default".into(),
+                theme_slug: "harbour".into(),
+            }),
+        )
+        .await
+        .err()
+        .expect("a default assignment is refused");
+        let clear = delete_assignment(State(state.clone()), Path("default".into()))
+            .await
+            .err()
+            .expect("clearing the default is refused");
+
+        for error in [set, clear] {
+            assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+            assert!(
+                format!("{error:?}").contains("The default theme is set in Settings, Appearance."),
+                "{error:?}"
+            );
+        }
+        assert_ne!(
+            sakka_db::theme_assignments::get(&state.pool, "default")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("harbour")
         );
     }
 }

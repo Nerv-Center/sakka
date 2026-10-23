@@ -14,14 +14,14 @@ vi.mock('@/api/client', () => ({
   listAdminSpaces: vi.fn(async () => ['example', 'kyoto', 'release-notes', 'team-handbook'].map(slug => ({ slug, name: slug }))),
   createTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), exportTheme: vi.fn(), setThemeAssignment: vi.fn(),
   waitForBuild: vi.fn(async () => ({ status: 'ok', theme_exclusions: [] })),
-  getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base' } })),
+  getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base', default_theme: 'vanilla-base' } })),
 }))
 enableAutoUnmount(afterEach)
 
 async function render() {
   const wrapper = mount(ThemesPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' }, teleport: true },
+    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, teleport: true },
   } })
   await flushPromises()
   return wrapper
@@ -197,5 +197,17 @@ describe('theme build after create', () => {
 
     expect(wrapper.text()).toContain('The build for harbour did not finish in time')
     expect(cardOf(wrapper, 'harbour')).toEqual({ building: false, opens: true })
+  })
+})
+
+describe('theme gallery site default', () => {
+  // The site default theme is set in Settings, Appearance only.
+  it('has no Make default action and labels the settings default as Site default', async () => {
+    vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal', default_theme: 'editorial' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+    const wrapper = await render()
+    expect(wrapper.findAll('button[title="Make Default"]')).toHaveLength(0)
+    const label = (slug: string) => card(wrapper, slug).findAll('a.theme-site-default')
+    expect(label('editorial').map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
+    for (const slug of ['codex', 'terminal', 'vanilla-base']) expect(label(slug), slug).toHaveLength(0)
   })
 })

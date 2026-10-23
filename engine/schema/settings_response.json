@@ -67,6 +67,7 @@
           ]
         },
         "default_theme": {
+          "description": "The site's default theme. The settings API fills it with the resolved\ntheme: the `default_theme` setting over `sakka.toml`, else the built-in.",
           "type": [
             "string",
             "null"

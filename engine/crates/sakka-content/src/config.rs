@@ -528,6 +528,8 @@ pub struct SiteConfigPublic {
     pub title: String,
     pub base_url: String,
     pub description: Option<String>,
+    /// The site's default theme. The settings API fills it with the resolved
+    /// theme: the `default_theme` setting over `sakka.toml`, else the built-in.
     pub default_theme: Option<String>,
     /// The theme the homepage renders with: the `homepage_theme` setting,
     /// else the site's default theme.

@@ -10,7 +10,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
-  getThemeAssignments, setThemeAssignment, listAdminSpaces, waitForBuild, getSettings,
+  getThemeAssignments, listAdminSpaces, waitForBuild, getSettings,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -49,6 +49,7 @@ const { loading } = usePageLoad(async () => {
   themeList.value = thms
   assignments.value = assigns
   homepageTheme.value = settings.config.homepage_theme
+  siteDefault.value = settings.config.default_theme ?? 'vanilla-base'
   spaceSlugs.value = spaces.map(space => space.slug)
 }, error)
 
@@ -56,24 +57,22 @@ async function reloadAssignments() {
   assignments.value = await getThemeAssignments()
 }
 
-// The theme the homepage renders with (Settings, Appearance), as the server
-// resolves it. A homepage assignment is never read.
+// The site default and homepage themes (Settings, Appearance), as the server
+// resolves them. Neither is an assignment.
 const homepageTheme = ref('')
+const siteDefault = ref('vanilla-base')
 
 function themeChips(slug: string): string[] {
   const chips: string[] = []
   if (homepageTheme.value === slug) chips.push('Homepage')
   for (const [scope, theme] of assignments.value) {
-    if (theme !== slug) continue
-    if (scope === 'default') chips.unshift('Default')
-    else if (scope.startsWith('space.')) chips.push(scope.slice(6))
+    if (theme === slug && scope.startsWith('space.')) chips.push(scope.slice(6))
   }
   return chips
 }
 
-// A space without its own assignment renders with the site default theme,
-// which falls back to vanilla-base when no default is assigned.
-const defaultTheme = computed(() => assignments.value.find(([scope]) => scope === 'default')?.[1] ?? 'vanilla-base')
+// A space without its own assignment renders with the site default theme.
+const defaultTheme = computed(() => siteDefault.value)
 const spacesOnDefault = computed(() => {
   const assigned = new Set(assignments.value.filter(([scope]) => scope.startsWith('space.')).map(([scope]) => scope.slice(6)))
   return spaceSlugs.value.filter(slug => !assigned.has(slug)).length
@@ -81,11 +80,11 @@ const spacesOnDefault = computed(() => {
 
 function themeUsage(slug: string) {
   const chips = themeChips(slug)
-  const isDefault = chips.includes('Default')
+  const isDefault = slug === defaultTheme.value
   const isHomepage = chips.includes('Homepage')
-  const usedBy = chips.filter(c => c !== 'Default' && c !== 'Homepage')
-  const byDefault = slug === defaultTheme.value ? spacesOnDefault.value : 0
-  return { inUse: chips.length > 0, isDefault, isHomepage, usedBy, byDefault, spaceCount: usedBy.length + byDefault }
+  const usedBy = chips.filter(c => c !== 'Homepage')
+  const byDefault = isDefault ? spacesOnDefault.value : 0
+  return { inUse: isDefault || chips.length > 0, isDefault, isHomepage, usedBy, byDefault, spaceCount: usedBy.length + byDefault }
 }
 
 function spacesLabel(slug: string): string {
@@ -97,16 +96,6 @@ function spacesLabel(slug: string): string {
   }
   if (usedBy.length > 0) return usedBy.join(', ')
   return isHomepage ? t('pages.themesPage.homepageTheme') : t('pages.themesPage.noSpaces')
-}
-
-async function makeDefault(slug: string) {
-  error.value = ''
-  try {
-    await setThemeAssignment('default', slug)
-    await reloadAssignments()
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to set default theme')
-  }
 }
 
 const filteredThemes = computed(() => {
@@ -296,7 +285,7 @@ const themeFromOptions = computed(() => [
               <div class="theme-badges">
                 <span v-if="building.has(thm.slug)" class="theme-badge badge-inuse">{{ t('pages.themesPage.building') }}</span>
                 <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
-                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Default' ? 'badge-default' : chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
+                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
               </div>
             </div>
 
@@ -314,18 +303,18 @@ const themeFromOptions = computed(() => [
 
             <!-- Footer -->
             <div class="theme-footer">
-              <span class="theme-spaces">
-                {{ spacesLabel(thm.slug) }}
-              </span>
+              <div class="theme-usage">
+                <RouterLink
+                  v-if="themeUsage(thm.slug).isDefault"
+                  to="/admin/settings/appearance"
+                  class="theme-site-default"
+                  @click.stop
+                >{{ t('pages.themesPage.siteDefault') }}</RouterLink>
+                <span class="theme-spaces">
+                  {{ spacesLabel(thm.slug) }}
+                </span>
+              </div>
               <div class="theme-actions" @click.prevent.stop>
-                <button
-                  v-if="!themeUsage(thm.slug).isDefault"
-                  class="action-btn"
-                  :title="t('pages.themesPage.makeDefault')"
-                  @click="makeDefault(thm.slug)"
-                >
-                  <div class="i-carbon-star text-xs"></div>
-                </button>
                 <button
                   class="action-btn"
                   :title="t('pages.themesPage.assignToScopes')"
@@ -497,6 +486,15 @@ const themeFromOptions = computed(() => [
   justify-content: space-between;
   align-items: center;
 }
+.theme-usage { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
+.theme-site-default {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--admin-accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.theme-site-default:hover { text-decoration: underline; }
 .theme-spaces {
   font-size: 0.62rem;
   color: var(--admin-muted);
