@@ -248,3 +248,34 @@ test.describe('Spoiler Editor', () => {
   })
 })
 
+
+test.describe('Shape and Buttons editors', () => {
+  test.afterEach(async ({ request }) => {
+    await request.put(`/api/components/shape/config?theme=${THEME}`, { data: { reset: ['preset'] } })
+    await request.put(`/api/components/buttons/config?theme=${THEME}`, { data: { reset: ['depth', 'borders'] } })
+  })
+
+  for (const { name, choice, css } of [
+    { name: 'shape', choice: 'Rounded', css: '--radius: 0.75rem;' },
+    { name: 'buttons', choice: 'Raised', css: '--btn-shadow: 0 2px 4px rgb(0 0 0 / 12%);' },
+  ]) {
+    test(`${name}: controls, preview and a save that reaches the public CSS`, async ({ page, request }) => {
+      await page.goto(`${COMPONENTS}/${name}`)
+      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+
+      // The preview renders the sample page, not an error.
+      await expect(page.frameLocator('iframe').getByRole('button', { name: 'Subscribe' })).toBeVisible()
+      await expect(page.getByTestId('component-cascade-panel')).toBeVisible()
+
+      await page.getByRole('button', { name: choice, exact: true }).click()
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+      await expect.poll(
+        async () => (await request.get(`/static/themes/${THEME}/style.css`)).text(),
+        { timeout: 30_000 },
+      ).toContain(css)
+    })
+  }
+})

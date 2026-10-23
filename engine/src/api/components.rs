@@ -380,6 +380,25 @@ pub(crate) fn shape_radii(preset: &str) -> (&'static str, &'static str, &'static
     }
 }
 
+/// The `--btn-shadow` value of a Buttons depth. Unknown depths get `subtle`.
+pub(crate) fn button_shadow(depth: &str) -> &'static str {
+    match depth {
+        "flat" => "none",
+        "raised" => "0 2px 4px rgb(0 0 0 / 12%)",
+        _ => "0 1px 2px rgb(0 0 0 / 8%)",
+    }
+}
+
+/// The border value of a Cards or Buttons `borders` setting. Unknown values
+/// get `hairline`.
+pub(crate) fn chrome_border(borders: &str) -> &'static str {
+    match borders {
+        "none" => "none",
+        "visible" => "1px solid var(--border)",
+        _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
+    }
+}
+
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
     COMPONENTS.iter().find(|c| c.name == name)
 }

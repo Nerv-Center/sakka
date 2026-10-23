@@ -228,9 +228,7 @@ function onCustomVideo(e: Event) {
         </template>
 
         <!-- Inheritance — the cascade made visible: every key shows where its
-             value comes from, with reset back to the theme/builtin default.
-             Renders for ALL components, including ones without a dedicated
-             editor module (shape, buttons). -->
+             value comes from, with reset back to the theme/builtin default. -->
         <div class="cascade-panel" data-testid="component-cascade-panel">
           <div class="cascade-title">{{ t('pages.componentEditorPage.inheritance') }}</div>
           <div v-for="(src, key) in sources" :key="key" class="cascade-row">

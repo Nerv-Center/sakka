@@ -944,6 +944,26 @@
     }
   },
   "componentEditors": {
+    "shapeConfig": {
+      "cornersLabel": "Corners",
+      "sharp": "Sharp",
+      "soft": "Soft",
+      "rounded": "Rounded"
+    },
+    "buttonsConfig": {
+      "depthLabel": "Depth",
+      "depth": {
+        "flat": "Flat",
+        "subtle": "Subtle",
+        "raised": "Raised"
+      },
+      "bordersLabel": "Borders",
+      "borders": {
+        "none": "None",
+        "hairline": "Hairline",
+        "visible": "Visible"
+      }
+    },
     "cardsConfig": {
       "depthLabel": "Depth",
       "depthFlatLabel": "Flat",

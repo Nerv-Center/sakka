@@ -91,22 +91,9 @@ pub(in crate::builder) async fn append_component_vars(
             "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
             _ => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
         };
-        let card_border = match cd_borders.as_str() {
-            "none" => "none",
-            "visible" => "1px solid var(--border)",
-            _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
-        };
-
-        let btn_shadow = match btn_depth.as_str() {
-            "flat" => "none",
-            "raised" => "0 2px 4px rgb(0 0 0 / 12%)",
-            _ => "0 1px 2px rgb(0 0 0 / 8%)", // subtle
-        };
-        let btn_border = match btn_borders.as_str() {
-            "none" => "none",
-            "visible" => "1px solid var(--border)",
-            _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
-        };
+        let card_border = crate::api::components::chrome_border(&cd_borders);
+        let btn_shadow = crate::api::components::button_shadow(&btn_depth);
+        let btn_border = crate::api::components::chrome_border(&btn_borders);
 
         let mut css = format!(
             "\n/* component vars — auto-generated */\n\

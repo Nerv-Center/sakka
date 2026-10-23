@@ -10,7 +10,9 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::api::ApiError;
-use crate::api::components::{ComponentDef, find_component, resolve_theme, shape_radii};
+use crate::api::components::{
+    ComponentDef, button_shadow, chrome_border, find_component, resolve_theme, shape_radii,
+};
 use crate::serve::AppState;
 
 /// Escape HTML special characters in user-supplied text before
@@ -67,6 +69,8 @@ pub async fn fixture(
         "compare" => compare_fixture(&state, output).await,
         "figure" => figure_fixture(&state, output).await,
         "cards" => cards_fixture(&state).await,
+        "shape" => chrome_fixture(&state, "Shape preview").await,
+        "buttons" => chrome_fixture(&state, "Buttons preview").await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -773,4 +777,89 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
         html,
     )
         .into_response())
+}
+
+/// The saved settings of `name` for the default theme.
+async fn saved_config(
+    state: &AppState,
+    name: &str,
+) -> Result<HashMap<&'static str, String>, ApiError> {
+    let def = find_component(name).expect("fixture components are in COMPONENTS");
+    let theme = resolve_theme(&state.pool, None).await;
+    load_component_config(&state.pool, &theme, def).await
+}
+
+fn html_response(html: String) -> Result<Response, ApiError> {
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+        .into_response())
+}
+
+/// Shared page for the Shape and Buttons previews: a card, buttons, a field and
+/// tags, drawn with the radius and button variables the build writes.
+fn chrome_page(title: &str, root_vars: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title}</title>
+  <style>
+    :root {{
+      {root_vars}
+      --accent: #2563eb; --fg: #222; --muted: #666; --border: #e5e5e5;
+      --card-bg: #fff; --bg: #f5f5f5;
+    }}
+    body {{ padding: 2rem; font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 0; }}
+    .card {{ max-width: 22rem; background: var(--card-bg); border: 1px solid var(--border);
+             border-radius: var(--radius); padding: 1rem; margin-bottom: 1.5rem; }}
+    .card h3 {{ margin: 0 0 0.25rem; font-size: 0.95rem; }}
+    .card p {{ margin: 0; font-size: 0.82rem; color: var(--muted); }}
+    .row {{ display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.5rem; }}
+    .btn {{ font: inherit; font-size: 0.85rem; padding: 0.45rem 1rem; cursor: pointer;
+            border-radius: var(--radius-sm); border: var(--btn-border); box-shadow: var(--btn-shadow); }}
+    .btn-primary {{ background: var(--accent); color: #fff; }}
+    .btn-secondary {{ background: var(--card-bg); color: var(--fg); }}
+    input {{ font: inherit; font-size: 0.85rem; padding: 0.45rem 0.6rem; border: 1px solid var(--border);
+             border-radius: var(--radius-sm); }}
+    .tag {{ font-size: 0.75rem; padding: 0.15rem 0.5rem; background: rgb(0 0 0 / 5%);
+            border-radius: var(--radius-sm); }}
+    .panel {{ max-width: 22rem; height: 4rem; background: var(--card-bg); border: 1px solid var(--border);
+              border-radius: var(--radius-lg); }}
+  </style>
+</head>
+<body>
+  <div class="card"><h3>Getting Started with Typst</h3><p>An introduction to the modern typesetting system.</p></div>
+  <div class="row">
+    <button class="btn btn-primary" type="button">Subscribe</button>
+    <button class="btn btn-secondary" type="button">Read more</button>
+  </div>
+  <div class="row">
+    <input type="text" value="Search posts" aria-label="Search posts">
+    <span class="tag">tutorial</span><span class="tag">wiki</span>
+  </div>
+  <div class="panel"></div>
+<script src="/static/components.js" defer></script>
+</body>
+</html>"#
+    )
+}
+
+/// Shape and Buttons preview: the saved Shape preset's corners and the saved
+/// Buttons depth and border, on cards, buttons, fields, tags and panels.
+async fn chrome_fixture(state: &AppState, title: &str) -> Result<Response, ApiError> {
+    let shape = saved_config(state, "shape").await?;
+    let buttons = saved_config(state, "buttons").await?;
+    let (radius, radius_sm, radius_lg) = shape_radii(&shape["preset"]);
+    let vars = format!(
+        "--radius: {radius}; --radius-sm: {radius_sm}; --radius-lg: {radius_lg}; \
+         --btn-shadow: {}; --btn-border: {};",
+        button_shadow(&buttons["depth"]),
+        chrome_border(&buttons["borders"]),
+    );
+    html_response(chrome_page(title, &vars))
 }

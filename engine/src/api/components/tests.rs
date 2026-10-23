@@ -819,3 +819,49 @@ async fn cards_fixture_uses_the_shape_preset() {
 
     assert!(html.contains("--radius: 0;"), "{html}");
 }
+
+/// Every component the editors list has a preview; a missing one showed the
+/// raw 404 JSON inside the Shape and Buttons editors.
+#[tokio::test]
+async fn every_component_has_a_preview_fixture() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    for def in COMPONENTS {
+        let response = fixture(State(state.clone()), Path(def.name.to_string()))
+            .await
+            .unwrap_or_else(|error| panic!("{} has no fixture: {error:?}", def.name));
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::OK,
+            "{}",
+            def.name
+        );
+    }
+}
+
+#[tokio::test]
+async fn shape_and_buttons_fixtures_show_the_saved_settings() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let theme = resolve_theme(&state.pool, None).await;
+    for (name, config) in [
+        ("shape", serde_json::json!({ "preset": "rounded" })),
+        (
+            "buttons",
+            serde_json::json!({ "depth": "raised", "borders": "none" }),
+        ),
+    ] {
+        sakka_db::theme_configs::set(&state.pool, &theme, "component", name, &config)
+            .await
+            .unwrap();
+    }
+
+    let shape = fixture_html(state.clone(), "shape").await;
+    assert!(shape.contains("--radius: 0.75rem;"), "{shape}");
+    let buttons = fixture_html(state, "buttons").await;
+    assert!(
+        buttons.contains("--btn-shadow: 0 2px 4px rgb(0 0 0 / 12%);"),
+        "{buttons}"
+    );
+    assert!(buttons.contains("--btn-border: none;"), "{buttons}");
+}
