@@ -2741,6 +2741,7 @@
       "breadcrumbThemes": "Themes",
       "badgeToken": "Token theme",
       "badgeBuiltin": "Built-in",
+      "badgeSiteDefault": "Site default",
       "inherits": "Inherits",
       "appliedTo": "applied to {n} spaces | applied to {n} space | applied to {n} spaces",
       "palette": "Palette",

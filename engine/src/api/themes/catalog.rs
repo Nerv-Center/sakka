@@ -154,8 +154,8 @@ pub async fn delete(
 
     // Refuse while the site uses the theme: as its default or homepage theme
     // (sakka.toml with the settings laid over it, as the build resolves them),
-    // or through any assignment (the default row, login, invitation, a space).
-    // Those surfaces would lose their theme and its stored settings.
+    // or through an assignment (login, invitation, a space). Those surfaces
+    // would lose their theme and its stored settings.
     let site = crate::site_themes::resolve(&state.pool, &state.project_dir).await?;
     let mut places: Vec<String> = Vec::new();
     if site.default == name {
@@ -165,15 +165,11 @@ pub async fn delete(
         places.push("the homepage".to_string());
     }
     for scope in sakka_db::theme_assignments::list_for_theme(&state.pool, &name).await? {
-        let place = match scope.as_str() {
-            "default" => "the site default".to_string(),
+        places.push(match scope.as_str() {
             "login" => "the login page".to_string(),
             "invitation" => "the invitation page".to_string(),
             other => format!("space '{}'", other.strip_prefix("space.").unwrap_or(other)),
-        };
-        if !places.contains(&place) {
-            places.push(place);
-        }
+        });
     }
     if !places.is_empty() {
         return Err(ApiError::conflict(format!(

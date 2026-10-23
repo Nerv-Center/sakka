@@ -242,7 +242,7 @@ async function doDelete() {
             {{ slug }}
             <span v-if="isTokenTheme" class="badge token">{{ t('pages.themeDetailPage.badgeToken') }}</span>
             <span v-if="isBuiltin" class="badge builtin">{{ t('pages.themeDetailPage.badgeBuiltin') }}</span>
-            <RouterLink v-if="isDefault" to="/admin/settings/appearance" class="badge default site-default">{{ t('pages.themesPage.siteDefault') }}</RouterLink>
+            <RouterLink v-if="isDefault" to="/admin/settings/appearance" class="badge default site-default">{{ t('pages.themeDetailPage.badgeSiteDefault') }}</RouterLink>
           </div>
           <div class="ident-sub">
             <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span> · </template>

@@ -72,7 +72,6 @@ function themeChips(slug: string): string[] {
 }
 
 // A space without its own assignment renders with the site default theme.
-const defaultTheme = computed(() => siteDefault.value)
 const spacesOnDefault = computed(() => {
   const assigned = new Set(assignments.value.filter(([scope]) => scope.startsWith('space.')).map(([scope]) => scope.slice(6)))
   return spaceSlugs.value.filter(slug => !assigned.has(slug)).length
@@ -80,7 +79,7 @@ const spacesOnDefault = computed(() => {
 
 function themeUsage(slug: string) {
   const chips = themeChips(slug)
-  const isDefault = slug === defaultTheme.value
+  const isDefault = slug === siteDefault.value
   const isHomepage = chips.includes('Homepage')
   const usedBy = chips.filter(c => c !== 'Homepage')
   const byDefault = isDefault ? spacesOnDefault.value : 0
@@ -465,7 +464,6 @@ const themeFromOptions = computed(() => [
   border-radius: 99px;
 }
 .badge-builtin { background: var(--admin-bg); color: var(--admin-muted); }
-.badge-default { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .badge-homepage { background: #ecfdf5; color: #059669; }
 .badge-inuse { background: #fef3c7; color: #d97706; }
 
