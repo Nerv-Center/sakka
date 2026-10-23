@@ -33,7 +33,7 @@ use sakka_content::render::{manifest, tokens as token_emit};
 const TOKENS_KEY: &str = "tokens";
 
 /// `theme_configs` key for a scope's DARK-mode token-override map — parallel to
-/// [`TOKENS_KEY`], emitted into the `[data-theme="dark"]` block.
+/// [`TOKENS_KEY`], emitted into the dark-mode rules.
 const TOKENS_DARK_KEY: &str = "tokens-dark";
 
 /// Cap on overrides per scope — a stored-config abuse guard, not a UX limit
@@ -53,9 +53,9 @@ pub struct CssQuery {
     scope: String,
 }
 
-/// PUT body for token overrides: separate light + dark maps. The dark map targets
-/// the `[data-theme="dark"]` block; both default to empty so a caller may send
-/// only the mode it changed.
+/// PUT body for token overrides: separate light + dark maps, applied in light and
+/// dark mode; both default to empty so a caller may send only the mode it
+/// changed.
 #[derive(Deserialize)]
 pub struct TokenOverridesBody {
     #[serde(default)]

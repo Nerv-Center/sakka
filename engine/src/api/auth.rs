@@ -830,8 +830,9 @@ async fn auth_card_style(pool: &sakka_db::Pool, theme: &str) -> String {
         .unwrap_or_else(|| "glass-default".to_string())
 }
 
-/// Resolve a theme's design tokens to a CSS string: a `:root { … }` block plus
-/// a `[data-theme="dark"] { … }` block when the theme defines dark values.
+/// Resolve a theme's design tokens to a CSS string: a `:root { … }` block plus,
+/// when the theme defines dark values, the same dark rules for a saved dark
+/// choice (`[data-theme="dark"]`) and for an OS that prefers dark.
 ///
 /// This is the same token resolution the build bakes into `style.css`,
 /// regenerated at request time. Returning only the token block (not the full

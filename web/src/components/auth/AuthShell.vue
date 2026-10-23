@@ -25,7 +25,7 @@ import type { AuthBgEffect } from '@/api/client'
 const props = withDefaults(defineProps<{
   /** Auth card surface style id (`glass-default`, `solid-mondrian`, …). */
   cardStyle?: string
-  /** Resolved design tokens (`:root{…}` + `[data-theme=dark]{…}`). */
+  /** Resolved design tokens: `:root{…}` plus the dark-mode rules. */
   tokens?: string
   /** Background effect config, or null for no animated background. */
   effect?: AuthBgEffect | null
