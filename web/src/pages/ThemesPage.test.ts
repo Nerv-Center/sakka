@@ -210,4 +210,14 @@ describe('theme gallery site default', () => {
     expect(label('editorial').map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
     for (const slug of ['codex', 'terminal', 'vanilla-base']) expect(label(slug), slug).toHaveLength(0)
   })
+
+  // A link inside a link is invalid HTML; browsers split it and the
+  // inner one can end up outside the card.
+  it('puts no link inside another link', async () => {
+    vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal', default_theme: 'editorial' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+    const wrapper = await render()
+    expect(wrapper.findAll('a.theme-site-default')).toHaveLength(1)
+    expect(wrapper.findAll('a a')).toHaveLength(0)
+    expect(wrapper.findAll('a button')).toHaveLength(0)
+  })
 })

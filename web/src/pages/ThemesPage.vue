@@ -265,17 +265,19 @@ const themeFromOptions = computed(() => [
 
       <!-- Theme grid -->
       <div v-if="filteredThemes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <component
-          :is="building.has(thm.slug) ? 'div' : RouterLink"
+        <div
           v-for="thm in filteredThemes"
           :key="thm.slug"
-          :to="building.has(thm.slug) ? undefined : `/themes/${thm.slug}`"
-          :aria-disabled="building.has(thm.slug) || undefined"
-          class="no-underline"
+          class="theme-card"
+          :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
         >
-          <div
-            class="theme-card"
-            :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
+          <!-- The preview and name open the theme; the footer's links and
+               buttons sit beside that link, not inside it. -->
+          <component
+            :is="building.has(thm.slug) ? 'div' : RouterLink"
+            :to="building.has(thm.slug) ? undefined : `/themes/${thm.slug}`"
+            :aria-disabled="building.has(thm.slug) || undefined"
+            class="theme-open no-underline"
           >
             <!-- Preview thumbnail -->
             <div class="theme-preview">
@@ -300,55 +302,54 @@ const themeFromOptions = computed(() => [
                 </template>
               </div>
             </div>
+          </component>
 
-            <!-- Footer -->
-            <div class="theme-footer">
-              <div class="theme-usage">
-                <RouterLink
-                  v-if="themeUsage(thm.slug).isDefault"
-                  to="/admin/settings/appearance"
-                  class="theme-site-default"
-                  @click.stop
-                >{{ t('pages.themesPage.siteDefault') }}</RouterLink>
-                <span class="theme-spaces">
-                  {{ spacesLabel(thm.slug) }}
-                </span>
-              </div>
-              <div class="theme-actions" @click.prevent.stop>
-                <button
-                  class="action-btn"
-                  :title="t('pages.themesPage.assignToScopes')"
-                  @click="assigningTheme = thm.slug"
-                >
-                  <div class="i-carbon-tag text-xs"></div>
-                </button>
-                <button
-                  class="action-btn"
-                  :title="t('pages.themesPage.duplicate')"
-                  @click="handleDuplicateTheme(thm.slug)"
-                >
-                  <div class="i-carbon-copy text-xs"></div>
-                </button>
-                <button
-                  class="action-btn"
-                  :title="t('pages.themesPage.export')"
-                  @click.prevent.stop="handleExportTheme(thm.slug)"
-                >
-                  <div class="i-carbon-download text-xs"></div>
-                </button>
-                <button
-                  v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
-                  class="action-btn action-danger"
-                  :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
-                  :disabled="deletingTheme === thm.slug"
-                  @click="handleDeleteTheme(thm.slug)"
-                >
-                  <div class="i-carbon-trash-can text-xs"></div>
-                </button>
-              </div>
+          <!-- Footer -->
+          <div class="theme-footer">
+            <div class="theme-usage">
+              <RouterLink
+                v-if="themeUsage(thm.slug).isDefault"
+                to="/admin/settings/appearance"
+                class="theme-site-default"
+              >{{ t('pages.themesPage.siteDefault') }}</RouterLink>
+              <span class="theme-spaces">
+                {{ spacesLabel(thm.slug) }}
+              </span>
+            </div>
+            <div class="theme-actions">
+              <button
+                class="action-btn"
+                :title="t('pages.themesPage.assignToScopes')"
+                @click="assigningTheme = thm.slug"
+              >
+                <div class="i-carbon-tag text-xs"></div>
+              </button>
+              <button
+                class="action-btn"
+                :title="t('pages.themesPage.duplicate')"
+                @click="handleDuplicateTheme(thm.slug)"
+              >
+                <div class="i-carbon-copy text-xs"></div>
+              </button>
+              <button
+                class="action-btn"
+                :title="t('pages.themesPage.export')"
+                @click="handleExportTheme(thm.slug)"
+              >
+                <div class="i-carbon-download text-xs"></div>
+              </button>
+              <button
+                v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
+                class="action-btn action-danger"
+                :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
+                :disabled="deletingTheme === thm.slug"
+                @click="handleDeleteTheme(thm.slug)"
+              >
+                <div class="i-carbon-trash-can text-xs"></div>
+              </button>
             </div>
           </div>
-        </component>
+        </div>
       </div>
 
       <div v-else-if="search" class="text-center py-8 text-admin-muted text-sm">
@@ -440,6 +441,7 @@ const themeFromOptions = computed(() => [
   border-color: var(--admin-accent);
   box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
+.theme-open { display: block; }
 .theme-card-default {
   border-color: var(--admin-accent);
   box-shadow: 0 0 0 1px var(--admin-accent-soft);
