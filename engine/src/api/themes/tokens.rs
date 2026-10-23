@@ -465,11 +465,13 @@ pub(crate) fn validate_overrides(
     }
     let allowed = token_emit::token_css_vars(base_json, delta_json)
         .map_err(|e| format!("token resolution failed: {e}"))?;
+    let css_strings = token_emit::token_css_strings(base_json, delta_json)
+        .map_err(|e| format!("token resolution failed: {e}"))?;
     for (path, value) in overrides {
-        if !allowed.contains_key(path) {
+        let Some(css_var) = allowed.get(path) else {
             return Err(format!("unknown token '{path}'"));
-        }
-        if !token_emit::is_safe_css_value(value) {
+        };
+        if !token_emit::is_safe_token_value(css_strings.contains(css_var), value) {
             return Err(format!("unsafe value for token '{path}'"));
         }
     }
@@ -790,5 +792,20 @@ mod tests {
         );
         // Base resolved values are present for diffing against.
         assert!(out.base.contains_key("color.accent"), "base values present");
+    }
+
+    /// An ornament glyph is a quoted CSS string, so "(" saves; the same value
+    /// for an ordinary token is still refused.
+    #[test]
+    fn validate_overrides_lets_css_string_tokens_hold_brackets() {
+        let base = r#"{
+            "ornament": { "glyph": { "$type": "string", "$value": "", "$extensions": { "sakka": { "cssVar": "--ornament", "cssString": true } } } },
+            "dimension": { "radius": { "$type": "dimension", "$value": "8px", "$extensions": { "sakka": { "cssVar": "--radius" } } } }
+        }"#;
+        let set = |path: &str, value: &str| -> BTreeMap<String, String> {
+            [(path.to_string(), value.to_string())].into()
+        };
+        assert!(validate_overrides(base, None, &set("ornament.glyph", "(")).is_ok());
+        assert!(validate_overrides(base, None, &set("dimension.radius", "(")).is_err());
     }
 }

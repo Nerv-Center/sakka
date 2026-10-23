@@ -107,9 +107,11 @@ pub fn emit_overrides_css(
     let lines = |ovr: &BTreeMap<String, String>, keep: &dyn Fn(&RawToken) -> bool| {
         let mut lines: Vec<String> = ovr
             .iter()
-            .filter(|(_, v)| is_safe_css_value(v))
             .filter_map(|(path, val)| {
                 let raw = merged.get(path).filter(|raw| keep(raw))?;
+                if !is_safe_token_value(raw.css_string, val) {
+                    return None;
+                }
                 let cv = raw.css_var.as_deref()?;
                 Some(format!("  {cv}: {};", decl_value(val, raw.css_string)))
             })
@@ -142,6 +144,24 @@ pub fn emit_overrides_css(
 /// every visitor, so an unconstrained value like `red;}body{display:none` would
 /// be a stored-CSS-injection vector.
 pub fn is_safe_css_value(value: &str) -> bool {
+    is_safe_css_text(value) && is_balanced(value.trim())
+}
+
+/// Whether a token override value is safe to emit for its token. A `cssString`
+/// token is emitted quoted with its quotes escaped ([`decl_value`]), so brackets
+/// and quotes inside it are text and need not balance; every other check still
+/// applies. Other tokens get [`is_safe_css_value`].
+pub fn is_safe_token_value(css_string: bool, value: &str) -> bool {
+    if css_string {
+        is_safe_css_text(value)
+    } else {
+        is_safe_css_value(value)
+    }
+}
+
+/// The checks shared by every emitted value: bounded length, and nothing that
+/// ends the declaration or starts an at-rule, comment, markup or `url(...)`.
+fn is_safe_css_text(value: &str) -> bool {
     let v = value.trim();
     // Empty is allowed — it clears a token (e.g. a blank ornament glyph = "no
     // prompt"); empty carries no injection vector. Only the content is gated.
@@ -151,7 +171,6 @@ pub fn is_safe_css_value(value: &str) -> bool {
         && !v.contains("/*")
         && !v.contains("*/")
         && !v.to_ascii_lowercase().contains("url(")
-        && is_balanced(v)
 }
 
 /// Whether every `(` and `[` closes in order and every quote closes, outside

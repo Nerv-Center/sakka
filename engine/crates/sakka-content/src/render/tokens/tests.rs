@@ -773,3 +773,22 @@ fn is_safe_css_value_rejects_every_control_character() {
         assert!(!is_safe_css_value(value), "{value:?} must be rejected");
     }
 }
+
+/// A cssString token (an ornament glyph) is emitted quoted and escaped, so an
+/// unbalanced bracket or quote inside it is just text.
+#[test]
+fn a_css_string_override_may_hold_brackets_and_quotes() {
+    for glyph in ["(", "[", "'", "\""] {
+        let light: BTreeMap<String, String> =
+            [("ornament.glyph".to_string(), glyph.to_string())].into();
+        let css = emit_overrides_css(BASE_JSON, None, &light, &BTreeMap::new()).unwrap();
+        let expected = format!("--ornament: \"{}\";", glyph.replace('"', "\\\""));
+        assert!(css.contains(&expected), "{glyph:?}: {css}");
+        assert!(is_safe_token_value(true, glyph), "{glyph:?}");
+    }
+    // Outside a quoted string the same value still opens a function.
+    assert!(!is_safe_token_value(false, "("));
+    // Everything else the CSS check refuses is still refused.
+    assert!(!is_safe_token_value(true, "a;b"));
+    assert!(!is_safe_token_value(true, "a\x0Cb"));
+}
