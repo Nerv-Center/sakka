@@ -554,6 +554,16 @@ async fn apply_space(
     let mut row = sakka_db::spaces::get(&state.pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
+    // Checked before the loop below writes anything: a space theme must
+    // name a theme with a folder, and an empty value clears it.
+    if let Some(theme) = entries
+        .iter()
+        .find(|entry| entry.def.key == "theme")
+        .and_then(|entry| entry.value.as_deref())
+        .filter(|theme| !theme.is_empty())
+    {
+        crate::api::theme_assignments_handler::require_theme(&state.project_dir, theme).await?;
+    }
 
     for entry in &entries {
         let value = &entry.value;
@@ -564,9 +574,11 @@ async fn apply_space(
             // is the one place both sides agree on that scope string).
             "theme" => {
                 let scope = format!("space.{slug}");
-                match value {
-                    Some(v) => sakka_db::theme_assignments::set(&state.pool, &scope, v).await?,
-                    None => {
+                match value.as_deref() {
+                    Some(v) if !v.is_empty() => {
+                        sakka_db::theme_assignments::set(&state.pool, &scope, v).await?
+                    }
+                    _ => {
                         sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
                     }
                 }

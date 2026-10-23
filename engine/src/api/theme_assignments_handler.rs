@@ -14,6 +14,21 @@ pub struct AssignBody {
     pub theme_slug: String,
 }
 
+/// Refuses a theme name that is not a single path segment or has no folder
+/// under `themes/`, so an assignment never points at a missing theme.
+pub(crate) async fn require_theme(
+    project_dir: &std::path::Path,
+    theme: &str,
+) -> Result<(), ApiError> {
+    crate::api::validate_slug(theme)?;
+    if !crate::site_themes::theme_exists(&project_dir.join("themes"), theme).await {
+        return Err(ApiError::bad_request(format!(
+            "Theme '{theme}' does not exist"
+        )));
+    }
+    Ok(())
+}
+
 /// `GET /api/theme-assignments` — list all scope→theme assignments.
 pub async fn list_assignments(
     State(state): State<Arc<AppState>>,
@@ -43,16 +58,7 @@ pub async fn set_assignment(
 
     // Validate the theme slug (rejects empty, path traversal, slashes, null
     // bytes), then require the theme and, for a space scope, the space.
-    crate::api::validate_slug(&body.theme_slug)?;
-    if !tokio::fs::metadata(state.project_dir.join("themes").join(&body.theme_slug))
-        .await
-        .is_ok_and(|meta| meta.is_dir())
-    {
-        return Err(ApiError::bad_request(format!(
-            "Theme '{}' does not exist",
-            body.theme_slug
-        )));
-    }
+    require_theme(&state.project_dir, &body.theme_slug).await?;
     if let Some(space) = body.scope.strip_prefix("space.") {
         crate::api::validate_slug(space)?;
         if sakka_db::spaces::get(&state.pool, space).await?.is_none() {

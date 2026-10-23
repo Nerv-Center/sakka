@@ -412,6 +412,7 @@ async fn space_null_clears_override_and_theme_hits_assignments() {
     );
 
     // `theme` isn't a spaces column — a non-null value hits theme_assignments.
+    std::fs::create_dir_all(state.project_dir.join("themes/plain")).unwrap();
     let entries = patch_of(
         SettingScope::Space,
         &[("theme", serde_json::json!("plain"))],
@@ -444,6 +445,70 @@ async fn space_null_clears_override_and_theme_hits_assignments() {
             .unwrap(),
         None,
         "null must delete the theme_assignments row",
+    );
+}
+
+/// A space's `theme` setting must name a theme with a folder under
+/// `themes/`, like an assignment made on the theme page. A refused patch
+/// keeps the stored assignment; an empty value clears it.
+#[tokio::test]
+async fn space_theme_must_name_an_existing_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    std::fs::create_dir_all(state.project_dir.join("themes/harbour")).unwrap();
+    sakka_db::spaces::insert(
+        &state.pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(),
+            name: "Blog".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".parse().unwrap(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
+    let assigned = || async {
+        sakka_db::theme_assignments::get(&state.pool, "space.blog")
+            .await
+            .unwrap()
+    };
+    let patch = |theme: &str| {
+        apply_patch(
+            &state,
+            ScopeRef::Space("blog"),
+            patch_of(SettingScope::Space, &[("theme", serde_json::json!(theme))]),
+        )
+    };
+
+    patch("harbour").await.unwrap();
+    assert_eq!(assigned().await.as_deref(), Some("harbour"));
+
+    let err = patch("missing").await.unwrap_err();
+    assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(err.1, "Theme 'missing' does not exist");
+    assert_eq!(assigned().await.as_deref(), Some("harbour"));
+
+    patch("").await.unwrap();
+    assert_eq!(
+        assigned().await,
+        None,
+        "an empty theme clears the assignment"
     );
 }
 
