@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Assign a theme to scopes (homepage + each space). Self-contained: loads the
+// Assign a theme to scopes (login, invitation and each space). The homepage
+// theme is set in Settings, Appearance only. Self-contained: loads the
 // space list + current assignments, toggles them, and emits `changed` so the
 // opener can refetch. Unchecked scopes inherit the site default theme.
 import { ref } from 'vue'
@@ -60,19 +61,6 @@ async function toggle(scope: string) {
       <p class="text-xs text-admin-muted mb-3">
         {{ t('theme.assignThemeModal.hint') }}
       </p>
-
-      <!-- Homepage -->
-      <div
-        class="assign-row"
-        :class="isAssigned('homepage') ? 'assign-row-active' : ''"
-        @click="toggle('homepage')"
-      >
-        <input type="checkbox" :checked="isAssigned('homepage')" class="pointer-events-none accent-admin-accent">
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.homepage') }}</div>
-        </div>
-        <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
-      </div>
 
       <!-- Login -->
       <div

@@ -2319,7 +2319,6 @@
     "assignThemeModal": {
       "title": "Assign: {theme}",
       "hint": "Check the surfaces that should use this theme. Unchecked surfaces inherit the site default.",
-      "homepage": "Homepage",
       "login": "Login",
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
