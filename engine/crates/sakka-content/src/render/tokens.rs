@@ -150,6 +150,27 @@ pub fn is_safe_css_value(value: &str) -> bool {
         && !v.contains("/*")
         && !v.contains("*/")
         && !v.to_ascii_lowercase().contains("url(")
+        && is_balanced(v)
+}
+
+/// Whether every `(` and `[` closes in order and every quote closes, outside
+/// quoted strings. An unclosed one opens a CSS function, block or string that
+/// swallows every later rule of the sheet.
+fn is_balanced(value: &str) -> bool {
+    let mut open: Vec<char> = Vec::new();
+    let mut quote: Option<char> = None;
+    for c in value.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(' | '[') => open.push(c),
+            (None, ')') if open.pop() != Some('(') => return false,
+            (None, ']') if open.pop() != Some('[') => return false,
+            _ => {}
+        }
+    }
+    open.is_empty() && quote.is_none()
 }
 
 /// Flatten base (+ optional delta) and merge — shared by the value/cssVar/emit

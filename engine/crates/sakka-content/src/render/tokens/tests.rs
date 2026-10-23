@@ -747,3 +747,22 @@ fn override_of_a_token_without_dark_value_applies_in_both_modes() {
     assert_mode(&css, "--radius", &LIGHT_CASES, "20px");
     assert_mode(&css, "--radius", &DARK_CASES, "20px");
 }
+
+/// An unbalanced bracket or quote opens a CSS function, block or string that
+/// swallows every later rule in the override sheet, including the dark ones.
+#[test]
+fn is_safe_css_value_rejects_unbalanced_brackets_and_quotes() {
+    for value in ["x(", "\"x", "'x", "[x", "x)", "x]", ")(", "a(b]", "\"a'"] {
+        assert!(!is_safe_css_value(value), "{value:?} must be rejected");
+    }
+    for value in [
+        "calc(1px + 2px)",
+        "\"Inter\", sans-serif",
+        "'Georgia', serif",
+        "rgb(0 0 0 / 12%)",
+        "\"a (b\"",
+        "",
+    ] {
+        assert!(is_safe_css_value(value), "{value:?} must pass");
+    }
+}
