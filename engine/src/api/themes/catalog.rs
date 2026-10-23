@@ -87,6 +87,8 @@ pub async fn create(
         .await;
     });
 
+    build_theme_stylesheet(&state, &slug).await;
+
     let templates = list_templates(&target);
     let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
     Ok(Json(ThemeInfo {
@@ -94,6 +96,16 @@ pub async fn create(
         templates,
         palette,
     }))
+}
+
+/// Build the site and wait for it, so a theme that was just added has its
+/// `/static/themes/<slug>/style.css`. The editor previews a theme with that
+/// stylesheet and shows an unstyled page without it. A failed build doesn't
+/// undo the theme: it's logged, and the next build publishes the stylesheet.
+pub(super) async fn build_theme_stylesheet(state: &Arc<AppState>, slug: &str) {
+    if let Err(error) = state.build_queue.build().await {
+        tracing::warn!("Build after adding theme '{slug}' failed: {error:#}");
+    }
 }
 
 fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
@@ -136,4 +148,61 @@ fn list_templates(theme_dir: &std::path::Path) -> Vec<String> {
 
     templates.sort();
     templates
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::api::settings::tests_support::admin_auth;
+
+    /// App state over a minimal project that can build: a config and the
+    /// built-in theme.
+    pub(in crate::api::themes) async fn project_state(tmp: &std::path::Path) -> Arc<AppState> {
+        std::fs::write(
+            tmp.join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        crate::commands::restore_default_theme(tmp).unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        Arc::new(crate::serve::test_app_state(tmp, pool).await)
+    }
+
+    /// The editor previews a theme with `/static/themes/<slug>/style.css`, so a
+    /// new theme needs its stylesheet built before the editor opens it.
+    #[tokio::test]
+    async fn a_created_theme_has_its_stylesheet_built() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+
+        let Json(theme) = create(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(CreateTheme {
+                name: "Harbour Light".into(),
+                from: Some("vanilla-base".into()),
+                theme_type: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(theme.slug, "harbour-light");
+
+        assert!(
+            serves_stylesheet(&state, "harbour-light"),
+            "the live site must serve the stylesheet once create returns"
+        );
+    }
+
+    /// Whether the live site (the active build generation, when there is one)
+    /// has `static/themes/<slug>/style.css`.
+    pub(in crate::api::themes) fn serves_stylesheet(state: &AppState, slug: &str) -> bool {
+        crate::publication::Snapshot::open(&state.output_dir).is_ok_and(|site| {
+            site.path()
+                .join("static/themes")
+                .join(slug)
+                .join("style.css")
+                .is_file()
+        })
+    }
 }

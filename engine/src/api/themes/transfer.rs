@@ -517,6 +517,7 @@ pub async fn import(
         .commit_queue
         .commit(format!("Import theme {slug}"))
         .await;
+    super::catalog::build_theme_stylesheet(&state, &slug).await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;

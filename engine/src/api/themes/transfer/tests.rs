@@ -355,3 +355,52 @@ fn slug_from_filename_strips_zip_and_path() {
     // No extension is fine; slugify still normalizes.
     assert_eq!(slug_from_filename("Plain Name"), "plain-name");
 }
+
+// ── Handlers ───────────────────────────────────────────────────────────────
+
+/// A multipart body carrying one file field, as the gallery's Import sends it.
+async fn upload(filename: &str, bytes: &[u8]) -> Multipart {
+    use axum::extract::FromRequest;
+    let boundary = "sakkatheme";
+    let head = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/zip\r\n\r\n"
+    );
+    let mut body = head.into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/themes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    Multipart::from_request(request, &()).await.unwrap()
+}
+
+/// The editor previews a theme with its built stylesheet, so an imported theme
+/// needs one as soon as the import returns.
+#[tokio::test]
+async fn an_imported_theme_has_its_stylesheet_built() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{project_state, serves_stylesheet};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+
+    let Json(theme) = import(
+        State(state.clone()),
+        Extension(admin_auth()),
+        upload("imported.zip", &valid_package()).await,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(theme.slug, "imported");
+    assert!(
+        serves_stylesheet(&state, "imported"),
+        "the live site must serve the stylesheet once the import returns"
+    );
+}
