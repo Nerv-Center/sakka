@@ -111,6 +111,8 @@ async function handleCreateTheme() {
     const theme = await createTheme({
       name: newThemeName.value.trim(),
       from: newThemeFrom.value || undefined,
+      // A theme based on another starts out looking like it, edits included.
+      copy_settings: true,
     })
     themeList.value.push(theme)
     themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))

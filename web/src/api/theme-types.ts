@@ -6,7 +6,7 @@ export interface CreateTheme {
   name: string
   from?: string
   theme_type?: 'homepage' | 'content' | 'full'
-  /** Copy the base theme's stored settings too (Duplicate). */
+  /** Copy the base theme's stored settings too (Duplicate, and New theme). */
   copy_settings?: boolean
 }
 

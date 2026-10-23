@@ -5,6 +5,7 @@ import en from '@/i18n/locales/en.json'
 import ThemesPage from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import { createTheme, getThemeAssignments, listAdminSpaces } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
@@ -18,7 +19,7 @@ enableAutoUnmount(afterEach)
 async function render() {
   const wrapper = mount(ThemesPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
+    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' }, teleport: true },
   } })
   await flushPromises()
   return wrapper
@@ -101,5 +102,19 @@ describe('theme duplicate', () => {
     await card(wrapper, 'terminal').get('button[title="Duplicate"]').trigger('click')
     await flushPromises()
     expect(createTheme).toHaveBeenCalledWith({ name: 'terminal-copy', from: 'terminal', copy_settings: true })
+  })
+})
+
+describe('theme create', () => {
+  // A theme based on another must look like it does now, edits included.
+  it('copies the base theme settings', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [] })
+    const wrapper = await render()
+    await wrapper.findAll('button').find(b => b.text() === 'New Theme')!.trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    await modal.get('input[type="text"]').setValue('Harbour')
+    await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
+    await flushPromises()
+    expect(createTheme).toHaveBeenCalledWith({ name: 'Harbour', from: undefined, copy_settings: true })
   })
 })

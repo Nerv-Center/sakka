@@ -23,8 +23,8 @@ pub struct CreateTheme {
     theme_type: Option<String>,
     /// Also copy the base theme's settings stored in the database (token
     /// overrides, structure, background, decoration, component settings), so
-    /// the new theme looks like the base does now. Duplicate sets it; a new
-    /// theme based on another copies only the files.
+    /// the new theme looks like the base does now. The admin's Duplicate and
+    /// New theme both set it; without it only the files are copied.
     #[serde(default)]
     copy_settings: bool,
 }
@@ -260,9 +260,9 @@ pub(super) mod tests {
         assert_eq!(copy, source);
     }
 
-    /// "New theme" based on another copies its files only, as before.
+    /// Without `copy_settings` only the files are copied.
     #[tokio::test]
-    async fn a_new_theme_starts_without_its_base_themes_settings() {
+    async fn create_without_copy_settings_copies_only_the_files() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = project_state(tmp.path()).await;
         edit_accent(&state, "vanilla-base").await;
