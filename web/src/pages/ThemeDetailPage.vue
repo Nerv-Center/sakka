@@ -3,7 +3,7 @@
 // to (with how each is tuned) and a single Edit per surface. Folds in the old
 // customization map + the assign-to-scopes modal + theme-level actions; the
 // editor is the tool opened from a row's Edit (deep-linked with ?scope=).
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -87,6 +87,16 @@ async function reload() {
 
 const { loading } = usePageLoad(reload, error)
 
+// The page stays mounted when it moves to another theme (Duplicate opens the
+// copy), so load that theme.
+watch(slug, async () => {
+  try {
+    await reload()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to load')
+  }
+})
+
 // ── Identity ────────────────────────────────────────────────────────────────
 const isTokenTheme = computed(() => !!data.value && Object.keys(data.value.base).length > 0)
 const inheritsFrom = computed(() => manifest.value?.inherits || null)
@@ -167,16 +177,23 @@ async function duplicate() {
   if (!name?.trim()) return
   busy.value = 'duplicate'
   error.value = ''
+  let theme: Awaited<ReturnType<typeof createTheme>>
   try {
-    const theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
-    // Open the copy once the rebuild that publishes its stylesheet is done,
-    // so its previews are styled.
-    if (theme.build_id) await waitForBuild(theme.build_id)
-    router.push(`/admin/themes/${theme.slug}`)
+    theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to duplicate theme')
+    return
   } finally {
     busy.value = ''
+  }
+  // The copy exists now, whatever happens to the rebuild that publishes its
+  // stylesheet; open it, and report a failed build there.
+  await router.push(`/admin/themes/${theme.slug}`)
+  if (!theme.build_id) return
+  try {
+    await waitForBuild(theme.build_id)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Build failed. Check the server logs.')
   }
 }
 async function doExport() {

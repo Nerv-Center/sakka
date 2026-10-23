@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { reactive } from 'vue'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+
+const route = vi.hoisted(() => ({ value: null as null | { params: { slug: string } } }))
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({
+  useRoute: () => route.value,
+  useRouter: () => ({ push }),
+}))
+
+vi.mock('@/api/client', () => ({
+  getThemeOverrides: vi.fn(async () => ({ base: {}, base_dark: {}, scopes: [] })),
+  getThemeManifest: vi.fn(async () => null),
+  getThemeAssignments: vi.fn(async () => [['default', 'vanilla-base']]),
+  listComponents: vi.fn(async () => []),
+  getComponentConfig: vi.fn(),
+  updateComponentConfig: vi.fn(),
+  putThemeTokens: vi.fn(),
+  setThemeAssignment: vi.fn(),
+  deleteTheme: vi.fn(),
+  exportTheme: vi.fn(),
+  createTheme: vi.fn(),
+  waitForBuild: vi.fn(),
+}))
+
+import { createTheme, getThemeOverrides, waitForBuild } from '@/api/client'
+import ThemeDetailPage from './ThemeDetailPage.vue'
+
+enableAutoUnmount(afterEach)
+
+async function render() {
+  route.value = reactive({ params: { slug: 'harbour' } })
+  push.mockClear()
+  push.mockImplementation(async (path: string) => { route.value!.params.slug = path.split('/').pop()! })
+  const wrapper = mount(ThemeDetailPage, { global: {
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+    stubs: { AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
+  } })
+  await flushPromises()
+  return wrapper
+}
+
+async function duplicate(wrapper: Awaited<ReturnType<typeof render>>) {
+  vi.stubGlobal('prompt', vi.fn(() => 'harbour-copy'))
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  await wrapper.get('button[title="Duplicate"]').trigger('click')
+  await flushPromises()
+}
+
+describe('theme page Duplicate', () => {
+  it('opens the copy even when its rebuild fails, and shows the failure there', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour-copy', templates: [], build_id: 'build-9' })
+    vi.mocked(waitForBuild).mockRejectedValueOnce(new Error('Build failed. Check the server logs.'))
+    const wrapper = await render()
+
+    await duplicate(wrapper)
+
+    expect(push).toHaveBeenCalledWith('/admin/themes/harbour-copy')
+    expect(getThemeOverrides).toHaveBeenLastCalledWith('harbour-copy')
+    expect(wrapper.text()).toContain('Build failed. Check the server logs.')
+    expect(wrapper.text()).not.toContain('Failed to duplicate theme')
+  })
+
+  it('stays and shows the error when the copy is not created', async () => {
+    vi.mocked(createTheme).mockRejectedValueOnce(new Error('Theme already exists'))
+    const wrapper = await render()
+
+    await duplicate(wrapper)
+
+    expect(push).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Theme already exists')
+  })
+})
