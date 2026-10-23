@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import ThemesPage from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
-import { getThemeAssignments, listAdminSpaces } from '@/api/client'
+import { createTheme, getThemeAssignments, listAdminSpaces } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
@@ -87,5 +87,19 @@ describe('theme space usage', () => {
     vi.mocked(listAdminSpaces).mockResolvedValueOnce([{ slug: 'solo', name: 'Solo' }])
     const wrapper = await render()
     expect(card(wrapper, 'vanilla-base').get('.theme-spaces').text()).toBe('1 space, by default')
+  })
+})
+
+describe('theme duplicate', () => {
+  // A duplicate must look like the theme it copies, edits included, and the
+  // edits are stored on the server, not in the theme files.
+  it('asks the server to copy the theme settings too', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'terminal-copy', templates: [] })
+    vi.stubGlobal('prompt', vi.fn(() => 'terminal-copy'))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const wrapper = await render()
+    await card(wrapper, 'terminal').get('button[title="Duplicate"]').trigger('click')
+    await flushPromises()
+    expect(createTheme).toHaveBeenCalledWith({ name: 'terminal-copy', from: 'terminal', copy_settings: true })
   })
 })

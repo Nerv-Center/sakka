@@ -168,7 +168,7 @@ async function duplicate() {
   busy.value = 'duplicate'
   error.value = ''
   try {
-    const theme = await createTheme({ name: name.trim(), from: slug.value })
+    const theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
     router.push(`/admin/themes/${theme.slug}`)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to duplicate theme')

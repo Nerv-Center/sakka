@@ -21,6 +21,12 @@ pub struct CreateTheme {
     /// Theme type: "homepage", "content", or "full" (default).
     /// Controls which files are copied from the base theme.
     theme_type: Option<String>,
+    /// Also copy the base theme's settings stored in the database (token
+    /// overrides, structure, background, decoration, component settings), so
+    /// the new theme looks like the base does now. Duplicate sets it; a new
+    /// theme based on another copies only the files.
+    #[serde(default)]
+    copy_settings: bool,
 }
 
 pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<ThemeInfo>>, ApiError> {
@@ -70,6 +76,13 @@ pub async fn create(
 
     let theme_type = payload.theme_type.as_deref().unwrap_or("full");
     copy_theme_filtered(&source, &target, theme_type).map_err(ApiError::from)?;
+    if payload.copy_settings
+        && let Err(error) = sakka_db::theme_configs::copy_theme(&state.pool, base, &slug).await
+    {
+        // Don't leave a copy that looks like the base but lost its settings.
+        let _ = std::fs::remove_dir_all(&target);
+        return Err(error.into());
+    }
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -182,6 +195,7 @@ pub(super) mod tests {
                 name: "Harbour Light".into(),
                 from: Some("vanilla-base".into()),
                 theme_type: None,
+                copy_settings: false,
             }),
         )
         .await
@@ -204,5 +218,60 @@ pub(super) mod tests {
                 .join("style.css")
                 .is_file()
         })
+    }
+
+    async fn create_from_vanilla_base(state: &Arc<AppState>, name: &str, copy_settings: bool) {
+        let _ = create(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(CreateTheme {
+                name: name.into(),
+                from: Some("vanilla-base".into()),
+                theme_type: None,
+                copy_settings,
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn edit_accent(state: &AppState, theme: &str) {
+        let accent = serde_json::json!({"color.accent": "#0f766e"});
+        sakka_db::theme_configs::set(&state.pool, theme, "default", "tokens", &accent)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn duplicating_a_theme_copies_its_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        edit_accent(&state, "vanilla-base").await;
+
+        create_from_vanilla_base(&state, "Harbour Night", true).await;
+
+        let source = sakka_db::theme_configs::get_all(&state.pool, "vanilla-base")
+            .await
+            .unwrap();
+        let copy = sakka_db::theme_configs::get_all(&state.pool, "harbour-night")
+            .await
+            .unwrap();
+        assert!(!source.is_empty());
+        assert_eq!(copy, source);
+    }
+
+    /// "New theme" based on another copies its files only, as before.
+    #[tokio::test]
+    async fn a_new_theme_starts_without_its_base_themes_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        edit_accent(&state, "vanilla-base").await;
+
+        create_from_vanilla_base(&state, "Harbour Night", false).await;
+
+        let settings = sakka_db::theme_configs::get_all(&state.pool, "harbour-night")
+            .await
+            .unwrap();
+        assert!(settings.is_empty(), "{settings:?}");
     }
 }

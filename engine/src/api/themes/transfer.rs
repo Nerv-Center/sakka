@@ -1,5 +1,6 @@
 //! Theme export / import — moving a whole theme directory across instances as a
-//! single `.zip`.
+//! single `.zip`, with the theme's settings from the database in
+//! [`settings::SETTINGS_FILE`] at the archive root.
 //!
 //! This is the **trusted** transfer tier: the admin who imports a package
 //! vouches for its contents the way you vouch for a program you chose to
@@ -44,6 +45,10 @@ use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 
 use super::ThemeInfo;
+
+mod settings;
+
+use sakka_db::theme_configs::ThemeConfigRow;
 
 // ── Limits ─────────────────────────────────────────────────────────────────
 
@@ -94,14 +99,22 @@ impl From<ImportError> for ApiError {
 // ── Export core ────────────────────────────────────────────────────────────
 
 /// Build an in-memory `.zip` of a theme directory, with files at the archive
-/// root (so `theme.toml` sits at the top — symmetric with what import expects).
+/// root (so `theme.toml` sits at the top — symmetric with what import expects),
+/// plus the theme's stored `settings` in [`settings::SETTINGS_FILE`] when there
+/// are any.
 ///
 /// Dotfiles and dot-directories are skipped, matching the rest of the theme
 /// tooling (see [`super`]'s `collect_files_recursive`): `.git`, `.DS_Store`,
-/// editor backups never travel with a theme.
-pub fn export_theme_to_zip_bytes(theme_dir: &Path) -> anyhow::Result<Vec<u8>> {
+/// editor backups never travel with a theme. A settings file in the folder
+/// (left by an older importer) is skipped too: the database is the source.
+pub fn export_theme_to_zip_bytes(
+    theme_dir: &Path,
+    settings: &[ThemeConfigRow],
+) -> anyhow::Result<Vec<u8>> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_exportable_files(theme_dir, &mut files);
+    let stale_settings = theme_dir.join(settings::SETTINGS_FILE);
+    files.retain(|path| *path != stale_settings);
     files.sort();
 
     let buf = Cursor::new(Vec::new());
@@ -116,6 +129,10 @@ pub fn export_theme_to_zip_bytes(theme_dir: &Path) -> anyhow::Result<Vec<u8>> {
         let data = std::fs::read(path)?;
         zip.start_file(archive_name, options)?;
         zip.write_all(&data)?;
+    }
+    if !settings.is_empty() {
+        zip.start_file(settings::SETTINGS_FILE, options)?;
+        zip.write_all(&settings::to_file(settings)?)?;
     }
 
     let cursor = zip.finish()?;
@@ -147,8 +164,19 @@ fn collect_exportable_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 // ── Import core ────────────────────────────────────────────────────────────
 
-/// Validate `zip_bytes` and install it as `themes/<slug>/`, returning the
-/// installed theme's top-level `.html` template names.
+/// What an import installed.
+#[derive(Debug)]
+pub struct InstalledTheme {
+    /// The theme's top-level `.html` template names.
+    pub templates: Vec<String>,
+    /// The settings from the archive's [`settings::SETTINGS_FILE`], for the
+    /// caller to store; empty when the archive has none.
+    pub settings: Vec<ThemeConfigRow>,
+}
+
+/// Validate `zip_bytes` and install its files as `themes/<slug>/`, returning
+/// the installed theme's top-level `.html` template names and the settings the
+/// archive carries (which this function does not store).
 ///
 /// Pure with respect to app state — it touches only the filesystem
 /// (`themes_dir` plus a throwaway temp dir), so it is exercised directly in
@@ -159,13 +187,14 @@ fn collect_exportable_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// 1. collision check (never overwrite, never touch the built-in),
 /// 2. extract every entry into a *temp* dir with full zip-slip / symlink /
 ///    size / count validation — failing closed on the first bad entry,
-/// 3. require + parse `theme.toml` at the package root,
+/// 3. require + parse `theme.toml` at the package root, and parse the settings
+///    file when there is one (taking it out of the theme folder),
 /// 4. only then move the temp dir into place.
 pub fn install_theme_from_zip_bytes(
     zip_bytes: &[u8],
     themes_dir: &Path,
     slug: &str,
-) -> Result<Vec<String>, ImportError> {
+) -> Result<InstalledTheme, ImportError> {
     let target = themes_dir.join(slug);
     if slug == sakka_db::theme_assignments::BUILTIN_THEME {
         return Err(ImportError::Conflict(
@@ -187,8 +216,8 @@ pub fn install_theme_from_zip_bytes(
     // funnels the body through a closure so cleanup happens exactly once.
     let result = extract_and_validate(zip_bytes, &staging);
 
-    let templates = match result {
-        Ok(t) => t,
+    let installed = match result {
+        Ok(installed) => installed,
         Err(e) => {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(e);
@@ -202,13 +231,13 @@ pub fn install_theme_from_zip_bytes(
         return Err(ImportError::Io(format!("install theme: {e}")));
     }
 
-    Ok(templates)
+    Ok(installed)
 }
 
 /// Extract `zip_bytes` into the already-created `dest` dir under full
-/// validation, then require and parse `theme.toml`. Returns the top-level
-/// template names on success. Caller owns cleanup of `dest`.
-fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, ImportError> {
+/// validation, then require and parse `theme.toml` and take out and parse the
+/// settings file. Caller owns cleanup of `dest`.
+fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<InstalledTheme, ImportError> {
     let reader = Cursor::new(zip_bytes);
     let mut archive = zip::ZipArchive::new(reader)
         .map_err(|e| ImportError::BadArchive(format!("Not a valid zip archive: {e}")))?;
@@ -341,7 +370,21 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         }
     }
 
-    Ok(list_top_level_templates(dest))
+    let settings_path = dest.join(settings::SETTINGS_FILE);
+    let settings = if settings_path.is_file() {
+        let bytes = std::fs::read(&settings_path)
+            .map_err(|e| ImportError::Io(format!("read settings: {e}")))?;
+        std::fs::remove_file(&settings_path)
+            .map_err(|e| ImportError::Io(format!("remove settings file: {e}")))?;
+        settings::from_file(&bytes).map_err(ImportError::BadArchive)?
+    } else {
+        Vec::new()
+    };
+
+    Ok(InstalledTheme {
+        templates: list_top_level_templates(dest),
+        settings,
+    })
 }
 
 /// Assert `path` resolves inside `root`. `path`'s parent is canonicalized (it is
@@ -423,7 +466,8 @@ fn move_dir(src: &Path, dst: &Path) -> anyhow::Result<()> {
 /// `GET /api/themes/{name}/export` — download a theme directory as a `.zip`.
 ///
 /// Admin-only. The archive carries the theme's files at its root (so
-/// `theme.toml` is top-level), ready to be re-imported via the import endpoint.
+/// `theme.toml` is top-level) and its stored settings, ready to be re-imported
+/// via the import endpoint.
 pub async fn export(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -436,7 +480,8 @@ pub async fn export(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
 
-    let bytes = export_theme_to_zip_bytes(&theme_dir).map_err(ApiError::from)?;
+    let settings = sakka_db::theme_configs::get_all(&state.pool, &name).await?;
+    let bytes = export_theme_to_zip_bytes(&theme_dir, &settings).map_err(ApiError::from)?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -511,7 +556,16 @@ pub async fn import(
     let themes_dir = state.project_dir.join("themes");
     std::fs::create_dir_all(&themes_dir)?;
 
-    let templates = install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug)?;
+    let installed = install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug)?;
+    // Replace rather than add: rows left under this slug by a deleted theme of
+    // the same name must not mix with the imported settings.
+    if let Err(error) =
+        sakka_db::theme_configs::replace_theme(&state.pool, &slug, &installed.settings).await
+    {
+        // Fail closed: no theme without the settings its archive carries.
+        let _ = std::fs::remove_dir_all(themes_dir.join(&slug));
+        return Err(error.into());
+    }
 
     state
         .commit_queue
@@ -540,7 +594,7 @@ pub async fn import(
             .await;
     Ok(Json(ThemeInfo {
         slug,
-        templates,
+        templates: installed.templates,
         palette,
     }))
 }

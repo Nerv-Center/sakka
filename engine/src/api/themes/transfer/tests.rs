@@ -55,7 +55,7 @@ fn export_contains_manifest_and_files_skips_dotfiles() {
     std::fs::write(theme.join(".DS_Store"), "junk").unwrap();
     std::fs::write(theme.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
-    let bytes = export_theme_to_zip_bytes(&theme).unwrap();
+    let bytes = export_theme_to_zip_bytes(&theme, &[]).unwrap();
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
 
     let mut names: Vec<String> = (0..archive.len())
@@ -79,7 +79,9 @@ fn import_installs_theme_with_intact_contents() {
     let themes = tmp.path().join("themes");
     std::fs::create_dir_all(&themes).unwrap();
 
-    let templates = install_theme_from_zip_bytes(&valid_package(), &themes, "imported").unwrap();
+    let templates = install_theme_from_zip_bytes(&valid_package(), &themes, "imported")
+        .unwrap()
+        .templates;
 
     let dir = themes.join("imported");
     assert!(dir.join("theme.toml").is_file());
@@ -324,9 +326,11 @@ fn export_then_import_round_trips() {
     std::fs::write(src.join("partials/header.html"), "<header/>").unwrap();
 
     // Export → import under a fresh slug.
-    let zip = export_theme_to_zip_bytes(&src).unwrap();
+    let zip = export_theme_to_zip_bytes(&src, &[]).unwrap();
     let themes = tmp.path().join("themes");
-    let templates = install_theme_from_zip_bytes(&zip, &themes, "copy").unwrap();
+    let templates = install_theme_from_zip_bytes(&zip, &themes, "copy")
+        .unwrap()
+        .templates;
     assert_eq!(templates, vec!["base.html".to_string()]);
 
     // Every source file is present byte-for-byte in the imported copy.
@@ -403,4 +407,95 @@ async fn an_imported_theme_has_its_stylesheet_built() {
         serves_stylesheet(&state, "imported"),
         "the live site must serve the stylesheet once the import returns"
     );
+}
+
+async fn export_archive(state: &Arc<AppState>, theme: &str) -> Vec<u8> {
+    use crate::api::settings::tests_support::admin_auth;
+    let response = export(
+        State(state.clone()),
+        Extension(admin_auth()),
+        AxumPath(theme.to_string()),
+    )
+    .await
+    .unwrap()
+    .into_response();
+    axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap()
+        .to_vec()
+}
+
+async fn edit_accent(state: &AppState, theme: &str) {
+    let accent = serde_json::json!({"color.accent": "#0f766e"});
+    sakka_db::theme_configs::set(&state.pool, theme, "default", "tokens", &accent)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_export_carries_the_theme_settings() {
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    edit_accent(&state, "vanilla-base").await;
+
+    let bytes = export_archive(&state, "vanilla-base").await;
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut settings = String::new();
+    archive
+        .by_name("theme-settings.json")
+        .expect("the export has the theme settings")
+        .read_to_string(&mut settings)
+        .unwrap();
+    assert!(settings.contains("#0f766e"), "{settings}");
+}
+
+#[tokio::test]
+async fn importing_an_export_restores_its_settings() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    edit_accent(&state, "vanilla-base").await;
+    let bytes = export_archive(&state, "vanilla-base").await;
+
+    let _ = import(
+        State(state.clone()),
+        Extension(admin_auth()),
+        upload("restored.zip", &bytes).await,
+    )
+    .await
+    .unwrap();
+
+    let source = sakka_db::theme_configs::get_all(&state.pool, "vanilla-base")
+        .await
+        .unwrap();
+    let restored = sakka_db::theme_configs::get_all(&state.pool, "restored")
+        .await
+        .unwrap();
+    assert_eq!(restored, source);
+    assert!(
+        !state
+            .project_dir
+            .join("themes/restored/theme-settings.json")
+            .exists(),
+        "the settings go to the database, not into the theme folder"
+    );
+}
+
+#[test]
+fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    let bad = make_zip(&[
+        ("theme.toml", VALID_MANIFEST.as_bytes()),
+        ("theme-settings.json", b"{\"version\": 1, \"settings\": \"oops\"}"),
+    ]);
+
+    let err = install_theme_from_zip_bytes(&bad, &themes, "badsettings").unwrap_err();
+
+    assert!(matches!(err, ImportError::BadArchive(_)), "{err:?}");
+    assert!(!themes.join("badsettings").exists());
 }

@@ -144,7 +144,7 @@ async function handleDuplicateTheme(slug: string) {
   creatingTheme.value = true
   error.value = ''
   try {
-    const theme = await createTheme({ name: name.trim(), from: slug })
+    const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
     themeList.value.push(theme)
     themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
   } catch (e: unknown) {
