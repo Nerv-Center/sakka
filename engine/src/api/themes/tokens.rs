@@ -5,8 +5,9 @@
 //! editor read that surface plus the current values, and store a per-scope
 //! override delta (token-path → value) in the `theme_configs` table under key
 //! `"tokens"`. Overrides resolve **base → inheritance → default-scope →
-//! this-scope** and are emitted as a small `:root { … }` sheet that cascades
-//! over the theme's base stylesheet ([`scope_tokens_css`]).
+//! this-scope** and are emitted as a small sheet that cascades over the theme's
+//! base stylesheet ([`scope_tokens_css`]). Light overrides of tokens with a dark
+//! value apply in light mode only; see `emit_overrides_css`.
 //!
 //! The axum handlers are thin; the resolution and validation live in
 //! [`resolve_scope_css`] and [`validate_overrides`] so they can be tested

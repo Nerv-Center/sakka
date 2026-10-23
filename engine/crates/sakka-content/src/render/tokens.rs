@@ -78,11 +78,24 @@ pub fn token_css_strings(base_json: &str, delta_json: Option<&str>) -> Result<Ve
         .collect())
 }
 
-/// Emit a `:root { … }` block applying user `overrides` (token-path → value) on
-/// top of a theme, mapping each path to its CSS custom property via the theme's
-/// vocabulary. Only overridden, *known*, *safe* properties are emitted, so the
-/// result cascades over the theme's base stylesheet. Returns an empty string
-/// when nothing emits.
+/// Emit the CSS applying user `overrides` (light mode, token-path → value) and
+/// `dark_overrides` (dark mode) on top of a theme, mapping each path to its CSS
+/// custom property via the theme's vocabulary. Only overridden, *known*, *safe*
+/// properties are emitted, so the result cascades over the theme's base
+/// stylesheet. Returns an empty string when nothing emits.
+///
+/// - A light override of a token that has a dark value applies in light mode
+///   only, so dark pages keep the theme's dark value unless `dark_overrides`
+///   sets one.
+/// - A light override of a token without a dark value (fonts, dimensions)
+///   applies in both modes: there is no dark value to keep, and the editor
+///   edits these tokens in light mode only.
+/// - Dark overrides apply in dark mode only.
+///
+/// Light and dark mode are matched both ways a page can be in them: the
+/// reader's saved `data-theme` choice, and the OS preference when no choice is
+/// saved. Each mode-gated rule is at least as specific as the theme's matching
+/// rule and comes later, so it wins.
 pub fn emit_overrides_css(
     base_json: &str,
     delta_json: Option<&str>,
@@ -90,36 +103,33 @@ pub fn emit_overrides_css(
     dark_overrides: &BTreeMap<String, String>,
 ) -> Result<String> {
     let merged = flatten_and_merge(base_json, delta_json)?;
-    // Build one selector block from an override map, or None when it emits nothing.
-    let block = |ovr: &BTreeMap<String, String>, selector: &str| -> Option<String> {
+    // The sorted declarations of the overrides whose token passes `keep`.
+    let lines = |ovr: &BTreeMap<String, String>, keep: &dyn Fn(&RawToken) -> bool| {
         let mut lines: Vec<String> = ovr
             .iter()
             .filter(|(_, v)| is_safe_css_value(v))
             .filter_map(|(path, val)| {
-                let raw = merged.get(path)?;
+                let raw = merged.get(path).filter(|raw| keep(raw))?;
                 let cv = raw.css_var.as_deref()?;
                 Some(format!("  {cv}: {};", decl_value(val, raw.css_string)))
             })
             .collect();
-        if lines.is_empty() {
-            return None;
-        }
         lines.sort();
-        let mut out = format!("{selector} {{\n");
-        for l in &lines {
-            out.push_str(l);
-            out.push('\n');
-        }
-        out.push_str("}\n");
-        Some(out)
+        lines
     };
-    // Light overrides cascade in `:root`; dark overrides in `[data-theme="dark"]`.
+    let both_modes = lines(overrides, &|raw| raw.dark.is_none());
+    let light_only = lines(overrides, &|raw| raw.dark.is_some());
+    let dark_only = lines(dark_overrides, &|_| true);
+
     let mut out = String::new();
-    if let Some(b) = block(overrides, ":root") {
-        out.push_str(&b);
+    if !both_modes.is_empty() {
+        push_rule(&mut out, "", ":root", &both_modes);
     }
-    if let Some(b) = block(dark_overrides, "[data-theme=\"dark\"]") {
-        out.push_str(&b);
+    if !light_only.is_empty() {
+        push_light_rules(&mut out, &light_only);
+    }
+    if !dark_only.is_empty() {
+        push_dark_rules(&mut out, &dark_only);
     }
     Ok(out)
 }
@@ -466,6 +476,12 @@ const DARK_SELECTOR: &str = "[data-theme=\"dark\"]";
 /// OS that prefers dark. Mirrors the base theme's own `style.css` rule.
 const AUTO_DARK_MEDIA: &str = "@media (prefers-color-scheme: dark)";
 const AUTO_DARK_SELECTOR: &str = ":root:not([data-theme=\"light\"])";
+/// Selector of the reader's explicit light choice.
+const LIGHT_SELECTOR: &str = ":root[data-theme=\"light\"]";
+/// Media query and selector of the automatic light mode: the exact complement
+/// of the automatic dark mode, so no page is in both.
+const AUTO_LIGHT_MEDIA: &str = "@media not all and (prefers-color-scheme: dark)";
+const AUTO_LIGHT_SELECTOR: &str = ":root:not([data-theme=\"dark\"])";
 
 /// Append `selector { lines }`, every line prefixed by `indent`.
 fn push_rule(out: &mut String, indent: &str, selector: &str, lines: &[String]) {
@@ -486,6 +502,15 @@ fn push_dark_rules(out: &mut String, lines: &[String]) {
     push_rule(out, "", DARK_SELECTOR, lines);
     out.push_str(&format!("{AUTO_DARK_MEDIA} {{\n"));
     push_rule(out, "  ", AUTO_DARK_SELECTOR, lines);
+    out.push_str("}\n");
+}
+
+/// Append `lines` for both ways a page is light: the explicit `data-theme`
+/// choice, and no saved dark choice with an OS that doesn't prefer dark.
+fn push_light_rules(out: &mut String, lines: &[String]) {
+    push_rule(out, "", LIGHT_SELECTOR, lines);
+    out.push_str(&format!("{AUTO_LIGHT_MEDIA} {{\n"));
+    push_rule(out, "  ", AUTO_LIGHT_SELECTOR, lines);
     out.push_str("}\n");
 }
 

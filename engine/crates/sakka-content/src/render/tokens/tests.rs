@@ -69,7 +69,14 @@ fn emit_overrides_css_light_only_when_dark_empty() {
         [("color.accent".to_string(), "#ff0000".to_string())].into();
     let css = emit_overrides_css(BASE_JSON, None, &light, &BTreeMap::new()).unwrap();
     assert!(css.contains("--accent: #ff0000;"), "{css}");
-    assert!(!css.contains("data-theme"), "no dark block: {css}");
+    assert!(
+        !css.contains("[data-theme=\"dark\"] {"),
+        "no dark block: {css}"
+    );
+    assert!(
+        !css.contains(":root:not([data-theme=\"light\"])"),
+        "no OS-dark block: {css}"
+    );
 }
 
 #[test]
@@ -692,4 +699,51 @@ fn theme_dark_values_apply_when_the_os_prefers_dark() {
     let css = emit_css(BASE_JSON, None).unwrap();
     assert_mode(&css, "--accent", &LIGHT_CASES, "#2563eb");
     assert_mode(&css, "--accent", &DARK_CASES, "#60a5fa");
+}
+
+/// The theme's built token sheet followed by the per-scope override sheet, in
+/// the order a page links them.
+fn page_css(light: &[(&str, &str)], dark: &[(&str, &str)]) -> String {
+    let to_map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let theme = emit_css(BASE_JSON, None).unwrap();
+    let overrides = emit_overrides_css(BASE_JSON, None, &to_map(light), &to_map(dark)).unwrap();
+    format!("{theme}{overrides}")
+}
+
+#[test]
+fn light_override_applies_in_light_mode_only() {
+    let css = page_css(&[("color.accent", "#ff0000")], &[]);
+    assert_mode(&css, "--accent", &LIGHT_CASES, "#ff0000");
+    assert_mode(&css, "--accent", &DARK_CASES, "#60a5fa");
+}
+
+#[test]
+fn dark_override_applies_in_dark_mode_only() {
+    let css = page_css(&[], &[("color.accent", "#aa0000")]);
+    assert_mode(&css, "--accent", &LIGHT_CASES, "#2563eb");
+    assert_mode(&css, "--accent", &DARK_CASES, "#aa0000");
+}
+
+#[test]
+fn light_and_dark_overrides_each_apply_in_their_mode() {
+    let css = page_css(
+        &[("color.accent", "#ff0000")],
+        &[("color.accent", "#aa0000")],
+    );
+    assert_mode(&css, "--accent", &LIGHT_CASES, "#ff0000");
+    assert_mode(&css, "--accent", &DARK_CASES, "#aa0000");
+}
+
+#[test]
+fn override_of_a_token_without_dark_value_applies_in_both_modes() {
+    // Radius has no dark value, so the editor edits it in light mode only; the
+    // edit has to reach dark pages too.
+    let css = page_css(&[("dimension.radius", "20px")], &[]);
+    assert_mode(&css, "--radius", &LIGHT_CASES, "20px");
+    assert_mode(&css, "--radius", &DARK_CASES, "20px");
 }
