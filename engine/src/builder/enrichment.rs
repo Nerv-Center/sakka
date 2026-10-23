@@ -10,7 +10,6 @@ use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
 use crate::builder::pipeline;
 use crate::builder::render::render_with_portals;
-use crate::builder::render::resolve_default_theme;
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
@@ -181,8 +180,10 @@ pub(super) async fn build_in_generation(
     )?);
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let active_theme = resolve_default_theme(&project_dir, &overrides)?;
-    let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await?;
+    // The site and homepage themes, from the same sakka.toml and overrides
+    // the render uses.
+    let site = crate::site_themes::SiteThemes::from(&config, &overrides);
+    let spoiler_labels_json = build_spoiler_labels_json(&pool, &site.default).await?;
     // Home sections are instance data (settings), not theme data.
     let home_sections = sakka_db::settings::build::home_sections(&pool).await?;
     // Read canary secret + policy to decide whether to inject canary tokens
@@ -247,9 +248,9 @@ pub(super) async fn build_in_generation(
     let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await?;
 
     let themes_dir = project_dir.join("themes");
-    // Computed once here so a dangling space assignment (below) falls back
-    // onto the exact theme the build will actually use as its anchor.
-    let default_theme = resolve_default_theme(&project_dir, &overrides)?;
+    // A dangling space assignment (below) falls back onto the exact theme
+    // the build uses as its anchor.
+    let default_theme = site.default.clone();
 
     // Theme assignments that turned out to be dangling (a scope's assigned
     // slug has no directory under themes/) — collected during preload below,
@@ -408,7 +409,6 @@ pub(super) async fn build_in_generation(
 
     // Inject per-scope background effect and decoration layer config into
     // all HTML pages. The homepage scope follows the homepage theme setting.
-    let site = crate::site_themes::resolve(&pool, &project_dir).await?;
     inject_bg_effect(&output_dir, &pool, &themes_dir, &site).await?;
     inject_deco_layers(&output_dir, &pool, &themes_dir, &site).await?;
 

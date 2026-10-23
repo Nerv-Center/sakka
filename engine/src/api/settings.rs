@@ -98,7 +98,7 @@ pub async fn get_settings(
     let config = SiteConfig::load(&state.project_dir)?;
     // Mutable site settings from DB (override TOML values)
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
-    let site_themes = crate::site_themes::resolve(&state.pool, &state.project_dir).await?;
+    let site_themes = crate::site_themes::SiteThemes::from(&config, &overrides);
 
     let public_config = SiteConfigPublic {
         title: overrides.title.unwrap_or_else(|| config.title.clone()),
