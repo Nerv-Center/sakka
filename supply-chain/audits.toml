@@ -165,6 +165,12 @@ and its CSS scanner tests pass. No blocking issue found; the historical
 baseline remains an exemption, not a whole-crate certification.
 """
 
+[[audits.ctutils]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.4.2 -> 0.4.5"
+notes = "Reviewed the complete published source delta from the existing 0.4.2 exemption; this does not claim an audited baseline. Fixes RUSTSEC-2026-0385: mask generation now goes through the black_box-backed Choice::to_u8, u128 comparisons on 32-bit targets use half-width predicates, and Thumb-1 comparisons and Choice::and get optimization barriers. Adds a public primitives module of const integer helpers (borrowing subtraction, overflowing addition, zero counts) with unit and property tests. The crate now forbids unsafe code. No new dependencies, features, I/O or build script; the subtle requirement rises from 2 to 2.6 and the MSRV from 1.85 to 1.87 (Sakka builds with 1.94). The upstream test suite was not run."
+
 [[audits.event-listener]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
