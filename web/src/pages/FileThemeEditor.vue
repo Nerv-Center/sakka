@@ -13,6 +13,16 @@ import { backdropHasMedia, type BackdropConfig } from '@/composables/useThemePag
 export function isBgOverridden(effect: string, backdrop: BackdropConfig | null): boolean {
   return effect !== 'none' || backdropHasMedia(backdrop)
 }
+
+// Panels whose variables a token theme cannot store: they are stylesheet
+// variables, not tokens, and token themes save token overrides only.
+const FILE_ONLY_GROUPS = new Set(['body', 'header', 'footer'])
+
+/** The variable groups the editor offers: all of them for a theme edited as a
+ *  stylesheet, and only those whose edits can be saved for a token theme. */
+export function editableVarGroups<G extends { key: string }>(groups: G[], tokenMode: boolean): G[] {
+  return tokenMode ? groups.filter(g => !FILE_ONLY_GROUPS.has(g.key)) : groups
+}
 </script>
 
 <script setup lang="ts">
@@ -246,7 +256,7 @@ const dimensionFields = computed(() => manifestFields(['dimension.']))
 // Token mode appends a Layout group when the theme declares dimension tokens,
 // and a Structure group when it declares structural variants.
 const editorGroups = computed<UiEditorGroup[]>(() => {
-  const groups: UiEditorGroup[] = [...ps.visibleGroups.value]
+  const groups: UiEditorGroup[] = editableVarGroups(ps.visibleGroups.value, props.tokenMode)
   if (dimensionFields.value.length) groups.push(LAYOUT_GROUP)
   if (hasStructure.value) groups.push(STRUCTURE_GROUP)
   return groups
