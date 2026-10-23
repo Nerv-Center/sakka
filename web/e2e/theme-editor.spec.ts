@@ -188,6 +188,58 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     }
   })
 
+  test('leaving with unsaved edits asks: Stay keeps, Discard drops, Save keeps', async ({ page, request }) => {
+    const theme = 'e2e-edit-leave'
+    await request.delete(`/api/themes/${theme}`).catch(() => {})
+    await request.post(`/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    const hexInput = page.locator('.pl-9 input[type="text"]').first()
+    const prompt = page.getByRole('dialog', { name: 'Leave without saving?' })
+
+    async function openEditor() {
+      await page.goto(`/_kanri/admin/themes/${theme}/edit`)
+      await expect(page.locator('.activity-bar')).toBeVisible()
+      await expectCleanBaseline(page)
+      await openSiteColors(page)
+      await expect(hexInput).toBeVisible()
+    }
+    async function edit(value: string) {
+      await hexInput.clear()
+      await hexInput.fill(value)
+      await hexInput.press('Enter')
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    }
+    const back = () => page.getByRole('button', { name: theme, exact: true }).click()
+    const detailUrl = new RegExp(`/_kanri/admin/themes/${theme}$`)
+
+    try {
+      await openEditor()
+      const original = await hexInput.inputValue()
+
+      await edit('#aa0011')
+      await back()
+      await expect(prompt).toBeVisible()
+      await page.getByTestId('leave-stay').click()
+      await expect(prompt).not.toBeVisible()
+      await expect(page).toHaveURL(/\/edit$/)
+      await expect(hexInput).toHaveValue('#aa0011')
+
+      await back()
+      await page.getByTestId('leave-discard').click()
+      await expect(page).toHaveURL(detailUrl)
+      await openEditor()
+      await expect(hexInput).toHaveValue(original)
+
+      await edit('#aa0022')
+      await back()
+      await page.getByTestId('leave-save').click()
+      await expect(page).toHaveURL(detailUrl)
+      await openEditor()
+      await expect(hexInput).toHaveValue('#aa0022')
+    } finally {
+      await request.delete(`/api/themes/${theme}`).catch(() => {})
+    }
+  })
+
   test('selecting a background effect marks as unsaved', async ({ page, request }) => {
     const theme = 'e2e-edit-dirty-fx'
     await request.delete(`/api/themes/${theme}`).catch(() => {})

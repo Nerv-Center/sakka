@@ -43,6 +43,8 @@ import { colorToHex, varLabel } from '@/utils/css-vars'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
+import { useLeaveGuard } from '@/composables/useLeaveGuard'
+import LeavePrompt from '@/components/ui/LeavePrompt.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useColorPicker } from '@/composables/useColorPicker'
 import { useThemeFonts } from '@/composables/useThemeFonts'
@@ -387,21 +389,31 @@ async function loadTokens(scope: ThemeScope) {
   }
 }
 
+// Leaving the editor, or switching the edited scope, with unsaved edits asks
+// first: Stay, Discard, or Save.
+const leave = useLeaveGuard({ isDirty: () => isDirty.value, save })
+
 // Scope-switch handling. `scopeReady` gates out the initial programmatic set
-// (loaded explicitly below); `suppressScopeWatch` lets a declined "discard?"
-// prompt revert the selector without re-triggering a reload.
+// (loaded explicitly below); `suppressScopeWatch` lets the selector go back
+// without re-triggering a reload. With unsaved edits the selector goes back to
+// the edited scope while the prompt is open, so Save writes the edits to the
+// scope they belong to; on Discard or a successful save it moves on.
 let scopeReady = false
 let suppressScopeWatch = false
+let scopeSwitchConfirmed = false
 watch(() => tscope.scope.value, async (newScope, oldScope) => {
   if (suppressScopeWatch) { suppressScopeWatch = false; return }
   if (!scopeReady || newScope === oldScope) return
-  if (isDirty.value) {
-    if (!window.confirm('Discard unsaved changes? Switching scope reloads values.')) {
-      suppressScopeWatch = true
-      tscope.scope.value = oldScope
-      return
+  if (isDirty.value && !scopeSwitchConfirmed) {
+    suppressScopeWatch = true
+    tscope.scope.value = oldScope
+    if (await leave.confirmLeave()) {
+      scopeSwitchConfirmed = true
+      tscope.scope.value = newScope
     }
+    return
   }
+  scopeSwitchConfirmed = false
   await Promise.all([loadTokens(newScope), ps.loadForScope(newScope)])
   refreshPreview()
 })
@@ -455,13 +467,11 @@ watch(activeGroup, () => {
 })
 
 // --- Save ---
-function save() {
-  if (isReadOnly.value) return
-  if (props.tokenMode) {
-    saveTokens()
-    return
-  }
-  doSave(async () => {
+/** Saves the edits; resolves whether the save succeeded. */
+function save(): Promise<boolean> {
+  if (isReadOnly.value) return Promise.resolve(false)
+  if (props.tokenMode) return saveTokens()
+  return doSave(async () => {
     building.value = true
     try {
       await updateThemeFile(themeSlug, 'static/style.css', tv.fileContent.value)
@@ -479,8 +489,8 @@ function save() {
 // each changed var name back to its token path, and persist as overrides plus
 // any structure changes. No triggerBuild — token + structure overrides apply
 // live (preview injection) and resolve server-side at render time.
-function saveTokens() {
-  doSave(async () => {
+function saveTokens(): Promise<boolean> {
+  return doSave(async () => {
     // Full override set per mode: keep every originally-overridden path (at its
     // current value) plus any var changed from its loaded value. Sending the full
     // set rather than a diff makes the backend's replace correct — sequential
@@ -921,6 +931,15 @@ function resetAll() {
         />
       </div>
     </Teleport>
+
+    <LeavePrompt
+      v-if="leave.prompting.value"
+      :save-label="t('ui.uiEditor.save')"
+      :saving="saving"
+      @stay="leave.finishLeave(false)"
+      @discard="leave.finishLeave(true)"
+      @save="leave.saveAndLeave"
+    />
 
     <!-- Media picker modal -->
     <MediaPickerModal

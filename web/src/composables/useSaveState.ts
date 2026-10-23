@@ -7,7 +7,8 @@ export function useSaveState() {
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  async function save(fn: () => Promise<void>) {
+  /** Run `fn` as the save; resolves whether it succeeded. */
+  async function save(fn: () => Promise<void>): Promise<boolean> {
     saving.value = true
     error.value = ''
     saveStatus.value = 'idle'
@@ -16,9 +17,11 @@ export function useSaveState() {
       await fn()
       saveStatus.value = 'saved'
       timer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
+      return true
     } catch (e: unknown) {
       error.value = toErrorMessage(e, 'Save failed')
       saveStatus.value = 'error'
+      return false
     } finally {
       saving.value = false
     }

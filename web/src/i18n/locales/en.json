@@ -3224,10 +3224,7 @@
       "switchToCode": "Switch to code",
       "switchToBlocksTitle": "Switch to blocks?",
       "switchToBlocksMessage": "The page's code will be removed.",
-      "switchToBlocks": "Switch to blocks",
-      "leaveTitle": "Leave without saving?",
-      "stay": "Stay",
-      "discard": "Discard"
+      "switchToBlocks": "Switch to blocks"
     },
     "editorPage": {
       "loading": "Loading...",
@@ -3617,6 +3614,11 @@
     }
   },
   "ui": {
+    "leavePrompt": {
+      "title": "Leave without saving?",
+      "stay": "Stay",
+      "discard": "Discard"
+    },
     "previewStatus": {
       "unavailable": "Preview unavailable",
       "updateFailed": "Preview could not be updated",

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getPage, updatePage, triggerBuild } from '@/api/client'
 import type { PageFull, UpdatePageRequest } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
-import BaseModal from '@/components/ui/BaseModal.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import LeavePrompt from '@/components/ui/LeavePrompt.vue'
+import { useLeaveGuard } from '@/composables/useLeaveGuard'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -38,7 +39,6 @@ const savedState = ref('')
 const dirty = computed(() => page.value !== null && currentState.value !== savedState.value)
 
 onMounted(async () => {
-  window.addEventListener('beforeunload', _onBeforeUnload)
   try {
     page.value = await getPage(slug)
     title.value = page.value.title
@@ -89,36 +89,7 @@ async function save(): Promise<boolean> {
 
 // ── Leave guard ──────────────────────────────────────────────────────
 
-const leavePrompt = ref(false)
-let resolveLeave: ((leave: boolean) => void) | null = null
-
-function confirmLeave(): boolean | Promise<boolean> {
-  if (!dirty.value) return true
-  if (resolveLeave) return false
-  leavePrompt.value = true
-  return new Promise(resolve => { resolveLeave = resolve })
-}
-
-function finishLeave(leave: boolean) {
-  leavePrompt.value = false
-  resolveLeave?.(leave)
-  resolveLeave = null
-}
-
-async function _handleLeaveSave() {
-  finishLeave(await save())
-}
-
-function _onBeforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value) { event.preventDefault(); event.returnValue = '' }
-}
-
-onBeforeRouteLeave(confirmLeave)
-onBeforeRouteUpdate(confirmLeave)
-onUnmounted(() => {
-  window.removeEventListener('beforeunload', _onBeforeUnload)
-  finishLeave(false)
-})
+const leave = useLeaveGuard({ isDirty: () => dirty.value, save })
 
 // ── Mode switch ──────────────────────────────────────────────────────
 
@@ -389,19 +360,14 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
       @cancel="pendingMode = null"
     />
 
-    <BaseModal v-if="leavePrompt" :title="t('pages.pageEditorPage.leaveTitle')" :dismissible="!saving" @close="finishLeave(false)">
-      <template #footer>
-        <button class="btn-secondary" data-testid="leave-stay" :disabled="saving" @click="finishLeave(false)">
-          {{ t('pages.pageEditorPage.stay') }}
-        </button>
-        <button class="btn-secondary" data-testid="leave-discard" :disabled="saving" @click="finishLeave(true)">
-          {{ t('pages.pageEditorPage.discard') }}
-        </button>
-        <button class="btn-primary" data-testid="leave-save" :disabled="saving" @click="_handleLeaveSave">
-          {{ saveLabel }}
-        </button>
-      </template>
-    </BaseModal>
+    <LeavePrompt
+      v-if="leave.prompting.value"
+      :save-label="saveLabel"
+      :saving="saving"
+      @stay="leave.finishLeave(false)"
+      @discard="leave.finishLeave(true)"
+      @save="leave.saveAndLeave"
+    />
   </div>
 </template>
 
