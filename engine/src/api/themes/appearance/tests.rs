@@ -598,3 +598,34 @@ async fn resolve_scope_map_propagates_database_failure() {
             .is_err()
     );
 }
+
+// ── Saving publishes ─────────────────────────────────────────────────────────
+
+/// The background effect, backdrop and decoration are written into the built
+/// site, so each save must request the rebuild that publishes it.
+#[tokio::test]
+async fn saving_background_or_decoration_requests_one_rebuild_each() {
+    let tmp = TempDir::new().unwrap();
+    let state = put_test_state(tmp.path()).await;
+    let auth = test_auth();
+    let saves = [
+        (BACKGROUND_KEY, json!({ "effect": "grain" })),
+        (
+            BACKGROUND_KEY,
+            json!({ "backdrop": { "image": "mascot.png", "height": "80vh", "visible": true } }),
+        ),
+        (DECORATION_KEY, json!([{ "image": "leaf.png" }])),
+        (DECORATION_KEY, Value::Null),
+    ];
+    for (key, body) in saves {
+        let before = state.build_queue.requested();
+        let _ = put_appearance(&state, &auth, "cosmos", "default", key, body.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            state.build_queue.requested(),
+            before + 1,
+            "{key} save {body} must request one rebuild"
+        );
+    }
+}

@@ -730,3 +730,70 @@ async fn fixture_spoiler_uses_placeholder_for_legacy_only_image_in_every_mode() 
         "missing image retains its placeholder"
     );
 }
+
+// ── Saving publishes ─────────────────────────────────────────────────────────
+
+/// Component settings are written into the built stylesheet, so a save must
+/// request the rebuild that publishes it; nothing else starts one.
+#[tokio::test]
+async fn saving_a_component_setting_requests_one_rebuild() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let before = state.build_queue.requested();
+
+    let _ = update_config(
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: [("depth".to_string(), "elevated".to_string())].into(),
+            reset: vec![],
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(state.build_queue.requested(), before + 1);
+}
+
+#[tokio::test]
+async fn resetting_a_component_setting_requests_one_rebuild() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let before = state.build_queue.requested();
+
+    let _ = update_config(
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: Default::default(),
+            reset: vec!["depth".to_string()],
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(state.build_queue.requested(), before + 1);
+}
+
+#[tokio::test]
+async fn a_rejected_component_setting_requests_no_rebuild() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let before = state.build_queue.requested();
+
+    let rejected = update_config(
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: [("shape".to_string(), "rounded".to_string())].into(),
+            reset: vec![],
+        }),
+    )
+    .await;
+
+    assert!(rejected.is_err());
+    assert_eq!(state.build_queue.requested(), before);
+}

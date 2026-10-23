@@ -526,7 +526,8 @@ pub struct ComponentConfigPatch {
 /// `PUT /api/components/:name/config?theme=<slug>` — validate and write config.
 ///
 /// All keys and values are validated against the registry before any write
-/// is performed — the operation is all-or-nothing.
+/// is performed — the operation is all-or-nothing. A save requests a site
+/// rebuild, which publishes it.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
@@ -585,6 +586,10 @@ pub async fn update_config(
         )
         .await?;
     }
+
+    // The settings are written into the built stylesheet and pages, so the
+    // public site shows the save only after a rebuild.
+    state.build_queue.build_background();
 
     // Re-read and return current state (same cascade as get_config).
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
