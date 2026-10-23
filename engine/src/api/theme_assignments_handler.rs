@@ -34,10 +34,13 @@ pub async fn set_assignment(
             "The homepage theme is set in Settings, Appearance.",
         ));
     }
-    // Validate scope format
-    if body.scope != "default" && !body.scope.starts_with("space.") {
+    // Validate scope format. The login and invitation pages read their own
+    // assignment (`auth::auth_theme`).
+    if !matches!(body.scope.as_str(), "default" | "login" | "invitation")
+        && !body.scope.starts_with("space.")
+    {
         return Err(ApiError::bad_request(
-            "Invalid scope. Must be 'default' or 'space.<slug>'",
+            "Invalid scope. Must be 'default', 'login', 'invitation' or 'space.<slug>'",
         ));
     }
 
@@ -101,5 +104,62 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    /// The login and invitation pages read their own assignment; it saves,
+    /// reads back, and clearing it falls back to the default theme.
+    #[tokio::test]
+    async fn login_and_invitation_assignments_save_and_clear() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        let fallback = crate::api::auth::login_theme(State(state.clone()))
+            .await
+            .0
+            .theme;
+
+        for scope in ["login", "invitation"] {
+            let read = || async {
+                if scope == "login" {
+                    crate::api::auth::login_theme(State(state.clone()))
+                        .await
+                        .0
+                        .theme
+                } else {
+                    crate::api::auth::invite_theme(State(state.clone()))
+                        .await
+                        .0
+                        .theme
+                }
+            };
+            let _ = set_assignment(
+                State(state.clone()),
+                Json(AssignBody {
+                    scope: scope.into(),
+                    theme_slug: "harbour".into(),
+                }),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{scope}: {error:?}"));
+            assert_eq!(read().await, "harbour", "{scope}");
+
+            let _ = delete_assignment(State(state.clone()), Path(scope.to_string()))
+                .await
+                .unwrap();
+            assert_eq!(read().await, fallback, "{scope}");
+        }
+
+        // The theme name is checked as for every other scope.
+        let error = set_assignment(
+            State(state.clone()),
+            Json(AssignBody {
+                scope: "login".into(),
+                theme_slug: "../evil".into(),
+            }),
+        )
+        .await
+        .err()
+        .expect("an invalid theme name is refused");
+        assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 }
