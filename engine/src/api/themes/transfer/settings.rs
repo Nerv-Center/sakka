@@ -36,6 +36,17 @@ const VERSION: u32 = 1;
 /// bounds the database writes of one import.
 const MAX_SETTINGS: usize = 1000;
 
+/// Largest settings file accepted, checked before it is read or parsed. A real
+/// file is a few KiB; 1 MiB leaves room for many large rows while bounding
+/// what one import parses into memory.
+pub(super) const MAX_FILE_BYTES: usize = 1024 * 1024;
+
+/// Largest stored config of one setting, as compact JSON. The largest values
+/// the write paths accept are background and decoration values, capped at
+/// 64 KiB (`MAX_APPEARANCE_VALUE_BYTES`); token, structure and component rows
+/// are far smaller. A file can't carry a row the editors couldn't save.
+const MAX_CONFIG_BYTES: usize = 64 * 1024;
+
 /// Longest scope or key name accepted.
 const MAX_NAME_LEN: usize = 128;
 
@@ -54,8 +65,23 @@ struct Setting {
     config: Value,
 }
 
-/// The settings file for `rows`, as pretty-printed JSON.
-pub(super) fn to_file(rows: &[ThemeConfigRow]) -> anyhow::Result<Vec<u8>> {
+/// The settings file for `rows`, as pretty-printed JSON. Fails, with the
+/// reason, when the rows exceed what an import accepts, so an export can always
+/// be imported back.
+pub(super) fn to_file(rows: &[ThemeConfigRow]) -> Result<Vec<u8>, String> {
+    if rows.len() > MAX_SETTINGS {
+        return Err(format!(
+            "This theme has too many saved settings to export ({}, the limit is {MAX_SETTINGS})",
+            rows.len()
+        ));
+    }
+    for (scope, key, config) in rows {
+        if config_len(config) > MAX_CONFIG_BYTES {
+            return Err(format!(
+                "The saved setting '{scope}' '{key}' is too large to export (the limit is {MAX_CONFIG_BYTES} bytes)"
+            ));
+        }
+    }
     let file = SettingsFile {
         version: VERSION,
         settings: rows
@@ -67,11 +93,28 @@ pub(super) fn to_file(rows: &[ThemeConfigRow]) -> anyhow::Result<Vec<u8>> {
             })
             .collect(),
     };
-    Ok(serde_json::to_vec_pretty(&file)?)
+    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(format!(
+            "This theme's saved settings are too large to export (the limit is {MAX_FILE_BYTES} bytes)"
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Length of a config as stored (compact JSON).
+fn config_len(config: &Value) -> usize {
+    serde_json::to_string(config).map_or(usize::MAX, |s| s.len())
 }
 
 /// Parse a settings file. Returns why it was rejected.
 pub(super) fn from_file(bytes: &[u8]) -> Result<Vec<ThemeConfigRow>, String> {
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(format!(
+            "{SETTINGS_FILE} is too large ({} bytes, the limit is {MAX_FILE_BYTES})",
+            bytes.len()
+        ));
+    }
     let file: SettingsFile =
         serde_json::from_slice(bytes).map_err(|e| format!("Invalid {SETTINGS_FILE}: {e}"))?;
     if file.version != VERSION {
@@ -93,6 +136,12 @@ pub(super) fn from_file(bytes: &[u8]) -> Result<Vec<ThemeConfigRow>, String> {
             if !is_valid_name(name) {
                 return Err(format!("{SETTINGS_FILE} has an invalid name: '{name}'"));
             }
+        }
+        if config_len(&setting.config) > MAX_CONFIG_BYTES {
+            return Err(format!(
+                "{SETTINGS_FILE} setting '{}' '{}' is too large (the limit is {MAX_CONFIG_BYTES} bytes)",
+                setting.scope, setting.key
+            ));
         }
         if !is_theme_wide(&setting.scope) {
             return Err(format!(
@@ -177,11 +226,51 @@ mod tests {
         );
     }
 
+    /// A settings file of `count` component rows, each with `config`.
+    fn file_of(count: usize, config: &Value) -> Vec<u8> {
+        let settings: Vec<Value> = (0..count)
+            .map(|i| serde_json::json!({"scope": "component", "key": format!("c{i}"), "config": config}))
+            .collect();
+        serde_json::to_vec(&serde_json::json!({"version": 1, "settings": settings})).unwrap()
+    }
+
     #[test]
     fn a_file_with_too_many_settings_is_rejected() {
-        let rows: Vec<ThemeConfigRow> = (0..=MAX_SETTINGS)
+        assert!(from_file(&file_of(MAX_SETTINGS, &Value::Null)).is_ok());
+        assert!(from_file(&file_of(MAX_SETTINGS + 1, &Value::Null)).is_err());
+    }
+
+    /// The size check comes before parsing: an oversized file is rejected for
+    /// its size even when it isn't JSON at all.
+    #[test]
+    fn an_oversized_file_is_rejected_before_parsing() {
+        let oversized = vec![b'x'; MAX_FILE_BYTES + 1];
+        let error = from_file(&oversized).unwrap_err();
+        assert!(error.contains("too large"), "{error}");
+    }
+
+    #[test]
+    fn an_oversized_setting_is_rejected() {
+        let fits = Value::String("x".repeat(MAX_CONFIG_BYTES - 2));
+        assert!(from_file(&file_of(1, &fits)).is_ok());
+        let oversized = Value::String("x".repeat(MAX_CONFIG_BYTES));
+        let error = from_file(&file_of(1, &oversized)).unwrap_err();
+        assert!(error.contains("too large"), "{error}");
+    }
+
+    /// Export applies the import's caps, so an export can always be imported.
+    #[test]
+    fn an_export_over_the_caps_fails() {
+        let too_many: Vec<ThemeConfigRow> = (0..=MAX_SETTINGS)
             .map(|i| row("component", &format!("c{i}"), Value::Null))
             .collect();
-        assert!(from_file(&to_file(&rows).unwrap()).is_err());
+        assert!(to_file(&too_many).unwrap_err().contains("too many"));
+
+        let oversized = vec![row(
+            "default",
+            "tokens",
+            Value::String("x".repeat(MAX_CONFIG_BYTES)),
+        )];
+        assert!(to_file(&oversized).unwrap_err().contains("too large"));
     }
 }

@@ -132,7 +132,8 @@ pub fn export_theme_to_zip_bytes(
     }
     if !settings.is_empty() {
         zip.start_file(settings::SETTINGS_FILE, options)?;
-        zip.write_all(&settings::to_file(settings)?)?;
+        let file = settings::to_file(settings).map_err(anyhow::Error::msg)?;
+        zip.write_all(&file)?;
     }
 
     let cursor = zip.finish()?;
@@ -307,6 +308,19 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<InstalledTheme,
             ))
         })?;
 
+        // The settings file is parsed into memory, so it gets its own, much
+        // smaller cap, checked before it is written out.
+        if rel == Path::new(settings::SETTINGS_FILE)
+            && entry.size() > settings::MAX_FILE_BYTES as u64
+        {
+            return Err(ImportError::BadArchive(format!(
+                "{} is too large ({} bytes, the limit is {})",
+                settings::SETTINGS_FILE,
+                entry.size(),
+                settings::MAX_FILE_BYTES
+            )));
+        }
+
         let out_path = canonical_dest.join(&rel);
 
         if entry.is_dir() {
@@ -372,6 +386,18 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<InstalledTheme,
 
     let settings_path = dest.join(settings::SETTINGS_FILE);
     let settings = if settings_path.is_file() {
+        // An entry can understate its size; check what was written before
+        // reading it into memory.
+        let len = std::fs::metadata(&settings_path)
+            .map_err(|e| ImportError::Io(format!("read settings: {e}")))?
+            .len();
+        if len > settings::MAX_FILE_BYTES as u64 {
+            return Err(ImportError::BadArchive(format!(
+                "{} is too large ({len} bytes, the limit is {})",
+                settings::SETTINGS_FILE,
+                settings::MAX_FILE_BYTES
+            )));
+        }
         let bytes = std::fs::read(&settings_path)
             .map_err(|e| ImportError::Io(format!("read settings: {e}")))?;
         std::fs::remove_file(&settings_path)
@@ -482,6 +508,9 @@ pub async fn export(
 
     let mut settings = sakka_db::theme_configs::get_all(&state.pool, &name).await?;
     settings.retain(|(scope, _, _)| settings::is_theme_wide(scope));
+    // Fail clearly, before building the archive, when the settings exceed
+    // what an import accepts.
+    settings::to_file(&settings).map_err(ApiError::conflict)?;
     let bytes = export_theme_to_zip_bytes(&theme_dir, &settings).map_err(ApiError::from)?;
 
     let pool = state.pool.clone();

@@ -523,6 +523,58 @@ fn import_rejects_homepage_and_space_settings_and_writes_nothing() {
     }
 }
 
+/// A settings entry over the size cap is rejected from its declared size,
+/// before it is written out or read.
+#[test]
+fn import_rejects_an_oversized_settings_file_and_writes_nothing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    let oversized = vec![b' '; 1024 * 1024 + 1];
+    let package = make_zip(&[
+        ("theme.toml", VALID_MANIFEST.as_bytes()),
+        ("theme-settings.json", &oversized),
+    ]);
+
+    let err = install_theme_from_zip_bytes(&package, &themes, "big").unwrap_err();
+
+    match err {
+        ImportError::BadArchive(message) => assert!(message.contains("too large"), "{message}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!themes.join("big").exists());
+}
+
+#[tokio::test]
+async fn an_export_with_more_settings_than_an_import_accepts_fails_clearly() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    for i in 0..1001 {
+        sakka_db::theme_configs::set(
+            &state.pool,
+            "vanilla-base",
+            "component",
+            &format!("c{i}"),
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    }
+
+    let error = export(
+        State(state.clone()),
+        Extension(admin_auth()),
+        AxumPath("vanilla-base".to_string()),
+    )
+    .await
+    .err()
+    .expect("the export fails");
+
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+}
+
 #[tokio::test]
 async fn importing_an_export_restores_its_settings() {
     use crate::api::settings::tests_support::admin_auth;
