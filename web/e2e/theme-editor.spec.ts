@@ -257,8 +257,8 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await expect(page.getByText('Unsaved changes')).toBeVisible()
     }
     async function pickScope(name: string) {
-      await scopeTrigger.click()
-      await page.getByRole('option', { name, exact: true }).click()
+      await scopeTrigger.click({ timeout: 10_000 })
+      await page.getByRole('option', { name, exact: true }).click({ timeout: 10_000 })
     }
 
     try {
@@ -273,14 +273,14 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await edit('#aa0033')
       await pickScope('Homepage')
       await expect(prompt).toBeVisible()
-      await page.getByTestId('leave-stay').click()
+      await page.getByTestId('leave-stay').click({ timeout: 10_000 })
       await expect(prompt).not.toBeVisible()
       await expect(scopeTrigger).toContainText('Site-wide')
       await expect(hexInput).toHaveValue('#aa0033')
 
       // Discard: the switch goes ahead and the edit is gone.
       await pickScope('Homepage')
-      await page.getByTestId('leave-discard').click()
+      await page.getByTestId('leave-discard').click({ timeout: 10_000 })
       await expect(scopeTrigger).toContainText('Homepage')
       await expect(hexInput).toHaveValue(original)
       await expect(page.getByText('Unsaved changes')).not.toBeVisible()
@@ -292,7 +292,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await page.route(`**/api/themes/${theme}/tokens?scope=default`, route =>
         route.request().method() === 'PUT' ? route.fulfill({ status: 500, body: '{"error":"disk full"}', contentType: 'application/json' }) : route.continue())
       await pickScope('Homepage')
-      await page.getByTestId('leave-save').click()
+      await page.getByTestId('leave-save').click({ timeout: 10_000 })
       await expect(prompt).not.toBeVisible()
       await expect(scopeTrigger).toContainText('Site-wide')
       await expect(hexInput).toHaveValue('#aa0044')
