@@ -214,9 +214,9 @@ pub async fn move_file(
     if let Some(old_row) = db_row {
         let probe = old_row.probe_json.clone();
         let mut tx = claim.transaction().await?;
-        sakka_db::media::delete(&mut *tx, &body.from).await?;
+        sakka_db::media::delete(&mut **tx, &body.from).await?;
         sakka_db::media::upsert(
-            &mut *tx,
+            &mut **tx,
             &sakka_db::media::MediaRow {
                 filename: body.to.clone(),
                 content_type: old_row.content_type,
@@ -231,7 +231,7 @@ pub async fn move_file(
         )
         .await?;
         if let Some(probe) = probe {
-            sakka_db::media::set_probe_json(&mut *tx, &body.to, &probe).await?;
+            sakka_db::media::set_probe_json(&mut **tx, &body.to, &probe).await?;
         }
         claim.release(&mut tx, true).await?;
         tx.commit().await?;
@@ -680,7 +680,7 @@ pub async fn migrate(
         let metadata_result: anyhow::Result<()> = async {
             let mut tx = claim.transaction().await?;
             sakka_db::media::upsert(
-                &mut *tx,
+                &mut **tx,
                 &sakka_db::media::MediaRow {
                     filename: row.filename.clone(),
                     content_type: row.content_type.clone(),
@@ -695,10 +695,10 @@ pub async fn migrate(
             )
             .await?;
             if claim.retained() {
-                sakka_db::media::set_visibility(&mut *tx, &row.filename, true).await?;
+                sakka_db::media::set_visibility(&mut **tx, &row.filename, true).await?;
             }
             if let Some(probe) = &row.probe_json {
-                sakka_db::media::set_probe_json(&mut *tx, &row.filename, probe).await?;
+                sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
             }
             if !body.delete_source {
                 claim.retain_replica(&mut tx).await?;

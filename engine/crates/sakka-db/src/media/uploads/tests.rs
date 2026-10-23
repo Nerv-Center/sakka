@@ -107,7 +107,9 @@ async fn uncertain_uploads_stay_hidden_and_recover_through_owner_delete_and_retr
     .unwrap()
     .unwrap();
     let mut tx = deletion.transaction().await.unwrap();
-    crate::media::delete(&mut *tx, &row.filename).await.unwrap();
+    crate::media::delete(&mut **tx, &row.filename)
+        .await
+        .unwrap();
     deletion.release(&mut tx, true).await.unwrap();
     tx.commit().await.unwrap();
     deletion.committed();
@@ -222,7 +224,7 @@ async fn completed_normal_delete_allows_a_new_public_owner() {
     .unwrap()
     .unwrap();
     let mut tx = delete.transaction().await.unwrap();
-    crate::media::delete(&mut *tx, &original.filename)
+    crate::media::delete(&mut **tx, &original.filename)
         .await
         .unwrap();
     delete.release(&mut tx, true).await.unwrap();
@@ -284,7 +286,7 @@ async fn confirmed_copy_preserves_current_public_row_but_retains_deleted_name() 
     .unwrap()
     .unwrap();
     let mut tx = deletion.transaction().await.unwrap();
-    crate::media::delete(&mut *tx, &original.filename)
+    crate::media::delete(&mut **tx, &original.filename)
         .await
         .unwrap();
     deletion.release(&mut tx, true).await.unwrap();
@@ -411,6 +413,54 @@ async fn concurrent_claims_on_different_filenames_do_not_fail_with_database_lock
                     .await?
                     .expect("an unclaimed filename is always granted");
                     claim.finish().await?;
+                }
+                anyhow::Ok(())
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+}
+
+/// SQLite's busy handler polls for the write lock with growing sleeps and
+/// serves no waiter first, so with many local writers one waiter can miss
+/// every free moment until its busy timeout runs out. A short timeout makes
+/// that reproducible in a fraction of a second; claims must still succeed.
+#[cfg(not(feature = "postgres"))]
+#[tokio::test]
+async fn claims_wait_their_turn_when_many_writers_contend_for_the_lock() {
+    const WORKERS: u32 = 16;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::init(dir.path()).await.unwrap();
+    let uploader = owner(&pool, "uploader").await;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(dir.path().join("sakka.sqlite"))
+        .busy_timeout(std::time::Duration::from_millis(100))
+        .pragma("foreign_keys", "ON");
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(WORKERS)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let tasks: Vec<_> = (0..WORKERS)
+        .map(|worker| {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                for round in 0..40 {
+                    let name = format!("worker-{worker}-{round}.pdf");
+                    let claim = acquire(
+                        &pool,
+                        std::slice::from_ref(&name),
+                        Some(uploader),
+                        false,
+                        false,
+                        true,
+                    )
+                    .await
+                    .context("acquiring")?
+                    .expect("an unclaimed filename is always granted");
+                    claim.finish().await.context("finishing")?;
                 }
                 anyhow::Ok(())
             })
