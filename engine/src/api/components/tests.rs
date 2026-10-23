@@ -845,3 +845,28 @@ async fn shape_fixture_shows_the_saved_preset() {
 
     assert!(shape.contains("--radius: 0.75rem;"), "{shape}");
 }
+
+/// The preview route is public and the generic config PUT stores any JSON, so
+/// stored values are escaped where the cards preview prints them.
+#[tokio::test]
+async fn cards_fixture_escapes_stored_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let theme = resolve_theme(&state.pool, None).await;
+    for (name, config) in [
+        (
+            "cards",
+            serde_json::json!({ "depth": "<b>d</b>", "borders": "<b>b</b>" }),
+        ),
+        ("shape", serde_json::json!({ "preset": "<b>s</b>" })),
+    ] {
+        sakka_db::theme_configs::set(&state.pool, &theme, "component", name, &config)
+            .await
+            .unwrap();
+    }
+
+    let html = fixture_html(state, "cards").await;
+
+    assert!(!html.contains("<b>"), "{html}");
+    assert!(html.contains("&lt;b&gt;d&lt;/b&gt;"), "{html}");
+}

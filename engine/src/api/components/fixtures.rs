@@ -693,6 +693,10 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
         _ => "1px solid rgba(0,0,0,0.06)",
     };
 
+    // Stored values print as text: the route is public and the generic config
+    // PUT stores any JSON.
+    let (shape_text, depth_text, borders_text) =
+        (html_escape(shape), html_escape(depth), html_escape(borders));
     let html = format!(
         r#"<!DOCTYPE html>
 <html lang="en">
@@ -759,9 +763,9 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     </div>
   </div>
   <div class="info">
-    <strong>Shape:</strong> {shape}<br>
-    <strong>Depth:</strong> {depth}<br>
-    <strong>Borders:</strong> {borders}
+    <strong>Shape:</strong> {shape_text}<br>
+    <strong>Depth:</strong> {depth_text}<br>
+    <strong>Borders:</strong> {borders_text}
   </div>
 <script src="/static/components.js" defer></script>
 </body>
