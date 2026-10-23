@@ -400,7 +400,7 @@ pub async fn delete(
     operations::delete_variants(media_backend.as_ref(), &filename).await?;
 
     let mut tx = claim.transaction().await?;
-    sakka_db::media::delete(&mut *tx, &filename).await?;
+    sakka_db::media::delete(&mut **tx, &filename).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
@@ -481,7 +481,7 @@ pub async fn bulk_delete(
                 }
                 let result: anyhow::Result<()> = async {
                     let mut tx = claim.transaction().await?;
-                    sakka_db::media::delete(&mut *tx, filename).await?;
+                    sakka_db::media::delete(&mut **tx, filename).await?;
                     claim.release(&mut tx, true).await?;
                     tx.commit().await?;
                     Ok(())
@@ -754,7 +754,7 @@ pub async fn set_visibility(
         ));
     }
     let mut tx = claim.transaction().await?;
-    sakka_db::media::set_visibility(&mut *tx, &path, payload.is_private).await?;
+    sakka_db::media::set_visibility(&mut **tx, &path, payload.is_private).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();

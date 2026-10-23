@@ -2,7 +2,7 @@
 //! Claims serialize application metadata changes; they do not make remote
 //! object storage transactional. Uncertain filenames retain ownership authority.
 
-use crate::{Db, Pool, media::MediaRow};
+use crate::{Db, Pool, WriteTransaction, media::MediaRow};
 use anyhow::{Context, Result, ensure};
 use sqlx::Transaction;
 use std::collections::HashSet;
@@ -97,7 +97,7 @@ async fn acquire_inner(
             "SELECT token, uploaded_by, pending, verified FROM media_uploads WHERE filename = $1",
         ))
         .bind(name)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .context("reading existing media filename claim")?;
         if let Some(old) = old {
@@ -115,7 +115,7 @@ async fn acquire_inner(
             .bind(&token)
             .bind(name)
             .bind(old.token)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .context("superseding media filename claim")?;
             if result.rows_affected() != 1 {
@@ -129,7 +129,7 @@ async fn acquire_inner(
                 "SELECT uploaded_by FROM media WHERE filename = $1",
             ))
             .bind(name)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .context("reading filename owner before claim")?;
             // A rejected create-only upload must not revoke another owner's
@@ -146,7 +146,7 @@ async fn acquire_inner(
             let result = sqlx::query(crate::sq(
                 "INSERT INTO media_uploads (filename, token, uploaded_by, pending, retain_authority)
                  VALUES ($1, $2, $3, TRUE, FALSE) ON CONFLICT(filename) DO NOTHING",
-            )).bind(name).bind(&token).bind(owner).execute(&mut *tx).await.context("creating media filename claim")?;
+            )).bind(name).bind(&token).bind(owner).execute(&mut **tx).await.context("creating media filename claim")?;
             if result.rows_affected() != 1 {
                 return Ok(None);
             }
@@ -162,7 +162,7 @@ async fn acquire_inner(
             ))
             .bind(name)
             .bind(backend)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
             if source.is_none() {
                 return Ok(None);
@@ -172,7 +172,7 @@ async fn acquire_inner(
             ))
             .bind(name)
             .bind(&token)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         } else {
             crate::media::versions::replace(&mut tx, name).await?;
@@ -213,8 +213,9 @@ impl Claim {
     }
 
     /// Lock and verify every claim before changing application metadata.
-    pub async fn transaction(&self) -> Result<Transaction<'_, Db>> {
-        let mut tx = self.pool.begin().await?;
+    /// Waits in the write queue with other claim operations; see `begin_write`.
+    pub async fn transaction(&self) -> Result<WriteTransaction> {
+        let mut tx = crate::begin_write(&self.pool).await?;
         self.verify(&mut tx).await?;
         Ok(tx)
     }
@@ -296,13 +297,7 @@ impl Claim {
 
     /// Record an uncertain storage outcome before returning a retryable error.
     pub async fn uncertain(mut self) -> Result<()> {
-        sqlx::query(crate::sq(
-            "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
-             retain_authority = TRUE WHERE token = $1",
-        ))
-        .bind(&self.token)
-        .execute(&self.pool)
-        .await?;
+        mark_uncertain(&self.pool, &self.token).await?;
         self.committed();
         Ok(())
     }
@@ -325,17 +320,14 @@ impl Drop for Claim {
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if unknown {
-                    let _ = sqlx::query(crate::sq(
-                        "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
-                         retain_authority = TRUE WHERE token = $1",
-                    )).bind(token).execute(&pool).await;
+                    let _ = mark_uncertain(&pool, &token).await;
                 } else {
                     let result: Result<()> = async {
-                        let mut tx = pool.begin().await?;
+                        let mut tx = crate::begin_write(&pool).await?;
                         sqlx::query(crate::sq("DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE"))
-                            .bind(&token).execute(&mut *tx).await?;
+                            .bind(&token).execute(&mut **tx).await?;
                         sqlx::query(crate::sq("UPDATE media_uploads SET pending = FALSE WHERE token = $1"))
-                            .bind(&token).execute(&mut *tx).await?;
+                            .bind(&token).execute(&mut **tx).await?;
                         tx.commit().await?;
                         Ok(())
                     }.await;
@@ -344,6 +336,21 @@ impl Drop for Claim {
             });
         }
     }
+}
+
+/// Keep read and ownership authority for an operation whose storage outcome
+/// is unknown.
+async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    sqlx::query(crate::sq(
+        "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
+         retain_authority = TRUE WHERE token = $1",
+    ))
+    .bind(token)
+    .execute(&mut **tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Claim and reserve the owner/privacy row before any original bytes are sent.
@@ -369,7 +376,7 @@ pub async fn reserve(
     let previous =
         sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))
             .bind(&row.filename)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .context("reading metadata for upload reservation")?;
     if previous.is_some() && !claim.retained() {
@@ -380,7 +387,7 @@ pub async fn reserve(
     }
     if previous.is_none() {
         // While this row is provisional, pending claims deny all reads.
-        crate::media::upsert(&mut *tx, row)
+        crate::media::upsert(&mut **tx, row)
             .await
             .context("inserting provisional upload metadata")?;
     }
@@ -392,7 +399,7 @@ pub async fn reserve(
 pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &str) -> Result<()> {
     let mut tx = claim.transaction().await?;
     if previous.is_none() {
-        crate::media::delete(&mut *tx, filename).await?;
+        crate::media::delete(&mut **tx, filename).await?;
     }
     claim.release(&mut tx, false).await?;
     tx.commit().await?;
@@ -418,23 +425,23 @@ pub async fn publish_held(mut claim: Claim, row: &MediaRow) -> Result<(MediaRow,
     ))
     .bind(&row.filename)
     .bind(&claim.token)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     row.uploaded_by = owner.0;
     row.is_private |= claim.retained();
-    crate::media::upsert(&mut *tx, &row).await?;
+    crate::media::upsert(&mut **tx, &row).await?;
     sqlx::query(crate::sq(
         "UPDATE media SET is_private = $1 WHERE filename = $2",
     ))
     .bind(row.is_private)
     .bind(&row.filename)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query(crate::sq(
         "UPDATE media_uploads SET verified = TRUE WHERE token = $1",
     ))
     .bind(&claim.token)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     tx.commit().await?;
     claim.storage_confirmed();

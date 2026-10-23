@@ -49,18 +49,61 @@ pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
 /// and that write, SQLite fails the write at once with SQLITE_BUSY (5) or
 /// SQLITE_BUSY_SNAPSHOT (517); the connection's busy timeout does not apply.
 /// `BEGIN IMMEDIATE` takes the write lock up front, so a busy database makes
-/// the caller wait for the busy timeout instead. PostgreSQL has no such
-/// upgrade and starts an ordinary transaction.
-pub async fn begin_write(
-    pool: &crate::Pool,
-) -> Result<sqlx::Transaction<'static, crate::Db>, sqlx::Error> {
+/// the caller wait for the busy timeout instead.
+///
+/// SQLite's busy handler polls for the lock with sleeps of up to 100 ms and
+/// serves no waiter first: with many writers in this process, one waiter can
+/// miss every moment the lock is free until its timeout runs out and fail
+/// with "database is locked". Callers of this function therefore wait in a
+/// first-come, first-served queue before they open the transaction and keep
+/// their place until it commits or is dropped. There is one queue per
+/// process, since the engine opens one content database.
+///
+/// PostgreSQL has no such upgrade or single writer and starts an ordinary
+/// transaction without the queue.
+pub async fn begin_write(pool: &crate::Pool) -> Result<WriteTransaction, sqlx::Error> {
     #[cfg(feature = "sqlite")]
     {
-        pool.begin_with("BEGIN IMMEDIATE").await
+        static WRITE_QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let turn = WRITE_QUEUE.lock().await;
+        let tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        Ok(WriteTransaction { tx, _turn: turn })
     }
     #[cfg(feature = "postgres")]
     {
-        pool.begin().await
+        Ok(WriteTransaction {
+            tx: pool.begin().await?,
+        })
+    }
+}
+
+/// Transaction opened by [`begin_write`]. On SQLite it holds the caller's
+/// place in the write queue until it is committed or dropped.
+pub struct WriteTransaction {
+    // Declared before the queue place so a dropped transaction starts its
+    // rollback before the next writer is let in.
+    tx: sqlx::Transaction<'static, crate::Db>,
+    #[cfg(feature = "sqlite")]
+    _turn: tokio::sync::MutexGuard<'static, ()>,
+}
+
+impl WriteTransaction {
+    pub async fn commit(self) -> Result<(), sqlx::Error> {
+        self.tx.commit().await
+    }
+}
+
+impl std::ops::Deref for WriteTransaction {
+    type Target = sqlx::Transaction<'static, crate::Db>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
+
+impl std::ops::DerefMut for WriteTransaction {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.tx
     }
 }
 

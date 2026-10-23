@@ -75,7 +75,7 @@ pub(super) async fn schedule(
             // The short final transaction fences metadata against its token.
             let mut transaction = claim.transaction().await?;
             if let Some(json) = probe_json {
-                sakka_db::media::set_probe_json(&mut *transaction, &name, &json).await?;
+                sakka_db::media::set_probe_json(&mut **transaction, &name, &json).await?;
             }
             claim.release(&mut transaction, true).await?;
             transaction.commit().await?;
