@@ -14,12 +14,14 @@ vi.mock('@/api/space-navigation', () => ({
 const MISSING = 'Enter a link for this button'
 const button = (values: Record<string, unknown>) => ({ id: 'buttons-1', label: '', url: '', image: '', target: null, ...values })
 
-function render(items: Record<string, unknown>[], owner: string | undefined = 'example') {
+// `null` mounts without a destination owner; `{ space: undefined }` provides an
+// owner with no space, as a page editor does for a site page.
+function render(items: Record<string, unknown>[], owner: { space: string | undefined } | null = { space: 'example' }) {
   return mount(SectionCollection, {
     props: { kind: 'buttons', items },
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-      provide: owner === undefined ? {} : { [destinationOwner as symbol]: computed(() => owner) },
+      provide: owner === null ? {} : { [destinationOwner as symbol]: computed(() => owner.space) },
       stubs: { RouterLink: RouterLinkStub, MediaPickerModal: true },
     },
   })
@@ -61,11 +63,23 @@ describe('button link field', () => {
   })
 
   it('shows the error on the plain URL field outside a page editor', async () => {
-    const wrapper = render([button({ label: 'Buy now' })], undefined)
+    const wrapper = render([button({ label: 'Buy now' })], null)
     try {
       expect(errors(wrapper)).toEqual([MISSING])
       await wrapper.setProps({ items: [button({ label: 'Buy now', url: '/buy' })] })
       expect(errors(wrapper)).toEqual([])
+    } finally { wrapper.unmount() }
+  })
+
+  it.each([null, { space: undefined }])('keeps the error out of the plain URL field label and describes the field with it (owner %o)', owner => {
+    const wrapper = render([button({ label: 'Buy now' })], owner)
+    try {
+      const label = wrapper.findAll('label.field').find(field => field.text().startsWith('URL'))!
+      expect(label.text()).toBe('URL')
+      const input = label.get('input')
+      const error = wrapper.get('[role="alert"]')
+      expect(input.attributes('aria-invalid')).toBe('true')
+      expect(input.attributes('aria-describedby')).toBe(error.attributes('id'))
     } finally { wrapper.unmount() }
   })
 })
