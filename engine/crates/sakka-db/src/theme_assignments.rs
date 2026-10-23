@@ -107,37 +107,87 @@ mod tests {
     use crate::test_support::pool as test_database;
     use sakka_content::content::space_visibility::SpaceVisibility;
 
-    /// Installs that used the old "Assign to homepage" have homepage rows the
-    /// homepage never read; the migration removes them and nothing else.
+    /// A homepage row was read for the homepage's background, decorations and
+    /// addons, so it records the owner's choice: the migration moves it into
+    /// site.homepage_theme unless the setting holds a choice of its own.
     #[tokio::test]
-    async fn the_migration_removes_homepage_assignments_only() {
-        let pool = test_database().await;
-        for (scope, theme) in [
-            ("default", "vanilla-base"),
-            ("homepage", "harbour"),
-            ("space.blog", "harbour"),
-            ("login", "harbour"),
-        ] {
-            set(&pool, scope, theme).await.unwrap();
-        }
+    async fn the_migration_moves_the_homepage_row_into_the_setting() {
+        use crate::settings::{HOMEPAGE_THEME, get as setting};
 
         #[cfg(feature = "sqlite")]
         let migration =
             include_str!("../migrations-sqlite/0093_drop_homepage_theme_assignments.sql");
         #[cfg(feature = "postgres")]
         let migration = include_str!("../migrations-pg/0093_drop_homepage_theme_assignments.sql");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(migration))
+
+        /// Set up the homepage row (written at `row_at`) and the setting, run the
+        /// migration, and return the setting afterwards.
+        async fn run(
+            migration: &str,
+            row_at: i64,
+            setting_row: Option<(&str, i64)>,
+        ) -> Option<String> {
+            let pool = test_database().await;
+            sqlx::query(crate::sq("DELETE FROM settings WHERE key = $1"))
+                .bind(HOMEPAGE_THEME)
+                .execute(&pool)
+                .await
+                .unwrap();
+            if let Some((value, at)) = setting_row {
+                sqlx::query(crate::sq(
+                    "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)",
+                ))
+                .bind(HOMEPAGE_THEME)
+                .bind(value)
+                .bind(at)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            sqlx::query(crate::sq(
+                "INSERT INTO theme_assignments (scope, theme_slug, updated_at) VALUES ('homepage', 'harbour', $1)",
+            ))
+            .bind(row_at)
             .execute(&pool)
             .await
             .unwrap();
+            set(&pool, "space.blog", "harbour").await.unwrap();
+            sqlx::raw_sql(sqlx::AssertSqlSafe(migration.to_string()))
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert!(
+                get(&pool, "homepage").await.unwrap().is_none(),
+                "the row goes"
+            );
+            assert_eq!(
+                get(&pool, "space.blog").await.unwrap().as_deref(),
+                Some("harbour")
+            );
+            setting(&pool, HOMEPAGE_THEME).await.unwrap()
+        }
 
-        let scopes: Vec<String> = get_all(&pool)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|(s, _)| s)
-            .collect();
-        assert_eq!(scopes, ["default", "login", "space.blog"]);
+        // A homepage theme setting wins.
+        assert_eq!(
+            run(migration, 200, Some(("terminal", 100)))
+                .await
+                .as_deref(),
+            Some("terminal")
+        );
+        // No setting: the assigned theme becomes the setting.
+        assert_eq!(run(migration, 200, None).await.as_deref(), Some("harbour"));
+        // An empty setting older than the row: the row was the later choice.
+        assert_eq!(
+            run(migration, 200, Some(("", 100))).await.as_deref(),
+            Some("harbour")
+        );
+        // An empty setting newer than the row: the owner cleared the homepage
+        // theme after the row was written (a row 0042 copied from the setting,
+        // or an assignment made before the clear), so the row is not revived.
+        assert_eq!(
+            run(migration, 100, Some(("", 200))).await.as_deref(),
+            Some("")
+        );
     }
 
     /// The default row and the site.default_theme setting were two stores for
