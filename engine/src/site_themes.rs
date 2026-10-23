@@ -84,7 +84,7 @@ pub(crate) async fn resolve(
 }
 
 /// Whether `themes_dir/<theme>` is a directory.
-async fn theme_exists(themes_dir: &Path, theme: &str) -> bool {
+pub(crate) async fn theme_exists(themes_dir: &Path, theme: &str) -> bool {
     tokio::fs::metadata(themes_dir.join(theme))
         .await
         .is_ok_and(|meta| meta.is_dir())

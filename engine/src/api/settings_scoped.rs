@@ -362,6 +362,7 @@ async fn apply_instance(
     mut entries: Vec<ValidatedEntry>,
 ) -> Result<(), ApiError> {
     check_crawler_cross_field(state, &entries).await?;
+    check_theme_settings(state, &entries).await?;
 
     // `site.custom_snippets`: strip JS-typed snippets when custom JS isn't
     // allowed. Ports `settings.rs`'s `update_settings` JS-filtering
@@ -448,6 +449,32 @@ async fn apply_instance(
 /// six custom enforcement flags require `crawler.policy == "custom"`, either
 /// set in the same patch or already stored. Observation settings are
 /// independent of the enforcement preset.
+/// The site default and homepage theme settings must name a theme with a
+/// folder under `themes/`: every build loads both, so a missing one would
+/// fail each later build. An empty value means unset and is always allowed.
+async fn check_theme_settings(
+    state: &AppState,
+    entries: &[ValidatedEntry],
+) -> Result<(), ApiError> {
+    for entry in entries {
+        let theme = match (entry.def.key, entry.value.as_deref()) {
+            (_, None | Some("")) => continue,
+            ("site.default_theme", Some(value)) => {
+                sakka_content::config::effective_default_theme(Some(value))
+            }
+            ("site.homepage_theme", Some(value)) => value,
+            _ => continue,
+        };
+        if !crate::site_themes::theme_exists(&state.project_dir.join("themes"), theme).await {
+            return Err(ApiError::bad_request(format!(
+                "'{}': Theme '{theme}' does not exist",
+                entry.def.key
+            )));
+        }
+    }
+    Ok(())
+}
+
 async fn check_crawler_cross_field(
     state: &AppState,
     entries: &[ValidatedEntry],

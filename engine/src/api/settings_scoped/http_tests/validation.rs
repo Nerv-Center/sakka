@@ -175,3 +175,43 @@ async fn patch_bounds_invite_lifetime_to_one_hour_through_one_year() {
         );
     }
 }
+
+/// Every build loads the site default and homepage themes from `themes/`,
+/// so a theme setting naming a theme without a folder is refused and the
+/// stored value stays. An empty value still means unset.
+#[tokio::test]
+async fn patch_refuses_a_theme_setting_naming_a_missing_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    std::fs::create_dir_all(state.project_dir.join("themes/harbour")).unwrap();
+
+    for key in ["site.default_theme", "site.homepage_theme"] {
+        patch_instance(&state, &[(key, serde_json::json!("harbour"))]).await;
+
+        let err = patch_rejected(&state, key, serde_json::json!("missing")).await;
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST, "{key}");
+        assert!(
+            err.1.contains("Theme 'missing' does not exist"),
+            "{key}: {}",
+            err.1
+        );
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, key)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("harbour"),
+            "{key} kept its value"
+        );
+
+        patch_instance(&state, &[(key, serde_json::json!(""))]).await;
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, key)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(""),
+            "{key} cleared"
+        );
+    }
+}
