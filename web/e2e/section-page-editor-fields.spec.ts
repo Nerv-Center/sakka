@@ -103,3 +103,35 @@ test('a button with a label and no link is flagged until it gets a link', async 
     await page.request.delete(`/api/admin/pages/${slug}`)
   }
 })
+
+test('the preview keeps its scroll position when an edit reloads it', async ({ page }) => {
+  const slug = `e2e-preview-scroll-${Date.now()}`
+  await page.setViewportSize({ width: 1280, height: 700 })
+  await createSectionPage(page, slug)
+  try {
+    // Enough sections for the preview page to scroll.
+    for (let i = 0; i < 12; i++) await addSection(page, 'Text')
+    const frame = page.locator('.preview-pane iframe')
+    await expect(frame).toBeVisible()
+    await expect(page.locator('.preview-pane .preview-loading')).toHaveCount(0)
+
+    const preview = page.frameLocator('.preview-pane iframe')
+    await preview.locator('body').evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const scrolled = await preview.locator('body').evaluate(() => window.scrollY)
+    expect(scrolled).toBeGreaterThan(200)
+    // Let the throttled scroll report reach the editor.
+    await page.waitForTimeout(400)
+
+    const before = await frame.getAttribute('src')
+    await page.locator('.inspector .field input').first().fill('Renamed section')
+    await expect.poll(() => frame.getAttribute('src'), { timeout: 15_000 }).not.toBe(before)
+    await expect(page.locator('.preview-pane .preview-loading')).toHaveCount(0)
+
+    await expect.poll(
+      () => page.frameLocator('.preview-pane iframe').locator('body').evaluate(() => window.scrollY),
+      { timeout: 10_000 },
+    ).toBeGreaterThan(scrolled - 50)
+  } finally {
+    await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
+  }
+})
