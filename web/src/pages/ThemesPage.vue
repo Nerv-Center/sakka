@@ -1,5 +1,12 @@
+<script lang="ts">
+/** How long the gallery follows a new theme's rebuild before it reports that
+ *  the build didn't finish. A site build takes seconds to a minute. */
+export const BUILD_WAIT_MS = 120_000
+</script>
+
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
@@ -103,16 +110,32 @@ const filteredThemes = computed(() => {
   return themeList.value.filter(x => x.slug.toLowerCase().includes(q))
 })
 
-/** Add a created or imported theme to the list, then wait for the site
- *  rebuild that publishes its stylesheet and show it when that build fails. */
-async function addTheme(theme: ThemeInfo) {
+// Themes whose rebuild is still running; their cards don't open meanwhile.
+const building = ref(new Set<string>())
+
+/** Add a created or imported theme to the list and follow the site rebuild
+ *  that publishes its stylesheet, without holding up the dialog. */
+function addTheme(theme: ThemeInfo) {
   themeList.value.push(theme)
   themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
-  if (!theme.build_id) return
+  if (theme.build_id) void followBuild(theme.slug, theme.build_id)
+}
+
+async function followBuild(slug: string, buildId: string) {
+  building.value = new Set(building.value).add(slug)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(t('pages.themesPage.buildTimedOut', { slug }))), BUILD_WAIT_MS)
+  })
   try {
-    await waitForBuild(theme.build_id)
+    await Promise.race([waitForBuild(buildId), timeout])
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Build failed. Check the server logs.')
+  } finally {
+    clearTimeout(timer)
+    const rest = new Set(building.value)
+    rest.delete(slug)
+    building.value = rest
   }
 }
 
@@ -130,7 +153,7 @@ async function handleCreateTheme() {
     newThemeName.value = ''
     newThemeFrom.value = ''
     showNewTheme.value = false
-    await addTheme(theme)
+    addTheme(theme)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to create theme')
   } finally {
@@ -159,7 +182,7 @@ async function handleDuplicateTheme(slug: string) {
   error.value = ''
   try {
     const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
-    await addTheme(theme)
+    addTheme(theme)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to duplicate theme')
   } finally {
@@ -174,7 +197,7 @@ async function handleImportFile(event: Event) {
   importing.value = true
   error.value = ''
   try {
-    await addTheme(await importTheme(file))
+    addTheme(await importTheme(file))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to import theme')
   } finally {
@@ -248,10 +271,12 @@ const themeFromOptions = computed(() => [
 
       <!-- Theme grid -->
       <div v-if="filteredThemes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <router-link
+        <component
+          :is="building.has(thm.slug) ? 'div' : RouterLink"
           v-for="thm in filteredThemes"
           :key="thm.slug"
-          :to="`/themes/${thm.slug}`"
+          :to="building.has(thm.slug) ? undefined : `/themes/${thm.slug}`"
+          :aria-disabled="building.has(thm.slug) || undefined"
           class="no-underline"
         >
           <div
@@ -264,6 +289,7 @@ const themeFromOptions = computed(() => [
 
               <!-- Badges -->
               <div class="theme-badges">
+                <span v-if="building.has(thm.slug)" class="theme-badge badge-inuse">{{ t('pages.themesPage.building') }}</span>
                 <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
                 <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Default' ? 'badge-default' : chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
               </div>
@@ -328,7 +354,7 @@ const themeFromOptions = computed(() => [
               </div>
             </div>
           </div>
-        </router-link>
+        </component>
       </div>
 
       <div v-else-if="search" class="text-center py-8 text-admin-muted text-sm">

@@ -2696,6 +2696,8 @@
       "categoryCount": "{n} categories | {n} category | {n} categories"
     },
     "themesPage": {
+      "building": "Building",
+      "buildTimedOut": "The build for {slug} did not finish in time. Check the server logs.",
       "title": "Themes",
       "count": "{n} themes",
       "cancel": "Cancel",

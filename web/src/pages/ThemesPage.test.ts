@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import ThemesPage from './ThemesPage.vue'
+import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
@@ -146,5 +146,44 @@ describe('theme build after create', () => {
     const wrapper = await createHarbour()
     expect(wrapper.text()).toContain('Build failed. Check the server logs.')
     expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('harbour')
+  })
+
+  /** The card of `slug`, and whether it opens the theme. */
+  function cardOf(wrapper: VueWrapper, slug: string) {
+    const name = wrapper.findAll('.theme-name').find(el => el.text() === slug)!
+    const link = name.element.closest('a, [aria-disabled]')!
+    return { building: link.textContent!.includes('Building'), opens: link.tagName === 'A' }
+  }
+
+  it('closes the dialog at once and shows the card as building until its build lands', async () => {
+    let finish!: () => void
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-5' })
+    vi.mocked(waitForBuild).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ status: 'ok', theme_exclusions: [] })
+    }))
+    const wrapper = await createHarbour()
+
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('button').find(b => b.text() === 'New Theme')!.attributes('disabled')).toBeUndefined()
+    expect(cardOf(wrapper, 'harbour')).toEqual({ building: true, opens: false })
+
+    finish()
+    await flushPromises()
+    expect(cardOf(wrapper, 'harbour')).toEqual({ building: false, opens: true })
+  })
+
+  it('stops waiting after a time limit, shows an error and opens the card again', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-6' })
+    vi.mocked(waitForBuild).mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = await createHarbour()
+    expect(cardOf(wrapper, 'harbour').building).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(BUILD_WAIT_MS)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('The build for harbour did not finish in time')
+    expect(cardOf(wrapper, 'harbour')).toEqual({ building: false, opens: true })
   })
 })
