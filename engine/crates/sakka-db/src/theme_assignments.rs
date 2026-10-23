@@ -122,6 +122,39 @@ mod tests {
     use crate::test_support::pool as test_database;
     use sakka_content::content::space_visibility::SpaceVisibility;
 
+    /// Installs that used the old "Assign to homepage" have homepage rows the
+    /// homepage never read; the migration removes them and nothing else.
+    #[tokio::test]
+    async fn the_migration_removes_homepage_assignments_only() {
+        let pool = test_database().await;
+        for (scope, theme) in [
+            ("default", "vanilla-base"),
+            ("homepage", "harbour"),
+            ("space.blog", "harbour"),
+            ("login", "harbour"),
+        ] {
+            set(&pool, scope, theme).await.unwrap();
+        }
+
+        #[cfg(feature = "sqlite")]
+        let migration =
+            include_str!("../migrations-sqlite/0093_drop_homepage_theme_assignments.sql");
+        #[cfg(feature = "postgres")]
+        let migration = include_str!("../migrations-pg/0093_drop_homepage_theme_assignments.sql");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(migration))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let scopes: Vec<String> = get_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect();
+        assert_eq!(scopes, ["default", "login", "space.blog"]);
+    }
+
     #[tokio::test]
     async fn get_returns_none_for_missing() {
         let pool = test_database().await;
