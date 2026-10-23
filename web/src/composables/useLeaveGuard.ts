@@ -12,19 +12,20 @@ export interface LeaveGuardOptions {
  * Asks before an editor with unsaved changes is left: in-app navigation waits
  * on the LeavePrompt (Stay, Discard, Save), and closing or reloading the tab
  * gets the browser's own prompt. Save leaves only when the save succeeds.
+ * The prompt always answers the latest navigation.
  *
  * `confirmLeave` is also usable for in-page switches that drop edits, such as
  * changing the edited scope.
  */
 export function useLeaveGuard(options: LeaveGuardOptions) {
   const prompting = ref(false)
-  const saving = ref(false)
   let resolveLeave: ((leave: boolean) => void) | null = null
 
   function confirmLeave(): boolean | Promise<boolean> {
     if (!options.isDirty()) return true
-    // One prompt at a time; a second navigation while it is open is refused.
-    if (resolveLeave) return false
+    // A second navigation while the prompt is open (browser Back) replaces the
+    // first, which vue-router cancels; the open prompt answers the latest one.
+    resolveLeave?.(false)
     prompting.value = true
     return new Promise(resolve => { resolveLeave = resolve })
   }
@@ -36,12 +37,7 @@ export function useLeaveGuard(options: LeaveGuardOptions) {
   }
 
   async function saveAndLeave() {
-    saving.value = true
-    try {
-      finishLeave(await options.save())
-    } finally {
-      saving.value = false
-    }
+    finishLeave(await options.save())
   }
 
   function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -58,5 +54,5 @@ export function useLeaveGuard(options: LeaveGuardOptions) {
     finishLeave(false)
   })
 
-  return { prompting, saving, confirmLeave, finishLeave, saveAndLeave }
+  return { prompting, confirmLeave, finishLeave, saveAndLeave }
 }

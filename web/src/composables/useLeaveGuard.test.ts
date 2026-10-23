@@ -84,13 +84,14 @@ describe('useLeaveGuard', () => {
     wrapper.unmount()
   })
 
-  it('refuses a second navigation while one prompt is open', async () => {
+  it('answers the latest navigation when a second one comes while the prompt is open', async () => {
     const { dirty, guard, wrapper } = setup()
     dirty.value = true
     const first = navigation.leave!()
-    expect(navigation.update!()).toBe(false)
+    const second = navigation.update!()
+    expect(await first).toBe(false)
     guard.finishLeave(true)
-    expect(await first).toBe(true)
+    expect(await second).toBe(true)
     wrapper.unmount()
   })
 
