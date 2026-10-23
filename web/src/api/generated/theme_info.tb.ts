@@ -20,6 +20,18 @@ import { Value } from "@sinclair/typebox/value";
 export type ThemeInfo = Static<typeof ThemeInfo>;
 export const ThemeInfo = /* @__PURE__ */ (() => (Type.Object(
   {
+    build_id: Type.Optional(
+      Type.Union([
+        Type.String({
+          description:
+            "The site rebuild a create or import started, which publishes the new\ntheme's stylesheet; follow it with `GET /api/build/{id}`. Absent in\nlistings, and when too many rebuilds are tracked to track this one (it\nruns either way).",
+        }),
+        Type.Null({
+          description:
+            "The site rebuild a create or import started, which publishes the new\ntheme's stylesheet; follow it with `GET /api/build/{id}`. Absent in\nlistings, and when too many rebuilds are tracked to track this one (it\nruns either way).",
+        }),
+      ])
+    ),
     palette: Type.Optional(
       Type.Union([
         Type.Object(

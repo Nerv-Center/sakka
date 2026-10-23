@@ -12,6 +12,12 @@ pub struct ThemeInfo {
     pub(super) slug: String,
     pub(super) templates: Vec<String>,
     pub(super) palette: Option<crate::api::themes::palette::ThemePalette>,
+    /// The site rebuild a create or import started, which publishes the new
+    /// theme's stylesheet; follow it with `GET /api/build/{id}`. Absent in
+    /// listings, and when too many rebuilds are tracked to track this one (it
+    /// runs either way).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) build_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -100,7 +106,7 @@ pub async fn create(
         .await;
     });
 
-    build_theme_stylesheet(&state, &slug).await;
+    let build_id = start_site_rebuild(&state);
 
     let templates = list_templates(&target);
     let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
@@ -108,17 +114,20 @@ pub async fn create(
         slug,
         templates,
         palette,
+        build_id,
     }))
 }
 
-/// Build the site and wait for it, so a theme that was just added has its
-/// `/static/themes/<slug>/style.css`. The editor previews a theme with that
-/// stylesheet and shows an unstyled page without it. A failed build doesn't
-/// undo the theme: it's logged, and the next build publishes the stylesheet.
-pub(super) async fn build_theme_stylesheet(state: &Arc<AppState>, slug: &str) {
-    if let Err(error) = state.build_queue.build().await {
-        tracing::warn!("Build after adding theme '{slug}' failed: {error:#}");
-    }
+/// Start a site rebuild without waiting for it and return its tracking id.
+/// The build publishes a theme that was just added at
+/// `/static/themes/<slug>/style.css`, which the editor previews it with. The
+/// caller returns the id so the admin can wait for that build and report its
+/// failure; `None` means the build runs untracked.
+pub(super) fn start_site_rebuild(state: &Arc<AppState>) -> Option<String> {
+    state
+        .build_queue
+        .build_background_tracked()
+        .map(|operation| operation.id)
 }
 
 fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
@@ -135,6 +144,7 @@ fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
                     slug: name.to_string(),
                     templates: list_templates(&path),
                     palette: None,
+                    build_id: None,
                 });
             }
         }
@@ -181,30 +191,64 @@ pub(super) mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool).await)
     }
 
+    /// Follow a rebuild the server started until it finishes.
+    pub(in crate::api::themes) async fn finish_build(
+        state: &AppState,
+        id: &str,
+    ) -> crate::builder::BuildStatus {
+        use crate::builder::BuildStatus;
+        tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            loop {
+                let status = state.build_queue.operation(id).expect("tracked").status;
+                if matches!(status, BuildStatus::Succeeded | BuildStatus::Failed) {
+                    return status;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the build finishes")
+    }
+
     /// The editor previews a theme with `/static/themes/<slug>/style.css`, so a
-    /// new theme needs its stylesheet built before the editor opens it.
+    /// new theme needs the rebuild that publishes it. Create must not wait for
+    /// that build inside the request: `/api` requests time out after 30 s, and a
+    /// build queued behind a running one can take longer.
     #[tokio::test]
-    async fn a_created_theme_has_its_stylesheet_built() {
+    async fn create_names_the_rebuild_it_started_without_waiting_for_it() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = project_state(tmp.path()).await;
+        // Hold the publication writer, so a build cannot finish meanwhile.
+        let writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
 
-        let Json(theme) = create(
-            State(state.clone()),
-            Extension(admin_auth()),
-            Json(CreateTheme {
-                name: "Harbour Light".into(),
-                from: Some("vanilla-base".into()),
-                theme_type: None,
-                copy_settings: false,
-            }),
+        let created = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            create(
+                State(state.clone()),
+                Extension(admin_auth()),
+                Json(CreateTheme {
+                    name: "Harbour Light".into(),
+                    from: Some("vanilla-base".into()),
+                    theme_type: None,
+                    copy_settings: false,
+                }),
+            ),
         )
-        .await
-        .unwrap();
+        .await;
+        drop(writer);
+        let Json(theme) = created
+            .expect("create must not wait for the build")
+            .unwrap();
         assert_eq!(theme.slug, "harbour-light");
 
+        let id = theme.build_id.expect("create names the rebuild it started");
+        assert_eq!(
+            finish_build(&state, &id).await,
+            crate::builder::BuildStatus::Succeeded
+        );
         assert!(
             serves_stylesheet(&state, "harbour-light"),
-            "the live site must serve the stylesheet once create returns"
+            "the live site must serve the stylesheet once that build finishes"
         );
     }
 

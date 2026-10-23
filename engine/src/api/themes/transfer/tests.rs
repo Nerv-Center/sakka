@@ -384,29 +384,35 @@ async fn upload(filename: &str, bytes: &[u8]) -> Multipart {
     Multipart::from_request(request, &()).await.unwrap()
 }
 
-/// The editor previews a theme with its built stylesheet, so an imported theme
-/// needs one as soon as the import returns.
+/// An imported theme needs the rebuild that publishes its stylesheet, and the
+/// import must not wait for it inside the request.
 #[tokio::test]
-async fn an_imported_theme_has_its_stylesheet_built() {
+async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
     use crate::api::settings::tests_support::admin_auth;
-    use crate::api::themes::catalog::tests::{project_state, serves_stylesheet};
+    use crate::api::themes::catalog::tests::{finish_build, project_state, serves_stylesheet};
 
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
+    let package = upload("imported.zip", &valid_package()).await;
+    let writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
 
-    let Json(theme) = import(
-        State(state.clone()),
-        Extension(admin_auth()),
-        upload("imported.zip", &valid_package()).await,
+    let imported = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        import(State(state.clone()), Extension(admin_auth()), package),
     )
-    .await
-    .unwrap();
+    .await;
+    drop(writer);
+    let Json(theme) = imported
+        .expect("import must not wait for the build")
+        .unwrap();
 
     assert_eq!(theme.slug, "imported");
-    assert!(
-        serves_stylesheet(&state, "imported"),
-        "the live site must serve the stylesheet once the import returns"
+    let id = theme.build_id.expect("import names the rebuild it started");
+    assert_eq!(
+        finish_build(&state, &id).await,
+        crate::builder::BuildStatus::Succeeded
     );
+    assert!(serves_stylesheet(&state, "imported"));
 }
 
 async fn export_archive(state: &Arc<AppState>, theme: &str) -> Vec<u8> {

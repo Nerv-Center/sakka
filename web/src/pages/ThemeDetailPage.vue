@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   getThemeOverrides, putThemeTokens, getThemeManifest, getThemeAssignments,
-  setThemeAssignment, deleteTheme, exportTheme, createTheme,
+  setThemeAssignment, deleteTheme, exportTheme, createTheme, waitForBuild,
   listComponents, getComponentConfig, updateComponentConfig,
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,
 } from '@/api/client'
@@ -169,6 +169,9 @@ async function duplicate() {
   error.value = ''
   try {
     const theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
+    // Open the copy once the rebuild that publishes its stylesheet is done,
+    // so its previews are styled.
+    if (theme.build_id) await waitForBuild(theme.build_id)
     router.push(`/admin/themes/${theme.slug}`)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to duplicate theme')

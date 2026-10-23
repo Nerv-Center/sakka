@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
-  getThemeAssignments, setThemeAssignment, listAdminSpaces,
+  getThemeAssignments, setThemeAssignment, listAdminSpaces, waitForBuild,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -103,6 +103,19 @@ const filteredThemes = computed(() => {
   return themeList.value.filter(x => x.slug.toLowerCase().includes(q))
 })
 
+/** Add a created or imported theme to the list, then wait for the site
+ *  rebuild that publishes its stylesheet and show it when that build fails. */
+async function addTheme(theme: ThemeInfo) {
+  themeList.value.push(theme)
+  themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+  if (!theme.build_id) return
+  try {
+    await waitForBuild(theme.build_id)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Build failed. Check the server logs.')
+  }
+}
+
 async function handleCreateTheme() {
   if (!newThemeName.value.trim()) return
   creatingTheme.value = true
@@ -114,11 +127,10 @@ async function handleCreateTheme() {
       // A theme based on another starts out looking like it, edits included.
       copy_settings: true,
     })
-    themeList.value.push(theme)
-    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
     newThemeName.value = ''
     newThemeFrom.value = ''
     showNewTheme.value = false
+    await addTheme(theme)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to create theme')
   } finally {
@@ -147,8 +159,7 @@ async function handleDuplicateTheme(slug: string) {
   error.value = ''
   try {
     const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
-    themeList.value.push(theme)
-    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+    await addTheme(theme)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to duplicate theme')
   } finally {
@@ -163,9 +174,7 @@ async function handleImportFile(event: Event) {
   importing.value = true
   error.value = ''
   try {
-    const theme = await importTheme(file)
-    themeList.value.push(theme)
-    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+    await addTheme(await importTheme(file))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to import theme')
   } finally {

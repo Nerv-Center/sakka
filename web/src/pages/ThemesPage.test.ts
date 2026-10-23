@@ -6,13 +6,14 @@ import ThemesPage from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import { createTheme, getThemeAssignments, listAdminSpaces } from '@/api/client'
+import { createTheme, getThemeAssignments, listAdminSpaces, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
   getThemeAssignments: vi.fn(async () => [['default', 'vanilla-base']]),
   listAdminSpaces: vi.fn(async () => ['example', 'kyoto', 'release-notes', 'team-handbook'].map(slug => ({ slug, name: slug }))),
   createTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), exportTheme: vi.fn(), setThemeAssignment: vi.fn(),
+  waitForBuild: vi.fn(async () => ({ status: 'ok', theme_exclusions: [] })),
 }))
 enableAutoUnmount(afterEach)
 
@@ -116,5 +117,34 @@ describe('theme create', () => {
     await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
     await flushPromises()
     expect(createTheme).toHaveBeenCalledWith({ name: 'Harbour', from: undefined, copy_settings: true })
+  })
+})
+
+describe('theme build after create', () => {
+  // The server answers before the rebuild that publishes the new theme's
+  // stylesheet finishes; the gallery waits for it and reports a failure.
+  async function createHarbour() {
+    const wrapper = await render()
+    await wrapper.findAll('button').find(b => b.text() === 'New Theme')!.trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    await modal.get('input[type="text"]').setValue('Harbour')
+    await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('waits for the rebuild the create started', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-3' })
+    const wrapper = await createHarbour()
+    expect(waitForBuild).toHaveBeenCalledWith('build-3')
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('harbour')
+  })
+
+  it('shows a failed rebuild as an error and keeps the new theme', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-4' })
+    vi.mocked(waitForBuild).mockRejectedValueOnce(new Error('Build failed. Check the server logs.'))
+    const wrapper = await createHarbour()
+    expect(wrapper.text()).toContain('Build failed. Check the server logs.')
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('harbour')
   })
 })
