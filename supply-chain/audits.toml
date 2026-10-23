@@ -402,3 +402,10 @@ and fuzzing were not run. This does not certify optional AES/legacy codecs,
 LZMA, PPMd, Zstd or BSD/macOS behavior. The exempted 8.6.0 baseline remains
 historical; it is not certified by this delta review.
 """
+
+[[trusted.tokio]]
+criteria = "safe-to-deploy"
+user-id = 6741 # Alice Ryhl (Darksonn)
+start = "2020-12-25"
+end = "2027-10-23"
+notes = "Alice Ryhl is tokio's lead maintainer; Mozilla and Bytecode Alliance trust her releases of tokio. Taken to move off 1.52.3 for RUSTSEC-2026-0386, a delta too large to review here."
