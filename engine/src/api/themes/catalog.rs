@@ -163,6 +163,25 @@ pub async fn delete(
         return Err(ApiError::conflict("Cannot delete the active site theme"));
     }
 
+    // Refuse while any assignment (site default, homepage, a space) names it:
+    // those surfaces would lose their theme and its stored settings.
+    let assigned = sakka_db::theme_assignments::list_for_theme(&state.pool, &name).await?;
+    if !assigned.is_empty() {
+        let places: Vec<String> = assigned
+            .iter()
+            .map(|scope| match scope.as_str() {
+                "default" => "the site default".to_string(),
+                "homepage" => "the homepage".to_string(),
+                other => format!("space '{}'", other.strip_prefix("space.").unwrap_or(other)),
+            })
+            .collect();
+        return Err(ApiError::conflict(format!(
+            "Theme '{}' is in use by {}",
+            name,
+            places.join(", ")
+        )));
+    }
+
     // Check if any space uses this theme
     let content_dir = state.project_dir.join("content");
     if content_dir.exists() {

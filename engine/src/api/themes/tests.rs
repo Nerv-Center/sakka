@@ -93,3 +93,58 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn a_theme_assigned_to_the_homepage_cannot_be_deleted() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::theme_assignments_handler::{AssignBody, set_assignment};
+    use crate::api::themes::catalog::tests::project_state;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let _ = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let accent = serde_json::json!({ "color.accent": "#0f766e" });
+    sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
+        .await
+        .unwrap();
+    let _ = set_assignment(
+        State(state.clone()),
+        Json(AssignBody {
+            scope: "homepage".into(),
+            theme_slug: "harbour".into(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    let error = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await
+    .err()
+    .expect("an assigned theme is not deleted");
+
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+    assert!(format!("{error:?}").contains("homepage"), "{error:?}");
+    assert!(state.project_dir.join("themes/harbour").is_dir());
+    assert_eq!(
+        sakka_db::theme_configs::get_all(&state.pool, "harbour")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
