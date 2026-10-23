@@ -10,7 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::api::ApiError;
-use crate::api::components::{ComponentDef, find_component, resolve_theme};
+use crate::api::components::{ComponentDef, find_component, resolve_theme, shape_radii};
 use crate::serve::AppState;
 
 /// Escape HTML special characters in user-supplied text before
@@ -666,15 +666,16 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
-    let shape = cfg.get("shape").map(|s| s.as_str()).unwrap_or("soft");
+    let shape_def = find_component("shape").expect("shape is always in COMPONENTS");
+    let shape_cfg = load_component_config(&state.pool, &theme, shape_def).await?;
+    let shape = shape_cfg
+        .get("preset")
+        .map(|s| s.as_str())
+        .unwrap_or("soft");
     let depth = cfg.get("depth").map(|s| s.as_str()).unwrap_or("subtle");
     let borders = cfg.get("borders").map(|s| s.as_str()).unwrap_or("hairline");
 
-    let radius = match shape {
-        "sharp" => "0",
-        "rounded" => "0.75rem",
-        _ => "0.5rem",
-    };
+    let (radius, _, _) = shape_radii(shape);
     let shadow = match depth {
         "flat" => "none",
         "elevated" => "0 2px 8px rgb(0 0 0 / 12%)",
@@ -757,8 +758,8 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     </div>
   </div>
   <div class="info">
-    <strong>Shape:</strong> {shape} &middot;
-    <strong>Depth:</strong> {depth} &middot;
+    <strong>Shape:</strong> {shape}<br>
+    <strong>Depth:</strong> {depth}<br>
     <strong>Borders:</strong> {borders}
   </div>
 <script src="/static/components.js" defer></script>

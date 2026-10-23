@@ -30,3 +30,17 @@ describe('CardsConfig image_style', () => {
     expect(txt).not.toContain('cutout')
   })
 })
+
+describe('CardsConfig style', () => {
+  // The server's cards component accepts depth, borders and image_style. The
+  // corner shape belongs to the Shape component, so a cards "shape" save fails.
+  it('only offers settings the cards component can save', async () => {
+    const w = mount(CardsConfig, {
+      props: { config: {}, activeGroup: 'style', theme: 'vanilla-base' },
+    })
+    await flushPromises()
+    for (const button of w.findAll('button')) await button.trigger('click')
+    const keys = new Set((w.emitted('update') ?? []).map(args => args[0]))
+    expect([...keys].sort()).toEqual(['borders', 'depth'])
+  })
+})

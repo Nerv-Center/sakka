@@ -16,12 +16,6 @@ const emit = defineEmits<{
   (e: 'update', key: string, value: string): void
 }>()
 
-const SHAPES = computed(() => [
-  { value: 'sharp', label: t('componentEditors.cardsConfig.shapeSharpLabel'), desc: t('componentEditors.cardsConfig.shapeSharpDesc') },
-  { value: 'soft', label: t('componentEditors.cardsConfig.shapeSoftLabel'), desc: t('componentEditors.cardsConfig.shapeSoftDesc') },
-  { value: 'rounded', label: t('componentEditors.cardsConfig.shapeRoundedLabel'), desc: t('componentEditors.cardsConfig.shapeRoundedDesc') },
-])
-
 const DEPTHS = computed(() => [
   { value: 'flat', label: t('componentEditors.cardsConfig.depthFlatLabel'), desc: t('componentEditors.cardsConfig.depthFlatDesc') },
   { value: 'subtle', label: t('componentEditors.cardsConfig.depthSubtleLabel'), desc: t('componentEditors.cardsConfig.depthSubtleDesc') },
@@ -53,23 +47,6 @@ watch(() => props.theme, loadStyles, { immediate: true })
 
 <template>
   <template v-if="activeGroup === 'style'">
-    <!-- Shape -->
-    <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.shapeLabel') }}</label>
-    <div class="flex flex-col gap-1.5 mb-4">
-      <button
-        v-for="s in SHAPES"
-        :key="s.value"
-        class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
-        :class="(config.shape ?? 'soft') === s.value
-          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-          : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
-        @click="emit('update', 'shape', s.value)"
-      >
-        <span class="text-xs font-medium">{{ s.label }}</span>
-        <span class="text-[10px] opacity-70">{{ s.desc }}</span>
-      </button>
-    </div>
-
     <!-- Depth -->
     <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.depthLabel') }}</label>
     <div class="flex flex-col gap-1.5 mb-4">

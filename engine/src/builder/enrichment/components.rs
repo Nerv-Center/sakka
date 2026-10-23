@@ -84,11 +84,8 @@ pub(in crate::builder) async fn append_component_vars(
         let btn_depth = v(buttons_cfg, "depth", "subtle");
         let btn_borders = v(buttons_cfg, "borders", "hairline");
 
-        let (card_radius, card_radius_sm, card_radius_lg) = match shape_preset.as_str() {
-            "sharp" => ("0", "0", "0"),
-            "rounded" => ("0.75rem", "0.375rem", "1rem"),
-            _ => ("0.5rem", "0.25rem", "0.75rem"),
-        };
+        let (card_radius, card_radius_sm, card_radius_lg) =
+            crate::api::components::shape_radii(&shape_preset);
         let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
             "flat" => ("none", "none"),
             "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),

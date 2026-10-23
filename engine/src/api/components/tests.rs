@@ -797,3 +797,25 @@ async fn a_rejected_component_setting_requests_no_rebuild() {
     assert!(rejected.is_err());
     assert_eq!(state.build_queue.requested(), before);
 }
+
+/// Cards take their corner radius from the Shape component, as the built CSS
+/// does, so the cards preview must too.
+#[tokio::test]
+async fn cards_fixture_uses_the_shape_preset() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let theme = resolve_theme(&state.pool, None).await;
+    sakka_db::theme_configs::set(
+        &state.pool,
+        &theme,
+        "component",
+        "shape",
+        &serde_json::json!({ "preset": "sharp" }),
+    )
+    .await
+    .unwrap();
+
+    let html = fixture_html(state, "cards").await;
+
+    assert!(html.contains("--radius: 0;"), "{html}");
+}

@@ -370,6 +370,16 @@ static COMPONENTS: &[ComponentDef] = &[
     },
 ];
 
+/// The `--radius`, `--radius-sm` and `--radius-lg` values of a Shape preset.
+/// Unknown presets get the `soft` values, the default.
+pub(crate) fn shape_radii(preset: &str) -> (&'static str, &'static str, &'static str) {
+    match preset {
+        "sharp" => ("0", "0", "0"),
+        "rounded" => ("0.75rem", "0.375rem", "1rem"),
+        _ => ("0.5rem", "0.25rem", "0.75rem"),
+    }
+}
+
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
     COMPONENTS.iter().find(|c| c.name == name)
 }

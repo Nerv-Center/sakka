@@ -945,13 +945,6 @@
   },
   "componentEditors": {
     "cardsConfig": {
-      "shapeLabel": "Shape",
-      "shapeSharpLabel": "Sharp",
-      "shapeSharpDesc": "No rounding — architectural, editorial feel",
-      "shapeSoftLabel": "Soft",
-      "shapeSoftDesc": "Subtle rounding — modern default",
-      "shapeRoundedLabel": "Rounded",
-      "shapeRoundedDesc": "Generous rounding — friendly, approachable",
       "depthLabel": "Depth",
       "depthFlatLabel": "Flat",
       "depthFlatDesc": "No shadows — clean and minimal",
