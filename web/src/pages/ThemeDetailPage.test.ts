@@ -90,3 +90,10 @@ describe('theme page site default', () => {
     expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
   })
 })
+
+describe('theme page header', () => {
+  it('labels the assign button Assign theme', async () => {
+    const wrapper = await render()
+    expect(wrapper.get('button.assign-btn').text()).toBe('Assign theme')
+  })
+})

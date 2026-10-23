@@ -2754,7 +2754,7 @@
       "reset": "Reset",
       "appliedToSection": "Applied to",
       "appliedToHint": "— every surface that renders with this theme, and how each is tuned",
-      "assignBtn": "Assign to a space / homepage",
+      "assignBtn": "Assign theme",
       "baseForEvery": "base for every use",
       "noGlobalOverrides": "No global overrides",
       "inheritsDefaults": "Inherits the theme defaults",
