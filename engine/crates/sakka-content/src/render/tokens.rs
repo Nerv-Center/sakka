@@ -146,7 +146,8 @@ pub fn is_safe_css_value(value: &str) -> bool {
     // Empty is allowed — it clears a token (e.g. a blank ornament glyph = "no
     // prompt"); empty carries no injection vector. Only the content is gated.
     v.len() <= 256
-        && !v.contains(['{', '}', ';', '<', '>', '\\', '\n', '\r', '\t', '@'])
+        && !v.contains(['{', '}', ';', '<', '>', '\\', '@'])
+        && !v.chars().any(char::is_control)
         && !v.contains("/*")
         && !v.contains("*/")
         && !v.to_ascii_lowercase().contains("url(")

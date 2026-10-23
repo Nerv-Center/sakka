@@ -766,3 +766,10 @@ fn is_safe_css_value_rejects_unbalanced_brackets_and_quotes() {
         assert!(is_safe_css_value(value), "{value:?} must pass");
     }
 }
+
+#[test]
+fn is_safe_css_value_rejects_every_control_character() {
+    for value in ["a\x0Cb", "a\x0Bb", "a\x00b", "a\x7Fb", "a\u{85}b"] {
+        assert!(!is_safe_css_value(value), "{value:?} must be rejected");
+    }
+}
