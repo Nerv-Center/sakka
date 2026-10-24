@@ -4,11 +4,11 @@
     {% for p in section.posts %}
         <article class="post-card sakka-card{% if section.posts_source == "featured" %} post-card--featured sakka-card--featured{% endif %}">
             {% if p.cover %}
-            <div class="post-card-cover sakka-card-media">
-                <img src="{{ p.cover }}" alt="{{ p.title }}" loading="lazy">
+            <div class="post-card-cover sakka-card-body">
+                <img class="sakka-card-media" src="{{ p.cover }}" alt="{{ p.title }}" loading="lazy">
             </div>
             {% endif %}
-            <div class="post-card-body sakka-card-body">
+            <div class="post-card-body">
                 <h3 class="sakka-card-title"><a href="{{ p.url }}">{{ p.title }}</a></h3>
                 <div class="post-card-meta sakka-card-meta">
                     <time>{{ p.date }}</time>

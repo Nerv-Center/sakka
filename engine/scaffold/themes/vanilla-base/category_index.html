@@ -28,11 +28,11 @@
     {% for post in posts %}
         <article class="post-card sakka-card">
             {% if post.cover %}
-            <a href="{{ post.url }}" class="post-card-cover sakka-card-media">
-                <img src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">
+            <a href="{{ post.url }}" class="post-card-cover sakka-card-body">
+                <img class="sakka-card-media" src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">
             </a>
             {% endif %}
-            <div class="post-card-body sakka-card-body">
+            <div class="post-card-body">
                 <h2 class="sakka-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
                 <div class="post-card-meta sakka-card-meta">
                     <time>{{ post.date }}</time>

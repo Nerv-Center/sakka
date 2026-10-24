@@ -675,3 +675,21 @@ fn standard_variant_rejects_an_unknown_object() {
         .expect_err("an unknown object must fail the render");
     assert!(format!("{err:#}").contains("crad"), "{err:#}");
 }
+
+/// Each card part means the same on every kind: `body` wraps the media and
+/// `media` is the image itself; a post card's text column has no part.
+#[test]
+fn post_card_parts_match_the_other_kinds() {
+    let html = render_vanilla(
+        "partials/home_posts.html",
+        serde_json::json!({
+            "section": {
+                "posts_source": "recent",
+                "posts": [{ "url": "/p/", "title": "Cover Probe", "cover": "/media/c.jpg", "date": "2026-01-01", "read_time": 0, "space_name": "Probe" }]
+            }
+        }),
+    );
+    assert!(html.contains(r#"<div class="post-card-cover sakka-card-body">"#), "{html}");
+    assert!(html.contains(r#"<img class="sakka-card-media" src="/media/c.jpg""#), "{html}");
+    assert!(html.contains(r#"<div class="post-card-body">"#), "{html}");
+}

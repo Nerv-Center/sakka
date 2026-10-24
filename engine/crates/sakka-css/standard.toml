@@ -144,7 +144,7 @@ description = "A post or space card in listings and grids."
 
 [[objects.parts]]
 name = "media"
-description = "The image, video or animation."
+description = "The image, video or animation element itself."
 
 [[objects.parts]]
 name = "nameplate"
@@ -184,7 +184,7 @@ description = "A footer line such as the post count or space type."
 
 [[objects.parts]]
 name = "body"
-description = "The card's main area: the media of a space card or section item, the text of a post card."
+description = "The media area that holds the cover, video or animation."
 
 [[objects.parts]]
 name = "corner"

@@ -59,7 +59,7 @@ Class: `sakka-card`
 
 #### Parts
 
-- `sakka-card-media`: The image, video or animation.
+- `sakka-card-media`: The image, video or animation element itself.
 - `sakka-card-nameplate`: The space name shown in place of media when there is none.
 - `sakka-card-nameplate-text`: The name inside the nameplate.
 - `sakka-card-nameplate-tagline`: The description inside the nameplate.
@@ -69,7 +69,7 @@ Class: `sakka-card`
 - `sakka-card-desc`: The description or summary.
 - `sakka-card-meta`: A line of details such as the date or read time.
 - `sakka-card-footer`: A footer line such as the post count or space type.
-- `sakka-card-body`: The card's main area: the media of a space card or section item, the text of a post card.
+- `sakka-card-body`: The media area that holds the cover, video or animation.
 - `sakka-card-corner`: A corner ornament.
 - `sakka-card-divider`: An ornament line between the title and the rest.
 - `sakka-card-tags`: The post's tags.

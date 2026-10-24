@@ -36,7 +36,7 @@ const SHELL_PARTS = [
   'site-footer-text', 'site-footer-powered',
 ]
 // The seeded spaces have no cover, so space cards show the nameplate and no
-// media; a post card without a cover has no media either.
+// media; the seeded post has no cover, so its card has no body or media.
 const SPACE_CARD_PARTS = [
   'card-body', 'card-nameplate', 'card-nameplate-text', 'card-nameplate-tagline',
   'card-title', 'card-desc', 'card-footer',
@@ -56,7 +56,7 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
   {
     page: '/blogs/example/general/',
     objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
-    parts: [...SHELL_PARTS, 'card-body', 'card-title', 'card-meta'],
+    parts: [...SHELL_PARTS, 'card-title', 'card-meta'],
   },
   {
     page: '/blogs/',
