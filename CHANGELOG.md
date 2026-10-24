@@ -2,6 +2,157 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.22 - 2026-10-24
+#### Bug Fixes
+- (**ci**) size the Tinymist build's free-space check to the build - (b412724) - 0xdev
+- (**db**) move or remove a space's theme assignment with the space - (2c57911) - 0xdev
+- (**db**) keep the homepage theme picked with Assign to homepage - (e8632fd) - 0xdev
+- (**db**) pass the queued write transaction to sqlx in replace_theme - (d14c479) - 0xdev
+- (**db**) move the default theme row into the site default setting - (22b1f1c) - 0xdev
+- (**db**) queue media claim writes so no writer times out waiting - (414399a) - 0xdev
+- (**db**) remove stored homepage theme assignments - (36679e3) - 0xdev
+- (**db**) take the write lock up front when claiming media filenames - (690f93e) - 0xdev
+- (**deps**) update tokio to 1.54.1 for RUSTSEC-2026-0386 - (c31c91e) - 0xdev
+- (**deps**) update ctutils to 0.4.5 for RUSTSEC-2026-0385 - (3afb6b1) - 0xdev
+- (**engine**) require an existing theme for a space theme setting - (befc413) - 0xdev
+- (**engine**) refuse a settings import naming a missing theme - (ea6f05b) - 0xdev
+- (**engine**) refuse theme settings that name a missing theme - (d5b8d22) - 0xdev
+- (**engine**) require an existing theme and space for an assignment - (ad95bee) - 0xdev
+- (**engine**) resolve a missing homepage or assigned theme to the default - (493d828) - 0xdev
+- (**engine**) read the site default theme from its setting everywhere - (bde24dd) - 0xdev
+- (**engine**) let the login and invitation theme assignments save - (ee62355) - 0xdev
+- (**engine**) refuse to delete the site's default or homepage theme - (e3a2610) - 0xdev
+- (**engine**) refuse homepage theme assignments - (3909bdf) - 0xdev
+- (**engine**) build the exported settings file once - (6fb30d6) - 0xdev
+- (**engine**) delete a theme's folder outside the database write lock - (dd429b8) - 0xdev
+- (**engine**) escape stored values printed by the cards preview - (9234f9e) - 0xdev
+- (**engine**) let quoted-string tokens hold brackets and quotes - (9ed7c1d) - 0xdev
+- (**engine**) reject every control character in CSS values - (47f32c3) - 0xdev
+- (**engine**) refuse to delete a theme that is assigned anywhere - (49a8271) - 0xdev
+- (**engine**) build component settings into every theme's stylesheet - (293fde3) - 0xdev
+- (**engine**) reject token values with unbalanced brackets or quotes - (8908009) - 0xdev
+- (**engine**) cap the size of an imported theme settings file - (4f4995e) - 0xdev
+- (**engine**) export and import only a theme's theme-wide settings - (d391023) - 0xdev
+- (**engine**) remove a theme's stored settings when it is deleted - (fba56df) - 0xdev
+- (**engine**) rebuild the site when component settings are saved - (e478ef5) - 0xdev
+- (**engine**) build a new theme's stylesheet when it is created - (fdda56d) - 0xdev
+- (**engine**) keep light colour overrides out of dark mode - (f5eefe2) - 0xdev
+- (**engine**) apply theme dark tokens when the OS prefers dark - (f91dd41) - 0xdev
+- (**media**) publish local files past the Windows path limit - (befa24e) - 0xdev
+- (**web**) update happy-dom to 21.0.4 for GHSA-834v-8h66-3h79 - (c26bded) - 0xdev
+- (**web**) let the gaps between theme card buttons open the theme - (80c72c1) - 0xdev
+- (**web**) let the whole theme card open the theme again - (f312df7) - 0xdev
+- (**web**) label the theme page assign button Assign theme - (f25d9ea) - 0xdev
+- (**web**) stop nesting the Site default link in the theme card link - (46eec21) - 0xdev
+- (**web**) keep theme editor edits made while a scope loads - (fcb72c2) - 0xdev
+- (**web**) keep a scrolled-to control clear of the theme page edge - (c26223e) - 0xdev
+- (**web**) show and use the site default theme from the settings - (d53b62d) - 0xdev
+- (**web**) remove Homepage from the theme Assign dialog - (1f01e63) - 0xdev
+- (**web**) keep an overridden value readable in the inheritance list - (c871847) - 0xdev
+- (**web**) open another sidebar preview page at the top - (229c80c) - 0xdev
+- (**web**) let the leave prompt answer the latest navigation - (e3e4be4) - 0xdev
+- (**web**) free the theme gallery while a new theme builds - (1fc9258) - 0xdev
+- (**web**) open a theme's copy even when its rebuild fails - (a8c9259) - 0xdev
+- (**web**) copy the base theme's edits when a new theme is created - (1d491c7) - 0xdev
+- (**web**) ask before the theme editor drops unsaved edits - (868d034) - 0xdev
+- (**web**) hide theme editor panels a token theme can't save - (57b2309) - 0xdev
+- (**web**) name the section band color field after what it sets - (f972f7a) - 0xdev
+- (**web**) keep the button link error out of the URL field's name - (5d65fff) - 0xdev
+- (**web**) flag a page button with a label but no link - (090a725) - 0xdev
+- (**web**) check a section band color in its own field - (d8b2974) - 0xdev
+- (**web**) ask before the block page editor drops unsaved edits - (a554de6) - 0xdev
+- (**web**) ask before a block page mode switch drops its content - (419fcdb) - 0xdev
+- (**web**) scroll a focused settings rail item into view on phones - (e6016cd) - 0xdev
+- (**web**) let the strong focus ring keep a control's own offset - (1a97214) - 0xdev
+- (**web**) keep focus rings inside the firewall pages and posts table - (5be5cba) - 0xdev
+- (**web**) show keyboard focus on range sliders and the rules search - (7198f8c) - 0xdev
+- (**web**) keep focus rings inside segmented controls and tab strips - (272a5b7) - 0xdev
+- (**web**) show the focus ring on the dark rails and bars - (5be270e) - 0xdev
+- (**web**) let the keyboard select a remix in the remix editor - (dbc7a9f) - 0xdev
+- (**web**) show keyboard focus on admin buttons - (5c1dc42) - 0xdev
+- (**web**) name the block page editor's icon buttons - (761012e) - 0xdev
+- (**web**) name the block page editor's back link - (9f80dbe) - 0xdev
+- (**web**) give the remix editor's controls 44px on phones - (2549fb0) - 0xdev
+- (**web**) name the remix editor's delete buttons - (a69e018) - 0xdev
+- (**web**) remove the e2e temp project when its server cannot exit - (d29f47a) - 0xdev
+- (**web**) leave out the remix editor's panels until a remix exists - (290993b) - 0xdev
+- (**web**) bound each e2e readiness request by the start timeout - (9c2b939) - 0xdev
+- (**web**) skip e2e ports that a stuck server still holds - (0e9f570) - 0xdev
+- (**web**) name the remix editor's back link - (78d8899) - 0xdev
+- (**web**) put the remix editor's panels under the photo on phones - (c1b96dc) - 0xdev
+- (**web**) give the remix editor's buttons their own row on phones - (071c527) - 0xdev
+- (**web**) draw the missing icons on the Components page - (5e0bcc2) - 0xdev
+- (**web**) give icon classes a display so inline icons draw - (7c901e4) - 0xdev
+- set the site default theme in Settings, Appearance only - (2000abd) - 0xdev
+- resolve the homepage theme only from the homepage setting - (f50d7ed) - 0xdev
+- check decoration media names as media, not as CSS values - (d8adef7) - 0xdev
+- stop offering the Buttons component settings for now - (e649c4b) - 0xdev
+- start the new theme's rebuild without holding the request - (89a6570) - 0xdev
+- keep the section page preview's scroll position across edits - (73156f1) - 0xdev
+- give the Shape and Buttons editors controls and a preview - (47b0f40) - 0xdev
+- remove the Cards Shape choice the server can't save - (0b8700f) - 0xdev
+- keep a theme's edits when it is duplicated or exported - (d6231af) - 0xdev
+#### Performance Improvements
+- (**engine**) resolve the site and homepage themes with one query - (1a6ff40) - 0xdev
+- (**engine**) load all component settings for the build in one query - (78d485f) - 0xdev
+#### Documentation
+- describe the token CSS's dark rules as they are now - (e4e1816) - 0xdev
+#### Tests
+- (**engine**) cover the edge cases of theme settings transfer - (718b302) - 0xdev
+- (**web**) make the theme default checks hold up - (2b29382) - 0xdev
+- (**web**) check the site default theme setting end to end - (86872ec) - 0xdev
+- (**web**) check the homepage theme setting end to end - (06adfac) - 0xdev
+- (**web**) bound the clicks of the scope-switch test - (b6c4892) - 0xdev
+- (**web**) cover the theme editor's scope-switch prompt - (4a4f9d0) - 0xdev
+- (**web**) cover the band color and button link field checks - (6df3d33) - 0xdev
+- (**web**) cover the block page editor mode switch and leave guard - (4759549) - 0xdev
+- (**web**) check the remaining e2e media cleanups - (9bfbf23) - 0xdev
+- (**web**) measure editor and settings layouts after resize settles - (c3ea731) - 0xdev
+- (**web**) retry media cleanup while upload variants hold the file - (131d17b) - 0xdev
+- (**web**) check the remix editor's text colours in light and dark - (d5595c7) - 0xdev
+#### Continuous Integration
+- run the push checks in parallel - (6bb4af1) - 0xdev
+- run the Rust steps only when a push changes Rust-side files - (3245597) - 0xdev
+#### Refactoring
+- (**db**) move the spaces tests into their own file - (2f78ed7) - 0xdev
+- (**engine**) move the theme delete handler next to create - (023160f) - 0xdev
+- (**engine**) move the theme API path tests into themes/tests.rs - (74a5754) - 0xdev
+- (**engine**) move the theme transfer tests into transfer/tests.rs - (eb83490) - 0xdev
+- (**engine**) move the token emitter tests into tokens/tests.rs - (427a101) - 0xdev
+- (**web**) use resizeViewport in the editor breakpoint spec - (d704773) - 0xdev
+- (**web**) drop focus rules that repeat the button default - (c292bd6) - 0xdev
+- (**web**) translate the remix editor's messages and default label - (fb39e4a) - 0xdev
+- (**web**) share the e2e test PNG and colour token probe - (bad64b2) - 0xdev
+- (**web**) title the remix editor's cards from locale keys - (43251dd) - 0xdev
+- (**web**) render settings section labels from locale keys - (1687cf6) - 0xdev
+- (**web**) remove the unused atom labels and nav strings - (8d0b0ab) - 0xdev
+- (**web**) render the shell's nav labels from locale keys - (bcd04d4) - 0xdev
+- (**web**) keep stand-alone div icons block-level - (921d858) - 0xdev
+- drop leftovers of the default theme assignment - (c5bb647) - 0xdev
+- reuse RadioCardGroup for Shape and share the chrome values - (94cd11a) - 0xdev
+#### Miscellaneous Chores
+- (**web**) remove the unused nav.components locale string - (b781b61) - 0xdev
+- merge the theme and page editor fixes - (636317f) - 0xdev
+- merge main into the theme fixes branch - (3bfdd48) - 0xdev
+- merge the media claim write queue - (4d935ed) - 0xdev
+- merge the page editor fixes into the theme fixes branch - (7ba773b) - 0xdev
+- merge the keyboard focus ring fixes - (64d7fc7) - 0xdev
+- merge the media claim write-lock fix - (d92a596) - 0xdev
+- merge the remaining e2e media cleanups and the Windows long-path fix - (f052d00) - 0xdev
+- merge the e2e media cleanup and resize timing fixes - (d578d37) - 0xdev
+- merge keyboard focus for admin buttons - (2c15db4) - 0xdev
+- merge the remix editor's translated messages - (3bee647) - 0xdev
+- merge the block page editor's control names - (3ad11ce) - 0xdev
+- merge the remix editor phone fixes and shared e2e helpers - (935f29f) - 0xdev
+- merge the e2e fixture fixes for servers that cannot exit - (e2403b1) - 0xdev
+- merge the remix editor top bar branch - (c3b849a) - 0xdev
+- merge the Components page icon fix - (8e8539e) - 0xdev
+- merge the icon display fix - (0bac403) - 0xdev
+- merge translatable shell nav and settings labels - (849052f) - 0xdev
+#### Style
+- (**engine**) format the theme settings import test - (4ea0a30) - 0xdev
+
+- - -
 ## 1.0.0-rc.21 - 2026-10-22
 #### Bug Fixes
 - (**ci**) copy the Tinymist build patch into the image build - (ef577e0) - 0xdev
