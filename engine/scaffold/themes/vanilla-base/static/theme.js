@@ -14,7 +14,7 @@
     }
 
     // Mobile nav toggle
-    var toggle = document.querySelector('.sakka-site-header-menu-toggle');
+    var toggle = document.querySelector('.sakka-site-header-menu-toggle, .nav-toggle');
     if (toggle) {
         toggle.addEventListener('click', function () {
             var ul = this.parentNode.querySelector('ul');

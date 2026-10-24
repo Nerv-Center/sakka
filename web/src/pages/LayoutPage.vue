@@ -176,7 +176,7 @@ function syncLayoutPreview() {
     variables: { '--max-width': `${maxWidth.value}rem`, '--grid-min-width': `${gridMinWidth.value}rem`,
       '--post-width': postFollowsPage.value ? '100%' : `${postWidth.value}rem` },
     styles: {
-      'sticky-nav': stickyNav.value ? '.sakka-site-header { position: sticky; top: 0; z-index: 100; } @layer theme.base { .sakka-site-header { background-color: var(--nav-bg, var(--bg)); } }' : '',
+      'sticky-nav': stickyNav.value ? '.sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; } @layer theme.base { .sakka-site-header, .site-header { background-color: var(--nav-bg, var(--bg)); } }' : '',
       'layout-toggles': rules.join('\n'),
     },
   })
@@ -261,7 +261,7 @@ function setHighlight(setting: PreviewHighlight | null) {
   patchPreview(fixtureRef.value?.previewRef, {
     styles: { highlight: showGuides.value ? `
       body { background-color: color-mix(in srgb, var(--bg, white) 88%, var(--fg, black) 12%) !important; }
-      .sakka-content { background-color: var(--bg, white); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg, black) 25%, transparent); }
+      .sakka-content, .content-wrap { background-color: var(--bg, white); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg, black) 25%, transparent); }
       .post-body { background-color: color-mix(in srgb, #527fc3 15%, var(--bg, white)); box-shadow: inset 0 0 0 1px #527fc3; }
       [data-sakka-hl] { outline: 2px dashed #527fc3 !important; outline-offset: 4px !important; }
     ` : '' },

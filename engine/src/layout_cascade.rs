@@ -179,11 +179,13 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
         ));
     }
     if l.sticky_nav {
-        // Stick the HEADER, not the nav: .sakka-site-header-nav is .sakka-site-header's only
-        // child, so sticky on it has zero travel and never engages. Its
-        // background stays the theme's (`.sakka-site-header` in shell.css, or a
-        // skin's), which keeps content from showing through as it scrolls.
-        css.push_str(".sakka-site-header { position: sticky; top: 0; z-index: 100; }\n");
+        // Stick the HEADER, not the nav: the nav is the header's only child,
+        // so sticky on it has zero travel and never engages. The header's
+        // background stays the theme's (`.sakka-site-header` in shell.css, or
+        // a skin's), which keeps content from showing through as it scrolls.
+        // The old class name stays for themes whose own base.html predates the
+        // standard names.
+        css.push_str(".sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; }\n");
     }
     css.push_str(&format!(
         ".post-body {{ max-width: var(--post-width, {}rem); }}\n",
@@ -208,7 +210,7 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
         // in the base sublayer: every rule a theme writes directly in its
         // layer still wins.
         css.push_str(
-            "@layer theme.base { .sakka-site-header { background-color: var(--nav-bg, var(--bg)); } }\n",
+            "@layer theme.base { .sakka-site-header, .site-header { background-color: var(--nav-bg, var(--bg)); } }\n",
         );
     }
     css
@@ -275,12 +277,12 @@ mod tests {
         let css = layout_css(&l);
         let rule = css
             .lines()
-            .find(|line| line.starts_with(".sakka-site-header {"))
+            .find(|line| line.starts_with(".sakka-site-header, .site-header {"))
             .expect("sticky rule");
-        assert_eq!(rule, ".sakka-site-header { position: sticky; top: 0; z-index: 100; }");
+        assert_eq!(rule, ".sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; }");
         // A fallback for themes without a header background, below every rule
         // a theme writes directly in its layer, and outside the settings block.
-        let fallback = "@layer theme.base { .sakka-site-header { background-color: var(--nav-bg, var(--bg)); } }\n";
+        let fallback = "@layer theme.base { .sakka-site-header, .site-header { background-color: var(--nav-bg, var(--bg)); } }\n";
         assert!(css.ends_with(fallback), "{css}");
     }
 
@@ -296,7 +298,7 @@ mod tests {
         let (l, _) = resolve_layout(&LayoutOverrides::default(), Some(&theme_posture()));
         let css = layout_css(&l);
         assert!(css.contains("--max-width: 60rem"));
-        assert!(css.contains(".sakka-site-header { position: sticky"));
+        assert!(css.contains(".sakka-site-header, .site-header { position: sticky"));
         assert!(css.contains(".post-header .tags { display: none"));
         assert!(css.contains(".toc-float { display: none"));
         assert!(

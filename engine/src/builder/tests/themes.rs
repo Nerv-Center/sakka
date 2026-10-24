@@ -703,7 +703,7 @@ fn layer_order_is_declared_first() {
         );
         // The base theme's own rules sit in the `theme.base` sublayer, so a
         // skin's rules, directly in `theme`, beat them at any specificity.
-        for marker in [".post-header h1 {", ".sakka-site-header {", ".space-card--chapter .card-media {"] {
+        for marker in [".post-header h1 {", ".site-header {", ".space-card--chapter .card-media {"] {
             assert_eq!(outermost_block(&css, marker).as_deref(), Some("@layer theme.base"), "{marker}");
         }
     }

@@ -311,12 +311,12 @@ ${buildBgEffectScripts()}`
 
 function visibilityCSS(): string {
   const rules: string[] = []
-  if (!showHeader.value) rules.push('.sakka-site-header { display: none !important; }')
+  if (!showHeader.value) rules.push('.sakka-site-header, .site-header { display: none !important; }')
   if (!showBody.value) rules.push('main { display: none !important; }')
-  if (!showFooter.value) rules.push('.sakka-site-footer { display: none !important; }')
+  if (!showFooter.value) rules.push('.sakka-site-footer, .site-footer { display: none !important; }')
   if (contentContained.value) {
     rules.push('main { background: transparent !important; }')
-    rules.push('.sakka-content { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
+    rules.push('.sakka-content, .content-wrap { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
     rules.push('.home-hero { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; }')
   }
   return rules.join('\n')
