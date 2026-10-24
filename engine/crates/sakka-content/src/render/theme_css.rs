@@ -27,17 +27,26 @@ use anyhow::Context as _;
 pub fn read_bundled_theme_css(static_dir: &Path, chain: &[PathBuf]) -> anyhow::Result<String> {
     let css = read_inside(static_dir, "style.css")
         .with_context(|| format!("reading {}", static_dir.join("style.css").display()))?;
+    Ok(inline_theme_imports(&css, chain)?)
+}
+
+/// `css`, a theme's `style.css` text, with its local imports inlined from
+/// `chain` as [`read_bundled_theme_css`] does.
+pub fn inline_theme_imports(
+    css: &str,
+    chain: &[PathBuf],
+) -> Result<String, sakka_css::imports::ImportError> {
     let load = |path: &str| {
         chain
             .iter()
             .rev()
             .find_map(|folder| read_inside(folder, path).ok())
     };
-    Ok(sakka_css::imports::inline_local_imports(&css, &load)?)
+    sakka_css::imports::inline_local_imports(css, &load)
 }
 
 /// The text of `folder/path`, which must resolve to a file inside `folder`.
-fn read_inside(folder: &Path, path: &str) -> std::io::Result<String> {
+pub fn read_inside(folder: &Path, path: &str) -> std::io::Result<String> {
     let root = folder.canonicalize()?;
     let file = folder.join(path).canonicalize()?;
     if !file.starts_with(&root) {

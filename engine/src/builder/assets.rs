@@ -115,47 +115,64 @@ pub(super) fn copy_theme_static_assets(
             }
         }
 
-        // One stylesheet request per page: inline the local imports before
-        // fonts and tokens are appended after the theme's rules.
-        if let Some(css) = bundle_theme_style(&sources, theme_name)? {
-            std::fs::write(out_themed.join("style.css"), &css)?;
-            if theme_name == default_theme {
-                std::fs::write(output_dir.join("static").join("style.css"), &css)?;
-            }
-        }
-
-        // Auto-generate @font-face rules from font files and inject into
+        // Auto-generate @font-face rules from font files and append them to
         // the output style.css.  This means themes never need hardcoded
         // @font-face blocks — just drop a .woff2 in static/fonts/.
-        inject_font_faces(&out_themed)?;
-        inject_theme_identity(themes_dir, theme_name, &out_themed)?;
+        let font_css = generate_font_faces(&out_themed.join("fonts"))?;
+        let mut outputs = vec![out_themed];
         if theme_name == default_theme {
-            inject_font_faces(&output_dir.join("static"))?;
-            inject_theme_identity(themes_dir, theme_name, &output_dir.join("static"))?;
+            outputs.push(output_dir.join("static"));
+        }
+        // One stylesheet request per page: inline the local imports before
+        // fonts and tokens are appended after the theme's rules.
+        let bundled = bundle_theme_style(&sources, theme_name, !font_css.is_empty())?;
+        for out in &outputs {
+            match &bundled {
+                Some(css) if font_css.is_empty() => std::fs::write(out.join("style.css"), css)?,
+                Some(css) => std::fs::write(
+                    out.join("style.css"),
+                    format!(
+                        "{css}
+{font_css}"
+                    ),
+                )?,
+                None => inject_font_faces(out)?,
+            }
+            inject_theme_identity(themes_dir, theme_name, out)?;
         }
     }
     Ok(())
 }
 
 /// The theme's `style.css` with its local imports inlined, read from the last
-/// of `sources` (its `static/` folders, root first) that has one. None when no
-/// folder has a `style.css`, or when an import is missing or circular: the
-/// copied file is then published as written and the browser resolves its
-/// imports, as before bundling existed.
-fn bundle_theme_style(sources: &[std::path::PathBuf], theme_name: &str) -> Result<Option<String>> {
+/// of `sources` (its `static/` folders, root first) that has one. With
+/// `strip_faces`, the file's own `@font-face` rules are dropped first, as
+/// generated ones replace them; faces in the files it imports stay. None when
+/// no folder has a `style.css`, or when an import is missing, circular or too
+/// large: the copied file is then published as written and the browser
+/// resolves its imports, as before bundling existed.
+fn bundle_theme_style(
+    sources: &[std::path::PathBuf],
+    theme_name: &str,
+    strip_faces: bool,
+) -> Result<Option<String>> {
     // The same file the copy published: a symlinked style.css was skipped.
     let Some(entry_dir) = sources.iter().rev().find(|source| {
         std::fs::symlink_metadata(source.join("style.css")).is_ok_and(|meta| meta.is_file())
     }) else {
         return Ok(None);
     };
-    match sakka_content::render::theme_css::read_bundled_theme_css(entry_dir, sources) {
+    use sakka_content::render::theme_css;
+    let mut css = theme_css::read_inside(entry_dir, "style.css")?;
+    if strip_faces {
+        css = strip_font_face_blocks(&css);
+    }
+    match theme_css::inline_theme_imports(&css, sources) {
         Ok(css) => Ok(Some(css)),
-        Err(error) if error.is::<sakka_css::imports::ImportError>() => {
+        Err(error) => {
             eprintln!("WARNING: theme '{theme_name}': style.css published unbundled: {error}");
             Ok(None)
         }
-        Err(error) => Err(error),
     }
 }
 

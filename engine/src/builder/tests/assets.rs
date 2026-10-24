@@ -352,6 +352,40 @@ fn symlinked_style_css_is_not_published() {
     assert_eq!(css, ".base-rule {}");
 }
 
+/// Generated font faces replace the hand-written ones in the theme's own
+/// `style.css`; a face declared in a file it imports is the author's and stays.
+#[test]
+fn font_faces_from_imported_files_survive_font_generation() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let out = tmp.path().join("out");
+    write_theme_with_static(
+        &themes,
+        "fonts",
+        "@layer theme;
+@import url(\"fonts.css\") layer(theme);
+         @font-face { font-family: \"Old\"; src: url(\"fonts/old.woff2\"); }
+.a { color: red; }
+",
+    );
+    let static_dir = themes.join("fonts/static");
+    fs::write(
+        static_dir.join("fonts.css"),
+        "@font-face { font-family: \"Custom\"; src: url(\"custom.woff2\"); }
+",
+    )
+    .unwrap();
+    fs::create_dir_all(static_dir.join("fonts")).unwrap();
+    fs::write(static_dir.join("fonts/example.woff2"), b"fixture").unwrap();
+
+    copy_theme_static_assets(&themes, &out, "fonts").unwrap();
+    let css = fs::read_to_string(out.join("static/style.css")).unwrap();
+    assert!(css.contains("font-family: \"Custom\""), "{css}");
+    assert!(!css.contains("\"Old\""), "{css}");
+    assert!(css.contains("fonts/example.woff2"), "{css}");
+    assert!(!css.contains("@import"), "{css}");
+}
+
 /// A user child theme that ships a complete `static/style.css` of its own,
 /// written before vanilla split its stylesheet into imported files, still
 /// builds. Its file replaces vanilla's, as any child file does.
