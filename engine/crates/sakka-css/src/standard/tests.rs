@@ -80,7 +80,7 @@ fn colliding_classes_are_reported() {
 #[test]
 fn value_settings_have_unique_vars() {
     let s = standard();
-    let mut seen: BTreeSet<String> = s.foundations.iter().map(|f| f.var.clone()).collect();
+    let mut seen = BTreeSet::new();
     for o in &s.objects {
         for set in o.settings.iter().filter(|x| x.attr.is_none()) {
             let var = s.setting_var(&o.name, &set.name).unwrap();
@@ -233,4 +233,79 @@ fn aria_backed_states_are_rejected() {
     let mut s = standard().clone();
     s.objects[0].states.push("open".into());
     assert_eq!(s.validate(), Vec::<String>::new());
+}
+
+#[test]
+fn shell_objects_have_their_parts_variants_and_settings() {
+    let s = standard();
+    let parts = |object: &str| -> Vec<String> {
+        s.object(object)
+            .unwrap_or_else(|| panic!("missing object {object}"))
+            .parts
+            .iter()
+            .map(|p| p.name.clone())
+            .collect()
+    };
+    assert_eq!(parts("page"), ["backdrop", "decoration"]);
+    assert_eq!(
+        parts("site-header"),
+        [
+            "nav",
+            "title",
+            "logo",
+            "links",
+            "link",
+            "menu-toggle",
+            "theme-toggle",
+            "search-trigger"
+        ]
+    );
+    assert_eq!(parts("site-footer"), ["links", "text", "powered"]);
+    let variants: Vec<String> = s
+        .object("site-header")
+        .unwrap()
+        .variants
+        .iter()
+        .map(|v| v.name.clone())
+        .collect();
+    assert_eq!(variants, ["logo-right"]);
+    assert!(s.object("sidebar").is_some(), "sidebar is declared");
+    assert_eq!(s.setting_var("content", "max-width").as_deref(), Some("--max-width"));
+    assert_eq!(
+        s.setting_var("content", "grid-min-width").as_deref(),
+        Some("--grid-min-width")
+    );
+    let classes = s.classes();
+    for class in [
+        "sakka-site-header--logo-right",
+        "sakka-site-header-menu-toggle",
+        "sakka-page-backdrop",
+        "sakka-sidebar",
+    ] {
+        assert!(classes.contains(class), "missing {class}");
+    }
+}
+
+#[test]
+fn a_setting_may_take_over_a_foundation_variable_but_two_settings_may_not() {
+    let s = standard();
+    assert!(
+        s.foundations.iter().any(|f| f.var == "--max-width"),
+        "the foundation still names the variable"
+    );
+    assert_eq!(s.validate(), Vec::<String>::new());
+
+    let mut twice = s.clone();
+    let content = twice.objects.iter().position(|o| o.name == "content").unwrap();
+    let mut copy = twice.objects[content].settings[0].clone();
+    copy.name = "again".into();
+    twice.objects[content].settings.push(copy);
+    assert!(
+        twice
+            .validate()
+            .iter()
+            .any(|p| p.contains("--max-width") && p.contains("twice")),
+        "{:?}",
+        twice.validate()
+    );
 }

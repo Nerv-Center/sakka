@@ -157,7 +157,16 @@
     {
       "class": "sakka-page",
       "name": "page",
-      "parts": [],
+      "parts": [
+        {
+          "class": "sakka-page-backdrop",
+          "name": "backdrop"
+        },
+        {
+          "class": "sakka-page-decoration",
+          "name": "decoration"
+        }
+      ],
       "settings": [],
       "states": [],
       "variants": []
@@ -166,7 +175,22 @@
       "class": "sakka-content",
       "name": "content",
       "parts": [],
-      "settings": [],
+      "settings": [
+        {
+          "kind": "length",
+          "name": "max-width",
+          "responsive": true,
+          "stateful": false,
+          "var": "--max-width"
+        },
+        {
+          "kind": "length",
+          "name": "grid-min-width",
+          "responsive": true,
+          "stateful": false,
+          "var": "--grid-min-width"
+        }
+      ],
       "states": [],
       "variants": []
     },
@@ -189,14 +213,73 @@
     {
       "class": "sakka-site-header",
       "name": "site-header",
-      "parts": [],
+      "parts": [
+        {
+          "class": "sakka-site-header-nav",
+          "name": "nav"
+        },
+        {
+          "class": "sakka-site-header-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-site-header-logo",
+          "name": "logo"
+        },
+        {
+          "class": "sakka-site-header-links",
+          "name": "links"
+        },
+        {
+          "class": "sakka-site-header-link",
+          "name": "link"
+        },
+        {
+          "class": "sakka-site-header-menu-toggle",
+          "name": "menu-toggle"
+        },
+        {
+          "class": "sakka-site-header-theme-toggle",
+          "name": "theme-toggle"
+        },
+        {
+          "class": "sakka-site-header-search-trigger",
+          "name": "search-trigger"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-site-header--logo-right",
+          "name": "logo-right"
+        }
+      ]
+    },
+    {
+      "class": "sakka-site-footer",
+      "name": "site-footer",
+      "parts": [
+        {
+          "class": "sakka-site-footer-links",
+          "name": "links"
+        },
+        {
+          "class": "sakka-site-footer-text",
+          "name": "text"
+        },
+        {
+          "class": "sakka-site-footer-powered",
+          "name": "powered"
+        }
+      ],
       "settings": [],
       "states": [],
       "variants": []
     },
     {
-      "class": "sakka-site-footer",
-      "name": "site-footer",
+      "class": "sakka-sidebar",
+      "name": "sidebar",
       "parts": [],
       "settings": [],
       "states": [],

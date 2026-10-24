@@ -33,11 +33,23 @@ The full-page backdrop behind all content.
 
 Class: `sakka-page`
 
+#### Parts
+
+- `sakka-page-backdrop`: The artwork at the top of the page.
+- `sakka-page-decoration`: A decoration layer between the page background and the content.
+
 ### content
 
 The main content column / article frame.
 
 Class: `sakka-content`
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| max-width | `--max-width` | length | yes | no |
+| grid-min-width | `--grid-min-width` | length | yes | no |
 
 ### card
 
@@ -57,11 +69,38 @@ The site-wide navigation header.
 
 Class: `sakka-site-header`
 
+#### Parts
+
+- `sakka-site-header-nav`: The navigation bar inside the header.
+- `sakka-site-header-title`: The site title link.
+- `sakka-site-header-logo`: The logo image inside the title.
+- `sakka-site-header-links`: The list of navigation links.
+- `sakka-site-header-link`: One navigation link.
+- `sakka-site-header-menu-toggle`: The button that opens the links on a narrow screen.
+- `sakka-site-header-theme-toggle`: The button that switches between light and dark.
+- `sakka-site-header-search-trigger`: The button that opens search.
+
+#### Variants
+
+- `sakka-site-header--logo-right`: The logo sits after the title instead of before it.
+
 ### site-footer
 
 The site-wide footer.
 
 Class: `sakka-site-footer`
+
+#### Parts
+
+- `sakka-site-footer-links`: The footer navigation links.
+- `sakka-site-footer-text`: The footer text.
+- `sakka-site-footer-powered`: The Powered by Sakka line.
+
+### sidebar
+
+A column beside the content.
+
+Class: `sakka-sidebar`
 
 ## Stylesheet order
 

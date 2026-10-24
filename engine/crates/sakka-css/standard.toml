@@ -112,9 +112,31 @@ description = "Decorative glyph."
 name = "page"
 description = "The full-page backdrop behind all content."
 
+[[objects.parts]]
+name = "backdrop"
+description = "The artwork at the top of the page."
+
+[[objects.parts]]
+name = "decoration"
+description = "A decoration layer between the page background and the content."
+
 [[objects]]
 name = "content"
 description = "The main content column / article frame."
+
+[[objects.settings]]
+name = "max-width"
+var = "--max-width"
+kind = "length"
+responsive = true
+description = "Maximum width of the content column."
+
+[[objects.settings]]
+name = "grid-min-width"
+var = "--grid-min-width"
+kind = "length"
+responsive = true
+description = "Narrowest a card in a grid may get before the grid drops a column."
 
 [[objects]]
 name = "card"
@@ -128,9 +150,61 @@ description = "The hero / title block at the top of a page."
 name = "site-header"
 description = "The site-wide navigation header."
 
+[[objects.parts]]
+name = "nav"
+description = "The navigation bar inside the header."
+
+[[objects.parts]]
+name = "title"
+description = "The site title link."
+
+[[objects.parts]]
+name = "logo"
+description = "The logo image inside the title."
+
+[[objects.parts]]
+name = "links"
+description = "The list of navigation links."
+
+[[objects.parts]]
+name = "link"
+description = "One navigation link."
+
+[[objects.parts]]
+name = "menu-toggle"
+description = "The button that opens the links on a narrow screen."
+
+[[objects.parts]]
+name = "theme-toggle"
+description = "The button that switches between light and dark."
+
+[[objects.parts]]
+name = "search-trigger"
+description = "The button that opens search."
+
+[[objects.variants]]
+name = "logo-right"
+description = "The logo sits after the title instead of before it."
+
 [[objects]]
 name = "site-footer"
 description = "The site-wide footer."
+
+[[objects.parts]]
+name = "links"
+description = "The footer navigation links."
+
+[[objects.parts]]
+name = "text"
+description = "The footer text."
+
+[[objects.parts]]
+name = "powered"
+description = "The Powered by Sakka line."
+
+[[objects]]
+name = "sidebar"
+description = "A column beside the content."
 
 [[legacy]]
 class = "sakka-carousel"

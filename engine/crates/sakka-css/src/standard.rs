@@ -72,6 +72,8 @@ pub struct Variant {
 /// A value setting (a CSS custom property) or an arrangement setting (a
 /// `data-*` attribute). At most one of `var` or `attr` may be set; with
 /// neither, the setting is a value setting named `--sakka-<object>-<name>`.
+/// A setting may name a foundation variable to give one object a lever on a
+/// theme-wide value; no two settings may share a variable.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setting {
@@ -183,12 +185,13 @@ impl Standard {
     pub fn validate(&self) -> Vec<String> {
         let mut problems = Vec::new();
         let mut classes = BTreeSet::new();
-        let mut vars = BTreeSet::new();
+        let mut foundation_vars = BTreeSet::new();
+        let mut setting_vars = BTreeSet::new();
         for f in &self.foundations {
             if !f.var.starts_with("--") {
                 problems.push(format!("foundation {} is not a custom property", f.var));
             }
-            if !vars.insert(f.var.clone()) {
+            if !foundation_vars.insert(f.var.clone()) {
                 problems.push(format!("foundation variable {} is declared twice", f.var));
             }
         }
@@ -251,7 +254,7 @@ impl Standard {
                             s.name, o.name
                         ));
                     }
-                    if !vars.insert(var.clone()) {
+                    if !setting_vars.insert(var.clone()) {
                         problems.push(format!("variable {var} is used twice"));
                     }
                 }
