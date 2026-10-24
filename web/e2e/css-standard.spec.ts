@@ -26,6 +26,10 @@ const standard: Standard = JSON.parse(
 // must appear at least once. Keep one entry per page and extend it: two
 // entries for the same path would repeat a describe title, which Playwright
 // rejects.
+// The logo, the footer links, the backdrop and the decoration layers are not
+// required: the seeded pages do not render them by default. The backdrop and
+// decoration parts are placed by the page layer of a later step, so checking
+// where they sit is deferred; the logo has its own test below.
 const SHELL_PARTS = [
   'site-header-nav', 'site-header-title', 'site-header-links', 'site-header-link',
   'site-header-menu-toggle', 'site-header-theme-toggle', 'site-header-search-trigger',
@@ -141,6 +145,9 @@ test.describe('Legacy shell selectors', () => {
       return `${s.outlineWidth} ${s.outlineStyle} ${s.outlineColor}`
     })).toBe('3px solid rgb(1, 2, 3)')
     expect(await header.evaluate((el) => el.classList.contains('site-header'))).toBe(true)
+    for (const legacy of ['.site-nav', '.site-title', '.nav-toggle', '.footer-title']) {
+      await expect(page.locator(legacy), legacy).toBeAttached()
+    }
   })
 })
 
@@ -155,4 +162,27 @@ test('the menu toggle opens the site header links on a narrow screen', async ({ 
   await expect(links).toBeVisible()
   await toggle.click()
   await expect(links).toBeHidden()
+})
+
+test.describe('A header with the logo on the right', () => {
+  const LOGO = { 'header.logo_url': 'logo.png', 'header.logo_position': 'right' }
+  const NO_LOGO = { 'header.logo_url': '', 'header.logo_position': '' }
+
+  test.afterAll(async ({ request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: NO_LOGO }))
+  })
+
+  test('logo_right_reverses_the_title', async ({ page, request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: LOGO }))
+    await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    const header = page.locator('.sakka-site-header')
+    await expect(header).toHaveClass(/sakka-site-header--logo-right/)
+    const title = page.locator('.sakka-site-header-title')
+    await expect(title).toHaveClass(/site-title--logo-right/)
+    await expect(title.locator('.sakka-site-header-logo')).toBeAttached()
+    expect(await title.evaluate((el) => {
+      const s = getComputedStyle(el)
+      return `${s.display} ${s.flexDirection}`
+    })).toBe('flex row-reverse')
+  })
 })
