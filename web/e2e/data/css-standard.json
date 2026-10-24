@@ -1,0 +1,207 @@
+{
+  "foundations": [
+    {
+      "kind": "color",
+      "token": "color.paper",
+      "var": "--bg"
+    },
+    {
+      "kind": "color",
+      "token": "color.ink",
+      "var": "--fg"
+    },
+    {
+      "kind": "color",
+      "token": "color.accent",
+      "var": "--accent"
+    },
+    {
+      "kind": "color",
+      "token": "color.muted",
+      "var": "--muted"
+    },
+    {
+      "kind": "color",
+      "token": "color.rule",
+      "var": "--border"
+    },
+    {
+      "kind": "color",
+      "token": "color.panel",
+      "var": "--card-bg"
+    },
+    {
+      "kind": "font",
+      "token": "type.font-display",
+      "var": "--font-display"
+    },
+    {
+      "kind": "font",
+      "token": "type.font-body",
+      "var": "--font-family"
+    },
+    {
+      "kind": "font",
+      "token": "type.font-meta",
+      "var": "--font-meta"
+    },
+    {
+      "kind": "number",
+      "token": "type.display-weight",
+      "var": "--display-weight"
+    },
+    {
+      "kind": "keyword: normal, italic",
+      "token": "type.display-style",
+      "var": "--display-style"
+    },
+    {
+      "kind": "keyword: none, uppercase, lowercase, capitalize",
+      "token": "type.display-transform",
+      "var": "--display-transform"
+    },
+    {
+      "kind": "length",
+      "token": "type.display-tracking",
+      "var": "--display-tracking"
+    },
+    {
+      "kind": "length",
+      "token": "type.body-size",
+      "var": "--font-size-body"
+    },
+    {
+      "kind": "number",
+      "token": "type.leading",
+      "var": "--leading"
+    },
+    {
+      "kind": "length",
+      "token": "dimension.radius",
+      "var": "--radius"
+    },
+    {
+      "kind": "length",
+      "token": "dimension.measure",
+      "var": "--max-width"
+    },
+    {
+      "kind": "text",
+      "token": "ornament.glyph",
+      "var": "--ornament"
+    }
+  ],
+  "legacy": [
+    {
+      "class": "sakka-carousel",
+      "reason": "Modelled as an object in a later step."
+    },
+    {
+      "class": "sakka-spoiler",
+      "reason": "Modelled as an object in a later step."
+    },
+    {
+      "class": "sakka-compare",
+      "reason": "Modelled as an object in a later step."
+    },
+    {
+      "class": "sakka-deco-*",
+      "reason": "Decoration layer classes, modelled in a later step."
+    },
+    {
+      "class": "sakka-bg-*",
+      "reason": "Background effect classes, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-glass-default",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-glass-shimmer",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-glass-frosted",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-glass-minimal",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-rounded-default",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-rounded-prism",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-rounded-lava",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-solid-default",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-solid-mondrian",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    },
+    {
+      "class": "sakka-card-sketch-pappi",
+      "reason": "Card style class added by the cards script, modelled in a later step."
+    }
+  ],
+  "objects": [
+    {
+      "class": "sakka-page",
+      "name": "page",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-content",
+      "name": "content",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-card",
+      "name": "card",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-masthead",
+      "name": "masthead",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-site-header",
+      "name": "site-header",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-site-footer",
+      "name": "site-footer",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    }
+  ],
+  "version": 1
+}

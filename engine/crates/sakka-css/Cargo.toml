@@ -17,6 +17,4 @@ path = "src/lib.rs"
 lightningcss = { version = "1.0.0-alpha.72", default-features = false, features = ["visitor"] }
 serde = { workspace = true }
 toml = { workspace = true }
-
-[dev-dependencies]
 serde_json = { workspace = true }
