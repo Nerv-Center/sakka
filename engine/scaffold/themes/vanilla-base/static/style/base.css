@@ -1,0 +1,208 @@
+:root {
+    color-scheme: light;
+    --bg: #fafafa;
+    --fg: #222;
+    --accent: #2563eb;
+    --muted: #666;
+    --border: #e5e5e5;
+    --card-bg: #fff;
+    --max-width: 48rem;
+    --grid-min-width: 16rem;
+    --font-sans: "Inter", -apple-system, blinkmacsystemfont, "Segoe UI", roboto, sans-serif;
+    --font-serif: georgia, "Times New Roman", "Noto Serif", serif;
+    --font-family: var(--font-sans);
+    --font-size-body: 1.05rem;
+    --radius-xs: 0.125rem;
+    --radius-sm: 0.25rem;
+    --radius: 0.5rem;
+    --radius-lg: 0.75rem;
+    /* ── Z-index scale ─────────────────────────────────────────────── */
+    --z-base: 1;
+    --z-raised: 10;
+    --z-dropdown: 100;
+    --z-overlay: 1000;
+    --z-backdrop: 9998;
+    --z-modal: 9999;
+    /* ── Semantic colors ───────────────────────────────────────────── */
+    --color-type-wiki: #8b5cf6;
+    --color-type-notes: #06b6d4;
+    --color-search-wiki-bg: #e8f0fe;
+    --color-search-wiki-fg: #1a73e8;
+    --color-search-notes-bg: #fef7e0;
+    --color-search-notes-fg: #b06d00;
+    --color-vintage-grad-start: #f5f0e8;
+    --color-vintage-grad-mid: #e8e0d0;
+    --color-vintage-grad-end: #f2ece2;
+    --color-vintage-border: #c4b89c;
+    --color-vintage-caption: #7a6e5a;
+    --shadow: 0 1px 3px rgb(0 0 0 / 8%);
+    --shadow-lg: 0 4px 12px rgb(0 0 0 / 12%);
+    --transition-fast: 0.15s ease;
+    --transition-base: 0.25s ease;
+    --transition-slow: 0.4s ease;
+    --code-bg: #f5f5f5;
+    --code-border: #e2e2e2;
+    --bg-image: none;
+    --bg-size: cover;
+    --bg-position: center center;
+    --bg-repeat: no-repeat;
+    --bg-attachment: scroll;
+    --bg-opacity: 1;
+    --bg-blend: normal;
+    --bg-film: none;
+    --bg-crush: 0;
+    --deco-image: none;
+    --deco-x: 50%;
+    --deco-y: 50%;
+    --deco-width: 300px;
+    --deco-scale: 1;
+    --deco-rotate: 0deg;
+    --deco-opacity: 1;
+    --nav-bg: var(--bg);
+    --content-bg: var(--bg);
+    --content-radius: 0;
+    --footer-bg: var(--bg);
+}
+
+/* Dark mode — applied via [data-theme="dark"] on <html> by theme-init script.
+   Also activates automatically when the OS prefers dark and no explicit
+   preference has been saved in localStorage. */
+[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141414;
+    --fg: #e8e8e8;
+    --accent: #60a5fa;
+    --muted: #888;
+    --border: #2e2e2e;
+    --card-bg: #1e1e1e;
+    --code-bg: #1a1a1a;
+    --code-border: #333;
+    --shadow: 0 1px 3px rgb(0 0 0 / 30%);
+    --shadow-lg: 0 4px 12px rgb(0 0 0 / 40%);
+    --color-search-wiki-bg: #1e3a5f;
+    --color-search-wiki-fg: #8ab4f8;
+    --color-search-notes-bg: #3e2e00;
+    --color-search-notes-fg: #fdd663;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg: #141414;
+        --fg: #e8e8e8;
+        --accent: #60a5fa;
+        --muted: #888;
+        --border: #2e2e2e;
+        --card-bg: #1e1e1e;
+        --code-bg: #1a1a1a;
+        --code-border: #333;
+        --shadow: 0 1px 3px rgb(0 0 0 / 30%);
+        --shadow-lg: 0 4px 12px rgb(0 0 0 / 40%);
+        --color-search-wiki-bg: #1e3a5f;
+        --color-search-wiki-fg: #8ab4f8;
+        --color-search-notes-bg: #3e2e00;
+        --color-search-notes-fg: #fdd663;
+    }
+}
+
+/* ── Reader settings — font, size, width overrides ────────────────────────────── */
+:root[data-font="serif"] { --font-family: var(--font-serif); }
+:root[data-fontsize="small"] { --font-size-body: 0.92rem; }
+:root[data-fontsize="large"] { --font-size-body: 1.18rem; }
+:root[data-width="narrow"] { --max-width: 36rem; }
+:root[data-width="wide"] { --max-width: 60rem; }
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    font-family: var(--font-family);
+    background: var(--bg);
+    color: var(--fg);
+    line-height: 1.6;
+}
+
+/* Backdrop - a document-anchored top artwork (image or looping video) that
+   scrolls away under the content and dissolves into the page background, or
+   ends on its own authored edge (fade "none"). Above the fixed wallpaper
+   (.page-bg, z:0), below the chrome (z:2+). Built by backgrounds.js from the
+   per-scope background config's `backdrop` object. */
+.page-backdrop {
+    position: absolute; top: 0; left: 0; right: 0;
+    overflow: hidden; pointer-events: none; z-index: 1;
+}
+.page-backdrop[data-mode="fixed"] { position: fixed; bottom: auto; }
+/* With a backdrop active, the content column lets the artwork show through -
+   sections keep their own cards/panels for readability, the page itself
+   floats on the art (the reference behavior). */
+body.has-backdrop main { background: transparent; }
+.page-backdrop .backdrop-media {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: top center; display: block; border: 0;
+}
+
+.page-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background-color: var(--bg);
+    background-image: var(--bg-image);
+    background-size: var(--bg-size);
+    background-position: var(--bg-position);
+    background-repeat: var(--bg-repeat);
+    background-attachment: var(--bg-attachment);
+    opacity: var(--bg-opacity);
+    mix-blend-mode: var(--bg-blend);
+    filter: var(--bg-film, none);
+    pointer-events: none;
+}
+
+
+/* Legacy single decoration image (backward compat with --deco-image CSS var) */
+body::after {
+    content: '';
+    position: fixed;
+    pointer-events: none;
+    left: var(--deco-x);
+    top: var(--deco-y);
+    width: var(--deco-width);
+    aspect-ratio: 1;
+    background: var(--deco-image) no-repeat center / contain;
+    transform: translate(-50%, -50%) scale(var(--deco-scale)) rotate(var(--deco-rotate));
+    opacity: var(--deco-opacity);
+    z-index: 1;
+}
+
+/* Multi-layer decoration system (created by decorations.js) */
+.sakka-deco-container {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+.sakka-deco-layer {
+    pointer-events: none;
+}
+.sakka-deco-wallpaper {
+    position: absolute;
+    inset: 0;
+}
+.sakka-deco-floating {
+    position: absolute;
+    aspect-ratio: auto;
+}
+/* Dark/light visibility */
+[data-theme="dark"] [data-deco-vis="light"] { display: none; }
+:root:not([data-theme]) [data-deco-vis="dark"],
+[data-theme="light"] [data-deco-vis="dark"] { display: none; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) [data-deco-vis="light"] { display: none; }
+    :root:not([data-theme="light"]) [data-deco-vis="dark"] { display: block; }
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Card-style links rely on border/shadow hover — suppress underline */
+a.post-card:hover, a.space-card:hover,
+a.note-entry:hover, a.wiki-lane-page:hover {
+    text-decoration: none;
+}

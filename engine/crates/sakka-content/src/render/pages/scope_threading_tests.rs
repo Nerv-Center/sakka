@@ -1069,8 +1069,13 @@ fn builtin_card_styles_are_marker_wrapped() {
     use crate::render::card_blocks::extract_block;
     let toml =
         std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/theme.toml")).unwrap();
-    let css = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/static/style.css"))
-        .unwrap();
+    // The blocks live in the files style.css imports; read it as published.
+    let static_dir = scaffold_themes_dir().join("vanilla-base/static");
+    let css = crate::render::theme_css::read_bundled_theme_css(
+        &static_dir,
+        std::slice::from_ref(&static_dir),
+    )
+    .unwrap();
     for key in ["dominant", "glass", "chapter", "minimal", "goo"] {
         let topen = format!("# >>> sakka-card:{key}");
         let tclose = format!("# <<< sakka-card:{key}");

@@ -1,0 +1,279 @@
+/* ════════════════════════════════════════════════════════════════════════
+   HERO — decorator + inner style CSS blocks.
+   Each block is bounded by sakka-hero-deco:<key> or sakka-hero:<key> markers;
+   the engine extracts them for the live preview and for per-style serving.
+   ════════════════════════════════════════════════════════════════════════ */
+
+/* >>> sakka-hero-deco:rune */
+/* HERO STAGE */
+.hero-stage {
+    max-width: 1180px; margin: 26px auto 0; padding: 0 24px;
+    position: relative; --hero-panel: #15151d;
+}
+
+/* DECORATOR: rune — geometric SVG shapes + optional mascot cutout */
+.hero-deco { position: relative; }
+.hero-deco--rune {
+    position: relative; z-index: 1; background: transparent;
+    border-radius: var(--radius); padding: 18px; isolation: isolate;
+}
+.hero-deco--rune .deco-shape {
+    position: absolute; color: var(--border); z-index: 0; pointer-events: none;
+}
+.ds1 {
+    top: -14px; left: 18px; width: 54px; height: 54px;
+    transform: rotate(8deg);
+}
+.ds2 { top: 6px; left: 120px; width: 34px; height: 34px; }
+.ds3 {
+    top: -22px; right: 240px; width: 40px; height: 40px;
+    transform: rotate(-6deg);
+}
+.ds4 { bottom: 60px; left: -14px; width: 46px; height: 46px; }
+.ds5 {
+    bottom: -16px; left: 150px; width: 38px; height: 38px;
+    transform: rotate(12deg);
+}
+.ds6 { bottom: -12px; right: 150px; width: 50px; height: 50px; }
+.ds7 { top: 46%; left: -18px; width: 30px; height: 30px; }
+
+/* top hero bar */
+.hero-topbar {
+    position: relative; z-index: 1; display: flex; align-items: center;
+    justify-content: space-between; padding: 6px 12px 18px;
+}
+.hero-brand {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 800; font-size: 17px; letter-spacing: -.01em;
+}
+.hero-brand .badge {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
+    color: #fff; display: grid; place-items: center;
+}
+.hero-brand .badge svg { width: 18px; height: 18px; }
+.hero-nav {
+    display: flex; gap: 4px; background: color-mix(in srgb, var(--border) 50%, transparent); border-radius: 999px; padding: 4px;
+}
+.hero-nav a {
+    display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
+    color: var(--muted); text-decoration: none; padding: 6px 13px; border-radius: 999px;
+}
+.hero-nav a .ic { width: 13px; height: 13px; }
+.hero-nav a.is-active { background: var(--hero-panel); color: #fff; }
+
+/* scroll cue */
+.hero-scroll-cue {
+    position: absolute; left: 50%; bottom: -20px; transform: translateX(-50%); z-index: 5;
+    display: inline-flex; align-items: center; gap: 9px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 999px; padding: 9px 18px;
+    font-size: 12.5px; font-weight: 700; color: var(--fg); text-decoration: none;
+    box-shadow: 0 12px 30px -14px rgb(20 20 50 / 40%);
+}
+.hero-scroll-cue svg { width: 14px; height: 14px; color: var(--accent); }
+
+/* mascot (hero_image) — SIZE, LAYER, ANCHOR knobs */
+.hero-deco-image {
+    position: absolute; aspect-ratio: 200/460; pointer-events: none;
+    opacity: 96%; filter: drop-shadow(0 24px 34px rgb(0 0 0 / 28%));
+    transition: height .25s ease;
+}
+.hero-deco-image .mascot-photo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; object-position: bottom;
+}
+.hero-deco-image svg { display: block; width: 100%; height: 100%; }
+/* SIZE */
+.m-sm  { height: 45%; }
+.m-md  { height: 70%; }
+.m-lg  { height: 100%; }
+.m-xl  { height: 135%; }
+/* LAYER */
+.m-behind { z-index: 0; }
+.m-front  { z-index: 3; }
+/* ANCHOR — class suffixes are the schema's mascot_anchor values verbatim
+   (the partial emits m-anchor-{{ mascot_anchor }}) */
+.m-anchor-bottom-right  { right: 6px; bottom: -34px; }
+.m-anchor-bottom-left   { left: 6px; bottom: -34px; }
+.m-anchor-right         { right: 6px; bottom: 0; }
+.m-anchor-bottom-center { left: 50%; bottom: -34px; transform: translateX(-50%); }
+/* FLIP — mirror the photo, not the wrapper: the wrapper's transform is how
+   bottom-center anchors, and a second transform would clobber it. */
+.m-flip .mascot-photo { transform: scaleX(-1); }
+/* <<< sakka-hero-deco:rune */
+
+/* >>> sakka-hero:focus */
+.hero { position: relative; z-index: 1; }
+.hero--focus {
+    display: grid; grid-template-columns: 1.55fr 1fr; gap: 26px;
+    padding: 2px 12px 14px; align-items: start;
+}
+.hero--focus > * { min-width: 0; }
+
+/* img inside .item-media (real partial uses <img>, not placeholder divs) */
+.hero .item-media { position: relative; overflow: hidden; }
+.hero .item-media img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover;
+}
+
+/* lead (item[0]) — featured article */
+.focus-lead { position: relative; }
+.focus-lead .lead-link { display: block; text-decoration: none; color: inherit; }
+.focus-lead .item-media { height: 300px; border-radius: 14px; }
+.lead-kicker { position: absolute; left: 16px; top: 16px; z-index: 2; }
+.item-kicker {
+    font: 700 11px/1 var(--font-family); letter-spacing: .14em; text-transform: uppercase;
+    color: #fff; background: var(--accent); padding: 6px 10px; border-radius: 999px;
+}
+.focus-lead .item-title {
+    font-family: var(--font-display); font-weight: 800; font-size: 30px;
+    line-height: 1.1; margin: 18px 0 8px;
+}
+.focus-lead .item-summary {
+    font-size: 14px; line-height: 1.55; color: var(--muted);
+    margin: 0 0 12px; max-width: 46ch;
+}
+.focus-lead .item-meta { font-size: 13px; color: var(--muted); }
+
+/* sidebar — National Parks marquee index */
+.focus-side { position: relative; transition: background .2s, box-shadow .2s; }
+.focus-side.solid {
+    background: var(--surface); border-radius: 14px; padding: 14px 16px;
+    box-shadow: 0 1px 0 #ececf3, 0 22px 50px -40px rgb(20 20 40 / 30%);
+}
+.side-head {
+    font: 700 11px/1 var(--font-family); letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); padding: 0 0 8px; border-bottom: 2px solid var(--fg);
+}
+.np-index { list-style: none; margin: 0; padding: 0; }
+.np-item { border-bottom: 1px solid var(--border); }
+.np-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    text-decoration: none; color: inherit; padding: 13px 2px; cursor: pointer;
+}
+.np-title { font-weight: 700; font-size: 15px; line-height: 1.25; }
+.np-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.np-item:hover .np-title,
+.np-item.is-open .np-title { color: var(--accent); }
+/* reveal band — collapsed by default, expands on hover/open */
+.np-reveal {
+    max-height: 0; overflow: hidden;
+    transition: max-height .35s cubic-bezier(.16, 1, .3, 1);
+    border-radius: 8px; min-width: 0;
+}
+.np-item:hover .np-reveal,
+.np-item.is-open .np-reveal { max-height: 84px; margin-bottom: 10px; }
+.np-marquee {
+    display: flex; width: max-content; background: var(--hero-panel);
+    animation: np-scroll 16s linear infinite;
+}
+.np-tick {
+    display: flex; align-items: center; gap: 16px; padding: 0 8px;
+    height: 74px; white-space: nowrap;
+}
+.np-tick .thumb {
+    width: 120px; height: 62px; border-radius: 5px; flex: 0 0 auto;
+    background-size: cover; background-position: center;
+}
+.np-tick .tk {
+    color: #fff; font-family: var(--font-display); font-weight: 700;
+    font-size: 18px; letter-spacing: .02em; opacity: 92%;
+}
+.np-tick .tk b { color: var(--accent); margin: 0 4px; }
+@keyframes np-scroll {
+    from { transform: translateX(0); }
+    to   { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .np-marquee { animation: none; }
+}
+.side-explore {
+    display: inline-flex; align-items: center; gap: 7px; margin-top: 14px;
+    background: var(--hero-panel); color: #fff; font-weight: 700; font-size: 12.5px;
+    text-decoration: none; padding: 9px 16px; border-radius: 999px;
+}
+.side-explore svg { width: 13px; height: 13px; }
+
+@media (width <= 880px) {
+    .hero--focus { grid-template-columns: 1fr; }
+}
+/* <<< sakka-hero:focus */
+
+/* >>> sakka-hero:carousel */
+/* All rules scoped to .hero--carousel so they don't override the post-body
+   `.sakka-carousel` component (which is fully self-styled above). */
+.hero--carousel { border-radius: 14px; overflow: hidden; border: 1px solid var(--border); }
+.hero--carousel .carousel-viewport { overflow: hidden; border-radius: 14px; }
+.hero--carousel .carousel-track { display: flex; transition: transform .45s cubic-bezier(.16, 1, .3, 1); }
+.hero--carousel .carousel-slide {
+    min-width: 100%; position: relative; display: grid; align-items: stretch;
+    grid-template-columns: 1.55fr 1fr; grid-template-rows: 1fr; height: 330px; background: var(--hero-panel);
+}
+.hero--carousel .carousel-slide .item-media { position: relative; overflow: hidden; }
+.hero--carousel .carousel-slide .slide-panel { position: relative; background: var(--hero-panel); overflow: hidden; }
+.hero--carousel .slide-panel .pshape { position: absolute; color: rgb(255 255 255 / 90%); width: 26px; height: 26px; }
+.hero--carousel .ps1 { top: 24px; left: 30px; }
+.hero--carousel .ps2 { top: 60px; right: 38px; opacity: 85%; }
+.hero--carousel .ps3 { bottom: 54px; left: 52px; opacity: 70%; }
+.hero--carousel .ps4 { bottom: 28px; right: 58px; opacity: 80%; }
+.hero--carousel .play-btn {
+    position: absolute; top: 50%; left: 38%; transform: translate(-50%, -50%);
+    width: 66px; height: 66px; border-radius: 50%; border: none; cursor: pointer;
+    background: rgb(255 255 255 / 95%); display: grid; place-items: center;
+    z-index: 3; box-shadow: 0 14px 34px -10px rgb(0 0 0 / 60%);
+}
+.hero--carousel .play-btn svg { width: 24px; height: 24px; color: var(--hero-panel); margin-left: 3px; }
+/* The caption is a deliberate light-glass card; its text is paired dark so it
+   stays legible regardless of the theme's --fg. */
+.hero--carousel .slide-caption {
+    position: absolute; left: 34%; right: 7%; bottom: 22px; z-index: 3;
+    background: rgb(255 255 255 / 92%); backdrop-filter: blur(4px);
+    border-radius: 12px; padding: 14px 16px;
+    box-shadow: 0 18px 40px -22px rgb(0 0 0 / 50%);
+}
+.hero--carousel .slide-caption .item-kicker {
+    position: static; color: var(--accent); background: none;
+    padding: 0; margin-bottom: 6px; display: block;
+}
+.hero--carousel .slide-caption .item-title {
+    font-family: var(--font-display); font-weight: 800; font-size: 19px;
+    line-height: 1.12; margin: 0 0 5px; color: #16161d;
+}
+.hero--carousel .slide-caption .item-summary { font-size: 12.5px; line-height: 1.5; color: #4a4a55; margin: 0 0 10px; }
+.hero--carousel .slide-caption .item-cta {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700;
+    text-decoration: none; color: #fff; background: var(--hero-panel); padding: 7px 14px;
+    border-radius: 999px;
+}
+.hero--carousel .slide-caption .item-cta svg { width: 12px; height: 12px; }
+.hero--carousel .carousel-prev,
+.hero--carousel .carousel-next {
+    position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
+    width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
+    background: rgb(255 255 255 / 90%); color: var(--hero-panel); display: grid;
+    place-items: center; box-shadow: 0 8px 24px -8px rgb(0 0 0 / 40%);
+}
+.hero--carousel .carousel-prev { left: 8px; }
+.hero--carousel .carousel-next { right: 8px; }
+.hero--carousel .carousel-prev svg,
+.hero--carousel .carousel-next svg { width: 17px; height: 17px; }
+.hero--carousel .carousel-dots {
+    display: flex; gap: 7px; justify-content: center; padding: 14px 0 4px;
+    position: relative; z-index: 1;
+}
+.hero--carousel .carousel-dot {
+    width: 8px; height: 8px; border-radius: 50%; border: none;
+    cursor: pointer; background: #cfcfda; padding: 0;
+}
+/* components.js toggles `carousel-dot-active` (not `is-active`). */
+.hero--carousel .carousel-dot-active { background: var(--accent); width: 22px; border-radius: 999px; }
+
+@media (width <= 880px) {
+    .hero--carousel .carousel-slide { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
+    .hero--carousel .carousel-slide .item-media { height: 200px; }
+    .hero--carousel .carousel-slide .slide-panel { height: 110px; }
+    .hero--carousel .slide-caption { position: static; margin: 12px; }
+    .hero-deco-image { opacity: 40%; height: 50%; }
+}
+/* <<< sakka-hero:carousel */

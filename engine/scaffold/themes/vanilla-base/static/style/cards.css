@@ -1,0 +1,745 @@
+/* Home */
+.space-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--grid-min-width)), 1fr));
+    gap: var(--grid-gap, 1rem);
+    margin-top: 2rem;
+}
+/* Card-display grid variants — the container's card_style sets the grid shape.
+   dominant + chapter use the default grid; glass widens the tiles; minimal is
+   a single-column list of text rows. Keyed on catalog keys (the legacy `gallery`
+   section value aliases to `glass` in home_spaces). */
+.space-grid--glass { --grid-min-width: 18rem; }
+.space-grid--minimal {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+}
+
+/* ── Home section layout arrangements (data-layout) ───────────────────────────
+   The section's `layout` owns the card's outer frame; the card_style owns the
+   inner look. `cards` (default) + the `magazine` feature slot keep full
+   card-style expression; `list`/`masonry`/`broadsheet` normalize every style to
+   one consistent size (overriding the per-style internals that otherwise run
+   unruly — e.g. glass's absolute body, chapter's tall cover). */
+
+/* magazine — first card featured (2x2), the rest fill the auto grid */
+.space-grid[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--grid-min-width)), 1fr)); }
+.space-grid[data-layout="magazine"] > :first-child { grid-column: span 2; grid-row: span 2; }
+@media (width <= 48rem) {
+    .space-grid[data-layout="magazine"] > :first-child { grid-column: auto; grid-row: auto; }
+}
+
+/* masonry — CSS columns; bound the cover so no style dominates the column.
+   The card keeps its OWN display (every .space-card--* is flex/grid, a valid
+   block-level column item): forcing `display:block` here would drop the span
+   children to inline, where card-body's fixed height stops applying and the
+   absolutely-positioned .card-media collapses into a zero-height box — the
+   cover vanishes for every style that sizes its body (dominant, chapter). */
+.space-grid[data-layout="masonry"] { display: block; column-count: 3; column-gap: 1rem; grid-template-columns: none; }
+.space-grid[data-layout="masonry"] > * { break-inside: avoid; margin-bottom: 1rem; }
+.space-grid[data-layout="masonry"] .space-card--glass { min-height: 14rem; position: relative; }
+.space-grid[data-layout="masonry"] .space-card .card-body { max-height: 14rem; }
+@media (width <= 64rem) { .space-grid[data-layout="masonry"] { column-count: 2; } }
+@media (width <= 40rem) { .space-grid[data-layout="masonry"] { column-count: 1; } }
+
+/* list rows — collapse ANY card_style into a uniform horizontal row: a fixed
+   media thumb + the text fields beside it. This overrides the per-style
+   grid/positioning so every style is the same height. */
+.space-grid[data-layout="list"] { display: flex; flex-direction: column; gap: 0.75rem; grid-template-columns: none; }
+
+.space-grid[data-layout="list"] .space-card {
+    display: grid; grid-template-columns: 7rem 1fr; align-items: center;
+    gap: 0 1rem; padding: 0.75rem 1rem; min-height: 0;
+    /* hard ceiling: no style (e.g. goo's full-bleed cover) may exceed the row;
+       8rem leaves room for title + one-line desc + the meta footer. */
+    max-height: 8rem; overflow: hidden;
+    /* goo is a 3:4 poster — a row must not be */
+    aspect-ratio: auto !important;
+}
+.space-grid[data-layout="masonry"] .space-card { overflow: hidden; max-height: 18rem; }
+.space-grid[data-layout="list"] .space-card .card-body {
+    position: relative; grid-column: 1; grid-row: 1 / -1;
+    width: 7rem; height: 5rem; border-radius: var(--radius); overflow: hidden; margin: 0;
+}
+/* pin the media into the thumbnail — styles that position it absolute (glass,
+   goo) would otherwise escape to full page height once card-body is no longer
+   their positioned ancestor. */
+.space-grid[data-layout="list"] .space-card .card-media {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover;
+}
+/* Text fields live in column 2, flattened out of ANY poster/overlay style:
+   absolutely-positioned fields return to flow, overlay text recolors onto the
+   card surface, decorative shadows drop. Makes goo + glass read like the rest. */
+.space-grid[data-layout="list"] .space-card .card-eyebrow,
+.space-grid[data-layout="list"] .space-card .card-title,
+.space-grid[data-layout="list"] .space-card .card-desc,
+.space-grid[data-layout="list"] .space-card .card-footer {
+    grid-column: 2; padding: 0; margin: 0;
+    position: static !important; inset: auto !important;
+    color: var(--fg); background: none; text-shadow: none;
+}
+.space-grid[data-layout="list"] .space-card .card-desc {
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* cover-less cards keep the name in the nameplate and hide the separate title;
+   in a row, drop the nameplate and surface the title/eyebrow/desc in column 2 so
+   the name shows beside the thumbnail instead of clipped inside it. */
+.space-grid[data-layout="list"] .space-card .card-nameplate { display: none !important; }
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-title,
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-desc,
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-footer { display: block !important; grid-column: 2; }
+/* cover-less thumbnail (no media, nameplate now hidden) → a subtle placeholder */
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] { background: var(--border); }
+
+.space-grid[data-layout="list"] .space-card .card-title { font-weight: 700; font-size: 1rem; }
+/* slot effects flatten too: the goo pill (.card-fx-goo, white boxes + SVG
+   filter) reads as a glaring blob inside a normalized row - plain text here */
+.space-grid[data-layout="list"] .space-card .card-fx-goo {
+    color: inherit; background: none; padding: 0; filter: none;
+    -webkit-box-decoration-break: slice; box-decoration-break: slice;
+}
+.space-grid[data-layout="list"] .space-card .card-footer { font-size: 0.78rem; color: var(--muted); }
+.space-grid[data-layout="list"] .space-card::after,
+.space-grid[data-layout="list"] .space-card::before { display: none !important; }
+@media (width <= 40rem) {
+    .space-grid[data-layout="list"] .space-card { grid-template-columns: 4.5rem 1fr; }
+    .space-grid[data-layout="list"] .space-card .card-body { width: 4.5rem; height: 3.5rem; }
+}
+
+/* broadsheet — a newspaper front page. A double masthead rule up top; the
+   first space is the lead story (cover + display-face headline), the next two
+   form the right rail, and everything after runs as ruled text columns. Same
+   contract as list: EVERY card_style is flattened into its tier's frame
+   (chrome stripped, positioning reset), so the arrangement — not the card
+   style — owns the page. */
+.space-grid[data-layout="broadsheet"] {
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    gap: 1.5rem 1.75rem; grid-template-rows: auto;
+    border-top: 4px double var(--border); padding-top: 1.5rem;
+}
+/* every tier: print-flat — strip card chrome and per-style internals */
+.space-grid[data-layout="broadsheet"] .space-card {
+    display: block; padding: 0; background: none; border: 0; border-radius: 0;
+    box-shadow: none; aspect-ratio: auto !important; min-height: 0; overflow: hidden;
+}
+.space-grid[data-layout="broadsheet"] .space-card:hover { transform: none; box-shadow: none; border-color: transparent; }
+.space-grid[data-layout="broadsheet"] .space-card:hover .card-title { text-decoration: underline; text-underline-offset: 3px; }
+/* The card is display:block here, so its span fields must be made block
+   themselves or they run together inline (eyebrow+title+footer concatenate —
+   the spans are whitespace-trimmed in the partial). Per-style og/none hides
+   still win (they come later in the file at equal specificity). */
+.space-grid[data-layout="broadsheet"] .space-card .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-footer {
+    display: block;
+    position: static !important; inset: auto !important;
+    padding: 0; margin: 0; color: var(--fg); background: none; text-shadow: none;
+}
+.space-grid[data-layout="broadsheet"] .space-card .card-nameplate { display: none !important; }
+.space-grid[data-layout="broadsheet"] .space-card .card-fx-goo {
+    color: inherit; background: none; padding: 0; filter: none;
+    -webkit-box-decoration-break: slice; box-decoration-break: slice;
+}
+.space-grid[data-layout="broadsheet"] .space-card::before,
+.space-grid[data-layout="broadsheet"] .space-card::after { display: none !important; }
+.space-grid[data-layout="broadsheet"] .space-card .card-media {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.space-grid[data-layout="broadsheet"] .space-card .card-desc { color: var(--muted); font-size: 0.88rem; }
+.space-grid[data-layout="broadsheet"] .space-card .card-footer { color: var(--muted); font-size: 0.75rem; margin-top: 0.35rem; }
+/* cover-less cards surface their text fields (the nameplate is gone) */
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-footer { display: block !important; }
+
+/* the lead story — cover on top, display-face headline */
+.space-grid[data-layout="broadsheet"] > :first-child { grid-column: span 4; grid-row: span 2; }
+.space-grid[data-layout="broadsheet"] > :first-child:last-child { grid-column: span 6; }
+.space-grid[data-layout="broadsheet"] > :first-child .card-body {
+    position: relative; display: block; width: 100%; height: 15rem;
+    margin: 0 0 0.9rem; border-radius: 0; overflow: hidden;
+}
+.space-grid[data-layout="broadsheet"] > :first-child .card-body[data-face="none"] { display: none; }
+.space-grid[data-layout="broadsheet"] > :first-child .card-title {
+    font-family: var(--font-display, inherit); font-weight: var(--display-weight, 700);
+    font-size: 1.65rem; line-height: 1.15; letter-spacing: var(--display-tracking, 0);
+}
+.space-grid[data-layout="broadsheet"] > :first-child .card-desc {
+    font-size: 0.95rem; margin-top: 0.4rem;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* the right rail — two text-first briefs beside the lead */
+.space-grid[data-layout="broadsheet"] > :nth-child(2),
+.space-grid[data-layout="broadsheet"] > :nth-child(3) {
+    grid-column: span 2;
+    border-left: 1px solid var(--border); padding-left: 1.25rem;
+}
+.space-grid[data-layout="broadsheet"] > :nth-child(2) .card-body,
+.space-grid[data-layout="broadsheet"] > :nth-child(3) .card-body { display: none; }
+.space-grid[data-layout="broadsheet"] > :nth-child(2) .card-title,
+.space-grid[data-layout="broadsheet"] > :nth-child(3) .card-title { font-size: 1.05rem; font-weight: 700; line-height: 1.3; }
+.space-grid[data-layout="broadsheet"] > :nth-child(2) .card-desc,
+.space-grid[data-layout="broadsheet"] > :nth-child(3) .card-desc {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* the columns — everything after the front page runs as ruled briefs */
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) {
+    grid-column: span 2;
+    border-top: 1px solid var(--border); padding-top: 1rem;
+}
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4):not(:nth-child(3n+1)) {
+    border-left: 1px solid var(--border); padding-left: 1.25rem;
+}
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) .card-body { display: none; }
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) .card-title { font-size: 0.95rem; font-weight: 700; }
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) .card-desc {
+    font-size: 0.82rem;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+@media (width <= 48rem) {
+    .space-grid[data-layout="broadsheet"] { display: flex; flex-direction: column; gap: 1.1rem; }
+    .space-grid[data-layout="broadsheet"] > :first-child .card-body { height: 11rem; }
+    .space-grid[data-layout="broadsheet"] > :nth-child(2),
+    .space-grid[data-layout="broadsheet"] > :nth-child(3),
+    .space-grid[data-layout="broadsheet"] > :nth-child(n+4) {
+        border-left: 0; padding-left: 0;
+        border-top: 1px solid var(--border); padding-top: 1rem;
+    }
+}
+
+.space-card {
+    display: flex;
+    flex-direction: column;
+    padding: 1.25rem;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    color: var(--fg);
+    transition: box-shadow var(--transition-fast), transform var(--transition-fast), border-color var(--transition-fast);
+    border-top: 3px solid var(--border);
+}
+
+.space-card:hover {
+    border-color: var(--accent);
+    border-top-color: var(--accent);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+    text-decoration: none;
+}
+
+.space-card[data-type="wiki"] { border-top-color: var(--color-type-wiki); }
+.space-card[data-type="notes"] { border-top-color: var(--color-type-notes); }
+.space-card[data-type="blog"] { border-top-color: var(--accent); }
+
+/* >>> sakka-card:dominant */
+/* ── Dominant card (catalog card_style="standard", style="dominant") ───────
+   Rendered by the universal partial: the space's face as a 12rem image band
+   with a soft bleed into a text block (kicker / name / blurb); the footer pair
+   shares the last grid row (count left, type right). Cover-less, the body is
+   the space's whole og:card image and only the meta footer shows below (the
+   image already carries the name + tagline). */
+.space-card--dominant {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    align-items: center;
+    padding: 0 0 1rem;
+    border-top: none;
+    overflow: hidden;
+}
+.space-card--dominant .card-body {
+    grid-column: 1 / -1;
+    position: relative;
+    height: 12rem;
+}
+.space-card--dominant .card-media {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.space-card--dominant .card-body::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 3rem;
+    background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
+}
+.space-card--dominant .card-nameplate { display: none; }
+.space-card--dominant .card-eyebrow,
+.space-card--dominant .card-title,
+.space-card--dominant .card-desc { grid-column: 1 / -1; padding-inline: 1rem; }
+.space-card--dominant .card-eyebrow {
+    padding-top: 0.5rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
+}
+.space-card--dominant .card-title {
+    padding-top: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin-bottom: 0.2rem;
+}
+.space-card--dominant .card-eyebrow + .card-title { padding-top: 0; }
+.space-card--dominant .card-desc {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 0.4rem;
+}
+.space-card--dominant .card-footer {
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding-top: 0.25rem;
+}
+.space-card--dominant .card-footer[data-source="post_count"] { grid-column: 1; padding-left: 1rem; }
+.space-card--dominant .card-footer[data-source="space_type"] {
+    grid-column: 2;
+    justify-self: end;
+    margin-right: 1rem;
+    text-transform: capitalize;
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+.space-card--dominant[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--dominant[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--dominant:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* Cover-less (og) variant: the whole og:card image (1200x630) + a meta-only
+   footer; the kicker / name / blurb are suppressed (the image carries them). */
+.space-card--dominant .card-body[data-face="og"] {
+    height: auto;
+    aspect-ratio: 1200 / 630;
+}
+.space-card--dominant .card-body[data-face="og"]::after { display: none; }
+.space-card--dominant .card-body[data-face="og"] ~ .card-eyebrow,
+.space-card--dominant .card-body[data-face="og"] ~ .card-title,
+.space-card--dominant .card-body[data-face="og"] ~ .card-desc { display: none; }
+.space-card--dominant .card-body[data-face="og"] ~ .card-footer { padding-top: 0.6rem; }
+/* The nameplate tagline shows only in the dominant cover-less nameplate; the
+   other looks' nameplates (chapter's centred name, gallery's monogram) hide it. */
+.card-nameplate-tagline { display: none; }
+/* Cover-less (none) face: a live theme-nameplate — the name + tagline cast onto
+   the theme's own colours (no baked image); the og PNG above is the opt-in. */
+.space-card--dominant .card-body[data-face="none"] {
+    height: auto;
+    aspect-ratio: 1200 / 630;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 1.4rem 1.6rem;
+    background:
+        radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+        var(--card-bg);
+    border-bottom: 1px solid var(--border);
+}
+.space-card--dominant .card-body[data-face="none"]::after { display: none; }
+.space-card--dominant .card-body[data-face="none"] .card-nameplate { display: flex; flex-direction: column; }
+.space-card--dominant .card-body[data-face="none"] .card-nameplate::before {
+    content: '';
+    width: 2.25rem;
+    height: 3px;
+    background: var(--accent);
+    margin-bottom: 0.85rem;
+    border-radius: 2px;
+}
+.space-card--dominant .card-body[data-face="none"] .card-nameplate-text {
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+}
+.space-card--dominant .card-body[data-face="none"] .card-nameplate-tagline {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.4;
+    margin-top: 0.5rem;
+}
+.space-card--dominant .card-body[data-face="none"] ~ .card-eyebrow,
+.space-card--dominant .card-body[data-face="none"] ~ .card-title,
+.space-card--dominant .card-body[data-face="none"] ~ .card-desc { display: none; }
+.space-card--dominant .card-body[data-face="none"] ~ .card-footer { padding-top: 0.6rem; }
+/* <<< sakka-card:dominant */
+
+
+
+/* >>> sakka-card:minimal */
+/* ── Minimal card (catalog card_style="minimal") ──────────────────────────
+   Text-only rows rendered by the universal partial: optional kicker, name,
+   blurb, and the footer pair (count left, type right) on the last grid row.
+   No media. Uses the base card chrome (padding, type-coloured top border). */
+.space-card--minimal {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    gap: 0.1rem 0;
+}
+.space-card--minimal .card-eyebrow,
+.space-card--minimal .card-title,
+.space-card--minimal .card-desc { grid-column: 1 / -1; }
+.space-card--minimal .card-eyebrow {
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
+}
+.space-card--minimal .card-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 0.15rem;
+}
+.space-card--minimal .card-desc {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 0.5rem;
+}
+.space-card--minimal .card-footer {
+    font-size: 0.78rem;
+    color: var(--muted);
+    align-self: center;
+}
+.space-card--minimal .card-footer[data-source="post_count"] { grid-column: 1; }
+.space-card--minimal .card-footer[data-source="space_type"] {
+    grid-column: 2;
+    justify-self: end;
+    text-transform: capitalize;
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+.space-card--minimal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--minimal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--minimal:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:minimal */
+
+/* Animation face container — the universal card partial emits
+   .card-media.feature-anim.fx-<id> for the card_animation face; the .fx-<id>
+   effect (card-animations.css) paints the animated background and the look's
+   own .card-media sizes it. */
+.feature-anim {
+    position: relative;
+    overflow: hidden;
+    background: var(--card-bg, #111);
+}
+
+/* >>> sakka-card:glass */
+/* ── Gallery card (catalog card_style="gallery", style="glass") ────────────
+   Rendered by the universal partial: the space's face fills the tile (.card-body)
+   with a frosted panel of name / desc / count over it; the type sits as a pill at
+   the panel's right. Cover-less, the body is an accent gradient + a corner
+   monogram (.card-nameplate::before <- data-mono); the panel still carries the
+   name. The image is the card background (absolute); the panel rows are the only
+   in-flow content, packed to the bottom (justify-content: flex-end). */
+.space-card--glass {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 16rem;
+    overflow: hidden;
+    border-top: none;
+    padding: 0;
+}
+.space-card--glass .card-body { position: absolute; inset: 0; z-index: 0; }
+.space-card--glass .card-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Cover-less face: accent gradient fill + a faint corner monogram. */
+.space-card--glass .card-body[data-face="og"] .card-media,
+.space-card--glass .card-body[data-face="none"] .card-media { display: none; }
+.space-card--glass .card-body[data-face="og"],
+.space-card--glass .card-body[data-face="none"] {
+    background: linear-gradient(150deg, var(--card-accent, var(--accent)), color-mix(in srgb, var(--card-accent, var(--accent)) 55%, #111));
+}
+.space-card--glass .card-nameplate { display: none; }
+.space-card--glass .card-body[data-face="og"] .card-nameplate,
+.space-card--glass .card-body[data-face="none"] .card-nameplate {
+    display: block; position: absolute; top: 0.6rem; left: 0.9rem;
+}
+.space-card--glass .card-nameplate-text { display: none; }
+.space-card--glass .card-body[data-face="og"] .card-nameplate::before,
+.space-card--glass .card-body[data-face="none"] .card-nameplate::before {
+    content: attr(data-mono);
+    font-family: var(--font-display); font-size: 2.4rem; font-weight: 800; line-height: 1;
+    color: rgb(255 255 255 / 24%);
+}
+/* The frosted panel: name / desc / count rows over the body (contiguous
+   backdrops read as one panel). */
+.space-card--glass .card-title,
+.space-card--glass .card-desc,
+.space-card--glass .card-footer[data-source="post_count"] {
+    position: relative;
+    z-index: 1;
+    background: rgb(0 0 0 / 55%);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    color: #fff;
+    margin: 0;
+}
+.space-card--glass .card-title {
+    padding: 0.75rem 1rem 0.2rem;
+    border-top: 1px solid rgb(255 255 255 / 10%);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+.space-card--glass .card-desc {
+    padding: 0 1rem 0.4rem;
+    font-size: 0.85rem;
+    color: rgb(255 255 255 / 80%);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--glass .card-footer[data-source="post_count"] {
+    padding: 0 1rem 0.75rem;
+    font-size: 0.78rem;
+    color: rgb(255 255 255 / 60%);
+}
+/* Type pill floated at the panel's right edge. */
+.space-card--glass .card-footer[data-source="space_type"] {
+    position: absolute;
+    z-index: 2;
+    right: 1rem;
+    bottom: 0.7rem;
+    background: rgb(255 255 255 / 15%);
+    color: rgb(255 255 255 / 70%);
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    text-transform: capitalize;
+}
+/* Count noun by space type. */
+.space-card--glass[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--glass[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--glass:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:glass */
+
+/* >>> sakka-card:goo */
+/* ── Goo card (catalog card_style="goo") — the goo poster ───────────
+   The space's face fills a 3:4 poster; the name sits top-left as a gooey title
+   (the .card-fx-goo effect fuses the per-line white boxes via the #sakka-goo
+   filter); the blurb + footer overlay the foot. Cover-less = an accent fill. */
+.space-card--goo {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    padding: 0;
+    border: none;
+    color: #fff;
+}
+.space-card--goo .card-body { position: absolute; inset: 0; z-index: 0; }
+.space-card--goo .card-media {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; display: block;
+}
+.space-card--goo .card-body[data-face="og"] .card-media,
+.space-card--goo .card-body[data-face="none"] .card-media { display: none; }
+.space-card--goo .card-body[data-face="og"],
+.space-card--goo .card-body[data-face="none"] {
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
+}
+.space-card--goo .card-nameplate { display: none; }
+.space-card--goo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgb(0 0 0 / 10%), transparent 30%, transparent 55%, rgb(0 0 0 / 62%));
+}
+/* The gooey title, top-left: the outer .card-title positions, the inner
+   .card-fx-goo stays inline so the filter can fuse its per-line boxes. */
+.space-card--goo .card-title {
+    position: absolute;
+    top: 0.85rem;
+    left: 0.6rem;
+    right: 1.5rem;
+    z-index: 3;
+    font-weight: 700;
+    font-size: clamp(1.05rem, 1.1vw + 0.85rem, 1.5rem);
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+}
+.space-card--goo .card-desc {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1.9rem;
+    z-index: 3;
+    padding: 0 1rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: rgb(255 255 255 / 92%);
+    text-shadow: 0 1px 8px rgb(0 0 0 / 50%);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--goo .card-footer { position: absolute; bottom: 0.7rem; z-index: 3; font-size: 0.74rem; }
+.space-card--goo .card-footer[data-source="post_count"] { left: 1rem; color: rgb(255 255 255 / 85%); text-shadow: 0 1px 8px rgb(0 0 0 / 50%); }
+.space-card--goo .card-footer[data-source="space_type"] {
+    right: 1rem;
+    text-transform: capitalize;
+    font-size: 0.7rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: rgb(255 255 255 / 18%);
+    color: #fff;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+.space-card--goo[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--goo[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--goo:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:goo */
+
+/* ── The goo effect (CardEffect::Goo) ─────────────────────────────────────
+   A slot with effect=goo (card.html nests .card-fx-goo inside the slot span)
+   renders gooey: the value sits in white boxes (one per wrapped line via
+   box-decoration-break) that the #sakka-goo filter (base.html) fuses into one
+   blobby shape. The inner span stays inline so each line keeps its own box. */
+.card-fx-goo {
+    color: #15110c;
+    background: #fff;
+    padding: 0.1em 0.4em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    filter: url("#sakka-goo");
+}
+
+/* >>> sakka-card:chapter */
+/* ── Chapter card (catalog card_style="chapter") ──────────────────────────
+   A framed panel rendered by the universal CardSpec partial: an optional kicker
+   (.card-eyebrow <- card_label), the space's face in a square media frame
+   (.card-body / .card-media), and the name on a plaque (.card-title) straddling
+   the frame's bottom edge. Cover-less, the frame becomes a theme-tinted nameplate
+   (.card-nameplate) and the plaque is dropped. Hover floods the panel with the
+   per-space accent (--card-accent, default theme accent) + scales. */
+.space-card--chapter {
+    --card-accent: var(--accent);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    text-decoration: none;
+    background: color-mix(in srgb, var(--border) 45%, var(--card-bg));
+    color: var(--fg);
+    border: none;
+    border-radius: var(--radius);
+    padding: 1.1rem 1rem 1.7rem;
+    box-shadow: var(--shadow);
+    transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.space-card--chapter:hover {
+    background: var(--card-accent);
+    transform: scale(1.04);
+    box-shadow: var(--shadow-lg);
+}
+.space-card--chapter .card-eyebrow {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--fg);
+    margin-bottom: 0.7rem;
+}
+.space-card--chapter .card-body {
+    position: relative;
+    flex: 1;
+    font-size: 0;
+}
+.space-card--chapter .card-media {
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    object-fit: cover;
+    border-radius: calc(var(--radius) * 0.75);
+    background: #000;
+    display: block;
+}
+/* The name plaque straddling the frame's bottom edge. .card-title is a sibling
+   of the frame now, so it anchors to the card and sits 1.7rem up (= the bottom
+   padding = the frame's bottom edge), centred, translated down half its height
+   so its midline rides the edge — the same straddle the bespoke plaque had. */
+.space-card--chapter .card-title {
+    position: absolute;
+    left: 50%;
+    bottom: 1.7rem;
+    transform: translate(-50%, 50%);
+    background: var(--card-bg);
+    color: var(--fg);
+    padding: 0.35rem 0.7rem;
+    border-radius: calc(var(--radius) * 1.4);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+/* Cover-less face (og / none): a theme-tinted nameplate fills the frame; the
+   media + plaque are dropped. The nameplate span is always in the DOM (CSS-only
+   reveal), centring + 3-line-clamping the name. */
+.space-card--chapter .card-nameplate { display: none; }
+.space-card--chapter .card-body[data-face="og"] .card-media,
+.space-card--chapter .card-body[data-face="none"] .card-media { display: none; }
+.space-card--chapter .card-body[data-face="og"] ~ .card-title,
+.space-card--chapter .card-body[data-face="none"] ~ .card-title { display: none; }
+.space-card--chapter .card-body[data-face="og"] .card-nameplate,
+.space-card--chapter .card-body[data-face="none"] .card-nameplate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    padding: 1rem 0.9rem;
+    border-radius: calc(var(--radius) * 0.75);
+    background:
+        radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--card-accent) 24%, transparent), transparent 70%),
+        color-mix(in srgb, var(--card-accent) 14%, var(--card-bg));
+    border: 1px solid color-mix(in srgb, var(--card-accent) 30%, transparent);
+}
+.space-card--chapter .card-nameplate-text {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    line-height: 1.12;
+    color: var(--fg);
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--chapter:hover .card-body[data-face="og"] .card-nameplate,
+.space-card--chapter:hover .card-body[data-face="none"] .card-nameplate {
+    background: color-mix(in srgb, #000 6%, var(--card-bg));
+}
+/* <<< sakka-card:chapter */
