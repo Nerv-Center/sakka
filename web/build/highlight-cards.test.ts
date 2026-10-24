@@ -6,16 +6,23 @@ import { expect, it, vi } from 'vitest'
 
 const source = readFileSync(resolve('../engine/scaffold/themes/vanilla-base/static/highlight-cards.js'), 'utf8')
 
-// The goo card markup partials/cards/card.html emits for a space with a video face.
-const GOO_VIDEO_CARD =
+// The goo card markup partials/cards/card.html emitted at 2bad9e2c, before the
+// standard classes: only the legacy names.
+const LEGACY_GOO_VIDEO_CARD =
   '<a class="space-card sakka-card space-card--goo" data-type="blog">' +
   '<span class="card-body" data-face="video"><video class="card-media" src="/media/v.mp4" loop muted playsinline></video></span>' +
   '</a>'
 
-it('goo_card_video_gets_highlight', async () => {
+// The same card with only the standard classes.
+const STANDARD_GOO_VIDEO_CARD =
+  '<a class="sakka-card sakka-card--goo" data-type="blog" data-face="video">' +
+  '<span class="sakka-card-body" data-face="video"><video class="sakka-card-media" src="/media/v.mp4" loop muted playsinline></video></span>' +
+  '</a>'
+
+async function expectHighlight(markup: string) {
   const window = new Window({ url: 'http://localhost/' })
   const { document } = window
-  document.body.innerHTML = GOO_VIDEO_CARD
+  document.body.innerHTML = markup
   const video = document.querySelector('video')!
   const play = vi.spyOn(video, 'play').mockImplementation(async () => {})
   const pause = vi.spyOn(video, 'pause').mockImplementation(() => {})
@@ -35,4 +42,12 @@ it('goo_card_video_gets_highlight', async () => {
     intersect([{ target: video, isIntersecting: false }])
     expect(pause).toHaveBeenCalledTimes(1)
   } finally { await window.happyDOM.close() }
+}
+
+it('goo_card_video_gets_highlight', async () => {
+  await expectHighlight(LEGACY_GOO_VIDEO_CARD)
+})
+
+it('goo_card_video_with_standard_classes_gets_highlight', async () => {
+  await expectHighlight(STANDARD_GOO_VIDEO_CARD)
 })
