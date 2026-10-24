@@ -151,21 +151,25 @@ test.describe('Stylesheet order', () => {
     }
   })
 
-  test('saved_token_overrides_beat_the_layout_and_shape_settings', async ({ page, request }) => {
-    // The Layout and Shape settings always set --max-width and --radius; a
-    // corner radius or content width saved in the theme editor still wins.
-    const put = await request.put('/api/themes/vanilla-base/tokens?scope=default', {
-      data: { light: { 'dimension.radius': '3px', 'dimension.measure': '40rem' }, dark: {} },
+  // The Shape and Layout settings always set --radius and --max-width; a
+  // corner radius or content width saved in the theme editor still wins.
+  for (const { name, token, value, variable } of [
+    { name: 'saved_radius_override_beats_the_shape_setting', token: 'dimension.radius', value: '3px', variable: '--radius' },
+    { name: 'saved_measure_override_beats_the_layout_width', token: 'dimension.measure', value: '40rem', variable: '--max-width' },
+  ]) {
+    test(name, async ({ page, request }) => {
+      const put = await request.put('/api/themes/vanilla-base/tokens?scope=default', {
+        data: { light: { [token]: value }, dark: {} },
+      })
+      expect(put.ok(), await put.text()).toBe(true)
+      try {
+        await page.goto('/', { waitUntil: 'load' })
+        expect(await rootVar(page, variable)).toBe(value)
+      } finally {
+        expect((await request.put('/api/themes/vanilla-base/tokens?scope=default', { data: { light: {}, dark: {} } })).ok()).toBe(true)
+      }
     })
-    expect(put.ok(), await put.text()).toBe(true)
-    try {
-      await page.goto('/', { waitUntil: 'load' })
-      expect(await rootVar(page, '--radius')).toBe('3px')
-      expect(await rootVar(page, '--max-width')).toBe('40rem')
-    } finally {
-      expect((await request.put('/api/themes/vanilla-base/tokens?scope=default', { data: { light: {}, dark: {} } })).ok()).toBe(true)
-    }
-  })
+  }
 
   test('page_section_css_beats_settings', async ({ page, request }) => {
     const slug = `e2e-cascade-${Date.now()}`
