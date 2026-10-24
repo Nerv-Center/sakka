@@ -701,7 +701,7 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
     if (!input) return;
 
     var grid    = document.querySelector('.dir-grid');
-    var cards   = Array.from(grid.querySelectorAll('.dir-card'));
+    var cards   = Array.from(grid.querySelectorAll('.sakka-card, .space-card'));
     var countEl = document.querySelector('.dir-count');
     var emptyEl = null;
 
@@ -710,8 +710,8 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
         var shown = 0;
 
         cards.forEach(function(card) {
-            var name = (card.querySelector('h2') || {}).textContent || '';
-            var desc = (card.querySelector('.dir-card-desc') || {}).textContent || '';
+            var name = (card.querySelector('.sakka-card-title, .card-title, .sakka-card-nameplate-text, .card-nameplate-text') || {}).textContent || '';
+            var desc = (card.querySelector('.sakka-card-desc, .card-desc, .sakka-card-nameplate-tagline, .card-nameplate-tagline') || {}).textContent || '';
             var match = !q || (name + ' ' + desc).toLowerCase().indexOf(q) !== -1;
             card.classList.toggle('filter-hidden', !match);
             if (match) shown++;
