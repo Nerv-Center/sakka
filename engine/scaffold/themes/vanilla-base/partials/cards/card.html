@@ -14,10 +14,13 @@
    the card can only ever surface an allowlisted public field. Emitting empty
    values is suppressed, preserving the bespoke cards' "hidden when absent"
    behaviour for description / latest title. #}
+{%- set_global has_visual = false %}
+{%- for slot in card.slots %}{% if slot.source == "visual" %}{% set_global has_visual = true %}{% endif %}{% endfor %}
 <a href="{{ site.base_url }}{{ sb.base_path }}/"
    class="space-card sakka-card space-card--{{ card.style }}{% if card.style is standard_variant(of="card") %} sakka-card--{{ card.style }}{% endif %}"
    data-type="{{ sb.space_type }}"
    data-archetype="{{ card.style }}"
+   {%- if has_visual %} data-face="{{ sb.card_visual.kind }}"{% endif %}
    {%- if sb.accent_color | default(value="") %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
   {%- if card.corners %}
   <span class="card-corner sakka-card-corner card-corner--tl"></span><span class="card-corner sakka-card-corner card-corner--tr"></span><span class="card-corner sakka-card-corner card-corner--bl"></span><span class="card-corner sakka-card-corner card-corner--br"></span>

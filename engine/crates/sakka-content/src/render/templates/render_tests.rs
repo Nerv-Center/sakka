@@ -676,6 +676,30 @@ fn standard_variant_rejects_an_unknown_object() {
     assert!(format!("{err:#}").contains("crad"), "{err:#}");
 }
 
+/// The card's `face` setting sits on the card root, and on the body span for
+/// the legacy CSS; a card without a visual slot has no face.
+#[test]
+fn card_root_carries_the_face() {
+    let html = render_vanilla(
+        "partials/cards/card.html",
+        serde_json::json!({
+            "site": { "base_url": "" },
+            "card": { "style": "dominant", "slots": [
+                { "region": "body", "source": "visual" },
+                { "region": "title", "source": "name" }
+            ]},
+            "sb": {
+                "name": "Face Probe", "base_path": "/b/face", "space_type": "blog",
+                "card_visual": { "kind": "og", "src": "/b/face/og-image.png" }
+            }
+        }),
+    );
+    let root = html.split('>').next().unwrap();
+    assert!(root.contains(r#"data-face="og""#), "{html}");
+    assert!(html.contains(r#"class="card-body sakka-card-body" data-face="og""#), "{html}");
+    assert!(!probe_card("minimal").contains("data-face"), "no visual slot, no face");
+}
+
 /// Each card part means the same on every kind: `body` wraps the media and
 /// `media` is the image itself; a post card's text column has no part.
 #[test]
