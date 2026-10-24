@@ -168,8 +168,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/media/backends", get(media::list_backends))
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
-        .route("/themes/{name}/files", get(themes::list_files))
-        .route("/themes/{name}/files/{*path}", get(themes::get_file))
         .route("/themes/{name}/fonts", get(themes::list_fonts))
         .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route("/themes/{name}/tokens", get(themes::get_tokens))
@@ -295,9 +293,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
+        .route("/themes/{name}/files", get(themes::list_files))
         .route(
             "/themes/{name}/files/{*path}",
-            axum::routing::put(themes::update_file),
+            get(themes::get_file).put(themes::update_file),
         )
         .route(
             "/themes/{name}/cards/{key}",

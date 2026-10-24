@@ -342,12 +342,12 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/files",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/files/{*path}",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,

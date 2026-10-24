@@ -42,6 +42,42 @@ fn theme_file_allows_valid_subpath() {
     assert!(result.is_ok());
 }
 
+/// Theme source is an admin editing surface. A hidden marker in a theme must
+/// not be readable through the public API, even when the caller knows its path.
+#[tokio::test]
+async fn anonymous_cannot_read_theme_source_through_router() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let theme_dir = tmp.path().join("themes/ctf");
+    std::fs::create_dir_all(&theme_dir).unwrap();
+    std::fs::write(theme_dir.join(".ctf-flag.txt"), "CTF{private_theme_file}").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let state = Arc::new(AppState {
+        api_token_hash: Some(crate::api::auth::hash_password("test-global-token").unwrap()),
+        ..crate::serve::test_app_state(tmp.path(), pool).await
+    });
+    let app = crate::api::router(state);
+
+    let request = Request::builder()
+        .uri("/themes/ctf/files/.ctf-flag.txt")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    assert!(!String::from_utf8_lossy(&body).contains("CTF{private_theme_file}"));
+
+    let request = Request::builder()
+        .uri("/themes/ctf/files")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
 // ── delete: the theme's stored settings go with it ─────────────────
 
 #[tokio::test]
