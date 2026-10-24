@@ -103,7 +103,7 @@
     <footer class="site-footer sakka-site-footer">
         <div class="footer-wrap">
         {% if navigation_enabled | default(value=false) and navigation.footer | length > 0 %}
-        <div class="footer-links sakka-site-footer-links">
+        <div class="sakka-site-footer-links">
         {% for link in navigation.footer %}
         <a href="{{ link.href }}"{% if link.active %} aria-current="page"{% endif %}{% if link.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}>{% include "partials/navigation-icon.html" %}{{ link.label }}</a>
         {% endfor %}
