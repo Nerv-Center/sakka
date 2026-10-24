@@ -163,7 +163,7 @@ None.
 
 Styles apply in this order, later entries overriding earlier ones:
 
-1. `theme`
+1. `theme`: the base theme's own rules sit in its `theme.base` sublayer; a theme's identity skin and rules written directly in `theme` beat them at any specificity
 2. `sakka-tokens`
 3. `sakka-settings`
 4. `sakka-reader`

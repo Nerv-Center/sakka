@@ -95,6 +95,14 @@ fn markdown_lists_the_stylesheet_order() {
 }
 
 #[test]
+fn markdown_places_the_base_theme_in_its_sublayer() {
+    let md = to_markdown(standard());
+    let order = &md[md.find("## Stylesheet order").unwrap()..md.find("## Legacy names").unwrap()];
+    let base = order.find("`theme.base`").expect("theme.base named");
+    assert!(order.find("`theme`").unwrap() < base && base < order.find("`sakka-tokens`").unwrap());
+}
+
+#[test]
 fn markdown_has_no_middle_dots() {
     assert!(!to_markdown(standard()).contains('\u{b7}'));
 }

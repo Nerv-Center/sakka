@@ -289,6 +289,16 @@ test.describe('A user theme copied from the base theme', () => {
     await page.goto('/', { waitUntil: 'load' })
     expect(await rootVar(page, '--radius')).toBe('3px')
   })
+
+  test('identity_skin_beats_more_specific_base_rules', async ({ page, request }) => {
+    const put = await request.put(`/api/themes/${THEME}/files/identity.css`, { data: { content: 'h1 { font-size: 3rem; }\n' } })
+    expect(put.ok(), await put.text()).toBe(true)
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': THEME } }))
+    await rebuild(request)
+
+    await page.goto('/blogs/example/general/hello-world/', { waitUntil: 'load' })
+    expect(await page.locator('.post-header h1').evaluate((el) => getComputedStyle(el).fontSize)).toBe('48px')
+  })
 })
 
 test.describe('The sticky header', () => {
@@ -319,5 +329,25 @@ test.describe('The sticky header', () => {
         }))
       }
     })
+  }
+})
+
+test('chapter_card_shows_the_animation_background', async ({ page, request }) => {
+  const portal = await request.get('/api/portal/config')
+  const { sections } = await portal.json() as { sections: unknown[] }
+  const put = await request.put('/api/portal/config', { data: { sections: [{ type: 'spaces', card_style: 'chapter' }] } })
+  expect(put.ok(), await put.text()).toBe(true)
+  const space = await request.patch('/api/settings/space/example', { data: { card_source: 'animation', card_animation: 'aurora' } })
+  expect(space.ok(), await space.text()).toBe(true)
+  try {
+    await rebuild(request)
+    await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    const media = page.locator('.space-card--chapter .card-media.fx-aurora').first()
+    await expect(media).toBeAttached()
+    expect(await media.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(10, 14, 26)')
+  } finally {
+    await request.patch('/api/settings/space/example', { data: { card_source: null, card_animation: null } })
+    expect((await request.put('/api/portal/config', { data: { sections } })).ok()).toBe(true)
+    await rebuild(request)
   }
 })

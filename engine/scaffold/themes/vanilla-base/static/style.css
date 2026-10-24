@@ -1,23 +1,25 @@
-/* Stylesheet order, first to last: the theme (this file and the theme's
-   identity skin), the theme's tokens, the site's settings, the reader's
-   settings. The site's custom CSS comes after all of them, outside any
-   layer, so it wins without !important or higher specificity. Theme
-   creators can use @layer theme { } to extend the theme. */
+/* Stylesheet order, first to last: the theme, the theme's tokens, the
+   site's settings, the reader's settings. Inside the theme layer, the base
+   theme's own files below sit in the theme.base sublayer; a theme's
+   identity skin and rules written directly in @layer theme { } beat them
+   at any specificity. The site's custom CSS comes after all layers, so it
+   wins without !important or higher specificity. Rules a theme keeps
+   outside any layer are put in the theme layer when the site is built. */
 @layer theme, sakka-tokens, sakka-settings, sakka-reader;
-@import url("interactions.css") layer(theme);
-@import url("style/base.css") layer(theme);
-@import url("style/shell.css") layer(theme);
-@import url("style/cards.css") layer(theme);
-@import url("style/post.css") layer(theme);
-@import url("style/sections.css") layer(theme);
-@import url("style/components.css") layer(theme);
-@import url("style/wiki.css") layer(theme);
-@import url("style/notes.css") layer(theme);
-@import url("style/indexes.css") layer(theme);
-@import url("style/pages.css") layer(theme);
-@import url("style/utilities.css") layer(theme);
-@import url("style/skins.css") layer(theme);
-@import url("style/hero.css") layer(theme);
+@import url("interactions.css") layer(theme.base);
+@import url("style/base.css") layer(theme.base);
+@import url("style/shell.css") layer(theme.base);
+@import url("style/cards.css") layer(theme.base);
+@import url("style/post.css") layer(theme.base);
+@import url("style/sections.css") layer(theme.base);
+@import url("style/components.css") layer(theme.base);
+@import url("style/wiki.css") layer(theme.base);
+@import url("style/notes.css") layer(theme.base);
+@import url("style/indexes.css") layer(theme.base);
+@import url("style/pages.css") layer(theme.base);
+@import url("style/utilities.css") layer(theme.base);
+@import url("style/skins.css") layer(theme.base);
+@import url("style/hero.css") layer(theme.base);
 @import url("contact-icons.css") layer(theme);
 @import url("card-animations.css") layer(theme);
 @import url("highlight.min.css") layer(theme);
