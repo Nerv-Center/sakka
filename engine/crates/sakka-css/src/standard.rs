@@ -48,6 +48,8 @@ pub struct Object {
     #[serde(default)]
     pub settings: Vec<Setting>,
     #[serde(default)]
+    /// Only states with no ARIA equivalent; each gives an `is-<state>`
+    /// class. ARIA-backed states use ARIA attributes and are rejected here.
     pub states: Vec<String>,
 }
 
@@ -116,6 +118,11 @@ pub fn standard() -> &'static Standard {
         toml::from_str(include_str!("../standard.toml")).expect("standard.toml is invalid")
     })
 }
+
+/// States with an ARIA attribute; they never get an `is-<state>` class.
+const ARIA_STATES: &[&str] = &[
+    "expanded", "current", "selected", "checked", "pressed", "hidden", "disabled",
+];
 
 fn is_word_list(s: &str) -> bool {
     !s.is_empty()
@@ -215,7 +222,12 @@ impl Standard {
                 }
             }
             for st in &o.states {
-                if !is_valid_name(st) {
+                if ARIA_STATES.contains(&st.as_str()) {
+                    problems.push(format!(
+                        "state {st:?} of {} has an ARIA equivalent; use the ARIA attribute",
+                        o.name
+                    ));
+                } else if !is_valid_name(st) {
                     problems.push(format!("state {st:?} of {} is not kebab-case", o.name));
                 }
             }
@@ -246,12 +258,29 @@ impl Standard {
             }
         }
         for l in &self.legacy {
-            let stem = l.class.strip_suffix('*').unwrap_or(&l.class);
-            if !stem.starts_with("sakka-") || (l.class.ends_with('*') && !stem.ends_with('-')) {
-                problems.push(format!(
-                    "legacy entry {} is not a sakka class or a `-*` prefix",
-                    l.class
-                ));
+            match l.class.strip_suffix("-*") {
+                Some(stem) => {
+                    if !is_valid_name(stem) {
+                        problems.push(format!("legacy prefix {} is not `<kebab-case>-*`", l.class));
+                    } else if let Some(o) = self.objects.iter().find(|o| {
+                        let class = format!("sakka-{}", o.name);
+                        class.starts_with(&format!("{stem}-")) || stem.starts_with(&class)
+                    }) {
+                        problems.push(format!(
+                            "legacy prefix {} covers the namespace of object {}",
+                            l.class, o.name
+                        ));
+                    }
+                }
+                None => {
+                    let valid = match l.class.split_once("--") {
+                        Some((head, variant)) => is_valid_name(head) && is_word_list(variant),
+                        None => is_valid_name(&l.class),
+                    };
+                    if !valid {
+                        problems.push(format!("legacy entry {} is not a class name", l.class));
+                    }
+                }
             }
         }
         problems

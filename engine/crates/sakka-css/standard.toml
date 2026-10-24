@@ -153,5 +153,41 @@ class = "sakka-bg-*"
 reason = "Background effect classes, modelled in a later step."
 
 [[legacy]]
-class = "sakka-card-*"
-reason = "Card effect classes added by the cards script, modelled in a later step."
+class = "sakka-card-glass-default"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-glass-shimmer"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-glass-frosted"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-glass-minimal"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-rounded-default"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-rounded-prism"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-rounded-lava"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-solid-default"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-solid-mondrian"
+reason = "Card style class added by the cards script, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-sketch-pappi"
+reason = "Card style class added by the cards script, modelled in a later step."

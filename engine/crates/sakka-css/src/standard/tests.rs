@@ -180,3 +180,57 @@ fn allowed_classes_cover_standard_legacy_and_states() {
     s.objects[0].states.push("open".into());
     assert!(s.is_allowed_class("is-open"));
 }
+
+fn legacy(class: &str) -> Legacy {
+    Legacy {
+        class: class.into(),
+        reason: "x".into(),
+    }
+}
+
+fn problems_with_legacy(class: &str) -> Vec<String> {
+    let mut s = standard().clone();
+    s.legacy.push(legacy(class));
+    s.validate()
+}
+
+#[test]
+fn legacy_prefixes_may_not_cover_an_object_namespace() {
+    assert!(!problems_with_legacy("sakka-card-*").is_empty());
+    assert!(!problems_with_legacy("sakka-*").is_empty());
+    assert!(
+        !problems_with_legacy("sakka-site-*").is_empty(),
+        "covers site-header"
+    );
+    assert!(!standard().is_allowed_class("sakka-card-titel"));
+    assert!(standard().is_allowed_class("sakka-card-glass-default"));
+}
+
+#[test]
+fn legacy_entries_need_a_kebab_stem() {
+    assert_eq!(problems_with_legacy("wiki-*"), Vec::<String>::new());
+    assert_eq!(problems_with_legacy("contacts"), Vec::<String>::new());
+    for bad in ["wiki*", "-*", "sakka-*-x", "Wiki-*", "a__b"] {
+        assert!(
+            !problems_with_legacy(bad).is_empty(),
+            "{bad} should be rejected"
+        );
+    }
+}
+
+#[test]
+fn aria_backed_states_are_rejected() {
+    for st in [
+        "expanded", "current", "selected", "checked", "pressed", "hidden", "disabled",
+    ] {
+        let mut s = standard().clone();
+        s.objects[0].states.push(st.into());
+        assert!(
+            s.validate().iter().any(|p| p.contains(st)),
+            "{st} should be rejected"
+        );
+    }
+    let mut s = standard().clone();
+    s.objects[0].states.push("open".into());
+    assert_eq!(s.validate(), Vec::<String>::new());
+}
