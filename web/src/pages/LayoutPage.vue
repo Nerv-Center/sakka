@@ -176,7 +176,7 @@ function syncLayoutPreview() {
     variables: { '--max-width': `${maxWidth.value}rem`, '--grid-min-width': `${gridMinWidth.value}rem`,
       '--post-width': postFollowsPage.value ? '100%' : `${postWidth.value}rem` },
     styles: {
-      'sticky-nav': stickyNav.value ? '.site-header { position: sticky; top: 0; z-index: 100; }' : '',
+      'sticky-nav': stickyNav.value ? '.site-header { position: sticky; top: 0; z-index: 100; } @layer theme.base { .site-header { background-color: var(--nav-bg, var(--bg)); } }' : '',
       'layout-toggles': rules.join('\n'),
     },
   })

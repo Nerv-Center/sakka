@@ -334,6 +334,35 @@ test.describe('The sticky header', () => {
   }
 })
 
+test.describe('The sticky header of a theme without a header background', () => {
+  const THEME = 'e2e-no-header-bg'
+  withSiteDefault(THEME)
+  test.afterAll(async ({ request }) => {
+    expect((await request.put('/api/layout', { data: { reset: ['sticky_nav'] } })).ok()).toBe(true)
+    await rebuild(request)
+    await request.delete(`/api/themes/${THEME}`)
+  })
+
+  test('sticky_header_gets_an_opaque_fallback_background', async ({ page, request }) => {
+    await request.delete(`/api/themes/${THEME}`)
+    await finishSave(request, await request.post('/api/themes', { data: { name: THEME, from: 'vanilla-base' } }))
+    // Like copies of the old default theme: unlayered, and no rule for the header's background.
+    const put = await request.put(`/api/themes/${THEME}/files/static/style.css`, {
+      data: { content: 'body { margin: 0; font-family: sans-serif; }\n' },
+    })
+    expect(put.ok(), await put.text()).toBe(true)
+    expect((await request.put('/api/layout', { data: { sticky_nav: true } })).ok()).toBe(true)
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': THEME } }))
+
+    await openIn(page, 'light')
+    const header = await page.locator('.site-header').evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { position: s.position, background: s.backgroundColor }
+    })
+    expect(header).toEqual({ position: 'sticky', background: 'rgb(250, 250, 250)' })
+  })
+})
+
 test('chapter_card_shows_the_animation_background', async ({ page, request }) => {
   const portal = await request.get('/api/portal/config')
   const { sections } = await portal.json() as { sections: unknown[] }

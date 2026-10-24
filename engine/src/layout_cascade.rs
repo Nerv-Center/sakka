@@ -152,7 +152,8 @@ pub fn resolve_layout(
 /// The CSS block the builder appends for one theme — extracted pure so the
 /// emission is testable without a filesystem. It sits in the `sakka-settings`
 /// layer: it beats the theme and its tokens, and loses to the reader's own
-/// settings and the site's custom CSS.
+/// settings and the site's custom CSS. With sticky nav on, a fallback header
+/// background follows in `theme.base`.
 pub fn layout_css(l: &EffectiveLayout) -> String {
     let body_width = if l.post_follows_page {
         "100%".to_owned()
@@ -201,6 +202,15 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
         css.push_str(".post-header .post-author { display: none !important; }\n");
     }
     css.push_str("}\n");
+    if l.sticky_nav {
+        // A sticky header needs a background, or the page shows through it as
+        // it scrolls. Copies of older themes have no rule for it, so give one
+        // in the base sublayer: every rule a theme writes directly in its
+        // layer still wins.
+        css.push_str(
+            "@layer theme.base { .site-header { background-color: var(--nav-bg, var(--bg)); } }\n",
+        );
+    }
     css
 }
 
@@ -268,6 +278,17 @@ mod tests {
             .find(|line| line.starts_with(".site-header {"))
             .expect("sticky rule");
         assert_eq!(rule, ".site-header { position: sticky; top: 0; z-index: 100; }");
+        // A fallback for themes without a header background, below every rule
+        // a theme writes directly in its layer, and outside the settings block.
+        let fallback = "@layer theme.base { .site-header { background-color: var(--nav-bg, var(--bg)); } }\n";
+        assert!(css.ends_with(fallback), "{css}");
+    }
+
+    #[test]
+    fn no_header_fallback_without_sticky_nav() {
+        let (l, _) = resolve_layout(&LayoutOverrides::default(), None);
+        assert!(!l.sticky_nav);
+        assert!(!layout_css(&l).contains("theme.base"));
     }
 
     #[test]
