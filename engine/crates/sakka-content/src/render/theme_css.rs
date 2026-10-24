@@ -66,7 +66,7 @@ pub fn read_theme_style(themes_dir: &Path, theme: &str) -> Option<String> {
     match read_bundled_theme_css(&static_dir, &chain) {
         Ok(css) => Some(css),
         Err(error) => {
-            let css = std::fs::read_to_string(static_dir.join("style.css")).ok()?;
+            let css = read_inside(&static_dir, "style.css").ok()?;
             eprintln!("WARNING: theme {theme}: style.css read without its imports: {error:#}");
             Some(css)
         }

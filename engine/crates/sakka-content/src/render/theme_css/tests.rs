@@ -137,3 +137,27 @@ fn theme_css_does_not_follow_symlinks_out_of_the_theme() {
         )),
     );
 }
+
+/// The fallback that serves an unbundlable `style.css` as written must not
+/// follow a link out of the theme either.
+#[test]
+fn theme_style_fallback_does_not_follow_a_symlink_out_of_the_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let secret = tmp.path().join("secret.css");
+    write(&secret, ".secret { content: \"outside\"; }");
+    let static_dir = tmp.path().join("themes/mine/static");
+    std::fs::create_dir_all(&static_dir).unwrap();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&secret, static_dir.join("style.css"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&secret, static_dir.join("style.css"));
+    if linked.is_err() {
+        eprintln!("skipped: this system does not allow creating symlinks");
+        return;
+    }
+    let css = read_theme_style(&tmp.path().join("themes"), "mine");
+    assert!(
+        !css.as_deref().unwrap_or_default().contains(".secret"),
+        "{css:?}"
+    );
+}
