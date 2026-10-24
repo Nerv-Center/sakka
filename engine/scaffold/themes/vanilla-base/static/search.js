@@ -184,7 +184,7 @@
 
   // --- Search button in nav ---
   document.addEventListener('DOMContentLoaded', function () {
-    var btn = document.getElementById('search-trigger');
+    var btn = document.querySelector('.sakka-site-header-search-trigger');
     if (btn) btn.addEventListener('click', open);
   });
 }());

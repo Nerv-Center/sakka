@@ -40,7 +40,7 @@
   container.setAttribute('aria-hidden', 'true');
 
   // Insert after .page-bg (or as first child of body)
-  var pageBg = document.querySelector('.page-bg');
+  var pageBg = document.querySelector('.sakka-page');
   if (pageBg && pageBg.nextSibling) {
     pageBg.parentNode.insertBefore(container, pageBg.nextSibling);
   } else {
@@ -63,7 +63,7 @@
     if (!layer.url || !layer.visible) continue;
 
     var el = document.createElement('div');
-    el.className = 'sakka-deco-layer';
+    el.className = 'sakka-deco-layer sakka-page-decoration';
     el.setAttribute('data-deco-vis', layer.visibility || 'both');
     el.style.zIndex = String(i);
 

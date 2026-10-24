@@ -1,9 +1,18 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import type { APIResponse } from '@playwright/test'
 import { test, expect } from './fixtures'
+import { finishBuildId } from './_build'
 
 // Checks public pages against the CSS standard exported by
 // `cargo test -p sakka-css export_standard -- --ignored`.
+
+async function finishSave(request: Parameters<typeof finishBuildId>[0], response: APIResponse) {
+  expect(response.ok(), await response.text()).toBe(true)
+  const { build_id: buildId } = await response.json() as { build_id?: string }
+  expect(buildId).toBeTruthy()
+  expect((await finishBuildId(request, buildId!)).status).toBe('succeeded')
+}
 
 interface Named { name: string; class: string }
 interface StandardObject { name: string; class: string; parts: Named[]; variants: Named[] }
@@ -13,10 +22,27 @@ const standard: Standard = JSON.parse(
   readFileSync(fileURLToPath(new URL('./data/css-standard.json', import.meta.url)), 'utf8'),
 )
 
-// Each object task adds the objects its pages must show.
-export const REQUIRED_OBJECTS: { page: string; objects: string[] }[] = [
-  { page: '/', objects: ['page', 'content', 'site-header', 'site-footer'] },
+// Each object task adds the objects its pages must show, and the parts that
+// must appear at least once. Keep one entry per page and extend it: two
+// entries for the same path would repeat a describe title, which Playwright
+// rejects.
+const SHELL_PARTS = [
+  'site-header-nav', 'site-header-title', 'site-header-links', 'site-header-link',
+  'site-header-menu-toggle', 'site-header-theme-toggle', 'site-header-search-trigger',
+  'site-footer-text', 'site-footer-powered',
 ]
+export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string[] }[] = [
+  { page: '/', objects: ['page', 'content', 'site-header', 'site-footer'], parts: SHELL_PARTS },
+  {
+    page: '/blogs/example/general/hello-world/',
+    objects: ['page', 'content', 'site-header', 'site-footer'],
+    parts: SHELL_PARTS,
+  },
+]
+
+// Parts the page's scripts add beside the object, not inside it: the backdrop
+// and the decoration layers sit next to the page background.
+const SIBLING_PARTS = new Set(['sakka-page-backdrop', 'sakka-page-decoration'])
 
 const standardClasses = new Set(
   standard.objects.flatMap((o) => [o.class, ...o.parts.map((p) => p.class), ...o.variants.map((v) => v.class)]),
@@ -33,7 +59,9 @@ function isAllowed(cls: string): boolean {
   )
 }
 
-for (const { page: path, objects } of REQUIRED_OBJECTS) {
+for (const { page: path, objects, parts = [] } of REQUIRED_OBJECTS) {
+  const required = standard.objects.filter((o) => objects.includes(o.name))
+
   test.describe(`CSS standard on ${path}`, () => {
     test.beforeEach(async ({ page }) => {
       await page.goto(path, { waitUntil: 'load' })
@@ -41,6 +69,12 @@ for (const { page: path, objects } of REQUIRED_OBJECTS) {
 
     test('every required object appears', async ({ page }) => {
       for (const name of objects) {
+        await expect(page.locator(`.sakka-${name}`).first(), `sakka-${name}`).toBeAttached()
+      }
+    })
+
+    test('every required part appears', async ({ page }) => {
+      for (const name of parts) {
         await expect(page.locator(`.sakka-${name}`).first(), `sakka-${name}`).toBeAttached()
       }
     })
@@ -57,8 +91,8 @@ for (const { page: path, objects } of REQUIRED_OBJECTS) {
     })
 
     test('parts sit inside their object', async ({ page }) => {
-      for (const o of standard.objects) {
-        for (const part of o.parts) {
+      for (const o of required) {
+        for (const part of o.parts.filter((p) => !SIBLING_PARTS.has(p.class))) {
           const outside = await page.evaluate(
             ({ partClass, objectClass }) =>
               [...document.querySelectorAll(`.${partClass}`)].filter((el) => !el.closest(`.${objectClass}`)).length,
@@ -70,7 +104,7 @@ for (const { page: path, objects } of REQUIRED_OBJECTS) {
     })
 
     test('variants sit on their object', async ({ page }) => {
-      for (const o of standard.objects) {
+      for (const o of required) {
         for (const variant of o.variants) {
           const bare = await page.evaluate(
             ({ variantClass, objectClass }) =>
@@ -83,3 +117,42 @@ for (const { page: path, objects } of REQUIRED_OBJECTS) {
     })
   })
 }
+
+// A saved site snippet that selects a legacy shell class keeps applying: the
+// legacy classes stay in the markup next to the standard ones.
+test.describe('Legacy shell selectors', () => {
+  test.afterAll(async ({ request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.custom_snippets': '[]' } }))
+  })
+
+  test('legacy_snippet_selectors_still_match', async ({ page, request }) => {
+    const snippets = [{
+      id: crypto.randomUUID(), name: 'legacy-shell', type: 'css', enabled: true, sort_order: 0,
+      code: '.site-header{outline:3px solid rgb(1, 2, 3)}',
+    }]
+    await finishSave(request, await request.patch('/api/settings/instance', {
+      data: { 'site.custom_snippets': JSON.stringify(snippets) },
+    }))
+    await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    const header = page.locator('.sakka-site-header')
+    await expect(header).toBeAttached()
+    expect(await header.evaluate((el) => {
+      const s = getComputedStyle(el)
+      return `${s.outlineWidth} ${s.outlineStyle} ${s.outlineColor}`
+    })).toBe('3px solid rgb(1, 2, 3)')
+    expect(await header.evaluate((el) => el.classList.contains('site-header'))).toBe(true)
+  })
+})
+
+test('the menu toggle opens the site header links on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/', { waitUntil: 'load' })
+  const links = page.locator('.sakka-site-header-links')
+  const toggle = page.locator('.sakka-site-header-menu-toggle')
+  await expect(links).toBeHidden()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(links).toBeVisible()
+  await toggle.click()
+  await expect(links).toBeHidden()
+})

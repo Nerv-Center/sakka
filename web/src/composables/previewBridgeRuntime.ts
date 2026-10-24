@@ -2,7 +2,7 @@
  * compiled source is embedded in the generated document, without module imports. */
 export function previewBridgeRuntime(channel: string, parentOrigin: string) {
   const selectors: Record<string, string> = {
-    'max-width': '.content-wrap', 'sticky-nav': '.site-header',
+    'max-width': '.sakka-content', 'sticky-nav': '.sakka-site-header',
     'grid-min-width': '.space-grid', 'post-width': '.post-body', toc: '.toc-float',
   }
   const styleIds: Record<string, string> = {
@@ -41,7 +41,7 @@ export function previewBridgeRuntime(channel: string, parentOrigin: string) {
         if (!style) { style = document.createElement('style'); style.id = id; document.head.appendChild(style) }
         style.textContent = css
       })
-      elementStyles(document.querySelector('.page-bg'), patch.background)
+      elementStyles(document.querySelector('.sakka-page'), patch.background)
       if (Array.isArray(patch.decorations)) {
         const layers = document.querySelectorAll('.sakka-deco-container .sakka-deco-wallpaper, .sakka-deco-container .sakka-deco-floating')
         patch.decorations.slice(0, 128).forEach((styles, index) => elementStyles(layers[index] ?? null, styles))

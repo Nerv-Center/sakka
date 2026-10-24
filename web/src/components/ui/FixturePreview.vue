@@ -275,17 +275,17 @@ ${buildCardScript()}`
   const body = `    <div class="page-bg sakka-page" aria-hidden="true"${pageBgStyle ? ` style="${pageBgStyle}"` : ''}></div>
     ${decoHTML}
     <header class="site-header sakka-site-header">
-    <nav class="site-nav">
-        <a href="#" class="site-title">Sample Site</a>
-        <ul>
-            <li><a href="#">Blog <span class="nav-type">blog</span></a></li>
-            <li><a href="#">Knowledge Base <span class="nav-type">wiki</span></a></li>
+    <nav class="site-nav sakka-site-header-nav">
+        <a href="#" class="site-title sakka-site-header-title">Sample Site</a>
+        <ul class="sakka-site-header-links">
+            <li><a class="sakka-site-header-link" href="#">Blog <span class="nav-type">blog</span></a></li>
+            <li><a class="sakka-site-header-link" href="#">Knowledge Base <span class="nav-type">wiki</span></a></li>
         </ul>
-        ${props.modeControlled ? '' : `<button id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode">
+        ${props.modeControlled ? '' : `<button id="theme-toggle" class="theme-toggle sakka-site-header-theme-toggle" aria-label="Toggle dark mode">
             <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
             <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>`}
-        <button class="search-trigger" aria-label="Search">
+        <button class="search-trigger sakka-site-header-search-trigger" aria-label="Search">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <kbd>Ctrl K</kbd>
         </button>
@@ -295,8 +295,8 @@ ${buildCardScript()}`
 ${content}
     </div></main>
     <footer class="site-footer sakka-site-footer"><div class="footer-wrap">
-        <p class="footer-title">Sample Site</p>
-        <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
+        <p class="footer-title sakka-site-footer-text">Sample Site</p>
+        <p class="footer-powered sakka-site-footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>
 ${buildBgEffectScripts()}`
   return {
@@ -311,12 +311,12 @@ ${buildBgEffectScripts()}`
 
 function visibilityCSS(): string {
   const rules: string[] = []
-  if (!showHeader.value) rules.push('.site-header { display: none !important; }')
+  if (!showHeader.value) rules.push('.sakka-site-header { display: none !important; }')
   if (!showBody.value) rules.push('main { display: none !important; }')
-  if (!showFooter.value) rules.push('.site-footer { display: none !important; }')
+  if (!showFooter.value) rules.push('.sakka-site-footer { display: none !important; }')
   if (contentContained.value) {
     rules.push('main { background: transparent !important; }')
-    rules.push('.content-wrap { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
+    rules.push('.sakka-content { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
     rules.push('.home-hero { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; }')
   }
   return rules.join('\n')
