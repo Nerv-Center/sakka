@@ -33,43 +33,11 @@ The full-page backdrop behind all content.
 
 Class: `sakka-page`
 
-#### Parts
-
-None.
-
-#### Variants
-
-None.
-
-#### Settings
-
-None.
-
-#### States
-
-None.
-
 ### content
 
 The main content column / article frame.
 
 Class: `sakka-content`
-
-#### Parts
-
-None.
-
-#### Variants
-
-None.
-
-#### Settings
-
-None.
-
-#### States
-
-None.
 
 ### card
 
@@ -77,43 +45,11 @@ A post or space card in listings and grids.
 
 Class: `sakka-card`
 
-#### Parts
-
-None.
-
-#### Variants
-
-None.
-
-#### Settings
-
-None.
-
-#### States
-
-None.
-
 ### masthead
 
 The hero / title block at the top of a page.
 
 Class: `sakka-masthead`
-
-#### Parts
-
-None.
-
-#### Variants
-
-None.
-
-#### Settings
-
-None.
-
-#### States
-
-None.
 
 ### site-header
 
@@ -121,43 +57,11 @@ The site-wide navigation header.
 
 Class: `sakka-site-header`
 
-#### Parts
-
-None.
-
-#### Variants
-
-None.
-
-#### Settings
-
-None.
-
-#### States
-
-None.
-
 ### site-footer
 
 The site-wide footer.
 
 Class: `sakka-site-footer`
-
-#### Parts
-
-None.
-
-#### Variants
-
-None.
-
-#### Settings
-
-None.
-
-#### States
-
-None.
 
 ## Stylesheet order
 

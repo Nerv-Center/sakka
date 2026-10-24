@@ -106,3 +106,76 @@ fn markdown_places_the_base_theme_in_its_sublayer() {
 fn markdown_has_no_middle_dots() {
     assert!(!to_markdown(standard()).contains('\u{b7}'));
 }
+
+fn small_standard() -> Standard {
+    toml::from_str(
+        r#"
+version = 1
+
+[[objects]]
+name = "gadget"
+description = "A test object."
+
+[[objects.parts]]
+name = "knob"
+description = "A part."
+
+[[objects.settings]]
+name = "gap"
+var = "--gadget-spacing"
+kind = "length"
+description = "A variable setting."
+
+[[objects.settings]]
+name = "layout"
+attr = "data-layout"
+kind = { keyword = { values = ["wide", "narrow"] } }
+description = "An attribute setting."
+
+[[objects]]
+name = "bare"
+description = "An object with nothing else."
+"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn json_describes_variable_and_attribute_settings() {
+    let v = to_json(&small_standard());
+    let gadget = &v["objects"][0];
+    let gap = &gadget["settings"][0];
+    assert_eq!(gap["name"], "gap");
+    assert_eq!(gap["var"], "--gadget-spacing");
+    assert!(gap.get("attr").is_none(), "{gap}");
+    assert_eq!(gap["kind"], "length");
+    let layout = &gadget["settings"][1];
+    assert_eq!(layout["attr"], "data-layout");
+    assert!(layout.get("var").is_none(), "{layout}");
+    assert_eq!(layout["kind"], "keyword: wide, narrow");
+    assert_eq!(layout["responsive"], false);
+    assert_eq!(layout["stateful"], false);
+}
+
+#[test]
+fn markdown_names_the_variable_or_attribute_column() {
+    let md = to_markdown(&small_standard());
+    assert!(
+        md.contains("| Setting | Variable or attribute | Kind | Responsive | Stateful |"),
+        "{md}"
+    );
+    assert!(md.contains("`--gadget-spacing`") && md.contains("`data-layout`"), "{md}");
+}
+
+#[test]
+fn markdown_omits_empty_sections() {
+    let md = to_markdown(&small_standard());
+    let bare = &md[md.find("### bare").unwrap()..];
+    for heading in ["#### Parts", "#### Variants", "#### Settings", "#### States"] {
+        assert!(!bare.contains(heading), "bare object lists {heading}: {bare}");
+    }
+    assert!(!md.contains("None."), "{md}");
+    let gadget = &md[md.find("### gadget").unwrap()..md.find("### bare").unwrap()];
+    assert!(gadget.contains("#### Parts") && gadget.contains("#### Settings"));
+    assert!(!gadget.contains("#### Variants") && !gadget.contains("#### States"));
+}

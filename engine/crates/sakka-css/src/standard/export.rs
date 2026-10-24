@@ -79,12 +79,7 @@ pub fn to_json(s: &Standard) -> Value {
 }
 
 fn list(items: impl Iterator<Item = String>) -> String {
-    let lines: Vec<String> = items.map(|i| format!("- {i}")).collect();
-    if lines.is_empty() {
-        "None.\n".into()
-    } else {
-        lines.join("\n") + "\n"
-    }
+    items.map(|i| format!("- {i}\n")).collect()
 }
 
 /// The user documentation.
@@ -107,20 +102,22 @@ pub fn to_markdown(s: &Standard) -> String {
     out.push_str("\n## Objects\n");
     for o in &s.objects {
         out.push_str(&format!("\n### {}\n\n{}\n\n", o.name, o.description));
-        out.push_str(&format!("Class: `sakka-{}`\n\n", o.name));
-        out.push_str("#### Parts\n\n");
-        out.push_str(&list(o.parts.iter().map(|p| {
-            format!("`sakka-{}-{}`: {}", o.name, p.name, p.description)
-        })));
-        out.push_str("\n#### Variants\n\n");
-        out.push_str(&list(o.variants.iter().map(|v| {
-            format!("`sakka-{}--{}`: {}", o.name, v.name, v.description)
-        })));
-        out.push_str("\n#### Settings\n\n");
-        if o.settings.is_empty() {
-            out.push_str("None.\n");
-        } else {
-            out.push_str("| Setting | Name | Kind | Responsive | Stateful |\n| --- | --- | --- | --- | --- |\n");
+        out.push_str(&format!("Class: `sakka-{}`\n", o.name));
+        if !o.parts.is_empty() {
+            out.push_str("\n#### Parts\n\n");
+            out.push_str(&list(o.parts.iter().map(|p| {
+                format!("`sakka-{}-{}`: {}", o.name, p.name, p.description)
+            })));
+        }
+        if !o.variants.is_empty() {
+            out.push_str("\n#### Variants\n\n");
+            out.push_str(&list(o.variants.iter().map(|v| {
+                format!("`sakka-{}--{}`: {}", o.name, v.name, v.description)
+            })));
+        }
+        if !o.settings.is_empty() {
+            out.push_str("\n#### Settings\n\n");
+            out.push_str("| Setting | Variable or attribute | Kind | Responsive | Stateful |\n| --- | --- | --- | --- | --- |\n");
             for st in &o.settings {
                 let name = match &st.attr {
                     Some(attr) => format!("`{attr}`"),
@@ -136,8 +133,10 @@ pub fn to_markdown(s: &Standard) -> String {
                 ));
             }
         }
-        out.push_str("\n#### States\n\n");
-        out.push_str(&list(o.states.iter().map(|st| format!("`is-{st}`"))));
+        if !o.states.is_empty() {
+            out.push_str("\n#### States\n\n");
+            out.push_str(&list(o.states.iter().map(|st| format!("`is-{st}`"))));
+        }
     }
 
     out.push_str("\n## Stylesheet order\n\n");
