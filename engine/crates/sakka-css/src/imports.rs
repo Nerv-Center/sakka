@@ -21,9 +21,6 @@
 //! against the root (see [`crate::urls::rebase`]), so they still name the
 //! file the author meant once the rules sit in the entry stylesheet. A bundle
 //! larger than [`MAX_BUNDLE_BYTES`] is refused.
-//!
-//! [`layer_unlayered_sheet`] puts a stylesheet that uses no layers at all
-//! into one, keeping its leading imports in front.
 
 /// Why a stylesheet could not be bundled.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,53 +88,6 @@ pub fn local_import_paths(css: &str, path: &str) -> Vec<String> {
             _ => None,
         })
         .collect()
-}
-
-/// `css` with everything after its leading `@charset` and `@import`
-/// statements wrapped in `@layer <layer> { ... }`, when the sheet uses no
-/// layer at all: no `@layer` rule and no `@import ... layer`. None when it
-/// does, since its author already chose where its rules go.
-///
-/// A stylesheet written before its theme used layers would otherwise beat
-/// every layered sheet after it, whatever their order. Its leading imports
-/// stay outside the block, where an `@import` must be; the files they load
-/// stay unlayered.
-pub fn layer_unlayered_sheet(css: &str, layer: &str) -> Option<String> {
-    let statements = leading_statements(css);
-    let layered_import = statements.iter().any(|statement| match statement {
-        Statement::Import { span, .. } => {
-            let text = css[span.clone()].to_ascii_lowercase();
-            text.contains("layer(") || text.trim_end_matches(';').trim_end().ends_with(" layer")
-        }
-        _ => false,
-    });
-    if layered_import || has_layer_rule(css) {
-        return None;
-    }
-    let split = statements.last().map_or(0, |statement| statement.span().end);
-    let (head, body) = css.split_at(split);
-    let head = if head.is_empty() {
-        String::new()
-    } else {
-        format!("{head}\n")
-    };
-    Some(format!("{head}@layer {layer} {{\n{body}\n}}\n"))
-}
-
-/// Whether `css` holds an `@layer` rule anywhere, outside comments and strings.
-fn has_layer_rule(css: &str) -> bool {
-    let bytes = css.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'/' if bytes.get(i + 1) == Some(&b'*') => i = comment_end(bytes, i + 2),
-            quote @ (b'"' | b'\'') => i = string_end(bytes, i + 1, quote).unwrap_or(bytes.len()),
-            b'\\' => i += 2,
-            b'@' if at_keyword(&css[i..], "layer").is_some() => return true,
-            _ => i += 1,
-        }
-    }
-    false
 }
 
 struct Bundler<'a> {
@@ -302,7 +252,7 @@ fn leading_statements(css: &str) -> Vec<Statement<'_>> {
 
 /// `text` without its `;` and its `@keyword` prefix, when it starts with that
 /// at-keyword (ASCII case-insensitive) followed by a non-name character.
-fn at_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+pub(crate) fn at_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     let rest = text.strip_prefix('@')?;
     let head = rest.get(..keyword.len())?;
     if !head.eq_ignore_ascii_case(keyword) {
@@ -430,7 +380,7 @@ fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> 
         .then(|| &text[prefix.len()..])
 }
 
-fn skip_trivia(bytes: &[u8], mut i: usize) -> usize {
+pub(crate) fn skip_trivia(bytes: &[u8], mut i: usize) -> usize {
     loop {
         match bytes.get(i) {
             Some(&b) if is_whitespace(b) => i += 1,
@@ -440,7 +390,7 @@ fn skip_trivia(bytes: &[u8], mut i: usize) -> usize {
     }
 }
 
-fn comment_end(bytes: &[u8], from: usize) -> usize {
+pub(crate) fn comment_end(bytes: &[u8], from: usize) -> usize {
     bytes[from..]
         .windows(2)
         .position(|pair| pair == b"*/")
@@ -468,7 +418,7 @@ fn is_whitespace_char(c: char) -> bool {
     u8::try_from(c).is_ok_and(is_whitespace)
 }
 
-fn is_name(b: u8) -> bool {
+pub(crate) fn is_name(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b >= 0x80
 }
 

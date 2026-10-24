@@ -865,5 +865,6 @@ mod tests;
 
 pub mod color;
 pub mod imports;
+pub mod layering;
 pub mod standard;
 pub mod urls;

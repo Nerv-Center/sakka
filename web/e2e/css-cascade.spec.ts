@@ -245,3 +245,48 @@ test.describe('A theme copied before the base theme used layers', () => {
     expect(await rootVar(page, '--accent')).toBe('#c0ffee')
   })
 })
+
+/** Make `theme` the site default for the tests of a describe, and put back the previous default after. */
+function withSiteDefault(theme: string) {
+  let previous = ''
+  test.beforeAll(async ({ request }) => {
+    const response = await request.get('/api/settings/instance')
+    expect(response.ok(), await response.text()).toBe(true)
+    const value = (await response.json() as { values: Record<string, unknown> }).values['site.default_theme']
+    previous = typeof value === 'string' && value !== theme ? value : ''
+  })
+  test.afterAll(async ({ request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+  })
+}
+
+test.describe('A user theme copied from the base theme', () => {
+  const THEME = 'e2e-user-copy'
+  withSiteDefault(THEME)
+  test.beforeAll(async ({ request }) => {
+    await request.delete(`/api/themes/${THEME}`)
+    await finishSave(request, await request.post('/api/themes', { data: { name: THEME, from: 'vanilla-base' } }))
+  })
+  test.afterAll(async ({ request }) => {
+    await request.delete(`/api/themes/${THEME}`)
+  })
+
+  test('saved_radius_override_beats_unlayered_rules_appended_to_a_layered_copy', async ({ page, request }) => {
+    // Authors were told unlayered rules appended to the copy override the theme.
+    const file = await request.get(`/api/themes/${THEME}/files/static/style.css`)
+    expect(file.ok(), await file.text()).toBe(true)
+    const { content } = await file.json() as { content: string }
+    const put = await request.put(`/api/themes/${THEME}/files/static/style.css`, {
+      data: { content: `${content}\n:root { --radius: 4px; }\n` },
+    })
+    expect(put.ok(), await put.text()).toBe(true)
+    const tokens = await request.put(`/api/themes/${THEME}/tokens?scope=default`, {
+      data: { light: { 'dimension.radius': '3px' }, dark: {} },
+    })
+    expect(tokens.ok(), await tokens.text()).toBe(true)
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': THEME } }))
+
+    await page.goto('/', { waitUntil: 'load' })
+    expect(await rootVar(page, '--radius')).toBe('3px')
+  })
+})

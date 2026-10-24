@@ -147,11 +147,11 @@ pub(super) fn copy_theme_static_assets(
 /// The theme's `style.css` with its local imports inlined, read from the last
 /// of `sources` (its `static/` folders, root first) that has one. With
 /// `strip_faces`, the file's own `@font-face` rules are dropped first, as
-/// generated ones replace them; faces in the files it imports stay. A file
-/// that uses no layers is put in the `theme` layer. None when
-/// no folder has a `style.css`, or when an import is missing, circular or too
-/// large: the copied file is then published as written and the browser
-/// resolves its imports, as before bundling existed.
+/// generated ones replace them; faces in the files it imports stay. Rules the
+/// file keeps outside any layer are put in the `theme` layer. When an import
+/// is missing, circular or too large, the file is returned with its imports
+/// as written, and the browser resolves them as before bundling existed.
+/// None when no folder has a `style.css`.
 fn bundle_theme_style(
     sources: &[std::path::PathBuf],
     theme_name: &str,
@@ -168,16 +168,16 @@ fn bundle_theme_style(
     if strip_faces {
         css = strip_font_face_blocks(&css);
     }
-    // A style.css copied before the base theme used layers has none: put it in
-    // the theme layer, or its rules beat the theme's tokens and saved edits.
-    if let Some(layered) = sakka_css::imports::layer_unlayered_sheet(&css, "theme") {
-        css = layered;
-    }
+    // Copies of the base theme keep rules outside any layer: older ones all of
+    // them, newer ones the overrides appended after the layered rules. Outside
+    // a layer they would beat the theme's tokens, the site's settings and the
+    // saved theme edits, so they go into the theme layer.
+    let css = sakka_css::layering::wrap_loose_rules(&css, "theme");
     match theme_css::inline_theme_imports(&css, sources) {
         Ok(css) => Ok(Some(css)),
         Err(error) => {
             eprintln!("WARNING: theme '{theme_name}': style.css published unbundled: {error}");
-            Ok(None)
+            Ok(Some(css))
         }
     }
 }

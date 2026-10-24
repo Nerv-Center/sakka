@@ -856,3 +856,29 @@ fn an_unlayered_theme_stylesheet_is_built_into_the_theme_layer() {
     assert_eq!(outermost_block(&css, "--accent: #123456").as_deref(), Some("@layer theme"), "{css}");
     assert_eq!(outermost_block(&css, "--accent: #c0ffee").as_deref(), Some("@layer sakka-tokens"), "{css}");
 }
+
+/// A copy of the layered base theme with overrides appended outside any
+/// layer, as its header comment once invited: the overrides go into the
+/// theme layer, so the tokens and saved edits still apply over them.
+#[test]
+fn rules_appended_to_a_layered_copy_are_built_into_the_theme_layer() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let themes_dir = tmp.path().join("themes");
+    let copy = themes_dir.join("layered-copy");
+    fs::create_dir_all(copy.join("static")).unwrap();
+    fs::write(copy.join("theme.toml"), r#"name = "Layered copy""#).unwrap();
+    let entry = r#"@layer theme;
+@layer theme { .copied-rule { color: red; } }
+:root { --radius: 4px; }
+"#;
+    fs::write(copy.join("static").join("style.css"), entry).unwrap();
+    let out_dir = tmp.path().join("out");
+
+    copy_theme_static_assets(&themes_dir, &out_dir, "vanilla-base").unwrap();
+
+    let css = fs::read_to_string(out_dir.join("static").join("themes").join("layered-copy").join("style.css"))
+        .unwrap();
+    assert_eq!(outermost_block(&css, ".copied-rule").as_deref(), Some("@layer theme"), "{css}");
+    assert_eq!(outermost_block(&css, "--radius: 4px").as_deref(), Some("@layer theme"), "{css}");
+}

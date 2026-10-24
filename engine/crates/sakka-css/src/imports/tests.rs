@@ -226,34 +226,3 @@ fn lists_local_import_paths_relative_to_the_root() {
         Vec::<String>::new()
     );
 }
-
-#[test]
-fn wraps_a_sheet_without_layers() {
-    let css = "/* old copy */\n:root { --accent: #123456; }\n";
-    assert_eq!(
-        layer_unlayered_sheet(css, "theme").as_deref(),
-        Some("@layer theme {\n/* old copy */\n:root { --accent: #123456; }\n\n}\n"),
-    );
-}
-
-#[test]
-fn keeps_leading_charset_and_imports_outside_the_block() {
-    let css = "@charset \"utf-8\";\n@import url(\"https://example.com/x.css\");\n.a { color: red; }\n";
-    assert_eq!(
-        layer_unlayered_sheet(css, "theme").as_deref(),
-        Some("@charset \"utf-8\";\n@import url(\"https://example.com/x.css\");\n@layer theme {\n\n.a { color: red; }\n\n}\n"),
-    );
-}
-
-#[test]
-fn leaves_a_sheet_that_uses_layers() {
-    assert_eq!(layer_unlayered_sheet("@layer theme;\n.a{}", "theme"), None);
-    assert_eq!(layer_unlayered_sheet(".a{}\n@layer x { .b{} }", "theme"), None);
-    assert_eq!(layer_unlayered_sheet("@import url(a.css) layer(theme);\n.a{}", "theme"), None);
-}
-
-#[test]
-fn a_layer_word_in_a_comment_or_string_is_not_a_layer() {
-    let css = "/* @layer theme */\n.a::before { content: \"@layer\"; }\n";
-    assert!(layer_unlayered_sheet(css, "theme").is_some());
-}

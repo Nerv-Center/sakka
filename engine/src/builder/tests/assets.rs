@@ -305,7 +305,8 @@ fn built_vanilla_style_css_has_no_local_imports() {
 }
 
 /// A missing local import must not stop a site from publishing: the file is
-/// published as written, and the browser requests the import as it always did.
+/// published with its imports as written, and the browser requests the import
+/// as it always did. Its rules outside a layer still go into the theme layer.
 #[test]
 fn theme_with_a_missing_import_publishes_its_stylesheet_unbundled() {
     let tmp = TempDir::new().unwrap();
@@ -318,7 +319,15 @@ fn theme_with_a_missing_import_publishes_its_stylesheet_unbundled() {
     write_theme_with_static(&themes, "broken-import", source);
     copy_theme_static_assets(&themes, &out, "broken-import").unwrap();
     let css = fs::read_to_string(out.join("static/style.css")).unwrap();
-    assert_eq!(css, source);
+    assert_eq!(
+        css,
+        "@layer theme;
+@import url(\"gone.css\") layer(theme);
+@layer theme {
+.kept { color: red; }
+}
+"
+    );
 }
 
 /// The copy skips a symlinked `style.css`; bundling must neither publish what
@@ -350,7 +359,7 @@ fn symlinked_style_css_is_not_published() {
     copy_theme_static_assets(&themes, &out, "child").unwrap();
     let css = fs::read_to_string(out.join("static/themes/child/style.css")).unwrap();
     // The base's stylesheet, put in the theme layer since it uses none.
-    assert_eq!(css, "@layer theme {\n.base-rule {}\n}\n");
+    assert_eq!(css, "@layer theme {\n.base-rule {}\n}");
 }
 
 /// Generated font faces replace the hand-written ones in the theme's own
