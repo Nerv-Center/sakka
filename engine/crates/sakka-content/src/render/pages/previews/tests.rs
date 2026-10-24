@@ -5,14 +5,19 @@ fn scaffold_themes_dir() -> std::path::PathBuf {
 }
 
 const THEME: &str = "vanilla-base";
-const INTERACTIONS: &str =
-    r#"@import url("/static/themes/vanilla-base/interactions.css") layer(theme);"#;
 
-/// Style picker tiles inline the theme's source stylesheet. Its relative
-/// `@import` resolved against the tile's own `/api/themes/...` URL, a route
-/// that does not exist, so interaction styles never loaded in a tile.
+/// The theme's stylesheet is inlined as the build publishes it: its local
+/// imports bundled in, so the tile needs no request for `interactions.css`.
+fn assert_inlines_interaction_styles(html: &str, tile: &str) {
+    assert!(html.contains(".figure-lightbox"), "{tile} tile");
+    assert!(!html.contains("interactions.css"), "{tile} tile");
+}
+
+/// Style picker tiles inline the theme's stylesheet. An `@import` left in it
+/// would resolve against the tile's own `/api/themes/...` URL, a route that
+/// does not exist, so interaction styles would never load in a tile.
 #[test]
-fn style_tiles_import_interaction_styles_from_the_published_theme() {
+fn style_tiles_inline_interaction_styles() {
     let themes = scaffold_themes_dir();
     let hero = theme_hero_styles(&themes, THEME).remove(0).0;
     let decorator = theme_hero_decorators(&themes, THEME).remove(0).0;
@@ -34,8 +39,7 @@ fn style_tiles_import_interaction_styles_from_the_published_theme() {
             render_hero_decorator_preview(&themes, THEME, &decorator).unwrap(),
         ),
     ] {
-        assert!(html.contains(INTERACTIONS), "{tile} tile");
-        assert!(!html.contains(r#"url("interactions.css")"#), "{tile} tile");
+        assert_inlines_interaction_styles(&html, tile);
         // Same-document filter references stay local to the tile.
         assert!(html.contains(r##"url("#sakka-goo")"##), "{tile} tile");
     }
@@ -55,7 +59,7 @@ fn editor_previews_resolve_unsaved_css_against_the_published_theme() {
         ".space-card--wip{background:url(img/wip.png)}",
     )
     .unwrap();
-    assert!(html.contains(INTERACTIONS));
+    assert_inlines_interaction_styles(&html, "card editor");
     assert!(html.contains("url(/static/themes/vanilla-base/img/wip.png)"));
 
     let section = theme_section_spec(&themes, THEME, "grid").unwrap();
@@ -67,6 +71,6 @@ fn editor_previews_resolve_unsaved_css_against_the_published_theme() {
         ".section--wip{background:url(img/wip.png)}",
     )
     .unwrap();
-    assert!(html.contains(INTERACTIONS));
+    assert_inlines_interaction_styles(&html, "section editor");
     assert!(html.contains("url(/static/themes/vanilla-base/img/wip.png)"));
 }

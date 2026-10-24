@@ -103,18 +103,20 @@ pub(super) fn wrap_card_preview_page(
     wrap_preview_page(&inner, style_css, anim_css, extra_css)
 }
 
-/// Read a theme's source `style.css` + `card-animations.css` for inlining into a
-/// preview page. Missing files yield empty strings (an unbuilt/partial theme
-/// still previews, just without those rules). Relative URLs are rebased with
+/// Read a theme's source `style.css`, with its local imports inlined as the
+/// build publishes it, + `card-animations.css` for inlining into a preview
+/// page. Missing files yield empty strings (an unbuilt/partial theme still
+/// previews, just without those rules). Relative URLs are rebased with
 /// [`rebase_theme_css`].
 pub(super) fn read_theme_preview_css(themes_dir: &Path, theme: &str) -> (String, String) {
-    let static_dir = themes_dir.join(theme).join("static");
-    let read = |name: &str| {
-        std::fs::read_to_string(static_dir.join(name))
+    let style = crate::render::theme_css::read_theme_style(themes_dir, theme)
+        .map(|css| rebase_theme_css(&css, theme))
+        .unwrap_or_default();
+    let animations =
+        std::fs::read_to_string(themes_dir.join(theme).join("static/card-animations.css"))
             .map(|css| rebase_theme_css(&css, theme))
-            .unwrap_or_default()
-    };
-    (read("style.css"), read("card-animations.css"))
+            .unwrap_or_default();
+    (style, animations)
 }
 
 /// Point the relative URLs of CSS written for `theme`'s `static/` directory at

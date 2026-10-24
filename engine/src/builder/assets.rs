@@ -115,6 +115,15 @@ pub(super) fn copy_theme_static_assets(
             }
         }
 
+        // One stylesheet request per page: inline the local imports before
+        // fonts and tokens are appended after the theme's rules.
+        if let Some(css) = bundle_theme_style(&sources, theme_name)? {
+            std::fs::write(out_themed.join("style.css"), &css)?;
+            if theme_name == default_theme {
+                std::fs::write(output_dir.join("static").join("style.css"), &css)?;
+            }
+        }
+
         // Auto-generate @font-face rules from font files and inject into
         // the output style.css.  This means themes never need hardcoded
         // @font-face blocks — just drop a .woff2 in static/fonts/.
@@ -126,6 +135,29 @@ pub(super) fn copy_theme_static_assets(
         }
     }
     Ok(())
+}
+
+/// The theme's `style.css` with its local imports inlined, read from the last
+/// of `sources` (its `static/` folders, root first) that has one. None when no
+/// folder has a `style.css`, or when an import is missing or circular: the
+/// copied file is then published as written and the browser resolves its
+/// imports, as before bundling existed.
+fn bundle_theme_style(sources: &[std::path::PathBuf], theme_name: &str) -> Result<Option<String>> {
+    let Some(entry_dir) = sources
+        .iter()
+        .rev()
+        .find(|source| source.join("style.css").is_file())
+    else {
+        return Ok(None);
+    };
+    match sakka_content::render::theme_css::read_bundled_theme_css(entry_dir, sources) {
+        Ok(css) => Ok(Some(css)),
+        Err(error) if error.is::<sakka_css::imports::ImportError>() => {
+            eprintln!("WARNING: theme '{theme_name}': style.css published unbundled: {error}");
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {

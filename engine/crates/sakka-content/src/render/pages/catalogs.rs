@@ -110,14 +110,9 @@ pub fn theme_card_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<Card
 
 /// The CSS block an authored/built-in card style owns in `static/style.css`,
 /// or an empty string if the style has no marker block (e.g. an inline-only style).
+/// Blocks in the files `style.css` imports are found too (see [`read_style_block`]).
 pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
-    let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else {
-        return String::new();
-    };
-    let open = format!("/* >>> sakka-card:{key} */");
-    let close = format!("/* <<< sakka-card:{key} */");
-    crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+    read_style_block(themes_dir, theme, "sakka-card", key)
 }
 
 // ── Post-section style catalog (Increment 3) — the section analogue of the card
@@ -153,13 +148,7 @@ pub fn theme_section_styles(themes_dir: &Path, theme: &str) -> Vec<String> {
 /// The CSS block a section style owns in `static/style.css` (the
 /// `/* >>> sakka-section:<key> */` block), or an empty string if none.
 pub fn read_section_css(themes_dir: &Path, theme: &str, key: &str) -> String {
-    let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else {
-        return String::new();
-    };
-    let open = format!("/* >>> sakka-section:{key} */");
-    let close = format!("/* <<< sakka-section:{key} */");
-    crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+    read_style_block(themes_dir, theme, "sakka-section", key)
 }
 
 // ── Hero catalog (Inc 1) — the two-layer analogue of the section catalog. A
@@ -208,22 +197,30 @@ pub fn theme_hero_decorators(themes_dir: &Path, theme: &str) -> Vec<(String, boo
 
 /// The CSS block a hero style owns (`/* >>> sakka-hero:<key> */`), or "".
 pub fn read_hero_css(themes_dir: &Path, theme: &str, key: &str) -> String {
-    let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else {
-        return String::new();
-    };
-    let open = format!("/* >>> sakka-hero:{key} */");
-    let close = format!("/* <<< sakka-hero:{key} */");
-    crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+    read_style_block(themes_dir, theme, "sakka-hero", key)
 }
 
 /// The CSS block a hero decorator owns (`/* >>> sakka-hero-deco:<key> */`), or "".
 pub fn read_hero_deco_css(themes_dir: &Path, theme: &str, key: &str) -> String {
-    let css_path = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(css_path) else {
+    read_style_block(themes_dir, theme, "sakka-hero-deco", key)
+}
+
+/// The body of the `/* >>> <kind>:<key> */` block of `theme`'s stylesheet, or
+/// "". A block in the theme's own `style.css` wins, because that is where the
+/// theme editor saves one; otherwise the block is looked up in the bundled
+/// text, which holds the files `style.css` imports.
+fn read_style_block(themes_dir: &Path, theme: &str, kind: &str, key: &str) -> String {
+    let open = format!("/* >>> {kind}:{key} */");
+    let close = format!("/* <<< {kind}:{key} */");
+    let extract = |css: &str| crate::render::card_blocks::extract_block(css, &open, &close);
+    let own = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(own) else {
         return String::new();
     };
-    let open = format!("/* >>> sakka-hero-deco:{key} */");
-    let close = format!("/* <<< sakka-hero-deco:{key} */");
-    crate::render::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+    extract(&css)
+        .or_else(|| {
+            crate::render::theme_css::read_theme_style(themes_dir, theme)
+                .and_then(|bundled| extract(&bundled))
+        })
+        .unwrap_or_default()
 }

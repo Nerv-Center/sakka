@@ -1,0 +1,109 @@
+use super::*;
+
+use crate::render::pages::{read_card_css, read_hero_css, read_section_css};
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn theme_css_inlines_imports_from_the_theme_chain() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let base = tmp.path().join("base/static");
+    let child = tmp.path().join("child/static");
+    write(
+        &base.join("style.css"),
+        "@layer theme;\n@import url(\"style/cards.css\") layer(theme);\n@import url(\"extra.css\") layer(theme);\n",
+    );
+    write(&base.join("style/cards.css"), ".card { color: blue; }");
+    write(&base.join("extra.css"), ".extra { color: green; }");
+    // A later folder in the chain wins, as when the builder overlays it.
+    write(&child.join("style/cards.css"), ".card { color: red; }");
+
+    let css = read_bundled_theme_css(&base, &[base.clone(), child.clone()]).unwrap();
+    assert!(css.contains(".card { color: red; }"), "{css}");
+    assert!(!css.contains("color: blue"), "{css}");
+    assert!(css.contains(".extra { color: green; }"), "{css}");
+    assert!(!css.contains("@import"), "{css}");
+}
+
+#[test]
+fn theme_css_reports_a_missing_import() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("static");
+    write(
+        &dir.join("style.css"),
+        "@import url(\"style/gone.css\") layer(theme);",
+    );
+    let error = read_bundled_theme_css(&dir, std::slice::from_ref(&dir)).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<sakka_css::imports::ImportError>(),
+        Some(&sakka_css::imports::ImportError::Missing(
+            "style/gone.css".into()
+        )),
+    );
+}
+
+#[test]
+fn theme_css_marker_blocks_are_found_in_imported_files() {
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    // The lightbox rules live in an imported file today; once the split moves
+    // card, section and hero blocks into style/, the same holds for them.
+    let css = read_bundled_theme_css(
+        &themes.join("vanilla-base/static"),
+        &[themes.join("vanilla-base/static")],
+    )
+    .unwrap();
+    assert!(
+        css.contains(".figure-lightbox"),
+        "interactions.css is inlined"
+    );
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = tmp.path().join("mine/static");
+    write(
+        &static_dir.join("style.css"),
+        "@layer theme;\n@import url(\"style/blocks.css\") layer(theme);\n",
+    );
+    write(
+        &static_dir.join("style/blocks.css"),
+        "/* >>> sakka-card:plain */\n.space-card--plain { color: red; }\n/* <<< sakka-card:plain */\n\
+         /* >>> sakka-section:rows */\n.section--rows { gap: 1px; }\n/* <<< sakka-section:rows */\n\
+         /* >>> sakka-hero:wide */\n.hero--wide { inset: 0; }\n/* <<< sakka-hero:wide */\n",
+    );
+    assert_eq!(
+        read_card_css(tmp.path(), "mine", "plain"),
+        ".space-card--plain { color: red; }"
+    );
+    assert_eq!(
+        read_section_css(tmp.path(), "mine", "rows"),
+        ".section--rows { gap: 1px; }"
+    );
+    assert_eq!(
+        read_hero_css(tmp.path(), "mine", "wide"),
+        ".hero--wide { inset: 0; }"
+    );
+}
+
+/// The theme editor writes a saved card into the theme's own `style.css`. When
+/// a copy of the same block also sits in an imported file, the saved one is
+/// what the editor must read back (it is also the one that wins the cascade).
+#[test]
+fn theme_css_own_block_wins_over_an_imported_copy() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = tmp.path().join("mine/static");
+    write(
+        &static_dir.join("style.css"),
+        "@layer theme;\n@import url(\"style/cards.css\") layer(theme);\n\
+         /* >>> sakka-card:plain */\n.space-card--plain { color: green; }\n/* <<< sakka-card:plain */\n",
+    );
+    write(
+        &static_dir.join("style/cards.css"),
+        "/* >>> sakka-card:plain */\n.space-card--plain { color: red; }\n/* <<< sakka-card:plain */\n",
+    );
+    assert_eq!(
+        read_card_css(tmp.path(), "mine", "plain"),
+        ".space-card--plain { color: green; }"
+    );
+}

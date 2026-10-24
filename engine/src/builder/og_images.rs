@@ -22,9 +22,7 @@ pub(super) fn generate_og_images(
 
     // Extract theme colors from the active theme's style.css
     let theme_name = config.theme();
-    let style_path = themes_dir.join(theme_name).join("static").join("style.css");
-    let style_css = std::fs::read_to_string(&style_path).unwrap_or_default();
-    let colors = og::extract_theme_colors(&style_css);
+    let colors = theme_colors(themes_dir, theme_name);
 
     // Load site icon if configured
     let media_dir = project_dir.join("media");
@@ -206,10 +204,7 @@ pub(super) fn generate_og_images(
         };
         let colors_for_space = space_theme_colors
             .entry(theme_name.to_string())
-            .or_insert_with(|| {
-                let p = themes_dir.join(theme_name).join("static").join("style.css");
-                og::extract_theme_colors(&std::fs::read_to_string(&p).unwrap_or_default())
-            });
+            .or_insert_with(|| theme_colors(themes_dir, theme_name));
 
         let prefix = type_prefix(&space.config.space_type);
         let cover_bytes = space
@@ -288,3 +283,13 @@ pub(super) fn generate_og_images(
 
     Ok(())
 }
+
+/// The OG image colours of `theme`, read from its `static/style.css` and the
+/// files it imports.
+fn theme_colors(themes_dir: &Path, theme: &str) -> og::ThemeColors {
+    let css = sakka_content::render::theme_css::read_theme_style(themes_dir, theme);
+    og::extract_theme_colors(&css.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests;
