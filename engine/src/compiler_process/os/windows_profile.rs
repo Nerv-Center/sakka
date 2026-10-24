@@ -44,9 +44,9 @@ pub(super) struct Profile {
 }
 
 impl Profile {
-    pub fn create() -> Result<Self, CompileError> {
+    pub fn create(journal_root: &Path) -> Result<Self, CompileError> {
         let moniker = format!("Sakka.Compiler.{:032x}", rand::random::<u128>());
-        let journal = Journal::begin(&moniker)?;
+        let journal = Journal::begin(journal_root, &moniker)?;
         let name = wide(OsStr::new(&moniker))?;
         let mut sid = null_mut();
         // Windows allocates the SID; copy it before releasing that allocation.

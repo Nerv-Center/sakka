@@ -256,16 +256,9 @@ fn windows_pins_granted_files_until_the_child_is_reaped() {
 #[test]
 fn windows_partial_launch_failure_and_concurrent_grants_clean_up() {
     let workspace = tempfile::tempdir().unwrap();
-    let before = std::env::var_os("LOCALAPPDATA")
-        .map(std::path::PathBuf::from)
-        .unwrap()
-        .join("Sakka/compiler-workers");
-    let count = || {
-        std::fs::read_dir(&before)
-            .map(|entries| entries.count())
-            .unwrap_or(0)
-    };
-    let baseline = count();
+    // Launches elsewhere on the machine add records to the shared default folder.
+    let journal = tempfile::tempdir().unwrap();
+    let count = || std::fs::read_dir(journal.path()).unwrap().count();
     for (args, reads) in [
         (vec!["invalid\0argument".into()], vec![]),
         (
@@ -274,41 +267,44 @@ fn windows_partial_launch_failure_and_concurrent_grants_clean_up() {
         ),
     ] {
         assert!(
-            spawn(LaunchSpec {
+            windows::spawn_with_journal(
+                LaunchSpec {
+                    executable: probe_path(),
+                    args,
+                    policy: ProcessPolicy::Probe,
+                    limits: ProcessLimits::COMPILER,
+                    workspace: workspace.path().to_owned(),
+                    runtime_reads: reads
+                },
+                journal.path()
+            )
+            .is_err()
+        );
+        assert_eq!(count(), 0, "Failed launch must remove its grant journal");
+    }
+    let launch = || {
+        windows::spawn_with_journal(
+            LaunchSpec {
                 executable: probe_path(),
-                args,
+                args: vec!["--probe".into()],
                 policy: ProcessPolicy::Probe,
                 limits: ProcessLimits::COMPILER,
                 workspace: workspace.path().to_owned(),
-                runtime_reads: reads
-            })
-            .is_err()
-        );
-        assert_eq!(
-            count(),
-            baseline,
-            "Failed launch must remove its grant journal"
-        );
-    }
-    let launch = || {
-        spawn(LaunchSpec {
-            executable: probe_path(),
-            args: vec!["--probe".into()],
-            policy: ProcessPolicy::Probe,
-            limits: ProcessLimits::COMPILER,
-            workspace: workspace.path().to_owned(),
-            runtime_reads: vec![],
-        })
+                runtime_reads: vec![],
+            },
+            journal.path(),
+        )
         .unwrap()
     };
     let mut first = launch();
     let mut second = launch();
+    assert_eq!(count(), 2, "Each live launch must keep its grant journal");
     let profiles = [first.workspace().to_owned(), second.workspace().to_owned()];
     assert_eq!(finish_probe(&mut first, &input_probe())["hello"], true);
     drop(first);
     assert_eq!(finish_probe(&mut second, &input_probe())["hello"], true);
     drop(second);
-    assert_eq!(count(), baseline);
+    assert_eq!(count(), 0);
     assert!(profiles.iter().all(|path| !path.exists()));
 }
 
