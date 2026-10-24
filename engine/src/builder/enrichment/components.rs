@@ -81,7 +81,8 @@ pub(in crate::builder) async fn append_component_vars(
                                   compare_cfg: &serde_json::Value,
                                   cards_cfg: &serde_json::Value,
                                   shape_cfg: &serde_json::Value,
-                                  buttons_cfg: &serde_json::Value|
+                                  buttons_cfg: &serde_json::Value,
+                                  has_dark_mode: bool|
      -> String {
         let blur = v(spoiler_cfg, "blur_amount", "10");
         let bg = v(spoiler_cfg, "placeholder_bg", "#111111");
@@ -123,17 +124,17 @@ pub(in crate::builder) async fn append_component_vars(
 
         let (card_radius, card_radius_sm, card_radius_lg) =
             crate::component_chrome::shape_radii(&shape_preset);
-        let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
-            "flat" => ("none", "none"),
-            "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
-            _ => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
-        };
+        let shadows = crate::component_chrome::card_shadows(&cd_depth);
+        let (card_shadow, card_shadow_lg) = shadows.light;
         let card_border = crate::component_chrome::chrome_border(&cd_borders);
         let btn_shadow = crate::component_chrome::button_shadow(&btn_depth);
         let btn_border = crate::component_chrome::chrome_border(&btn_borders);
 
+        // The site's settings sit in their own layer: after the theme and its
+        // tokens, before the reader's settings and the site's custom CSS.
         let mut css = format!(
             "\n/* component vars — auto-generated */\n\
+             @layer sakka-settings {{\n\
              :root {{\n\
              \t--spoiler-blur: {blur}px;\n\
              \t--spoiler-placeholder-bg: {bg};\n\
@@ -155,6 +156,15 @@ pub(in crate::builder) async fn append_component_vars(
              \t--btn-border: {btn_border};\n\
              }}\n"
         );
+        // A theme with a dark mode gets dark card shadows where its token
+        // colours turn dark: the :root values above would otherwise mask the
+        // theme's own dark shadows.
+        if has_dark_mode && let Some((dark, dark_lg)) = shadows.dark {
+            css.push_str(&sakka_content::render::tokens::dark_mode_rules(&[
+                format!("  --shadow: {dark};"),
+                format!("  --shadow-lg: {dark_lg};"),
+            ]));
+        }
         if cr_arrows == "false" {
             css.push_str(".carousel-prev, .carousel-next { display: none !important; }\n");
         }
@@ -164,6 +174,7 @@ pub(in crate::builder) async fn append_component_vars(
         if cm_labels == "false" {
             css.push_str(".compare-label { display: none !important; }\n");
         }
+        css.push_str("}\n");
         css
     };
 
@@ -203,6 +214,7 @@ pub(in crate::builder) async fn append_component_vars(
             &cards_cfg,
             &shape_cfg,
             &buttons_cfg,
+            theme_has_dark_mode(themes_dir, theme),
         );
 
         // This theme's resolved layout posture.
@@ -239,4 +251,14 @@ pub(in crate::builder) async fn append_component_vars(
     }
 
     Ok(())
+}
+
+/// Whether `theme`'s tokens give it a dark mode (some token has a dark value),
+/// so its token sheet emits dark rules. A theme whose tokens cannot be read
+/// counts as light-only.
+fn theme_has_dark_mode(themes_dir: &Path, theme: &str) -> bool {
+    use sakka_content::render::{manifest, tokens};
+    manifest::resolve_token_layers(themes_dir, theme)
+        .and_then(|(base, delta)| tokens::token_dark_values(&base, delta.as_deref()))
+        .is_ok_and(|dark| !dark.is_empty())
 }

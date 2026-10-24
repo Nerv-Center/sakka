@@ -1,8 +1,9 @@
-/* Default theme layer — custom CSS and theme overrides are unlayered,
-   so they automatically take priority without needing !important or
-   higher specificity. Theme creators can also use @layer theme { }
-   to extend rather than override. */
-@layer theme;
+/* Stylesheet order, first to last: the theme (this file and the theme's
+   identity skin), the theme's tokens, the site's settings, the reader's
+   settings. The site's custom CSS comes after all of them, outside any
+   layer, so it wins without !important or higher specificity. Theme
+   creators can use @layer theme { } to extend the theme. */
+@layer theme, sakka-tokens, sakka-settings, sakka-reader;
 @import url("interactions.css") layer(theme);
 @import url("style/base.css") layer(theme);
 @import url("style/shell.css") layer(theme);
@@ -17,3 +18,4 @@
 @import url("style/utilities.css") layer(theme);
 @import url("style/skins.css") layer(theme);
 @import url("style/hero.css") layer(theme);
+@import url("style/reader.css") layer(sakka-reader);

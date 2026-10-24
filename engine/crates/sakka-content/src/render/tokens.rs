@@ -535,10 +535,19 @@ fn push_rule(out: &mut String, indent: &str, selector: &str, lines: &[String]) {
     out.push_str(&format!("{indent}}}\n"));
 }
 
+/// `lines` (`  --var: value;` declarations) as rules for both ways a page is
+/// dark, with the selectors the token sheets use. Other generated sheets use
+/// it so their dark values apply exactly where the token colours turn dark.
+pub fn dark_mode_rules(lines: &[String]) -> String {
+    let mut out = String::new();
+    push_dark_rules(&mut out, lines);
+    out
+}
+
 /// Append `lines` for both ways a page is dark: the explicit `data-theme`
-/// choice, and the OS preference when no choice is saved. The token sheets are
-/// unlayered, so they beat the base theme's layered dark rules; without the
-/// media rule an OS-dark page would get the light token values.
+/// choice, and the OS preference when no choice is saved. The token sheets
+/// come after the base theme's layer, so they beat its dark rules; without
+/// the media rule an OS-dark page would get the light token values.
 fn push_dark_rules(out: &mut String, lines: &[String]) {
     push_rule(out, "", DARK_SELECTOR, lines);
     out.push_str(&format!("{AUTO_DARK_MEDIA} {{\n"));

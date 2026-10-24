@@ -105,13 +105,6 @@
     }
 }
 
-/* ── Reader settings — font, size, width overrides ────────────────────────────── */
-:root[data-font="serif"] { --font-family: var(--font-serif); }
-:root[data-fontsize="small"] { --font-size-body: 0.92rem; }
-:root[data-fontsize="large"] { --font-size-body: 1.18rem; }
-:root[data-width="narrow"] { --max-width: 36rem; }
-:root[data-width="wide"] { --max-width: 60rem; }
-
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {

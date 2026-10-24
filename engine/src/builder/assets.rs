@@ -578,9 +578,9 @@ pub(super) fn inject_font_faces(static_out_dir: &Path) -> Result<()> {
 /// Append a theme's full identity layer to `out_dir/style.css`:
 ///
 /// 1. **Token CSS** — if `themes_dir/<theme_name>/tokens.json` exists, emit
-///    CSS custom properties via `emit_css`. When the theme inherits another,
-///    the parent tokens are the base and the child tokens are the delta so
-///    overriding tokens take precedence.
+///    CSS custom properties via `emit_css`, in the `sakka-tokens` layer. When
+///    the theme inherits another, the parent tokens are the base and the child
+///    tokens are the delta so overriding tokens take precedence.
 /// 2. **Structural skin** — if `themes_dir/<theme_name>/identity.css` exists,
 ///    append it after the token block. This is the theme's component-level CSS
 ///    that must survive static-file overlay (i.e. it lives in the theme root,
@@ -612,7 +612,8 @@ pub(super) fn inject_theme_identity(
             None => sakka_content::render::tokens::emit_css(&theme_json, None),
         };
         match result {
-            Ok(css) => appended.push_str(&css),
+            // After the theme's layer, so the tokens beat the base theme's values.
+            Ok(css) => appended.push_str(&format!("@layer sakka-tokens {{\n{css}}}\n")),
             Err(e) => tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e),
         }
     }

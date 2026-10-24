@@ -150,7 +150,9 @@ pub fn resolve_layout(
 }
 
 /// The CSS block the builder appends for one theme — extracted pure so the
-/// emission is testable without a filesystem.
+/// emission is testable without a filesystem. It sits in the `sakka-settings`
+/// layer: it beats the theme and its tokens, and loses to the reader's own
+/// settings and the site's custom CSS.
 pub fn layout_css(l: &EffectiveLayout) -> String {
     let body_width = if l.post_follows_page {
         "100%".to_owned()
@@ -159,6 +161,7 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
     };
     let mut css = format!(
         "\n/* layout vars — auto-generated */\n\
+         @layer sakka-settings {{\n\
          :root {{\n\
          \t--max-width: {}rem;\n\
          \t--grid-min-width: {}rem;\n\
@@ -197,6 +200,7 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
     if !l.show_author {
         css.push_str(".post-header .post-author { display: none !important; }\n");
     }
+    css.push_str("}\n");
     css
 }
 

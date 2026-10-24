@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
-import { test, expect, type APIRequestContext, type Browser } from './fixtures'
-import { finishBuildId } from './_build'
+import { test, expect, type APIRequestContext, type Browser, type Page } from './fixtures'
+import { finishBuildId, rebuild } from './_build'
 
 // The order the stylesheets of a public page apply in. The baseline holds the
 // computed styles of the built-in themes; CSS_BASELINE_CAPTURE=1 writes it
@@ -16,6 +16,15 @@ const MODES = ['light', 'dark'] as const
 const PAGES = ['/', '/blogs/example/', '/blogs/example/general/hello-world/']
 const SELECTORS = ['body', '.site-header', '.post-body', '.space-card', '.post-card']
 const PROPERTIES = ['color', 'background-color', 'font-family', 'font-size', 'border-radius', 'box-shadow']
+
+/** Values the baseline recorded wrong, with the value they have since the fix. */
+const FIXED_SINCE_BASELINE = [
+  // Card shadows were the light ones on dark pages.
+  ...['.space-card', '.post-card'].map((selector) => ({
+    theme: 'vanilla-base', mode: 'dark', path: '/', selector, property: 'box-shadow',
+    value: 'rgba(0, 0, 0, 0.3) 0px 1px 3px 0px',
+  })),
+]
 
 /** theme -> mode -> page -> selector -> property -> value; null when the page has no such element. */
 type Baseline = Record<string, Record<string, Record<string, Record<string, Record<string, string> | null>>>>
@@ -48,7 +57,7 @@ async function computedStyles(browser: Browser, baseURL: string | undefined, mod
   return styles
 }
 
-test.describe('Stylesheet order', () => {
+test.describe('Built-in theme styles', () => {
   let previous = ''
   let sections: unknown[] = []
   test.beforeAll(async ({ request }) => {
@@ -89,6 +98,97 @@ test.describe('Stylesheet order', () => {
       return
     }
     const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baseline
+    for (const { theme, mode, path, selector, property, value } of FIXED_SINCE_BASELINE) {
+      baseline[theme][mode][path]![selector]![property] = value
+    }
     expect(actual).toEqual(baseline)
+  })
+})
+
+/** Open `path` with the reader's saved light or dark choice and the same OS preference. */
+async function openIn(page: Page, mode: 'light' | 'dark', path = '/') {
+  await page.emulateMedia({ colorScheme: mode })
+  await page.addInitScript((saved) => {
+    try { localStorage.setItem('theme', saved) } catch { /* the OS setting applies */ }
+  }, mode)
+  await page.goto(path, { waitUntil: 'load' })
+}
+
+const rootVar = (page: Page, name: string) =>
+  page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name)
+
+test.describe('Stylesheet order', () => {
+  test('reader_font_setting_applies', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'load' })
+    const sans = await page.evaluate(() => getComputedStyle(document.body).fontFamily)
+
+    // The reader panel saves its choice; reader.js applies it on the next page.
+    await page.evaluate(() => localStorage.setItem('reader-settings', JSON.stringify({ font: 'serif' })))
+    await page.reload({ waitUntil: 'load' })
+    await expect(page.locator('html')).toHaveAttribute('data-font', 'serif')
+    const serif = await page.evaluate(() => getComputedStyle(document.body).fontFamily)
+    expect(serif).not.toBe(sans)
+    expect(serif.toLowerCase()).toContain('georgia')
+  })
+
+  test('dark_mode_keeps_elevated_card_shadow_dark', async ({ browser, baseURL, request }) => {
+    const put = await request.put('/api/components/cards/config?theme=vanilla-base', { data: { set: { depth: 'elevated' } } })
+    expect(put.ok(), await put.text()).toBe(true)
+    try {
+      await rebuild(request)
+      const shadows: Record<string, string> = {}
+      for (const mode of ['light', 'dark'] as const) {
+        const page = await browser.newPage({ baseURL })
+        await openIn(page, mode)
+        shadows[mode] = await rootVar(page, '--shadow')
+        await page.close()
+      }
+      expect(shadows.light).toBe('0 2px 8px rgb(0 0 0 / 12%)')
+      expect(shadows.dark).toBe('0 2px 8px rgb(0 0 0 / 40%)')
+    } finally {
+      expect((await request.put('/api/components/cards/config?theme=vanilla-base', { data: { reset: ['depth'] } })).ok()).toBe(true)
+      await rebuild(request)
+    }
+  })
+
+  test('page_section_css_beats_settings', async ({ page, request }) => {
+    const slug = `e2e-cascade-${Date.now()}`
+    const created = await request.post('/api/admin/pages', { data: { slug, title: 'Cascade', template: 'blank-sections' } })
+    expect(created.ok(), await created.text()).toBe(true)
+    try {
+      const editor = await request.get(`/api/admin/pages/${slug}/editor`)
+      expect(editor.ok(), await editor.text()).toBe(true)
+      const state = await editor.json() as { revision: number, draft: { document: Record<string, unknown> } & Record<string, unknown> }
+      const document = {
+        ...state.draft.document,
+        css: '& { --radius: 7px; }',
+        css_enabled: true,
+        sections: [{
+          id: 'cascade', name: 'Cascade', type: 'text', title: 'Cascade',
+          css: '& { --shadow: 0 0 1px red; }', css_enabled: true,
+        }],
+      }
+      const saved = await request.put(`/api/admin/pages/${slug}/editor`, {
+        data: { draft: { ...state.draft, document }, expected_revision: state.revision },
+      })
+      expect(saved.ok(), await saved.text()).toBe(true)
+      const { revision } = await saved.json() as { revision: number }
+      const published = await request.post(`/api/admin/pages/${slug}/publish`, { data: { expected_revision: revision } })
+      expect(published.status(), await published.text()).toBe(202)
+      const { id } = await published.json() as { id: string }
+      await expect.poll(async () => (await (await request.get(`/api/admin/publications/${id}`)).json() as { status: string }).status, { timeout: 60_000 })
+        .toBe('succeeded')
+
+      await page.goto(`/${slug}/`, { waitUntil: 'load' })
+      // The Shape and Cards settings set --radius and --shadow on the root;
+      // the page's and the section's own CSS win inside them.
+      expect(await rootVar(page, '--radius')).toBe('0.5rem')
+      const section = page.locator('[data-page-section="cascade"]')
+      await expect(section).toBeAttached()
+      expect(await section.evaluate((el) => getComputedStyle(el).getPropertyValue('--radius').trim())).toBe('7px')
+      expect(await section.evaluate((el) => getComputedStyle(el).getPropertyValue('--shadow').trim())).toBe('0 0 1px red')
+    } finally {
+      await request.delete(`/api/admin/pages/${slug}`)
+    }
   })
 })
