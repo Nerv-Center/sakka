@@ -164,9 +164,7 @@ pub async fn put_card(
     std::fs::create_dir_all(&static_dir)?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
     let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
-    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
 
     let toml_out = card_blocks::upsert_block(
         &toml_src,
@@ -174,12 +172,16 @@ pub async fn put_card(
         &format!("# <<< sakka-card:{key}"),
         &toml_body,
     );
-    let css_out = card_blocks::upsert_block(
-        &css_src,
-        &format!("/* >>> sakka-card:{key} */"),
-        &format!("/* <<< sakka-card:{key} */"),
+    // The block goes where the theme's stylesheet keeps it (style.css or a
+    // file it imports), so the edit replaces the rules that apply.
+    let edit = sakka_content::render::theme_css::upsert_style_block(
+        &static_dir,
+        "sakka-card",
+        &key,
         body.css.trim(),
-    );
+    )?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
+    let css_out = edit.css;
     // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
     // can't leave a half-written style.css — it carries EVERY card's rules, not
     // just this one, so a torn write would corrupt them all. CSS first: if the
@@ -235,7 +237,7 @@ pub async fn delete_card(
     }
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    let static_dir = state.project_dir.join("themes").join(&name).join("static");
     // Unreference from catalog first (inert orphan CSS beats a broken referenced
     // block), and write each file atomically so a torn write can't corrupt it.
     if let Ok(s) = std::fs::read_to_string(&toml_path) {
@@ -246,13 +248,13 @@ pub async fn delete_card(
         );
         atomic_write(&toml_path, &out)?;
     }
-    if let Ok(s) = std::fs::read_to_string(&css_path) {
-        let out = remove_block(
-            &s,
-            &format!("/* >>> sakka-card:{key} */"),
-            &format!("/* <<< sakka-card:{key} */"),
-        );
-        atomic_write(&css_path, &out)?;
+    // From whichever of style.css and the files it imports holds the block.
+    if let Some(edit) =
+        sakka_content::render::theme_css::remove_style_block(&static_dir, "sakka-card", &key)?
+    {
+        let css_path =
+            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
+        atomic_write(&css_path, &edit.css)?;
     }
     state
         .commit_queue
@@ -505,9 +507,7 @@ pub async fn put_section(
     std::fs::create_dir_all(&static_dir)?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
     let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
-    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
 
     let toml_out = card_blocks::upsert_block(
         &toml_src,
@@ -515,12 +515,16 @@ pub async fn put_section(
         &format!("# <<< sakka-section:{key}"),
         &toml_body,
     );
-    let css_out = card_blocks::upsert_block(
-        &css_src,
-        &format!("/* >>> sakka-section:{key} */"),
-        &format!("/* <<< sakka-section:{key} */"),
+    // The block goes where the theme's stylesheet keeps it (style.css or a
+    // file it imports), so the edit replaces the rules that apply.
+    let edit = sakka_content::render::theme_css::upsert_style_block(
+        &static_dir,
+        "sakka-section",
+        &key,
         body.css.trim(),
-    );
+    )?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
+    let css_out = edit.css;
     // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
@@ -546,7 +550,7 @@ pub async fn delete_section(
     }
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    let static_dir = state.project_dir.join("themes").join(&name).join("static");
     // Unreference from catalog first (inert orphan CSS beats a broken referenced
     // block), and write each file atomically so a torn write can't corrupt it.
     if let Ok(s) = std::fs::read_to_string(&toml_path) {
@@ -557,13 +561,13 @@ pub async fn delete_section(
         );
         atomic_write(&toml_path, &out)?;
     }
-    if let Ok(s) = std::fs::read_to_string(&css_path) {
-        let out = remove_block(
-            &s,
-            &format!("/* >>> sakka-section:{key} */"),
-            &format!("/* <<< sakka-section:{key} */"),
-        );
-        atomic_write(&css_path, &out)?;
+    // From whichever of style.css and the files it imports holds the block.
+    if let Some(edit) =
+        sakka_content::render::theme_css::remove_style_block(&static_dir, "sakka-section", &key)?
+    {
+        let css_path =
+            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
+        atomic_write(&css_path, &edit.css)?;
     }
     state
         .commit_queue

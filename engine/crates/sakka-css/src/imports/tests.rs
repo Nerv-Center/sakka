@@ -211,3 +211,18 @@ fn rejects_an_import_chain_that_expands_past_the_limit() {
         start.elapsed()
     );
 }
+
+#[test]
+fn lists_local_import_paths_relative_to_the_root() {
+    let css = "@layer theme;\n@import url(\"cards.css\") layer(theme);\n\
+               @import url(\"https://fonts.example/a.css\") layer(theme);\n\
+               @import \"../top.css\" layer(theme);\n@import url(\"plain.css\");\n.x{}";
+    assert_eq!(
+        local_import_paths(css, "style/index.css"),
+        ["style/cards.css", "top.css"]
+    );
+    assert_eq!(
+        local_import_paths("@import \"../out.css\" layer(theme);", "a.css"),
+        Vec::<String>::new()
+    );
+}

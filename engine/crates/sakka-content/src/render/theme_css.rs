@@ -82,5 +82,123 @@ pub fn read_theme_style(themes_dir: &Path, theme: &str) -> Option<String> {
     }
 }
 
+/// A marker-block edit to one file of a theme's own `static/` folder.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StyleBlockEdit {
+    /// The file, relative to `static/`, such as `style/cards.css`.
+    pub file: String,
+    /// The file's new text.
+    pub css: String,
+}
+
+/// Write the `/* >>> <kind>:<key> */` block into the theme's own `static/`
+/// folder, where the theme's stylesheet keeps it, so the edit replaces the
+/// rules that apply instead of adding a second copy:
+///
+/// 1. the first of `style.css` and the files it imports (in import order)
+///    that holds the block: the block is replaced there;
+/// 2. else the imported file that holds the blocks of this kind
+///    (`style/cards.css`, `style/sections.css`): the block is appended;
+/// 3. else `style.css`: the block is appended inside `@layer theme { }`, so
+///    it ranks with the theme's other rules rather than above them all.
+pub fn upsert_style_block(
+    static_dir: &Path,
+    kind: &str,
+    key: &str,
+    body: &str,
+) -> std::io::Result<StyleBlockEdit> {
+    use crate::render::card_blocks::upsert_block;
+    let (open, close) = markers(kind, key);
+    let files = style_files(static_dir)?;
+    if let Some((file, css)) = files.iter().find(|(_, css)| holds(css, &open, &close)) {
+        return Ok(StyleBlockEdit {
+            file: file.clone(),
+            css: upsert_block(css, &open, &close, body),
+        });
+    }
+    let home = match kind {
+        "sakka-card" => Some("style/cards.css"),
+        "sakka-section" => Some("style/sections.css"),
+        _ => None,
+    };
+    if let Some((file, css)) = files.iter().find(|(file, _)| Some(file.as_str()) == home) {
+        return Ok(StyleBlockEdit {
+            file: file.clone(),
+            css: upsert_block(css, &open, &close, body),
+        });
+    }
+    let css = files
+        .into_iter()
+        .next()
+        .map(|(_, css)| css)
+        .unwrap_or_default();
+    let separator = match css.as_str() {
+        "" => "",
+        css if css.ends_with('\n') => "\n",
+        _ => "\n\n",
+    };
+    Ok(StyleBlockEdit {
+        file: "style.css".into(),
+        css: format!("{css}{separator}@layer theme {{\n{open}\n{body}\n{close}\n}}\n"),
+    })
+}
+
+/// Remove the `/* >>> <kind>:<key> */` block from the first file of the
+/// theme's own stylesheet that holds it, as [`upsert_style_block`] finds it.
+/// None when no file holds it.
+pub fn remove_style_block(
+    static_dir: &Path,
+    kind: &str,
+    key: &str,
+) -> std::io::Result<Option<StyleBlockEdit>> {
+    let (open, close) = markers(kind, key);
+    Ok(style_files(static_dir)?
+        .into_iter()
+        .find(|(_, css)| holds(css, &open, &close))
+        .map(|(file, css)| StyleBlockEdit {
+            css: crate::render::card_blocks::remove_block(&css, &open, &close),
+            file,
+        }))
+}
+
+fn markers(kind: &str, key: &str) -> (String, String) {
+    (
+        format!("/* >>> {kind}:{key} */"),
+        format!("/* <<< {kind}:{key} */"),
+    )
+}
+
+fn holds(css: &str, open: &str, close: &str) -> bool {
+    crate::render::card_blocks::extract_block(css, open, close).is_some()
+}
+
+/// `(path, text)` of `static_dir/style.css` and the files of the same folder
+/// it imports locally, depth first in import order (the order their rules
+/// take in the bundle, imports aside). Empty when there is no `style.css`.
+fn style_files(static_dir: &Path) -> std::io::Result<Vec<(String, String)>> {
+    /// More files than any theme splits into; stops a pathological tree.
+    const MAX_FILES: usize = 256;
+    let mut files = Vec::new();
+    let mut pending = vec!["style.css".to_owned()];
+    while let Some(path) = pending.pop() {
+        if files.len() == MAX_FILES || files.iter().any(|(seen, _)| *seen == path) {
+            continue;
+        }
+        let css = match read_inside(static_dir, &path) {
+            Ok(css) => css,
+            Err(error) if path == "style.css" && error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(files);
+            }
+            Err(error) if path == "style.css" => return Err(error),
+            // An import the theme's own folder lacks is not its to edit.
+            Err(_) => continue,
+        };
+        let imports = sakka_css::imports::local_import_paths(&css, &path);
+        pending.extend(imports.into_iter().rev());
+        files.push((path, css));
+    }
+    Ok(files)
+}
+
 #[cfg(test)]
 mod tests;

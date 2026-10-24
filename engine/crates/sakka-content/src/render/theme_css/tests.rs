@@ -161,3 +161,132 @@ fn theme_style_fallback_does_not_follow_a_symlink_out_of_the_theme() {
         "{css:?}"
     );
 }
+
+// ── Writing marker blocks into a theme's own files ─────────────────
+
+/// A theme laid out like a copy of vanilla-base after the split: style.css
+/// only imports, and the blocks live in style/cards.css and style/sections.css.
+fn split_theme(dir: &Path) {
+    write(
+        &dir.join("style.css"),
+        "@layer theme;\n@import url(\"style/base.css\") layer(theme);\n\
+         @import url(\"style/cards.css\") layer(theme);\n\
+         @import url(\"style/sections.css\") layer(theme);\n",
+    );
+    write(&dir.join("style/base.css"), ":root { --a: 1; }\n");
+    write(
+        &dir.join("style/cards.css"),
+        "/* >>> sakka-card:glass */\n.space-card--glass { min-height: 16rem; }\n/* <<< sakka-card:glass */\n",
+    );
+    write(
+        &dir.join("style/sections.css"),
+        "/* >>> sakka-section:grid */\n.section--grid { gap: 1rem; }\n/* <<< sakka-section:grid */\n",
+    );
+}
+
+#[test]
+fn style_block_edits_go_to_the_file_that_holds_the_block() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    split_theme(tmp.path());
+    let edit =
+        upsert_style_block(tmp.path(), "sakka-card", "glass", ".space-card--glass {}").unwrap();
+    assert_eq!(
+        edit,
+        StyleBlockEdit {
+            file: "style/cards.css".into(),
+            css: "/* >>> sakka-card:glass */\n.space-card--glass {}\n/* <<< sakka-card:glass */\n"
+                .into(),
+        }
+    );
+    let edit = remove_style_block(tmp.path(), "sakka-section", "grid")
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.file, "style/sections.css");
+    assert!(!edit.css.contains("sakka-section:grid"), "{}", edit.css);
+    assert_eq!(
+        remove_style_block(tmp.path(), "sakka-card", "nope").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_new_style_block_joins_the_blocks_of_its_kind() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    split_theme(tmp.path());
+    let edit =
+        upsert_style_block(tmp.path(), "sakka-section", "rows", ".section--rows {}").unwrap();
+    assert_eq!(edit.file, "style/sections.css");
+    assert!(
+        edit.css.starts_with("/* >>> sakka-section:grid */"),
+        "{}",
+        edit.css
+    );
+    assert!(
+        edit.css.ends_with(
+            "/* >>> sakka-section:rows */\n.section--rows {}\n/* <<< sakka-section:rows */\n"
+        ),
+        "{}",
+        edit.css
+    );
+}
+
+/// A theme saved before the split keeps its blocks inside `@layer theme { }`
+/// in style.css: an edit stays in place, and a new block is appended inside a
+/// layer, never unlayered where it would outrank every theme rule.
+#[test]
+fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let saved = "@layer theme;\n@import url(\"interactions.css\") layer(theme);\n\n@layer theme {\n\
+                 /* >>> sakka-card:glass */\n.space-card--glass { min-height: 16rem; }\n/* <<< sakka-card:glass */\n\
+                 } /* end @layer theme */\n";
+    write(&tmp.path().join("style.css"), saved);
+    write(&tmp.path().join("interactions.css"), ".lightbox {}\n");
+
+    let edit =
+        upsert_style_block(tmp.path(), "sakka-card", "glass", ".space-card--glass {}").unwrap();
+    assert_eq!(edit.file, "style.css");
+    assert_eq!(
+        edit.css,
+        saved.replace(
+            ".space-card--glass { min-height: 16rem; }",
+            ".space-card--glass {}"
+        )
+    );
+
+    let edit =
+        upsert_style_block(tmp.path(), "sakka-card", "plain", ".space-card--plain {}").unwrap();
+    assert_eq!(edit.file, "style.css");
+    assert_eq!(
+        edit.css,
+        format!(
+            "{saved}\n@layer theme {{\n/* >>> sakka-card:plain */\n.space-card--plain {{}}\n/* <<< sakka-card:plain */\n}}\n"
+        )
+    );
+    // Once written, the block is found inside its wrapper and edited there.
+    write(&tmp.path().join("style.css"), &edit.css);
+    let again = upsert_style_block(
+        tmp.path(),
+        "sakka-card",
+        "plain",
+        ".space-card--plain { x: 1 }",
+    )
+    .unwrap();
+    assert_eq!(
+        again.css,
+        edit.css
+            .replace(".space-card--plain {}", ".space-card--plain { x: 1 }")
+    );
+
+    // A theme with no style.css yet gets one with the block in a layer.
+    let empty = tempfile::TempDir::new().unwrap();
+    let edit = upsert_style_block(empty.path(), "sakka-card", "plain", ".p {}").unwrap();
+    assert_eq!(
+        edit,
+        StyleBlockEdit {
+            file: "style.css".into(),
+            css:
+                "@layer theme {\n/* >>> sakka-card:plain */\n.p {}\n/* <<< sakka-card:plain */\n}\n"
+                    .into(),
+        }
+    );
+}

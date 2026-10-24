@@ -72,6 +72,24 @@ pub fn inline_local_imports(
         .unwrap_or_else(|| css.to_owned()))
 }
 
+/// The root-relative paths of the local layered imports among the leading
+/// statements of `css`, the text of the file at root-relative `path`, in
+/// import order. These are the imports [`inline_local_imports`] would inline;
+/// a path that climbs out of the root is left out.
+pub fn local_import_paths(css: &str, path: &str) -> Vec<String> {
+    let directory = parent_dir(path);
+    leading_statements(css)
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::Import {
+                local: Some((target, _)),
+                ..
+            } => resolve(&format!("{directory}{target}")),
+            _ => None,
+        })
+        .collect()
+}
+
 struct Bundler<'a> {
     load: &'a dyn Fn(&str) -> Option<String>,
     /// Each file's text, rebased to the root, read once however often imported.

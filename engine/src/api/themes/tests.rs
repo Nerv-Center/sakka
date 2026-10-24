@@ -304,3 +304,151 @@ fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
         card_animation: None,
     }
 }
+
+// ── Card and section edits on a copy of vanilla-base ──────────────
+
+/// A copy of vanilla-base, built once so its stylesheet is published.
+async fn vanilla_copy(tmp: &std::path::Path) -> Arc<AppState> {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{finish_build, project_state};
+    let state = project_state(tmp).await;
+    let Json(theme) = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    finish_build(&state, &theme.build_id.unwrap()).await;
+    state
+}
+
+/// The published, minified `static/themes/harbour/style.css` after a rebuild.
+async fn built_harbour_css(state: &Arc<AppState>) -> String {
+    state.build_queue.build().await.unwrap();
+    let site = crate::publication::Snapshot::open(&state.output_dir).unwrap();
+    std::fs::read_to_string(site.path().join("static/themes/harbour/style.css")).unwrap()
+}
+
+async fn card(state: &Arc<AppState>, key: &str) -> CardPayload {
+    let Json(card) = get_card(
+        State(state.clone()),
+        Path(("harbour".to_string(), key.to_string())),
+    )
+    .await
+    .unwrap();
+    card
+}
+
+/// Editing a built-in card of a vanilla copy replaces the rules that apply.
+/// Its block lives in style/cards.css; the edit used to be appended to
+/// style.css as a second, unlayered copy, while the old rules kept applying.
+#[tokio::test]
+async fn a_vanilla_copy_card_edit_replaces_the_built_in_rules() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = vanilla_copy(tmp.path()).await;
+    const BEFORE: &str = "justify-content:flex-end;min-height:16rem;overflow:hidden";
+    let built = built_harbour_css(&state).await;
+    assert!(built.contains(BEFORE));
+    let glass_rules = built.matches(".space-card--glass{").count();
+
+    let glass = card(&state, "glass").await;
+    assert!(glass.css.contains("min-height: 16rem;"));
+    let css = glass.css.replacen("    min-height: 16rem;\n", "", 1);
+    let _ = put_card(
+        State(state.clone()),
+        Path(("harbour".to_string(), "glass".to_string())),
+        Json(CardWrite {
+            spec: glass.spec,
+            css: css.clone(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    let built = built_harbour_css(&state).await;
+    assert!(
+        !built.contains(BEFORE),
+        "the removed property still applies"
+    );
+    assert!(built.contains("justify-content:flex-end;overflow:hidden"));
+    assert_eq!(
+        built.matches(".space-card--glass{").count(),
+        glass_rules,
+        "no second copy of the rules"
+    );
+    assert_eq!(card(&state, "glass").await.css, css.trim());
+    let theme = state.project_dir.join("themes/harbour/static");
+    assert!(
+        !std::fs::read_to_string(theme.join("style.css"))
+            .unwrap()
+            .contains("sakka-card:")
+    );
+
+    let _ = delete_card(
+        State(state.clone()),
+        Path(("harbour".to_string(), "glass".to_string())),
+    )
+    .await
+    .unwrap();
+    let built = built_harbour_css(&state).await;
+    assert!(
+        !built.contains(".space-card--glass{position:relative"),
+        "the deleted card still applies"
+    );
+    assert!(
+        !std::fs::read_to_string(theme.join("style/cards.css"))
+            .unwrap()
+            .contains("sakka-card:glass")
+    );
+}
+
+#[tokio::test]
+async fn a_vanilla_copy_section_edit_replaces_the_built_in_rules() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = vanilla_copy(tmp.path()).await;
+    const RULE: &str = ".section--grid .section-item{display:block;background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;text-decoration:none;color:var(--fg);";
+    let before = format!("{RULE}padding-bottom:1rem;transition");
+    assert!(built_harbour_css(&state).await.contains(&before));
+
+    let Json(grid) = get_section(
+        State(state.clone()),
+        Path(("harbour".to_string(), "grid".to_string())),
+    )
+    .await
+    .unwrap();
+    let css = grid.css.replacen("    padding-bottom: 1rem;\n", "", 1);
+    assert_ne!(css, grid.css);
+    let _ = put_section(
+        State(state.clone()),
+        Path(("harbour".to_string(), "grid".to_string())),
+        Json(SectionWrite {
+            spec: grid.spec,
+            css,
+        }),
+    )
+    .await
+    .unwrap();
+    let built = built_harbour_css(&state).await;
+    assert!(
+        !built.contains(&before),
+        "the removed property still applies"
+    );
+    assert!(built.contains(&format!("{RULE}transition")));
+
+    let _ = delete_section(
+        State(state.clone()),
+        Path(("harbour".to_string(), "grid".to_string())),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !built_harbour_css(&state).await.contains(RULE),
+        "the deleted section still applies"
+    );
+}
