@@ -197,10 +197,211 @@
     {
       "class": "sakka-card",
       "name": "card",
-      "parts": [],
-      "settings": [],
+      "parts": [
+        {
+          "class": "sakka-card-media",
+          "name": "media"
+        },
+        {
+          "class": "sakka-card-nameplate",
+          "name": "nameplate"
+        },
+        {
+          "class": "sakka-card-nameplate-text",
+          "name": "nameplate-text"
+        },
+        {
+          "class": "sakka-card-nameplate-tagline",
+          "name": "nameplate-tagline"
+        },
+        {
+          "class": "sakka-card-chrome",
+          "name": "chrome"
+        },
+        {
+          "class": "sakka-card-eyebrow",
+          "name": "eyebrow"
+        },
+        {
+          "class": "sakka-card-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-card-desc",
+          "name": "desc"
+        },
+        {
+          "class": "sakka-card-meta",
+          "name": "meta"
+        },
+        {
+          "class": "sakka-card-footer",
+          "name": "footer"
+        },
+        {
+          "class": "sakka-card-body",
+          "name": "body"
+        },
+        {
+          "class": "sakka-card-corner",
+          "name": "corner"
+        },
+        {
+          "class": "sakka-card-divider",
+          "name": "divider"
+        },
+        {
+          "class": "sakka-card-tags",
+          "name": "tags"
+        },
+        {
+          "class": "sakka-card-space",
+          "name": "space"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "color",
+          "name": "accent",
+          "responsive": false,
+          "stateful": false,
+          "var": "--card-accent"
+        },
+        {
+          "attr": "data-face",
+          "kind": "keyword: cover, og, video, animation, none",
+          "name": "face",
+          "responsive": false,
+          "stateful": false
+        },
+        {
+          "attr": "data-type",
+          "kind": "keyword: blog, wiki, notes",
+          "name": "type",
+          "responsive": false,
+          "stateful": false
+        }
+      ],
       "states": [],
-      "variants": []
+      "variants": [
+        {
+          "class": "sakka-card--dominant",
+          "name": "dominant"
+        },
+        {
+          "class": "sakka-card--glass",
+          "name": "glass"
+        },
+        {
+          "class": "sakka-card--chapter",
+          "name": "chapter"
+        },
+        {
+          "class": "sakka-card--minimal",
+          "name": "minimal"
+        },
+        {
+          "class": "sakka-card--goo",
+          "name": "goo"
+        },
+        {
+          "class": "sakka-card--terminal",
+          "name": "terminal"
+        },
+        {
+          "class": "sakka-card--editorial",
+          "name": "editorial"
+        },
+        {
+          "class": "sakka-card--codex",
+          "name": "codex"
+        },
+        {
+          "class": "sakka-card--editorial-item",
+          "name": "editorial-item"
+        },
+        {
+          "class": "sakka-card--grid-item",
+          "name": "grid-item"
+        },
+        {
+          "class": "sakka-card--list-item",
+          "name": "list-item"
+        },
+        {
+          "class": "sakka-card--masonry-item",
+          "name": "masonry-item"
+        },
+        {
+          "class": "sakka-card--columns-item",
+          "name": "columns-item"
+        },
+        {
+          "class": "sakka-card--hero-item",
+          "name": "hero-item"
+        },
+        {
+          "class": "sakka-card--lead-item",
+          "name": "lead-item"
+        },
+        {
+          "class": "sakka-card--featured",
+          "name": "featured"
+        }
+      ]
+    },
+    {
+      "class": "sakka-card-list",
+      "name": "card-list",
+      "parts": [],
+      "settings": [
+        {
+          "attr": "data-layout",
+          "kind": "keyword: cards, magazine, masonry, list, broadsheet",
+          "name": "layout",
+          "responsive": false,
+          "stateful": false
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-card-list--spaces",
+          "name": "spaces"
+        },
+        {
+          "class": "sakka-card-list--posts",
+          "name": "posts"
+        },
+        {
+          "class": "sakka-card-list--editorial",
+          "name": "editorial"
+        },
+        {
+          "class": "sakka-card-list--grid",
+          "name": "grid"
+        },
+        {
+          "class": "sakka-card-list--list",
+          "name": "list"
+        },
+        {
+          "class": "sakka-card-list--masonry",
+          "name": "masonry"
+        },
+        {
+          "class": "sakka-card-list--columns",
+          "name": "columns"
+        },
+        {
+          "class": "sakka-card-list--hero",
+          "name": "hero"
+        },
+        {
+          "class": "sakka-card-list--lead",
+          "name": "lead"
+        }
+      ]
     },
     {
       "class": "sakka-masthead",

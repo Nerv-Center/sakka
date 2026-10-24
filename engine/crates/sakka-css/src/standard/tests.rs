@@ -309,3 +309,81 @@ fn a_setting_may_take_over_a_foundation_variable_but_two_settings_may_not() {
         twice.validate()
     );
 }
+
+fn names<T>(items: &[T], name: impl Fn(&T) -> &str) -> Vec<String> {
+    items.iter().map(|i| name(i).to_string()).collect()
+}
+
+#[test]
+fn card_objects_have_their_parts_variants_and_settings() {
+    let s = standard();
+    let card = s.object("card").expect("card is declared");
+    assert_eq!(
+        names(&card.parts, |p| &p.name),
+        [
+            "media",
+            "nameplate",
+            "nameplate-text",
+            "nameplate-tagline",
+            "chrome",
+            "eyebrow",
+            "title",
+            "desc",
+            "meta",
+            "footer",
+            "body",
+            "corner",
+            "divider",
+            "tags",
+            "space"
+        ]
+    );
+    assert_eq!(
+        names(&card.variants, |v| &v.name),
+        [
+            "dominant",
+            "glass",
+            "chapter",
+            "minimal",
+            "goo",
+            "terminal",
+            "editorial",
+            "codex",
+            "editorial-item",
+            "grid-item",
+            "list-item",
+            "masonry-item",
+            "columns-item",
+            "hero-item",
+            "lead-item",
+            "featured"
+        ]
+    );
+    assert_eq!(s.setting_var("card", "accent").as_deref(), Some("--card-accent"));
+    let attr = |object: &str, setting: &str| {
+        s.object(object)
+            .unwrap()
+            .settings
+            .iter()
+            .find(|x| x.name == setting)
+            .and_then(|x| x.attr.clone())
+    };
+    assert_eq!(attr("card", "face").as_deref(), Some("data-face"));
+    assert_eq!(attr("card", "type").as_deref(), Some("data-type"));
+
+    let list = s.object("card-list").expect("card-list is declared");
+    assert_eq!(
+        names(&list.variants, |v| &v.name),
+        ["spaces", "posts", "editorial", "grid", "list", "masonry", "columns", "hero", "lead"]
+    );
+    assert_eq!(attr("card-list", "layout").as_deref(), Some("data-layout"));
+    let layout = list.settings.iter().find(|x| x.name == "layout").unwrap();
+    assert_eq!(
+        layout.kind,
+        ValueKind::Keyword {
+            values: ["cards", "magazine", "masonry", "list", "broadsheet"]
+                .map(String::from)
+                .to_vec()
+        }
+    );
+}

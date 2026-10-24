@@ -80,6 +80,18 @@ impl TemplateEngine {
                 crate::navigation::tags::url_segment(&value)
             },
         );
+        // `{% if key is standard_variant(of="card") %}`: true when the CSS
+        // standard declares `key` as a variant of that object, so templates emit
+        // `sakka-<object>--<key>` only for registered names.
+        tera.register_test(
+            "standard_variant",
+            |value: &str, kwargs: tera::Kwargs, _: &tera::State| -> tera::TeraResult<bool> {
+                let object: &str = kwargs.must_get("of")?;
+                Ok(sakka_css::standard::standard()
+                    .object(object)
+                    .is_some_and(|o| o.variants.iter().any(|v| v.name == value)))
+            },
+        );
         let refs: Vec<(&str, &str)> = template_map
             .iter()
             .map(|(n, c)| (n.as_str(), c.as_str()))

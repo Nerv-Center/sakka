@@ -35,8 +35,34 @@ const SHELL_PARTS = [
   'site-header-menu-toggle', 'site-header-theme-toggle', 'site-header-search-trigger',
   'site-footer-text', 'site-footer-powered',
 ]
+// The seeded spaces have no cover, so space cards show the nameplate and no
+// media; a post card without a cover has no media either.
+const SPACE_CARD_PARTS = [
+  'card-body', 'card-nameplate', 'card-nameplate-text', 'card-nameplate-tagline',
+  'card-title', 'card-desc', 'card-footer',
+]
 export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string[] }[] = [
-  { page: '/', objects: ['page', 'content', 'site-header', 'site-footer'], parts: SHELL_PARTS },
+  {
+    page: '/',
+    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS],
+  },
+  // The example blog's index shows its default grid post section.
+  {
+    page: '/blogs/example/',
+    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    parts: [...SHELL_PARTS, 'card-body', 'card-title', 'card-meta'],
+  },
+  {
+    page: '/blogs/example/general/',
+    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    parts: [...SHELL_PARTS, 'card-body', 'card-title', 'card-meta'],
+  },
+  {
+    page: '/blogs/',
+    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS],
+  },
   {
     page: '/blogs/example/general/hello-world/',
     objects: ['page', 'content', 'site-header', 'site-footer'],

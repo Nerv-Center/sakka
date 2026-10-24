@@ -15,13 +15,15 @@
    `source` is a fixed enum (PostSource); the ladder below enumerates it ONCE so
    a section can only ever surface an allowlisted public post field. Empty values
    are suppressed (the bespoke partials' "hidden when absent" behaviour). #}
-<div class="section section--{{ section.style }}" data-sakka-stagger="fade-up">
+{%- set listed = section.style is standard_variant(of="card-list") %}
+{%- set item_variant = section.style ~ "-item" %}
+<div class="section section--{{ section.style }} sakka-card-list{% if listed %} sakka-card-list--{{ section.style }}{% endif %}" data-sakka-stagger="fade-up">
   {%- for post in section.posts %}
-  <a href="{{ post.url }}" class="section-item">
+  <a href="{{ post.url }}" class="section-item sakka-card{% if item_variant is standard_variant(of="card") %} sakka-card--{{ item_variant }}{% endif %}">
     {%- for slot in section.slots %}
       {%- if slot.source == "cover" %}{# the cover: post media, not text #}
-    <span class="item-{{ slot.region }}" data-source="cover">
-      {%- if post.cover %}<img class="item-media" src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">{%- endif %}
+    <span class="item-{{ slot.region }} sakka-card-{{ slot.region }}" data-source="cover">
+      {%- if post.cover %}<img class="item-media sakka-card-media" src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">{%- endif %}
     </span>
       {%- else %}
       {%- set_global value = "" %}
@@ -33,7 +35,7 @@
       {%- elif slot.source == "space_name" %}{% set_global value = post.space_name | default(value="") %}
       {%- endif %}
       {%- if value or value == 0 %}
-    <span class="item-{{ slot.region }}" data-source="{{ slot.source }}">{% if slot.effect %}<span class="item-fx-{{ slot.effect }}">{{ value }}</span>{% else %}{{ value }}{% endif %}</span>
+    <span class="item-{{ slot.region }} sakka-card-{{ slot.region }}" data-source="{{ slot.source }}">{% if slot.effect %}<span class="item-fx-{{ slot.effect }}">{{ value }}</span>{% else %}{{ value }}{% endif %}</span>
       {%- endif %}
       {%- endif %}
     {%- endfor %}

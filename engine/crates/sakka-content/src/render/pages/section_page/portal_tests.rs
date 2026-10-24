@@ -65,7 +65,7 @@ fn portal_preview_and_public_use_owner_paths_and_filtered_pagination() {
         assert_eq!(renderer.page_count(), 3);
         for (page, count) in [(1, 13), (2, 13), (3, 1)] {
             let html = renderer.render(page).unwrap();
-            assert_eq!(html.matches("class=\"post-card\"").count(), count);
+            assert_eq!(html.matches("class=\"post-card sakka-card\"").count(), count);
             assert!(html.contains("id=\"portal-news\""));
             assert!(html.contains("scope=space.news"));
             let canonical = if page == 1 {

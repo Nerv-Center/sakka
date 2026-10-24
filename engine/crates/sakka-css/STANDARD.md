@@ -57,6 +57,75 @@ A post or space card in listings and grids.
 
 Class: `sakka-card`
 
+#### Parts
+
+- `sakka-card-media`: The image, video or animation.
+- `sakka-card-nameplate`: The space name shown in place of media when there is none.
+- `sakka-card-nameplate-text`: The name inside the nameplate.
+- `sakka-card-nameplate-tagline`: The description inside the nameplate.
+- `sakka-card-chrome`: A window bar above the body.
+- `sakka-card-eyebrow`: A small label above the title.
+- `sakka-card-title`: The card heading.
+- `sakka-card-desc`: The description or summary.
+- `sakka-card-meta`: A line of details such as the date or read time.
+- `sakka-card-footer`: A footer line such as the post count or space type.
+- `sakka-card-body`: The card's main area: the media of a space card or section item, the text of a post card.
+- `sakka-card-corner`: A corner ornament.
+- `sakka-card-divider`: An ornament line between the title and the rest.
+- `sakka-card-tags`: The post's tags.
+- `sakka-card-space`: The name of the space a post belongs to.
+
+#### Variants
+
+- `sakka-card--dominant`: Media band above the text.
+- `sakka-card--glass`: Media fills the card with a dark panel of text over it.
+- `sakka-card--chapter`: Square media frame with the name on a plaque.
+- `sakka-card--minimal`: Text only.
+- `sakka-card--goo`: Tall poster with a merged-box title.
+- `sakka-card--terminal`: A terminal window.
+- `sakka-card--editorial`: A magazine card.
+- `sakka-card--codex`: A manuscript page with corner ornaments.
+- `sakka-card--editorial-item`: An item of an editorial post section.
+- `sakka-card--grid-item`: An item of a grid post section.
+- `sakka-card--list-item`: An item of a list post section.
+- `sakka-card--masonry-item`: An item of a masonry post section.
+- `sakka-card--columns-item`: An item of a columns post section.
+- `sakka-card--hero-item`: An item of a hero post section.
+- `sakka-card--lead-item`: An item of a lead post section.
+- `sakka-card--featured`: A featured post.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| accent | `--card-accent` | color | no | no |
+| face | `data-face` | keyword: cover, og, video, animation, none | no | no |
+| type | `data-type` | keyword: blog, wiki, notes | no | no |
+
+### card-list
+
+A list or grid of cards.
+
+Class: `sakka-card-list`
+
+#### Variants
+
+- `sakka-card-list--spaces`: A list of space cards on the home page.
+- `sakka-card-list--posts`: A list of post cards.
+- `sakka-card-list--editorial`: The editorial post section.
+- `sakka-card-list--grid`: The grid post section.
+- `sakka-card-list--list`: The list post section.
+- `sakka-card-list--masonry`: The masonry post section.
+- `sakka-card-list--columns`: The columns post section.
+- `sakka-card-list--hero`: The hero post section.
+- `sakka-card-list--lead`: The lead post section.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| layout | `data-layout` | keyword: cards, magazine, masonry, list, broadsheet | no | no |
+
 ### masthead
 
 The hero / title block at the top of a page.

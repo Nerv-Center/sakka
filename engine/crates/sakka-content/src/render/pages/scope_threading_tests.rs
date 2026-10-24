@@ -389,7 +389,7 @@ fn editorial_section_built_in_renders_via_the_generic_partial() {
         html.contains("section--editorial"),
         "container carries the style hook"
     );
-    assert!(html.contains("class=\"section-item\""), "one item per post");
+    assert!(html.contains("class=\"section-item sakka-card"), "one item per post");
     assert!(
         html.contains("Hello World") && html.contains("item-title"),
         "title slot"
@@ -459,7 +459,7 @@ fn builtin_sections_round_trip_through_the_generic_partial() {
             "{key}: container style hook"
         );
         assert!(
-            html.contains("class=\"section-item\""),
+            html.contains("class=\"section-item sakka-card"),
             "{key}: one item per post"
         );
         assert!(

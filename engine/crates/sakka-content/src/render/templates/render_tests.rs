@@ -311,7 +311,7 @@ fn home_spaces_uniform_card_style() {
         "og tile should expose its monogram (Text Blog -> T):\n{out}"
     );
     assert_eq!(
-        out.matches(r#"class="card-title""#).count(),
+        out.matches(r#"class="card-title sakka-card-title""#).count(),
         3,
         "every gallery tile should render the name as a card-title panel row:\n{out}"
     );
@@ -506,7 +506,7 @@ fn card_html_body_slot_renders_the_face_visual() {
         .expect("render");
     // data-face carries the resolved kind so CSS owns the style × face matrix.
     assert!(
-        out.contains(r#"class="card-body" data-face="og""#),
+        out.contains(r#"class="card-body sakka-card-body" data-face="og""#),
         "body slot should emit a card-body wrapper tagged with the face kind:\n{out}"
     );
     assert!(
@@ -515,7 +515,7 @@ fn card_html_body_slot_renders_the_face_visual() {
     );
     // The nameplate is always present (CSS reveals it for the cover-less face).
     assert!(
-        out.contains(r#"class="card-nameplate""#),
+        out.contains(r#"class="card-nameplate sakka-card-nameplate""#),
         "body slot should emit the always-present nameplate:\n{out}"
     );
     assert!(
@@ -547,4 +547,69 @@ fn card_html_applies_slot_effect() {
         "the goo effect should add its hook class:\n{out}"
     );
     assert!(out.contains("Goo Probe"), "the value still renders:\n{out}");
+}
+
+fn render_vanilla(template: &str, ctx_value: serde_json::Value) -> String {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
+    let ctx = Context::from_serialize(&ctx_value).unwrap();
+    engine.render("vanilla-base", template, &ctx).expect("render")
+}
+
+fn probe_card(style: &str) -> String {
+    render_vanilla(
+        "partials/cards/card.html",
+        serde_json::json!({
+            "site": { "base_url": "" },
+            "card": { "style": style, "slots": [{ "region": "title", "source": "name" }] },
+            "sb": { "name": "Variant Probe", "base_path": "/b/probe", "space_type": "blog" }
+        }),
+    )
+}
+
+/// A card style the CSS standard declares gets its standard variant class
+/// next to the legacy one; a key authored in the CMS that the standard lacks
+/// keeps only the legacy class, so no unlisted `sakka-` class reaches a page.
+#[test]
+fn card_gets_a_standard_variant_only_for_a_registry_style() {
+    let listed = probe_card("dominant");
+    assert!(listed.contains("space-card--dominant"), "{listed}");
+    assert!(listed.contains("sakka-card--dominant"), "{listed}");
+    assert!(listed.contains(r#"class="card-title sakka-card-title""#), "{listed}");
+
+    let authored = probe_card("myprobe");
+    assert!(authored.contains("space-card--myprobe"), "{authored}");
+    assert!(!authored.contains("sakka-card--"), "{authored}");
+    assert!(authored.contains("sakka-card "), "the object class stays: {authored}");
+}
+
+fn probe_section(style: &str) -> String {
+    render_vanilla(
+        "partials/section.html",
+        serde_json::json!({
+            "section": {
+                "style": style,
+                "slots": [{ "region": "title", "source": "title" }],
+                "posts": [{ "url": "/p/", "title": "Section Probe", "tags": [] }]
+            }
+        }),
+    )
+}
+
+/// The section analogue: a listed section style gives the list and its items
+/// their standard variants; an authored key keeps only the legacy classes.
+#[test]
+fn section_gets_standard_variants_only_for_a_registry_style() {
+    let listed = probe_section("grid");
+    assert!(listed.contains("section--grid"), "{listed}");
+    assert!(listed.contains("sakka-card-list--grid"), "{listed}");
+    assert!(listed.contains("sakka-card--grid-item"), "{listed}");
+    assert!(listed.contains(r#"class="item-title sakka-card-title""#), "{listed}");
+
+    let authored = probe_section("myeditorial");
+    assert!(authored.contains("section--myeditorial"), "{authored}");
+    assert!(!authored.contains("sakka-card-list--"), "{authored}");
+    assert!(!authored.contains("sakka-card--"), "{authored}");
+    assert!(authored.contains("sakka-card-list"), "{authored}");
 }

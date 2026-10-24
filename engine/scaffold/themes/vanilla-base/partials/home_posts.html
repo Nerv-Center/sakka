@@ -1,21 +1,21 @@
 <section class="home-posts{% if section.posts_source == "featured" %} home-posts--featured home-featured-posts{% else %} home-posts--recent home-recent-posts{% endif %}">
     {% if section.title %}<h2>{{ section.title }}</h2>{% elif section.posts_source == "featured" %}<h2>Featured</h2>{% else %}<h2>Recent Posts</h2>{% endif %}
-    <div class="post-cards" data-layout="{{ section.layout | default(value='cards') }}">
+    <div class="post-cards sakka-card-list sakka-card-list--posts" data-layout="{{ section.layout | default(value='cards') }}">
     {% for p in section.posts %}
-        <article class="post-card{% if section.posts_source == "featured" %} post-card--featured{% endif %}">
+        <article class="post-card sakka-card{% if section.posts_source == "featured" %} post-card--featured sakka-card--featured{% endif %}">
             {% if p.cover %}
-            <div class="post-card-cover">
+            <div class="post-card-cover sakka-card-media">
                 <img src="{{ p.cover }}" alt="{{ p.title }}" loading="lazy">
             </div>
             {% endif %}
-            <div class="post-card-body">
-                <h3><a href="{{ p.url }}">{{ p.title }}</a></h3>
-                <div class="post-card-meta">
+            <div class="post-card-body sakka-card-body">
+                <h3 class="sakka-card-title"><a href="{{ p.url }}">{{ p.title }}</a></h3>
+                <div class="post-card-meta sakka-card-meta">
                     <time>{{ p.date }}</time>
                     {% if p.read_time > 0 %}<span class="read-time">{{ p.read_time }} min</span>{% endif %}
-                    {% if section.posts_source == "recent" %}<span class="post-card-space">{{ p.space_name }}</span>{% endif %}
+                    {% if section.posts_source == "recent" %}<span class="post-card-space sakka-card-space">{{ p.space_name }}</span>{% endif %}
                 </div>
-                {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
+                {% if p.summary %}<p class="sakka-card-desc">{{ p.summary }}</p>{% endif %}
             </div>
         </article>
     {% endfor %}

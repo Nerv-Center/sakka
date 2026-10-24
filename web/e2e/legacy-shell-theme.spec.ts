@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, type APIRequestContext } from './fixtures'
-import { finishBuildId } from './_build'
+import { finishBuildId, rebuild } from './_build'
 
 // A child theme made before the shell moved onto the CSS standard keeps its
 // own base.html, which has only the old class names, while it still gets the
@@ -62,5 +62,76 @@ test.describe('A child theme with a base.html from before the CSS standard', () 
     await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
     await page.locator('#search-trigger').click()
     await expect(page.locator('#search-overlay')).toBeVisible()
+  })
+})
+
+// A child theme made before cards moved onto the CSS standard keeps its own
+// partials/cards/card.html with only the old class names. The fixture is that
+// partial as the base theme shipped it before the move. The list layout of the
+// home spaces section is where the moved rules apply, so the test switches the
+// section to it and compares the card with the one vanilla-base renders.
+
+const CARD_THEME = 'e2e-legacy-card'
+const LEGACY_CARD = readFileSync(fileURLToPath(new URL('./data/legacy-card.html', import.meta.url)), 'utf8')
+
+async function listCardStyles(page: import('@playwright/test').Page) {
+  await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
+  const card = page.locator('.space-grid[data-layout="list"] > a').first()
+  await expect(card).toBeAttached()
+  return card.evaluate((el) => {
+    const pick = (node: Element | null, props: string[]) => {
+      if (!node) return null
+      const s = getComputedStyle(node)
+      return props.map((p) => `${p}: ${s.getPropertyValue(p)}`).join('; ')
+    }
+    return {
+      card: pick(el, ['display', 'grid-template-columns', 'padding', 'max-height']),
+      body: pick(el.querySelector('.card-body'), ['width', 'height']),
+      title: pick(el.querySelector('.card-title'), ['display', 'font-size', 'font-weight']),
+      nameplate: pick(el.querySelector('.card-nameplate'), ['display']),
+    }
+  })
+}
+
+test.describe('A child theme with a card.html from before the CSS standard', () => {
+  let previousTheme = ''
+  let previousSections: unknown[] = []
+
+  test.beforeAll(async ({ request }) => {
+    const settings = await request.get('/api/settings/instance')
+    const value = (await settings.json() as { values: Record<string, unknown> }).values['site.default_theme']
+    previousTheme = typeof value === 'string' && value !== CARD_THEME ? value : ''
+    const portal = await request.get('/api/portal/config')
+    expect(portal.ok(), await portal.text()).toBe(true)
+    previousSections = (await portal.json() as { sections: unknown[] }).sections
+    const put = await request.put('/api/portal/config', { data: { sections: [{ type: 'spaces', layout: 'list' }] } })
+    expect(put.ok(), await put.text()).toBe(true)
+    await rebuild(request)
+  })
+
+  test.afterAll(async ({ request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previousTheme } }))
+    await request.delete(`/api/themes/${CARD_THEME}`)
+    await request.put('/api/portal/config', { data: { sections: previousSections } })
+    await rebuild(request)
+  })
+
+  test('the list layout styles an old card like a current one', async ({ page, request }) => {
+    const current = await listCardStyles(page)
+    expect(current).toEqual({
+      card: expect.stringContaining('display: grid'),
+      body: 'width: 112px; height: 80px',
+      title: 'display: block; font-size: 16px; font-weight: 700',
+      nameplate: 'display: none',
+    })
+
+    await request.delete(`/api/themes/${CARD_THEME}`)
+    await finishSave(request, await request.post('/api/themes', { data: { name: CARD_THEME, from: 'vanilla-base' } }))
+    const put = await request.put(`/api/themes/${CARD_THEME}/files/partials/cards/card.html`, { data: { content: LEGACY_CARD } })
+    expect(put.ok(), await put.text()).toBe(true)
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': CARD_THEME } }))
+
+    expect(await listCardStyles(page)).toEqual(current)
+    await expect(page.locator('.space-grid[data-layout="list"] > a.sakka-card--dominant')).toHaveCount(0)
   })
 })

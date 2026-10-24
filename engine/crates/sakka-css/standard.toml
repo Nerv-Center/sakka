@@ -142,6 +142,194 @@ description = "Narrowest a card in a grid may get before the grid drops a column
 name = "card"
 description = "A post or space card in listings and grids."
 
+[[objects.parts]]
+name = "media"
+description = "The image, video or animation."
+
+[[objects.parts]]
+name = "nameplate"
+description = "The space name shown in place of media when there is none."
+
+[[objects.parts]]
+name = "nameplate-text"
+description = "The name inside the nameplate."
+
+[[objects.parts]]
+name = "nameplate-tagline"
+description = "The description inside the nameplate."
+
+[[objects.parts]]
+name = "chrome"
+description = "A window bar above the body."
+
+[[objects.parts]]
+name = "eyebrow"
+description = "A small label above the title."
+
+[[objects.parts]]
+name = "title"
+description = "The card heading."
+
+[[objects.parts]]
+name = "desc"
+description = "The description or summary."
+
+[[objects.parts]]
+name = "meta"
+description = "A line of details such as the date or read time."
+
+[[objects.parts]]
+name = "footer"
+description = "A footer line such as the post count or space type."
+
+[[objects.parts]]
+name = "body"
+description = "The card's main area: the media of a space card or section item, the text of a post card."
+
+[[objects.parts]]
+name = "corner"
+description = "A corner ornament."
+
+[[objects.parts]]
+name = "divider"
+description = "An ornament line between the title and the rest."
+
+[[objects.parts]]
+name = "tags"
+description = "The post's tags."
+
+[[objects.parts]]
+name = "space"
+description = "The name of the space a post belongs to."
+
+[[objects.variants]]
+name = "dominant"
+description = "Media band above the text."
+
+[[objects.variants]]
+name = "glass"
+description = "Media fills the card with a dark panel of text over it."
+
+[[objects.variants]]
+name = "chapter"
+description = "Square media frame with the name on a plaque."
+
+[[objects.variants]]
+name = "minimal"
+description = "Text only."
+
+[[objects.variants]]
+name = "goo"
+description = "Tall poster with a merged-box title."
+
+[[objects.variants]]
+name = "terminal"
+description = "A terminal window."
+
+[[objects.variants]]
+name = "editorial"
+description = "A magazine card."
+
+[[objects.variants]]
+name = "codex"
+description = "A manuscript page with corner ornaments."
+
+[[objects.variants]]
+name = "editorial-item"
+description = "An item of an editorial post section."
+
+[[objects.variants]]
+name = "grid-item"
+description = "An item of a grid post section."
+
+[[objects.variants]]
+name = "list-item"
+description = "An item of a list post section."
+
+[[objects.variants]]
+name = "masonry-item"
+description = "An item of a masonry post section."
+
+[[objects.variants]]
+name = "columns-item"
+description = "An item of a columns post section."
+
+[[objects.variants]]
+name = "hero-item"
+description = "An item of a hero post section."
+
+[[objects.variants]]
+name = "lead-item"
+description = "An item of a lead post section."
+
+[[objects.variants]]
+name = "featured"
+description = "A featured post."
+
+[[objects.settings]]
+name = "accent"
+var = "--card-accent"
+kind = "color"
+description = "The space's accent colour."
+
+[[objects.settings]]
+name = "face"
+attr = "data-face"
+kind = { keyword = { values = ["cover", "og", "video", "animation", "none"] } }
+description = "What the media shows: a cover image, the social card image, a video, an animation or nothing."
+
+[[objects.settings]]
+name = "type"
+attr = "data-type"
+kind = { keyword = { values = ["blog", "wiki", "notes"] } }
+description = "The type of the space."
+
+[[objects]]
+name = "card-list"
+description = "A list or grid of cards."
+
+[[objects.variants]]
+name = "spaces"
+description = "A list of space cards on the home page."
+
+[[objects.variants]]
+name = "posts"
+description = "A list of post cards."
+
+[[objects.variants]]
+name = "editorial"
+description = "The editorial post section."
+
+[[objects.variants]]
+name = "grid"
+description = "The grid post section."
+
+[[objects.variants]]
+name = "list"
+description = "The list post section."
+
+[[objects.variants]]
+name = "masonry"
+description = "The masonry post section."
+
+[[objects.variants]]
+name = "columns"
+description = "The columns post section."
+
+[[objects.variants]]
+name = "hero"
+description = "The hero post section."
+
+[[objects.variants]]
+name = "lead"
+description = "The lead post section."
+
+[[objects.settings]]
+name = "layout"
+attr = "data-layout"
+kind = { keyword = { values = ["cards", "magazine", "masonry", "list", "broadsheet"] } }
+description = "How the cards are arranged."
+
 [[objects]]
 name = "masthead"
 description = "The hero / title block at the top of a page."
