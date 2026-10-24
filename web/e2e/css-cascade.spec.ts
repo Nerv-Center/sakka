@@ -290,3 +290,34 @@ test.describe('A user theme copied from the base theme', () => {
     expect(await rootVar(page, '--radius')).toBe('3px')
   })
 })
+
+test.describe('The sticky header', () => {
+  test.afterAll(async ({ request }) => {
+    expect((await request.put('/api/layout', { data: { reset: ['sticky_nav'] } })).ok()).toBe(true)
+    await rebuild(request)
+  })
+
+  for (const { theme, background, backdrop } of [
+    { theme: 'codex', background: 'rgba(20, 14, 8, 0.72)', backdrop: 'blur(4px)' },
+    { theme: 'vanilla-base', background: 'rgb(250, 250, 250)', backdrop: 'none' },
+  ]) {
+    test(`sticky_header_keeps_the_${theme}_background`, async ({ page, request }) => {
+      const previous = await request.get('/api/settings/instance')
+      const before = (await previous.json() as { values: Record<string, unknown> }).values['site.default_theme']
+      expect((await request.put('/api/layout', { data: { sticky_nav: true } })).ok()).toBe(true)
+      await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': theme } }))
+      try {
+        await openIn(page, 'light')
+        const header = await page.locator('.site-header').evaluate((el) => {
+          const s = getComputedStyle(el)
+          return { position: s.position, background: s.backgroundColor, backdrop: s.backdropFilter }
+        })
+        expect(header).toEqual({ position: 'sticky', background, backdrop })
+      } finally {
+        await finishSave(request, await request.patch('/api/settings/instance', {
+          data: { 'site.default_theme': typeof before === 'string' ? before : '' },
+        }))
+      }
+    })
+  }
+})

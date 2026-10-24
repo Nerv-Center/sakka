@@ -179,10 +179,10 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
     }
     if l.sticky_nav {
         // Stick the HEADER, not the nav: .site-nav is .site-header's only
-        // child, so sticky on it has zero travel and never engages.
-        css.push_str(
-            ".site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n",
-        );
+        // child, so sticky on it has zero travel and never engages. Its
+        // background stays the theme's (`.site-header` in shell.css, or a
+        // skin's), which keeps content from showing through as it scrolls.
+        css.push_str(".site-header { position: sticky; top: 0; z-index: 100; }\n");
     }
     css.push_str(&format!(
         ".post-body {{ max-width: var(--post-width, {}rem); }}\n",
@@ -255,6 +255,19 @@ mod tests {
         // untouched fields still inherit from the theme
         assert!(l.sticky_nav);
         assert_eq!(s.sticky_nav, Source::Theme);
+    }
+
+    /// The header's colour is the theme's: the settings layer beats every
+    /// theme rule, so a background here would hide a skin's header colour.
+    #[test]
+    fn sticky_header_leaves_the_background_to_the_theme() {
+        let (l, _) = resolve_layout(&LayoutOverrides::default(), Some(&theme_posture()));
+        let css = layout_css(&l);
+        let rule = css
+            .lines()
+            .find(|line| line.starts_with(".site-header {"))
+            .expect("sticky rule");
+        assert_eq!(rule, ".site-header { position: sticky; top: 0; z-index: 100; }");
     }
 
     #[test]
