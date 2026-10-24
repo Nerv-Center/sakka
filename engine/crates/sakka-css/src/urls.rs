@@ -1,11 +1,13 @@
 //! Rebase the relative URLs of a stylesheet that is inlined into a page it
 //! was not written for.
 //!
-//! An inline `<style>` resolves relative URLs against the page's URL, not
-//! against the file the CSS came from. Prefixing each relative `url()` and
-//! `@import` target with that file's directory restores what the author
-//! wrote. The rewrite is lexical: it skips comments and strings, inserts the
-//! prefix and keeps every other byte, quoting and escapes included.
+//! An inline `<style>`, or a stylesheet another one is inlined into, resolves
+//! relative URLs against its own location, not against the file the CSS came
+//! from. Prefixing each relative `url()` and `@import` target with that
+//! file's directory, and folding the `.` and `..` segments that leaves,
+//! restores what the author wrote. The rewrite is lexical: it skips comments
+//! and strings, rewrites only the URL text and keeps every other byte,
+//! quoting and escapes included.
 //!
 //! Left as written: absolute and root-relative URLs, fragment-only references
 //! (`url(#filter)` names an element of the page itself), query-only and empty
@@ -14,8 +16,8 @@
 
 /// Prefix every relative `url()` and `@import` target in `css` with
 /// `directory`, which ends in `/` and holds nothing that can end a CSS string
-/// or URL token.
-pub(super) fn rebase(css: &str, directory: &str) -> String {
+/// or URL token, and fold the result's `.` and `..` segments.
+pub fn rebase(css: &str, directory: &str) -> String {
     let bytes = css.as_bytes();
     let mut out = Output {
         css,
@@ -87,10 +89,20 @@ impl Output<'_> {
             .take_while(|&&b| is_whitespace(b))
             .count();
         let at = start + leading;
-        if is_relative(&self.css[at..end]) {
-            self.text.push_str(&self.css[self.copied..at]);
+        let url = &self.css[at..end];
+        let url = url.trim_end_matches(|c: char| u8::try_from(c).is_ok_and(is_whitespace));
+        if !is_relative(url) {
+            return;
+        }
+        self.text.push_str(&self.css[self.copied..at]);
+        if url.contains('\\') {
+            // An escape may hide a `/` or `.`: prefix without folding.
             self.text.push_str(self.directory);
             self.copied = at;
+        } else {
+            self.text
+                .push_str(&fold(&format!("{}{url}", self.directory)));
+            self.copied = at + url.len();
         }
     }
 
@@ -98,6 +110,39 @@ impl Output<'_> {
         self.text.push_str(&self.css[self.copied..]);
         self.text
     }
+}
+
+/// `url` with its `.` and `..` path segments folded away; a `..` above the
+/// start of a relative path is kept. The query and fragment are left as is.
+fn fold(url: &str) -> String {
+    let split = url.find(['?', '#']).unwrap_or(url.len());
+    let (path, rest) = url.split_at(split);
+    let rooted = path.starts_with('/');
+    let directory = path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..");
+    let mut parts: Vec<&str> = Vec::new();
+    let mut above = 0;
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() && !rooted {
+                    above += 1;
+                }
+            }
+            part => parts.push(part),
+        }
+    }
+    let mut out = String::with_capacity(url.len());
+    if rooted {
+        out.push('/');
+    }
+    out.push_str(&"../".repeat(above));
+    out.push_str(&parts.join("/"));
+    if directory && !parts.is_empty() {
+        out.push('/');
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A path relative to the stylesheet: not empty, not rooted, not a fragment
@@ -167,91 +212,4 @@ fn is_whitespace(b: u8) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const DIR: &str = "/static/themes/vanilla-base/";
-
-    #[test]
-    fn rebases_relative_imports_and_urls() {
-        for (css, expected) in [
-            (
-                r#"@import url("interactions.css") layer(theme);"#,
-                r#"@import url("/static/themes/vanilla-base/interactions.css") layer(theme);"#,
-            ),
-            (
-                r#"@import 'print.css' print;"#,
-                r#"@import '/static/themes/vanilla-base/print.css' print;"#,
-            ),
-            (
-                "@IMPORT URL( fonts.css );",
-                "@IMPORT URL( /static/themes/vanilla-base/fonts.css );",
-            ),
-            (
-                "@font-face{src:url(fonts/inter.woff2)format(\"woff2\")}",
-                "@font-face{src:url(/static/themes/vanilla-base/fonts/inter.woff2)format(\"woff2\")}",
-            ),
-            (
-                ".x{background:url('img/a b.png'),url(\"./c.png\"),url(../d.png)}",
-                ".x{background:url('/static/themes/vanilla-base/img/a b.png'),url(\"/static/themes/vanilla-base/./c.png\"),url(/static/themes/vanilla-base/../d.png)}",
-            ),
-        ] {
-            assert_eq!(rebase(css, DIR), expected, "{css}");
-        }
-    }
-
-    #[test]
-    fn leaves_absolute_fragment_and_non_url_text_alone() {
-        for css in [
-            r##".goo{filter:url("#sakka-goo")}"##,
-            ".x{background:url(/media/a.png)}",
-            ".x{background:url(//cdn.example/a.png)}",
-            ".x{background:url(https://example.com/a.png)}",
-            ".x{background:url(data:image/svg+xml,%3Csvg%3E)}",
-            ".x{background:url(\"\")}",
-            ".x{background:url(?v=2)}",
-            ".x{background:url(\\2f a.png)}",
-            "/* url(a.png) @import 'b.css'; */",
-            r#".x::before{content:"url(a.png)"}"#,
-            ".x{background:my-url(a.png)}",
-            "@importer 'a.css';",
-            r#".x{grid-template-areas:"a"}@media print{.y{content:'z'}}"#,
-        ] {
-            assert_eq!(rebase(css, DIR), css, "{css}");
-        }
-    }
-
-    #[test]
-    fn a_bare_string_is_an_import_target_only_before_the_first_url() {
-        let css = r#"@import url(a.css) supports(content:"b.css");.x{content:"c.css"}"#;
-        assert_eq!(
-            rebase(css, DIR),
-            r#"@import url(/static/themes/vanilla-base/a.css) supports(content:"b.css");.x{content:"c.css"}"#
-        );
-    }
-
-    #[test]
-    fn escapes_and_unterminated_tokens_do_not_end_a_token_early() {
-        assert_eq!(
-            rebase(
-                r#".x{background:url("a\"b.png")}.y{background:url(c.png)}"#,
-                DIR
-            ),
-            r#".x{background:url("/static/themes/vanilla-base/a\"b.png")}.y{background:url(/static/themes/vanilla-base/c.png)}"#
-        );
-        assert_eq!(
-            rebase(
-                ".x{background:url(a\\)b.png)}.y{background:url(c.png)}",
-                DIR
-            ),
-            ".x{background:url(/static/themes/vanilla-base/a\\)b.png)}.y{background:url(/static/themes/vanilla-base/c.png)}"
-        );
-        for css in [
-            "/* unterminated url(a.png)",
-            ".x{content:\"unterminated",
-            "url(",
-        ] {
-            assert_eq!(rebase(css, DIR), css, "{css}");
-        }
-    }
-}
+mod tests;

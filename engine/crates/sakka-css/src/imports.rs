@@ -17,8 +17,10 @@
 //! cannot contain an `@import`.
 //!
 //! The rewrite is textual: everything else keeps its bytes, comments
-//! included. `url()` references inside an inlined file are kept as written,
-//! so they resolve against the stylesheet the file is inlined into.
+//! included. Relative `url()`s in a file from a subfolder are rewritten
+//! against the root (see [`crate::urls::rebase`]), so they still name the
+//! file the author meant once the rules sit in the entry stylesheet. A bundle
+//! larger than [`MAX_BUNDLE_BYTES`] is refused.
 
 /// Why a stylesheet could not be bundled.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,18 +29,28 @@ pub enum ImportError {
     Cycle(String),
     /// The loader has no file at this path.
     Missing(String),
+    /// The bundle would grow past this many bytes.
+    TooLarge(usize),
 }
+
 
 impl std::fmt::Display for ImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Cycle(path) => write!(f, "CSS import cycle at {path}"),
             Self::Missing(path) => write!(f, "imported CSS file not found: {path}"),
+            Self::TooLarge(limit) => write!(f, "bundled CSS would exceed {limit} bytes"),
         }
     }
 }
 
 impl std::error::Error for ImportError {}
+
+/// Upper bound on a bundle's size. Vanilla-base bundles to about 145 KB; a
+/// bundle a hundred times that is no working stylesheet, while files that
+/// import each other repeatedly could otherwise grow exponentially and
+/// exhaust memory during a build or a preview.
+pub const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Replace each leading local layered `@import` of `css` with the imported
 /// file wrapped in `@layer <name> { ... }`, recursively. `load` returns the
@@ -48,74 +60,119 @@ pub fn inline_local_imports(
     css: &str,
     load: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, ImportError> {
-    let mut stack = Vec::new();
+    let mut bundler = Bundler {
+        load,
+        loaded: std::collections::HashMap::new(),
+        stack: Vec::new(),
+        size: css.len(),
+    };
     // Only a nested file can fail to bundle; the top level keeps what it must.
-    Ok(bundle(css, "", load, &mut stack, false)?.unwrap_or_else(|| css.to_owned()))
+    Ok(bundler
+        .bundle(css, false)?
+        .unwrap_or_else(|| css.to_owned()))
 }
 
-/// Bundle `css`, a file in directory `dir` (empty or ending in `/`). Inside a
-/// block (`nested`) every import must be inlined; `None` means one cannot be.
-fn bundle(
-    css: &str,
-    dir: &str,
-    load: &dyn Fn(&str) -> Option<String>,
-    stack: &mut Vec<String>,
-    nested: bool,
-) -> Result<Option<String>, ImportError> {
-    let statements = leading_statements(css);
-    // The inlined text of each import, or None for one that stays as written.
-    let mut inlined: Vec<Option<String>> = Vec::with_capacity(statements.len());
-    for statement in &statements {
-        let Statement::Import { local, .. } = statement else {
-            inlined.push(None);
-            continue;
-        };
-        let Some((target, layer)) = local else {
-            inlined.push(None);
-            continue;
-        };
-        let path =
-            resolve(dir, target).ok_or_else(|| ImportError::Missing(format!("{dir}{target}")))?;
-        if stack.contains(&path) {
-            return Err(ImportError::Cycle(path));
+struct Bundler<'a> {
+    load: &'a dyn Fn(&str) -> Option<String>,
+    /// Each file's text, rebased to the root, read once however often imported.
+    loaded: std::collections::HashMap<String, std::rc::Rc<str>>,
+    /// The files being inlined, outermost first.
+    stack: Vec<String>,
+    /// Bytes the bundle holds so far, counting every inlined copy.
+    size: usize,
+}
+
+impl Bundler<'_> {
+    /// Bundle `css`, whose URLs and import targets are relative to the root.
+    /// Inside a block (`nested`) every import must be inlined; `None` means
+    /// one cannot be.
+    fn bundle(&mut self, css: &str, nested: bool) -> Result<Option<String>, ImportError> {
+        let statements = leading_statements(css);
+        // The inlined text of each import, or None for one that stays as written.
+        let mut inlined: Vec<Option<String>> = Vec::with_capacity(statements.len());
+        for statement in &statements {
+            let Statement::Import { local, .. } = statement else {
+                inlined.push(None);
+                continue;
+            };
+            let Some((target, layer)) = local else {
+                inlined.push(None);
+                continue;
+            };
+            let path = resolve(target).ok_or_else(|| ImportError::Missing((*target).to_owned()))?;
+            if self.stack.contains(&path) {
+                return Err(ImportError::Cycle(path));
+            }
+            let text = self.text(&path)?;
+            self.size += text.len()
+                + layer.len()
+                + "@layer  {
+
+}"
+                .len();
+            if self.size > MAX_BUNDLE_BYTES {
+                return Err(ImportError::TooLarge(MAX_BUNDLE_BYTES));
+            }
+            self.stack.push(path);
+            let inner = self.bundle(&text, true)?;
+            self.stack.pop();
+            inlined.push(inner.map(|inner| {
+                format!(
+                    "@layer {layer} {{
+{inner}
+}}"
+                )
+            }));
         }
-        let text = load(&path).ok_or_else(|| ImportError::Missing(path.clone()))?;
-        stack.push(path.clone());
-        let inner = bundle(&text, parent_dir(&path), load, stack, true)?;
-        stack.pop();
-        inlined.push(inner.map(|inner| format!("@layer {layer} {{\n{inner}\n}}")));
+
+        let kept = |index: usize| {
+            matches!(statements[index], Statement::Import { .. }) && inlined[index].is_none()
+        };
+        if nested && (0..statements.len()).any(kept) {
+            return Ok(None);
+        }
+        // Inline only after the last import that stays: nothing may precede it.
+        let first_inlined = (0..statements.len())
+            .rev()
+            .find(|&i| kept(i))
+            .map_or(0, |i| i + 1);
+
+        let mut out = String::with_capacity(css.len());
+        let mut copied = 0;
+        for (index, statement) in statements.iter().enumerate() {
+            let span = statement.span();
+            let replacement = match statement {
+                // An imported file's @charset means nothing inside a block.
+                Statement::Charset { .. } if nested => Some(String::new()),
+                Statement::Import { .. } if index >= first_inlined => inlined[index].clone(),
+                _ => None,
+            };
+            if let Some(replacement) = replacement {
+                out.push_str(&css[copied..span.start]);
+                out.push_str(&replacement);
+                copied = span.end;
+            }
+        }
+        out.push_str(&css[copied..]);
+        Ok(Some(out))
     }
 
-    let kept = |index: usize| {
-        matches!(statements[index], Statement::Import { .. }) && inlined[index].is_none()
-    };
-    if nested && (0..statements.len()).any(kept) {
-        return Ok(None);
-    }
-    // Inline only after the last import that stays: nothing may precede it.
-    let first_inlined = (0..statements.len())
-        .rev()
-        .find(|&i| kept(i))
-        .map_or(0, |i| i + 1);
-
-    let mut out = String::with_capacity(css.len());
-    let mut copied = 0;
-    for (index, statement) in statements.iter().enumerate() {
-        let span = statement.span();
-        let replacement = match statement {
-            // An imported file's @charset means nothing inside a block.
-            Statement::Charset { .. } if nested => Some(String::new()),
-            Statement::Import { .. } if index >= first_inlined => inlined[index].clone(),
-            _ => None,
-        };
-        if let Some(replacement) = replacement {
-            out.push_str(&css[copied..span.start]);
-            out.push_str(&replacement);
-            copied = span.end;
+    /// The text of the file at `path`, with its relative URLs and import
+    /// targets rewritten against the root, where its rules will sit.
+    fn text(&mut self, path: &str) -> Result<std::rc::Rc<str>, ImportError> {
+        if let Some(text) = self.loaded.get(path) {
+            return Ok(text.clone());
         }
+        let text = (self.load)(path).ok_or_else(|| ImportError::Missing(path.to_owned()))?;
+        let directory = parent_dir(path);
+        let text: std::rc::Rc<str> = if directory.is_empty() {
+            text.into()
+        } else {
+            crate::urls::rebase(&text, directory).into()
+        };
+        self.loaded.insert(path.to_owned(), text.clone());
+        Ok(text)
     }
-    out.push_str(&css[copied..]);
-    Ok(Some(out))
 }
 
 /// One leading statement of a stylesheet, by byte span.
@@ -278,11 +335,11 @@ fn is_local(target: &str) -> bool {
             .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("css"))
 }
 
-/// `dir` + `target` with `.` and `..` segments folded, or None when `..`
-/// climbs above the root.
-fn resolve(dir: &str, target: &str) -> Option<String> {
+/// `target` with `.` and `..` segments folded, or None when `..` climbs
+/// above the root.
+fn resolve(target: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
-    for part in dir.split('/').chain(target.split('/')) {
+    for part in target.split('/') {
         match part {
             "" | "." => {}
             ".." => {

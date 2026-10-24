@@ -140,3 +140,74 @@ fn sanity_parse(css: &str) -> usize {
         .0
         .len()
 }
+
+/// A relative `url()` names a file next to the stylesheet that holds it. Once
+/// an imported file is inlined into the entry stylesheet, its URLs must be
+/// written relative to the entry's directory to still name the same file.
+#[test]
+fn rebases_urls_in_files_from_a_subfolder() {
+    let out = bundle(
+        "@import url(\"style/base.css\") layer(theme);\n@import url(\"parts/hero.css\") layer(theme);\n",
+        &[
+            ("style/base.css", ".a { background: url(../img/a.png); }"),
+            (
+                "parts/hero.css",
+                ".hero { background: url(bg.jpg), url(\"./x/y.png\"); }\n\
+                 @font-face { font-family: H; src: url('fonts/h.woff2') format(\"woff2\"); }\n\
+                 .keep { filter: url(#goo); background: url(/root.png), url(https://cdn.example/a.png), url(data:image/png;base64,AA); }",
+            ),
+        ],
+    )
+    .unwrap();
+    assert!(out.contains("url(img/a.png)"), "{out}");
+    assert!(out.contains("url(parts/bg.jpg)"), "{out}");
+    assert!(out.contains("url(\"parts/x/y.png\")"), "{out}");
+    assert!(out.contains("src: url('parts/fonts/h.woff2')"), "{out}");
+    for kept in [
+        "url(#goo)",
+        "url(/root.png)",
+        "url(https://cdn.example/a.png)",
+        "url(data:image/png;base64,AA)",
+    ] {
+        assert!(out.contains(kept), "{kept} in {out}");
+    }
+
+    // A file at the root keeps its URLs as written.
+    let out = bundle(
+        "@import \"a.css\" layer(theme);",
+        &[("a.css", ".a { background: url(img/a.png); }")],
+    )
+    .unwrap();
+    assert!(out.contains("url(img/a.png)"), "{out}");
+}
+
+/// Thirty files that each import the next one twice would expand to 2^30
+/// copies; the bundle stops at its size limit instead of exhausting memory.
+#[test]
+fn rejects_an_import_chain_that_expands_past_the_limit() {
+    const CHAIN: usize = 30;
+    let files: Vec<(String, String)> = (0..CHAIN)
+        .map(|i| {
+            let next = format!("f{}.css", i + 1);
+            (
+                format!("f{i}.css"),
+                format!("@import \"{next}\" layer(a);\n@import \"{next}\" layer(a);\n.r{i} {{ color: red; }}"),
+            )
+        })
+        .chain(std::iter::once((format!("f{CHAIN}.css"), ".end {}".to_owned())))
+        .collect();
+    let files: HashMap<String, String> = files.into_iter().collect();
+    let start = std::time::Instant::now();
+    let result = inline_local_imports("@import \"f0.css\" layer(a);", &|path| {
+        files.get(path).cloned()
+    });
+    match result {
+        Err(error) => assert_eq!(error, ImportError::TooLarge(MAX_BUNDLE_BYTES)),
+        Ok(css) => panic!("bundled {} bytes instead of stopping", css.len()),
+    }
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        start.elapsed()
+    );
+}
