@@ -195,3 +195,33 @@ test('invalid metadata is an unavailable palette, and loading and API errors sta
   await expect(page.getByText(/Theme listing unavailable/)).toBeVisible()
   await test.info().attach('unavailable-palette-response', { body: JSON.stringify(themes.find(t => t.slug === 'palette-test-invalid')), contentType: 'application/json' })
 })
+
+test('a card opens its theme from anywhere outside its footer links and buttons', async ({ page }) => {
+  await page.goto('/_kanri/admin/themes')
+  const defaultCard = page.locator('.theme-card-default')
+  const slug = (await defaultCard.locator('.theme-name').textContent())!.trim()
+  const opened = new RegExp(`/admin/themes/${slug}$`)
+  await defaultCard.locator('.theme-footer').scrollIntoViewIfNeeded()
+  const usage = (await defaultCard.locator('.theme-usage').boundingBox())!
+  const actions = (await defaultCard.locator('.theme-actions').boundingBox())!
+  const footer = (await defaultCard.locator('.theme-footer').boundingBox())!
+
+  // The footer's empty space and its spaces label open the theme.
+  await page.mouse.click((usage.x + usage.width + actions.x) / 2, footer.y + footer.height / 2)
+  await expect(page).toHaveURL(opened)
+  await page.goBack()
+  // A click on the label lands on the card's link, which covers it.
+  await defaultCard.locator('.theme-footer').scrollIntoViewIfNeeded()
+  const spaces = (await defaultCard.locator('.theme-spaces').boundingBox())!
+  await page.mouse.click(spaces.x + spaces.width / 2, spaces.y + spaces.height / 2)
+  await expect(page).toHaveURL(opened)
+  await page.goBack()
+
+  // The footer's own link and buttons keep their actions.
+  await defaultCard.getByTitle('Assign to scopes').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/themes$/)
+  await page.keyboard.press('Escape')
+  await defaultCard.locator('.theme-site-default').click()
+  await expect(page).toHaveURL(/\/admin\/settings\/appearance$/)
+})

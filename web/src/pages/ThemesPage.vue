@@ -270,8 +270,8 @@ const themeFromOptions = computed(() => [
           class="theme-card"
           :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
         >
-          <!-- The preview and name open the theme; the footer's links and
-               buttons sit beside that link, not inside it. -->
+          <!-- The whole card opens the theme. The footer's link and buttons
+               sit beside that link, not inside it, and above its hit area. -->
           <component
             :is="building.has(thm.slug) ? 'div' : RouterLink"
             :to="building.has(thm.slug) ? undefined : `/themes/${thm.slug}`"
@@ -430,6 +430,7 @@ const themeFromOptions = computed(() => [
 
 /* ── Theme cards ─────────────────────────────────────────────── */
 .theme-card {
+  position: relative;
   background: var(--admin-surface);
   border: 1px solid var(--admin-border);
   border-radius: 0.625rem;
@@ -441,6 +442,18 @@ const themeFromOptions = computed(() => [
   box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
 .theme-open { display: block; }
+/* The link's hit area covers the whole card; the footer's own link and
+   buttons sit above it. */
+.theme-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.theme-site-default,
+.theme-actions {
+  position: relative;
+  z-index: 1;
+}
 .theme-card-default {
   border-color: var(--admin-accent);
   box-shadow: 0 0 0 1px var(--admin-accent-soft);
