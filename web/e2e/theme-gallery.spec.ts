@@ -216,6 +216,14 @@ test('a card opens its theme from anywhere outside its footer links and buttons'
   await page.mouse.click(spaces.x + spaces.width / 2, spaces.y + spaces.height / 2)
   await expect(page).toHaveURL(opened)
   await page.goBack()
+  // So does the gap between two action buttons.
+  await defaultCard.locator('.theme-footer').scrollIntoViewIfNeeded()
+  const buttons = defaultCard.locator('.action-btn')
+  const first = (await buttons.nth(0).boundingBox())!
+  const second = (await buttons.nth(1).boundingBox())!
+  await page.mouse.click((first.x + first.width + second.x) / 2, first.y + first.height / 2)
+  await expect(page).toHaveURL(opened)
+  await page.goBack()
 
   // The footer's own link and buttons keep their actions.
   await defaultCard.getByTitle('Assign to scopes').click()

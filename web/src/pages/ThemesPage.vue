@@ -450,7 +450,7 @@ const themeFromOptions = computed(() => [
   inset: 0;
 }
 .theme-site-default,
-.theme-actions {
+.action-btn {
   position: relative;
   z-index: 1;
 }
