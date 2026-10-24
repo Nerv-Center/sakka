@@ -612,6 +612,14 @@ fn section_gets_standard_variants_only_for_a_registry_style() {
     assert!(!authored.contains("sakka-card-list--"), "{authored}");
     assert!(!authored.contains("sakka-card--"), "{authored}");
     assert!(authored.contains("sakka-card-list"), "{authored}");
+
+    // `spaces` and `posts` are card-list variants but not section styles: a
+    // CMS section with that key must not pick up the space or post list CSS.
+    for key in ["spaces", "posts"] {
+        let html = probe_section(key);
+        assert!(!html.contains(&format!("sakka-card-list--{key}")), "{html}");
+        assert!(!html.contains("sakka-card--"), "{html}");
+    }
 }
 
 /// The class lists of every element whose classes include `legacy`.
@@ -647,4 +655,23 @@ fn card_slot_container_matches_every_card_kind() {
         assert_eq!(roots.len(), 1, "one {kind} root:\n{html}");
         assert!(roots[0].iter().any(|c| c == class), "{kind} lacks {container}:\n{html}");
     }
+}
+
+/// A typo in the object name is an error, not a silent false that drops the
+/// variant class.
+#[test]
+fn standard_variant_rejects_an_unknown_object() {
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("test");
+    std::fs::create_dir(&theme).unwrap();
+    std::fs::write(
+        theme.join("probe.html"),
+        r#"{% if "dominant" is standard_variant(of="crad") %}yes{% endif %}"#,
+    )
+    .unwrap();
+    let engine = TemplateEngine::load(tmp.path(), &["test"]).unwrap();
+    let err = engine
+        .render("test", "probe.html", &Context::new())
+        .expect_err("an unknown object must fail the render");
+    assert!(format!("{err:#}").contains("crad"), "{err:#}");
 }

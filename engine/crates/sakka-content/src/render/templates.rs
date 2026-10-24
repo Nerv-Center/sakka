@@ -82,14 +82,18 @@ impl TemplateEngine {
         );
         // `{% if key is standard_variant(of="card") %}`: true when the CSS
         // standard declares `key` as a variant of that object, so templates emit
-        // `sakka-<object>--<key>` only for registered names.
+        // `sakka-<object>--<key>` only for registered names. An object the
+        // standard lacks is an error, so a typo cannot drop classes silently.
         tera.register_test(
             "standard_variant",
             |value: &str, kwargs: tera::Kwargs, _: &tera::State| -> tera::TeraResult<bool> {
                 let object: &str = kwargs.must_get("of")?;
-                Ok(sakka_css::standard::standard()
-                    .object(object)
-                    .is_some_and(|o| o.variants.iter().any(|v| v.name == value)))
+                let declared = sakka_css::standard::standard().object(object).ok_or_else(|| {
+                    tera::Error::message(format!(
+                        "standard_variant: the CSS standard has no object {object:?}"
+                    ))
+                })?;
+                Ok(declared.variants.iter().any(|v| v.name == value))
             },
         );
         let refs: Vec<(&str, &str)> = template_map

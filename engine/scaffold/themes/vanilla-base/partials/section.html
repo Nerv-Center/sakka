@@ -15,11 +15,12 @@
    `source` is a fixed enum (PostSource); the ladder below enumerates it ONCE so
    a section can only ever surface an allowlisted public post field. Empty values
    are suppressed (the bespoke partials' "hidden when absent" behaviour). #}
-{%- set listed = section.style is standard_variant(of="card-list") %}
 {%- set item_variant = section.style ~ "-item" %}
+{%- set item_listed = item_variant is standard_variant(of="card") %}
+{%- set listed = item_listed and section.style is standard_variant(of="card-list") %}
 <div class="section section--{{ section.style }} sakka-card-list{% if listed %} sakka-card-list--{{ section.style }}{% endif %}" data-sakka-stagger="fade-up">
   {%- for post in section.posts %}
-  <a href="{{ post.url }}" class="section-item sakka-card{% if item_variant is standard_variant(of="card") %} sakka-card--{{ item_variant }}{% endif %}">
+  <a href="{{ post.url }}" class="section-item sakka-card{% if item_listed %} sakka-card--{{ item_variant }}{% endif %}">
     {%- for slot in section.slots %}
       {%- if slot.source == "cover" %}{# the cover: post media, not text #}
     <span class="item-{{ slot.region }} sakka-card-{{ slot.region }}" data-source="cover">
