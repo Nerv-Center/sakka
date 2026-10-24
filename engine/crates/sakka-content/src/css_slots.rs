@@ -48,7 +48,7 @@ pub const CATALOG: &[Slot] = &[
         id: "card",
         label: "Card",
         default_container: ".sakka-card",
-        description: "A post or space card in listings and grids.",
+        description: "A space card, post card or section item in listings and grids.",
     },
     Slot {
         id: "masthead",

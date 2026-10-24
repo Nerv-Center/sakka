@@ -613,3 +613,38 @@ fn section_gets_standard_variants_only_for_a_registry_style() {
     assert!(!authored.contains("sakka-card--"), "{authored}");
     assert!(authored.contains("sakka-card-list"), "{authored}");
 }
+
+/// The class lists of every element whose classes include `legacy`.
+fn class_lists_with(html: &str, legacy: &str) -> Vec<Vec<String>> {
+    let re = regex::Regex::new(r#"class="([^"]*)""#).unwrap();
+    re.captures_iter(html)
+        .map(|c| c[1].split_whitespace().map(String::from).collect::<Vec<_>>())
+        .filter(|classes| classes.iter().any(|c| c == legacy))
+        .collect()
+}
+
+/// The `card` addon slot styles every kind of card: space cards, post cards
+/// and section items all carry the slot's container class.
+#[test]
+fn card_slot_container_matches_every_card_kind() {
+    let container = crate::css_slots::slot("card").unwrap().default_container;
+    let class = container.strip_prefix('.').expect("a single class selector");
+    let posts = render_vanilla(
+        "partials/home_posts.html",
+        serde_json::json!({
+            "section": {
+                "posts_source": "recent",
+                "posts": [{ "url": "/p/", "title": "Post Probe", "date": "2026-01-01", "read_time": 0, "space_name": "Probe" }]
+            }
+        }),
+    );
+    for (kind, html, legacy) in [
+        ("space card", probe_card("dominant"), "space-card"),
+        ("post card", posts, "post-card"),
+        ("section item", probe_section("grid"), "section-item"),
+    ] {
+        let roots = class_lists_with(&html, legacy);
+        assert_eq!(roots.len(), 1, "one {kind} root:\n{html}");
+        assert!(roots[0].iter().any(|c| c == class), "{kind} lacks {container}:\n{html}");
+    }
+}
