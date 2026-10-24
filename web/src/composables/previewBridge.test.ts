@@ -1,3 +1,5 @@
+// Happy DOM 21 gives an iframe no window unless iframe page loading is on.
+// @vitest-environment-options {"settings":{"enableIframePageLoading":true}}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPreviewFrame, forgetPreviewFrame, patchPreview, measurePreviewFrame, previewBridgeScript } from './previewBridge'
 

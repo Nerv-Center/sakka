@@ -1,3 +1,5 @@
+// Happy DOM 21 gives an iframe no window unless iframe page loading is on.
+// @vitest-environment-options {"settings":{"enableIframePageLoading":true}}
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { computed, ref } from 'vue'
 import { useThemeVars } from './useThemeVars'
