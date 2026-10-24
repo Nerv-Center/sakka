@@ -582,7 +582,8 @@ pub(super) fn inject_font_faces(static_out_dir: &Path) -> Result<()> {
 ///    the theme inherits another, the parent tokens are the base and the child
 ///    tokens are the delta so overriding tokens take precedence.
 /// 2. **Structural skin** — if `themes_dir/<theme_name>/identity.css` exists,
-///    append it after the token block. This is the theme's component-level CSS
+///    append it after the token block, in the `theme` layer. This is the
+///    theme's component-level CSS
 ///    that must survive static-file overlay (i.e. it lives in the theme root,
 ///    not in static/).
 ///
@@ -621,8 +622,9 @@ pub(super) fn inject_theme_identity(
     // ── 2. Structural skin (identity.css in theme root) ───────────────────
     let skin_path = theme_dir.join("identity.css");
     if let Some(skin_css) = optional_text(&skin_path)? {
-        appended.push('\n');
-        appended.push_str(&skin_css);
+        // Part of the theme, so the theme's tokens and the site's settings
+        // still apply over it.
+        appended.push_str(&format!("\n@layer theme {{\n{skin_css}\n}}\n"));
     }
 
     if appended.is_empty() {

@@ -151,6 +151,22 @@ test.describe('Stylesheet order', () => {
     }
   })
 
+  test('saved_token_overrides_beat_the_layout_and_shape_settings', async ({ page, request }) => {
+    // The Layout and Shape settings always set --max-width and --radius; a
+    // corner radius or content width saved in the theme editor still wins.
+    const put = await request.put('/api/themes/vanilla-base/tokens?scope=default', {
+      data: { light: { 'dimension.radius': '3px', 'dimension.measure': '40rem' }, dark: {} },
+    })
+    expect(put.ok(), await put.text()).toBe(true)
+    try {
+      await page.goto('/', { waitUntil: 'load' })
+      expect(await rootVar(page, '--radius')).toBe('3px')
+      expect(await rootVar(page, '--max-width')).toBe('40rem')
+    } finally {
+      expect((await request.put('/api/themes/vanilla-base/tokens?scope=default', { data: { light: {}, dark: {} } })).ok()).toBe(true)
+    }
+  })
+
   test('page_section_css_beats_settings', async ({ page, request }) => {
     const slug = `e2e-cascade-${Date.now()}`
     const created = await request.post('/api/admin/pages', { data: { slug, title: 'Cascade', template: 'blank-sections' } })

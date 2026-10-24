@@ -726,6 +726,7 @@ fn identity_tokens_and_skin_are_layered() {
     inject_theme_identity(&themes_dir, "skinned", &out_dir).unwrap();
 
     let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
+    assert_eq!(outermost_block(&css, ".skin-marker").as_deref(), Some("@layer theme"));
     assert_eq!(outermost_block(&css, "--leading:").as_deref(), Some("@layer sakka-tokens"));
     // The dark token values are layered too.
     assert_eq!(outermost_block(&css, "--bg: #141414").as_deref(), Some("@layer sakka-tokens"));
@@ -804,4 +805,27 @@ async fn dark_mode_card_shadows_follow_the_cards_depth() {
     }
     assert!(settings.contains("--shadow: 0 2px 8px rgb(0 0 0 / 40%);"), "{settings}");
     assert!(settings.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 50%);"), "{settings}");
+}
+
+#[test]
+fn linked_theme_stylesheets_are_bundled_into_the_theme_layer() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let out_dir = tmp.path().join("out");
+
+    copy_theme_static_assets(&tmp.path().join("themes"), &out_dir, "vanilla-base").unwrap();
+
+    let css = fs::read_to_string(out_dir.join("static").join("style.css")).unwrap();
+    // contact-icons.css, card-animations.css and highlight.min.css.
+    for marker in [".contact-icon {", "@keyframes fx-drift", ".hljs{"] {
+        assert_eq!(outermost_block(&css, marker).as_deref(), Some("@layer theme"), "{marker}");
+    }
+    // The pages no longer link them on their own.
+    for template in ["base.html", "post.html", "wiki_page.html"] {
+        let html = fs::read_to_string(tmp.path().join("themes").join("vanilla-base").join(template))
+            .unwrap();
+        for sheet in ["contact-icons.css", "card-animations.css", "highlight.min.css"] {
+            assert!(!html.contains(sheet), "{template} still links {sheet}");
+        }
+    }
 }
