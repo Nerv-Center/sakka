@@ -143,11 +143,10 @@ pub(super) fn copy_theme_static_assets(
 /// copied file is then published as written and the browser resolves its
 /// imports, as before bundling existed.
 fn bundle_theme_style(sources: &[std::path::PathBuf], theme_name: &str) -> Result<Option<String>> {
-    let Some(entry_dir) = sources
-        .iter()
-        .rev()
-        .find(|source| source.join("style.css").is_file())
-    else {
+    // The same file the copy published: a symlinked style.css was skipped.
+    let Some(entry_dir) = sources.iter().rev().find(|source| {
+        std::fs::symlink_metadata(source.join("style.css")).is_ok_and(|meta| meta.is_file())
+    }) else {
         return Ok(None);
     };
     match sakka_content::render::theme_css::read_bundled_theme_css(entry_dir, sources) {

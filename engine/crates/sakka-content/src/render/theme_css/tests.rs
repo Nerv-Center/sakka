@@ -107,3 +107,33 @@ fn theme_css_own_block_wins_over_an_imported_copy() {
         ".space-card--plain { color: green; }"
     );
 }
+
+/// The builder skips symlinks when it copies a theme's `static/`, so a link
+/// cannot publish a file from outside the theme. Bundling must not either.
+#[test]
+fn theme_css_does_not_follow_symlinks_out_of_the_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let secret = tmp.path().join("secret.css");
+    write(&secret, ".secret { content: \"outside\"; }");
+    let static_dir = tmp.path().join("mine/static");
+    write(
+        &static_dir.join("style.css"),
+        "@import url(\"style/link.css\") layer(theme);\n.own {}\n",
+    );
+    std::fs::create_dir_all(static_dir.join("style")).unwrap();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&secret, static_dir.join("style/link.css"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&secret, static_dir.join("style/link.css"));
+    if linked.is_err() {
+        eprintln!("skipped: this system does not allow creating symlinks");
+        return;
+    }
+    let error = read_bundled_theme_css(&static_dir, std::slice::from_ref(&static_dir)).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<sakka_css::imports::ImportError>(),
+        Some(&sakka_css::imports::ImportError::Missing(
+            "style/link.css".into()
+        )),
+    );
+}

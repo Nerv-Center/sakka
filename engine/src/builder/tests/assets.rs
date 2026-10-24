@@ -321,6 +321,37 @@ fn theme_with_a_missing_import_publishes_its_stylesheet_unbundled() {
     assert_eq!(css, source);
 }
 
+/// The copy skips a symlinked `style.css`; bundling must neither publish what
+/// it points at nor fail the build over it.
+#[test]
+fn symlinked_style_css_is_not_published() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let out = tmp.path().join("out");
+    let secret = tmp.path().join("secret.css");
+    fs::write(&secret, ".secret { color: red; }").unwrap();
+    write_theme_with_static(&themes, "base", ".base-rule {}");
+    let child = themes.join("child");
+    fs::create_dir_all(child.join("static")).unwrap();
+    fs::write(
+        child.join("theme.toml"),
+        "inherits = \"base\"
+",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&secret, child.join("static/style.css"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&secret, child.join("static/style.css"));
+    if linked.is_err() {
+        eprintln!("skipped: this system does not allow creating symlinks");
+        return;
+    }
+    copy_theme_static_assets(&themes, &out, "child").unwrap();
+    let css = fs::read_to_string(out.join("static/themes/child/style.css")).unwrap();
+    assert_eq!(css, ".base-rule {}");
+}
+
 /// A user child theme that ships a complete `static/style.css` of its own,
 /// written before vanilla split its stylesheet into imported files, still
 /// builds. Its file replaces vanilla's, as any child file does.

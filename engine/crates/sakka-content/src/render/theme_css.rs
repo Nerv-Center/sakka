@@ -17,20 +17,36 @@ use anyhow::Context as _;
 /// the theme's `static/` folders, root first, as the builder overlays them;
 /// an imported path is read from the last folder that has it.
 ///
+/// Files are read only where they resolve inside their folder: like the
+/// builder's copy, which skips symlinks, a link cannot pull in a file from
+/// outside the theme.
+///
 /// Fails when `style.css` cannot be read, or with an
 /// [`ImportError`](sakka_css::imports::ImportError) when an import is
 /// missing or circular.
 pub fn read_bundled_theme_css(static_dir: &Path, chain: &[PathBuf]) -> anyhow::Result<String> {
-    let entry = static_dir.join("style.css");
-    let css =
-        std::fs::read_to_string(&entry).with_context(|| format!("reading {}", entry.display()))?;
+    let css = read_inside(static_dir, "style.css")
+        .with_context(|| format!("reading {}", static_dir.join("style.css").display()))?;
     let load = |path: &str| {
         chain
             .iter()
             .rev()
-            .find_map(|folder| std::fs::read_to_string(folder.join(path)).ok())
+            .find_map(|folder| read_inside(folder, path).ok())
     };
     Ok(sakka_css::imports::inline_local_imports(&css, &load)?)
+}
+
+/// The text of `folder/path`, which must resolve to a file inside `folder`.
+fn read_inside(folder: &Path, path: &str) -> std::io::Result<String> {
+    let root = folder.canonicalize()?;
+    let file = folder.join(path).canonicalize()?;
+    if !file.starts_with(&root) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the file resolves outside the theme folder",
+        ));
+    }
+    std::fs::read_to_string(file)
 }
 
 /// The bundled text of `theme`'s own `static/style.css`, or None when the
