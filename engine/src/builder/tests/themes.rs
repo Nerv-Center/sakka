@@ -829,3 +829,30 @@ fn linked_theme_stylesheets_are_bundled_into_the_theme_layer() {
         }
     }
 }
+
+/// A theme copied before the base theme used layers has an entry style.css
+/// without any `@layer`. Its unlayered `:root` values would beat the layered
+/// tokens, so the build puts it in the theme layer.
+#[test]
+fn an_unlayered_theme_stylesheet_is_built_into_the_theme_layer() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let themes_dir = tmp.path().join("themes");
+    let child = themes_dir.join("old-copy");
+    fs::create_dir_all(child.join("static")).unwrap();
+    fs::write(child.join("theme.toml"), "name = \"Old copy\"\ninherits = \"vanilla-base\"\n").unwrap();
+    fs::write(
+        child.join("tokens.json"),
+        r##"{ "color": { "accent": { "$type": "color", "$value": "#c0ffee", "$extensions": { "sakka": { "cssVar": "--accent" } } } } }"##,
+    )
+    .unwrap();
+    fs::write(child.join("static").join("style.css"), ":root { --accent: #123456; }\n").unwrap();
+    let out_dir = tmp.path().join("out");
+
+    copy_theme_static_assets(&themes_dir, &out_dir, "vanilla-base").unwrap();
+
+    let css = fs::read_to_string(out_dir.join("static").join("themes").join("old-copy").join("style.css"))
+        .unwrap();
+    assert_eq!(outermost_block(&css, "--accent: #123456").as_deref(), Some("@layer theme"), "{css}");
+    assert_eq!(outermost_block(&css, "--accent: #c0ffee").as_deref(), Some("@layer sakka-tokens"), "{css}");
+}

@@ -349,7 +349,8 @@ fn symlinked_style_css_is_not_published() {
     }
     copy_theme_static_assets(&themes, &out, "child").unwrap();
     let css = fs::read_to_string(out.join("static/themes/child/style.css")).unwrap();
-    assert_eq!(css, ".base-rule {}");
+    // The base's stylesheet, put in the theme layer since it uses none.
+    assert_eq!(css, "@layer theme {\n.base-rule {}\n}\n");
 }
 
 /// Generated font faces replace the hand-written ones in the theme's own

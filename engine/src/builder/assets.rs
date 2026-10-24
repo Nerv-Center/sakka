@@ -147,7 +147,8 @@ pub(super) fn copy_theme_static_assets(
 /// The theme's `style.css` with its local imports inlined, read from the last
 /// of `sources` (its `static/` folders, root first) that has one. With
 /// `strip_faces`, the file's own `@font-face` rules are dropped first, as
-/// generated ones replace them; faces in the files it imports stay. None when
+/// generated ones replace them; faces in the files it imports stay. A file
+/// that uses no layers is put in the `theme` layer. None when
 /// no folder has a `style.css`, or when an import is missing, circular or too
 /// large: the copied file is then published as written and the browser
 /// resolves its imports, as before bundling existed.
@@ -166,6 +167,11 @@ fn bundle_theme_style(
     let mut css = theme_css::read_inside(entry_dir, "style.css")?;
     if strip_faces {
         css = strip_font_face_blocks(&css);
+    }
+    // A style.css copied before the base theme used layers has none: put it in
+    // the theme layer, or its rules beat the theme's tokens and saved edits.
+    if let Some(layered) = sakka_css::imports::layer_unlayered_sheet(&css, "theme") {
+        css = layered;
     }
     match theme_css::inline_theme_imports(&css, sources) {
         Ok(css) => Ok(Some(css)),

@@ -212,3 +212,36 @@ test.describe('Stylesheet order', () => {
     }
   })
 })
+
+test.describe('A theme copied before the base theme used layers', () => {
+  const THEME = 'e2e-unlayered-copy'
+  let previous = ''
+  test.beforeAll(async ({ request }) => {
+    const response = await request.get('/api/settings/instance')
+    expect(response.ok(), await response.text()).toBe(true)
+    const value = (await response.json() as { values: Record<string, unknown> }).values['site.default_theme']
+    previous = typeof value === 'string' && value !== THEME ? value : ''
+  })
+
+  test.afterAll(async ({ request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+    await request.delete(`/api/themes/${THEME}`)
+  })
+
+  test('saved_token_override_beats_an_unlayered_theme_stylesheet', async ({ page, request }) => {
+    await finishSave(request, await request.post('/api/themes', { data: { name: THEME, from: 'vanilla-base' } }))
+    // Its whole style.css outside any layer, as copies of the base theme once were.
+    const file = await request.put(`/api/themes/${THEME}/files/static/style.css`, {
+      data: { content: ':root { --accent: #123456; }\nbody { color: var(--accent); }\n' },
+    })
+    expect(file.ok(), await file.text()).toBe(true)
+    const tokens = await request.put(`/api/themes/${THEME}/tokens?scope=default`, {
+      data: { light: { 'color.accent': '#c0ffee' }, dark: {} },
+    })
+    expect(tokens.ok(), await tokens.text()).toBe(true)
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': THEME } }))
+
+    await openIn(page, 'light')
+    expect(await rootVar(page, '--accent')).toBe('#c0ffee')
+  })
+})
