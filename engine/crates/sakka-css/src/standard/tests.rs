@@ -1,0 +1,182 @@
+use super::*;
+use std::collections::BTreeSet;
+
+fn class_pattern_ok(class: &str) -> bool {
+    // ^[a-z][a-z0-9]*(-[a-z0-9]+)*(--[a-z0-9]+(-[a-z0-9]+)*)?$
+    fn words(s: &str) -> bool {
+        !s.is_empty()
+            && s.split('-').all(|w| {
+                !w.is_empty()
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
+    }
+    let (head, variant) = match class.split_once("--") {
+        Some((h, v)) => (h, Some(v)),
+        None => (class, None),
+    };
+    head.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && words(head)
+        && variant.is_none_or(words)
+}
+
+#[test]
+fn embedded_standard_is_valid() {
+    assert_eq!(standard().validate(), Vec::<String>::new());
+}
+
+#[test]
+fn generated_classes_match_the_stylelint_pattern() {
+    for class in standard().classes() {
+        assert!(class_pattern_ok(&class), "bad class name: {class}");
+    }
+    assert!(class_pattern_ok("sakka-card--wide"));
+    assert!(!class_pattern_ok("sakka-card__title"));
+    assert!(!class_pattern_ok("Sakka-card"));
+}
+
+#[test]
+fn generated_classes_are_unique() {
+    let s = standard();
+    let mut seen = BTreeSet::new();
+    for o in &s.objects {
+        let mut names = vec![format!("sakka-{}", o.name)];
+        names.extend(
+            o.parts
+                .iter()
+                .map(|p| format!("sakka-{}-{}", o.name, p.name)),
+        );
+        names.extend(
+            o.variants
+                .iter()
+                .map(|v| format!("sakka-{}--{}", o.name, v.name)),
+        );
+        for n in names {
+            assert!(seen.insert(n.clone()), "class generated twice: {n}");
+        }
+    }
+}
+
+#[test]
+fn colliding_classes_are_reported() {
+    let mut s = standard().clone();
+    let mut card_title = s.objects[0].clone();
+    card_title.name = "card-title".into();
+    s.objects.push(card_title);
+    let mut card = s.object("card").unwrap().clone();
+    card.parts.push(Part {
+        name: "title".into(),
+        description: "x".into(),
+    });
+    s.objects.retain(|o| o.name != "card");
+    s.objects.push(card);
+    assert!(
+        s.validate().iter().any(|p| p.contains("sakka-card-title")),
+        "{:?}",
+        s.validate()
+    );
+}
+
+#[test]
+fn value_settings_have_unique_vars() {
+    let s = standard();
+    let mut seen: BTreeSet<String> = s.foundations.iter().map(|f| f.var.clone()).collect();
+    for o in &s.objects {
+        for set in o.settings.iter().filter(|x| x.attr.is_none()) {
+            let var = s.setting_var(&o.name, &set.name).unwrap();
+            assert!(seen.insert(var.clone()), "duplicate var {var}");
+        }
+    }
+}
+
+#[test]
+fn settings_use_exactly_one_of_var_or_attr() {
+    for o in &standard().objects {
+        for set in &o.settings {
+            assert!(
+                !(set.var.is_some() && set.attr.is_some()),
+                "{}.{} has both var and attr",
+                o.name,
+                set.name
+            );
+        }
+    }
+    let mut s = standard().clone();
+    s.objects[0].settings.push(Setting {
+        name: "both".into(),
+        var: Some("--x".into()),
+        attr: Some("data-x".into()),
+        kind: ValueKind::Text,
+        responsive: false,
+        stateful: false,
+        description: "x".into(),
+    });
+    assert!(s.validate().iter().any(|p| p.contains("both")));
+}
+
+#[test]
+fn default_setting_var_is_derived_from_object_and_setting() {
+    let mut s = standard().clone();
+    s.objects[0].settings.push(Setting {
+        name: "gap".into(),
+        var: None,
+        attr: None,
+        kind: ValueKind::Length,
+        responsive: false,
+        stateful: false,
+        description: "x".into(),
+    });
+    let o = s.objects[0].name.clone();
+    assert_eq!(s.setting_var(&o, "gap"), Some(format!("--sakka-{o}-gap")));
+    assert_eq!(s.setting_var(&o, "missing"), None);
+}
+
+#[test]
+fn foundations_match_vanilla_base_tokens() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scaffold/themes/vanilla-base/tokens.json"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut vars = BTreeSet::new();
+    fn walk(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+        if let Some(obj) = v.as_object() {
+            if let Some(var) = obj
+                .get("$extensions")
+                .and_then(|e| e.get("sakka"))
+                .and_then(|s| s.get("cssVar"))
+                .and_then(|c| c.as_str())
+            {
+                out.insert(var.to_string());
+            }
+            obj.values().for_each(|c| walk(c, out));
+        }
+    }
+    walk(&json, &mut vars);
+    let foundations: BTreeSet<String> = standard()
+        .foundations
+        .iter()
+        .map(|f| f.var.clone())
+        .collect();
+    assert_eq!(foundations, vars);
+    assert_eq!(foundations.len(), 18);
+}
+
+#[test]
+fn allowed_classes_cover_standard_legacy_and_states() {
+    let s = standard();
+    assert!(s.is_allowed_class("sakka-card"));
+    assert!(s.is_allowed_class("sakka-carousel"), "exact legacy entry");
+    assert!(
+        s.is_allowed_class("sakka-deco-floating"),
+        "prefix legacy entry"
+    );
+    assert!(!s.is_allowed_class("sakka-carouselx"));
+    assert!(!s.is_allowed_class("sakka-unknown"));
+    assert!(!s.is_allowed_class("is-open"), "no object declares it");
+
+    let mut s = s.clone();
+    s.objects[0].states.push("open".into());
+    assert!(s.is_allowed_class("is-open"));
+}

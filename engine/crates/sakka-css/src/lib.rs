@@ -864,3 +864,4 @@ mod minify_tests;
 mod tests;
 
 pub mod color;
+pub mod standard;

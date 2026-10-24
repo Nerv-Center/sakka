@@ -5438,6 +5438,9 @@ name = "sakka-css"
 version = "1.0.0-rc.22"
 dependencies = [
  "lightningcss",
+ "serde",
+ "serde_json",
+ "toml 1.1.2+spec-1.1.0",
 ]
 
 [[package]]

@@ -1,0 +1,157 @@
+version = 1
+
+[[foundations]]
+var = "--bg"
+token = "color.paper"
+kind = "color"
+description = "Page background."
+
+[[foundations]]
+var = "--fg"
+token = "color.ink"
+kind = "color"
+description = "Body text."
+
+[[foundations]]
+var = "--accent"
+token = "color.accent"
+kind = "color"
+description = "Links and highlights."
+
+[[foundations]]
+var = "--muted"
+token = "color.muted"
+kind = "color"
+description = "Secondary text."
+
+[[foundations]]
+var = "--border"
+token = "color.rule"
+kind = "color"
+description = "Borders and dividers."
+
+[[foundations]]
+var = "--card-bg"
+token = "color.panel"
+kind = "color"
+description = "Card and panel background."
+
+[[foundations]]
+var = "--font-display"
+token = "type.font-display"
+kind = "font"
+description = "Heading font family."
+
+[[foundations]]
+var = "--font-family"
+token = "type.font-body"
+kind = "font"
+description = "Body font family."
+
+[[foundations]]
+var = "--font-meta"
+token = "type.font-meta"
+kind = "font"
+description = "Metadata font family."
+
+[[foundations]]
+var = "--display-weight"
+token = "type.display-weight"
+kind = "number"
+description = "Heading font weight."
+
+[[foundations]]
+var = "--display-style"
+token = "type.display-style"
+kind = { keyword = { values = ["normal", "italic"] } }
+description = "Heading font style."
+
+[[foundations]]
+var = "--display-transform"
+token = "type.display-transform"
+kind = { keyword = { values = ["none", "uppercase", "lowercase", "capitalize"] } }
+description = "Heading text transform."
+
+[[foundations]]
+var = "--display-tracking"
+token = "type.display-tracking"
+kind = "length"
+description = "Heading letter spacing."
+
+[[foundations]]
+var = "--font-size-body"
+token = "type.body-size"
+kind = "length"
+description = "Body font size."
+
+[[foundations]]
+var = "--leading"
+token = "type.leading"
+kind = "number"
+description = "Body line height."
+
+[[foundations]]
+var = "--radius"
+token = "dimension.radius"
+kind = "length"
+description = "Corner radius."
+
+[[foundations]]
+var = "--max-width"
+token = "dimension.measure"
+kind = "length"
+description = "Maximum width of the content column."
+
+[[foundations]]
+var = "--ornament"
+token = "ornament.glyph"
+kind = "text"
+description = "Decorative glyph."
+
+[[objects]]
+name = "page"
+description = "The full-page backdrop behind all content."
+
+[[objects]]
+name = "content"
+description = "The main content column / article frame."
+
+[[objects]]
+name = "card"
+description = "A post or space card in listings and grids."
+
+[[objects]]
+name = "masthead"
+description = "The hero / title block at the top of a page."
+
+[[objects]]
+name = "site-header"
+description = "The site-wide navigation header."
+
+[[objects]]
+name = "site-footer"
+description = "The site-wide footer."
+
+[[legacy]]
+class = "sakka-carousel"
+reason = "Modelled as an object in a later step."
+
+[[legacy]]
+class = "sakka-spoiler"
+reason = "Modelled as an object in a later step."
+
+[[legacy]]
+class = "sakka-compare"
+reason = "Modelled as an object in a later step."
+
+[[legacy]]
+class = "sakka-deco-*"
+reason = "Decoration layer classes, modelled in a later step."
+
+[[legacy]]
+class = "sakka-bg-*"
+reason = "Background effect classes, modelled in a later step."
+
+[[legacy]]
+class = "sakka-card-*"
+reason = "Card effect classes added by the cards script, modelled in a later step."

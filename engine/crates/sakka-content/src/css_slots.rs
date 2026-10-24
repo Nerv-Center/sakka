@@ -171,6 +171,23 @@ mod tests {
     }
 
     #[test]
+    fn every_slot_container_is_a_standard_object_class() {
+        let classes = sakka_css::standard::standard().classes();
+        for slot in CATALOG {
+            let class = slot
+                .default_container
+                .strip_prefix('.')
+                .unwrap_or_else(|| panic!("{} is not a class selector", slot.id));
+            assert!(
+                classes.contains(class),
+                "slot {} container {} is not in the CSS standard",
+                slot.id,
+                slot.default_container
+            );
+        }
+    }
+
+    #[test]
     fn catalog_ids_are_unique() {
         let mut ids: Vec<&str> = CATALOG.iter().map(|s| s.id).collect();
         let total = ids.len();

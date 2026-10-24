@@ -1,0 +1,280 @@
+//! The CSS standard registry: every themeable object, its parts, variants,
+//! settings and states, plus the foundation variables and the legacy class
+//! names CSS may still select.
+//!
+//! The data lives in `standard.toml`, embedded at build time and parsed once.
+//! [`Standard::validate`] reports naming and uniqueness problems; the tests
+//! assert the embedded data is clean. This module does not read or rewrite
+//! CSS; it only describes the names themes may use.
+
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+/// The whole registry.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Standard {
+    pub version: u32,
+    #[serde(default)]
+    pub foundations: Vec<Foundation>,
+    #[serde(default)]
+    pub objects: Vec<Object>,
+    #[serde(default)]
+    pub legacy: Vec<Legacy>,
+}
+
+/// A theme-wide variable that keeps its existing name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foundation {
+    pub var: String,
+    pub token: String,
+    pub kind: ValueKind,
+    pub description: String,
+}
+
+/// A themeable object, class `sakka-<name>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Object {
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    pub parts: Vec<Part>,
+    #[serde(default)]
+    pub variants: Vec<Variant>,
+    #[serde(default)]
+    pub settings: Vec<Setting>,
+    #[serde(default)]
+    pub states: Vec<String>,
+}
+
+/// A named piece of an object, class `sakka-<object>-<name>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub name: String,
+    pub description: String,
+}
+
+/// A named variant of an object, class `sakka-<object>--<name>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Variant {
+    pub name: String,
+    pub description: String,
+}
+
+/// A value setting (a CSS custom property) or an arrangement setting (a
+/// `data-*` attribute). At most one of `var` or `attr` may be set; with
+/// neither, the setting is a value setting named `--sakka-<object>-<name>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    pub name: String,
+    #[serde(default)]
+    pub var: Option<String>,
+    #[serde(default)]
+    pub attr: Option<String>,
+    pub kind: ValueKind,
+    #[serde(default)]
+    pub responsive: bool,
+    #[serde(default)]
+    pub stateful: bool,
+    pub description: String,
+}
+
+/// The kind of value a variable or setting holds.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueKind {
+    Color,
+    Length,
+    Number,
+    Duration,
+    Font,
+    Shadow,
+    Keyword { values: Vec<String> },
+    Text,
+}
+
+/// A class name CSS may still select: exact, or a prefix ending in `-*`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Legacy {
+    pub class: String,
+    pub reason: String,
+}
+
+static STANDARD: OnceLock<Standard> = OnceLock::new();
+
+/// The embedded standard. Panics if `standard.toml` does not parse.
+pub fn standard() -> &'static Standard {
+    STANDARD.get_or_init(|| {
+        toml::from_str(include_str!("../standard.toml")).expect("standard.toml is invalid")
+    })
+}
+
+fn is_word_list(s: &str) -> bool {
+    !s.is_empty()
+        && s.split('-').all(|w| {
+            !w.is_empty()
+                && w.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
+fn is_valid_name(s: &str) -> bool {
+    s.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && is_word_list(s)
+}
+
+impl Standard {
+    pub fn object(&self, name: &str) -> Option<&Object> {
+        self.objects.iter().find(|o| o.name == name)
+    }
+
+    /// Every object, part and variant class name.
+    pub fn classes(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for o in &self.objects {
+            out.insert(format!("sakka-{}", o.name));
+            out.extend(
+                o.parts
+                    .iter()
+                    .map(|p| format!("sakka-{}-{}", o.name, p.name)),
+            );
+            out.extend(
+                o.variants
+                    .iter()
+                    .map(|v| format!("sakka-{}--{}", o.name, v.name)),
+            );
+        }
+        out
+    }
+
+    /// The custom property of a value setting, or `None` for an unknown
+    /// setting or an arrangement setting.
+    pub fn setting_var(&self, object: &str, setting: &str) -> Option<String> {
+        let s = self
+            .object(object)?
+            .settings
+            .iter()
+            .find(|s| s.name == setting)?;
+        if s.attr.is_some() {
+            return None;
+        }
+        Some(
+            s.var
+                .clone()
+                .unwrap_or_else(|| format!("--sakka-{object}-{setting}")),
+        )
+    }
+
+    /// Human-readable problems; empty means the registry is valid.
+    pub fn validate(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut classes = BTreeSet::new();
+        let mut vars = BTreeSet::new();
+        for f in &self.foundations {
+            if !f.var.starts_with("--") {
+                problems.push(format!("foundation {} is not a custom property", f.var));
+            }
+            if !vars.insert(f.var.clone()) {
+                problems.push(format!("foundation variable {} is declared twice", f.var));
+            }
+        }
+        for o in &self.objects {
+            let mut claim = |class: String| {
+                if !classes.insert(class.clone()) {
+                    problems.push(format!("class {class} is generated twice"));
+                }
+            };
+            claim(format!("sakka-{}", o.name));
+            for p in &o.parts {
+                claim(format!("sakka-{}-{}", o.name, p.name));
+            }
+            for v in &o.variants {
+                claim(format!("sakka-{}--{}", o.name, v.name));
+            }
+            if !is_valid_name(&o.name) {
+                problems.push(format!("object name {:?} is not kebab-case", o.name));
+            }
+            for p in &o.parts {
+                if !is_valid_name(&p.name) {
+                    problems.push(format!("part {:?} of {} is not kebab-case", p.name, o.name));
+                }
+            }
+            for v in &o.variants {
+                if !is_valid_name(&v.name) {
+                    problems.push(format!(
+                        "variant {:?} of {} is not kebab-case",
+                        v.name, o.name
+                    ));
+                }
+            }
+            for st in &o.states {
+                if !is_valid_name(st) {
+                    problems.push(format!("state {st:?} of {} is not kebab-case", o.name));
+                }
+            }
+            for s in &o.settings {
+                if s.var.is_some() && s.attr.is_some() {
+                    problems.push(format!(
+                        "setting {} of {} sets both var and attr",
+                        s.name, o.name
+                    ));
+                } else if let Some(attr) = &s.attr {
+                    if !attr.starts_with("data-") {
+                        problems.push(format!(
+                            "setting {} of {}: {attr} is not a data attribute",
+                            s.name, o.name
+                        ));
+                    }
+                } else if let Some(var) = self.setting_var(&o.name, &s.name) {
+                    if !var.starts_with("--") {
+                        problems.push(format!(
+                            "setting {} of {}: {var} is not a custom property",
+                            s.name, o.name
+                        ));
+                    }
+                    if !vars.insert(var.clone()) {
+                        problems.push(format!("variable {var} is used twice"));
+                    }
+                }
+            }
+        }
+        for l in &self.legacy {
+            let stem = l.class.strip_suffix('*').unwrap_or(&l.class);
+            if !stem.starts_with("sakka-") || (l.class.ends_with('*') && !stem.ends_with('-')) {
+                problems.push(format!(
+                    "legacy entry {} is not a sakka class or a `-*` prefix",
+                    l.class
+                ));
+            }
+        }
+        problems
+    }
+
+    /// True for standard classes, legacy matches and `is-<state>` classes
+    /// declared by any object.
+    pub fn is_allowed_class(&self, class: &str) -> bool {
+        if self.classes().contains(class) {
+            return true;
+        }
+        let legacy = self.legacy.iter().any(|l| match l.class.strip_suffix('*') {
+            Some(prefix) => class.starts_with(prefix),
+            None => class == l.class,
+        });
+        legacy
+            || class.strip_prefix("is-").is_some_and(|st| {
+                self.objects
+                    .iter()
+                    .any(|o| o.states.iter().any(|s| s == st))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests;
