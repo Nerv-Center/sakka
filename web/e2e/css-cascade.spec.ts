@@ -117,6 +117,25 @@ async function openIn(page: Page, mode: 'light' | 'dark', path = '/') {
 const rootVar = (page: Page, name: string) =>
   page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name)
 
+/** Create a section page from `document` (merged over a blank one) and publish it. */
+async function publishSectionPage(request: APIRequestContext, slug: string, document: Record<string, unknown>) {
+  const created = await request.post('/api/admin/pages', { data: { slug, title: 'Cascade', template: 'blank-sections' } })
+  expect(created.ok(), await created.text()).toBe(true)
+  const editor = await request.get(`/api/admin/pages/${slug}/editor`)
+  expect(editor.ok(), await editor.text()).toBe(true)
+  const state = await editor.json() as { revision: number, draft: { document: Record<string, unknown> } & Record<string, unknown> }
+  const saved = await request.put(`/api/admin/pages/${slug}/editor`, {
+    data: { draft: { ...state.draft, document: { ...state.draft.document, ...document } }, expected_revision: state.revision },
+  })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  const { revision } = await saved.json() as { revision: number }
+  const published = await request.post(`/api/admin/pages/${slug}/publish`, { data: { expected_revision: revision } })
+  expect(published.status(), await published.text()).toBe(202)
+  const { id } = await published.json() as { id: string }
+  await expect.poll(async () => (await (await request.get(`/api/admin/publications/${id}`)).json() as { status: string }).status, { timeout: 60_000 })
+    .toBe('succeeded')
+}
+
 test.describe('Stylesheet order', () => {
   test('reader_font_setting_applies', async ({ page }) => {
     await page.goto('/', { waitUntil: 'load' })
@@ -173,32 +192,15 @@ test.describe('Stylesheet order', () => {
 
   test('page_section_css_beats_settings', async ({ page, request }) => {
     const slug = `e2e-cascade-${Date.now()}`
-    const created = await request.post('/api/admin/pages', { data: { slug, title: 'Cascade', template: 'blank-sections' } })
-    expect(created.ok(), await created.text()).toBe(true)
     try {
-      const editor = await request.get(`/api/admin/pages/${slug}/editor`)
-      expect(editor.ok(), await editor.text()).toBe(true)
-      const state = await editor.json() as { revision: number, draft: { document: Record<string, unknown> } & Record<string, unknown> }
-      const document = {
-        ...state.draft.document,
+      await publishSectionPage(request, slug, {
         css: '& { --radius: 7px; }',
         css_enabled: true,
         sections: [{
           id: 'cascade', name: 'Cascade', type: 'text', title: 'Cascade',
           css: '& { --shadow: 0 0 1px red; }', css_enabled: true,
         }],
-      }
-      const saved = await request.put(`/api/admin/pages/${slug}/editor`, {
-        data: { draft: { ...state.draft, document }, expected_revision: state.revision },
       })
-      expect(saved.ok(), await saved.text()).toBe(true)
-      const { revision } = await saved.json() as { revision: number }
-      const published = await request.post(`/api/admin/pages/${slug}/publish`, { data: { expected_revision: revision } })
-      expect(published.status(), await published.text()).toBe(202)
-      const { id } = await published.json() as { id: string }
-      await expect.poll(async () => (await (await request.get(`/api/admin/publications/${id}`)).json() as { status: string }).status, { timeout: 60_000 })
-        .toBe('succeeded')
-
       await page.goto(`/${slug}/`, { waitUntil: 'load' })
       // The Shape and Cards settings set --radius and --shadow on the root;
       // the page's and the section's own CSS win inside them.
@@ -350,4 +352,42 @@ test('chapter_card_shows_the_animation_background', async ({ page, request }) =>
     expect((await request.put('/api/portal/config', { data: { sections } })).ok()).toBe(true)
     await rebuild(request)
   }
+})
+
+test.describe('A theme copied before the base theme used a sublayer', () => {
+  const THEME = 'e2e-theme-layer-copy'
+  withSiteDefault(THEME)
+  test.afterAll(async ({ request }) => {
+    await request.delete(`/api/themes/${THEME}`)
+  })
+
+  test('section_page_defaults_beat_base_rules_of_an_older_copy', async ({ page, request }) => {
+    await request.delete(`/api/themes/${THEME}`)
+    await finishSave(request, await request.post('/api/themes', { data: { name: THEME, from: 'vanilla-base' } }))
+    // Copies made before the theme.base sublayer import the base files straight into theme.
+    const file = await request.get(`/api/themes/${THEME}/files/static/style.css`)
+    expect(file.ok(), await file.text()).toBe(true)
+    const { content } = await file.json() as { content: string }
+    const put = await request.put(`/api/themes/${THEME}/files/static/style.css`, {
+      data: { content: content.replaceAll('layer(theme.base)', 'layer(theme)') },
+    })
+    expect(put.ok(), await put.text()).toBe(true)
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': THEME } }))
+
+    const slug = `e2e-gallery-${Date.now()}`
+    try {
+      await publishSectionPage(request, slug, {
+        sections: [{
+          id: 'gallery', name: 'Gallery', type: 'gallery', title: 'Gallery',
+          images: [{ src: '/media/a.jpg', alt: 'A', caption: 'A' }],
+        }],
+      })
+      await page.goto(`/${slug}/`, { waitUntil: 'load' })
+      const figure = page.locator('.page-gallery figure').first()
+      await expect(figure).toBeAttached()
+      expect(await figure.evaluate((el) => getComputedStyle(el).margin)).toBe('0px')
+    } finally {
+      await request.delete(`/api/admin/pages/${slug}`)
+    }
+  })
 })
