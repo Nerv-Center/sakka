@@ -115,7 +115,7 @@ importers:
         version: 10.0.1(eslint@10.12.0(jiti@2.7.0))
       '@fast-check/vitest':
         specifier: ^0.3.0
-        version: 0.3.0(vitest@4.1.12(@types/node@25.9.9)(happy-dom@20.14.6)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)))
+        version: 0.3.0(vitest@4.1.12(@types/node@25.9.9)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)))
       '@iconify-json/carbon':
         specifier: ^1.2.19
         version: 1.2.28
@@ -159,8 +159,8 @@ importers:
         specifier: ^17.7.0
         version: 17.13.0
       happy-dom:
-        specifier: ^20.9.0
-        version: 20.14.6
+        specifier: ^21.0.4
+        version: 21.0.4
       highlight.js:
         specifier: ^11.11.1
         version: 11.12.0
@@ -187,7 +187,7 @@ importers:
         version: 7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@25.9.9)(happy-dom@20.14.6)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1))
+        version: 4.1.12(@types/node@25.9.9)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1))
       vue-tsc:
         specifier: ^3.2.5
         version: 3.3.13(typescript@5.9.3)
@@ -1929,8 +1929,8 @@ packages:
       ocache:
         optional: true
 
-  happy-dom@20.14.6:
-    resolution: {integrity: sha512-5DDsf4QmEIlRL6NkCv/fxSjYHHkZceL/IaYQdJc2h3G7DRTEai++VTjbfL0LB9geW2VrA3+vrjF3Efx+OTtX0Q==}
+  happy-dom@21.0.4:
+    resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
     engines: {node: '>=20.0.0'}
 
   hashery@1.5.1:
@@ -3103,10 +3103,10 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@fast-check/vitest@0.3.0(vitest@4.1.12(@types/node@25.9.9)(happy-dom@20.14.6)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)))':
+  '@fast-check/vitest@0.3.0(vitest@4.1.12(@types/node@25.9.9)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
       fast-check: 4.10.2
-      vitest: 4.1.12(@types/node@25.9.9)(happy-dom@20.14.6)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1))
+      vitest: 4.1.12(@types/node@25.9.9)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1))
 
   '@floating-ui/core@1.8.0':
     dependencies:
@@ -4436,7 +4436,7 @@ snapshots:
     optionalDependencies:
       crossws: 0.4.15(srvx@1.0.5)
 
-  happy-dom@20.14.6:
+  happy-dom@21.0.4:
     dependencies:
       '@types/node': 25.9.9
       '@types/whatwg-mimetype': 3.0.2
@@ -5072,7 +5072,7 @@ snapshots:
       jiti: 2.7.0
       yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@25.9.9)(happy-dom@20.14.6)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)):
+  vitest@4.1.12(@types/node@25.9.9)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@25.9.9)(jiti@2.7.0)(yaml@2.9.1))
@@ -5096,7 +5096,7 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 25.9.9
-      happy-dom: 20.14.6
+      happy-dom: 21.0.4
     transitivePeerDependencies:
       - msw
 

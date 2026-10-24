@@ -1,24 +1,27 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import ThemesPage from './ThemesPage.vue'
+import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
-import { getThemeAssignments, listAdminSpaces } from '@/api/client'
+import BaseModal from '@/components/ui/BaseModal.vue'
+import { createTheme, getSettings, getThemeAssignments, listAdminSpaces, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
   getThemeAssignments: vi.fn(async () => [['default', 'vanilla-base']]),
   listAdminSpaces: vi.fn(async () => ['example', 'kyoto', 'release-notes', 'team-handbook'].map(slug => ({ slug, name: slug }))),
   createTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), exportTheme: vi.fn(), setThemeAssignment: vi.fn(),
+  waitForBuild: vi.fn(async () => ({ status: 'ok', theme_exclusions: [] })),
+  getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base', default_theme: 'vanilla-base' } })),
 }))
 enableAutoUnmount(afterEach)
 
 async function render() {
   const wrapper = mount(ThemesPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { template: '<a><slot /></a>' } },
+    stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, teleport: true },
   } })
   await flushPromises()
   return wrapper
@@ -83,9 +86,144 @@ describe('theme space usage', () => {
     expect(card(wrapper, 'terminal').get('.theme-spaces').text()).toBe('example')
   })
 
+  // The homepage renders with the theme Settings, Appearance sets; a homepage
+  // assignment row is never read.
+  it('marks the homepage theme from the settings, not from an assignment', async () => {
+    vi.mocked(getThemeAssignments).mockResolvedValueOnce([['default', 'vanilla-base'], ['homepage', 'codex']])
+    vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+    const wrapper = await render()
+    const badges = (slug: string) => card(wrapper, slug).findAll('.theme-badge').map(b => b.text())
+    expect(badges('terminal')).toContain('Homepage')
+    expect(badges('codex')).not.toContain('Homepage')
+  })
+
   it('names a single space on the default theme in the singular', async () => {
     vi.mocked(listAdminSpaces).mockResolvedValueOnce([{ slug: 'solo', name: 'Solo' }])
     const wrapper = await render()
     expect(card(wrapper, 'vanilla-base').get('.theme-spaces').text()).toBe('1 space, by default')
+  })
+})
+
+describe('theme duplicate', () => {
+  // A duplicate must look like the theme it copies, edits included, and the
+  // edits are stored on the server, not in the theme files.
+  it('asks the server to copy the theme settings too', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'terminal-copy', templates: [] })
+    vi.stubGlobal('prompt', vi.fn(() => 'terminal-copy'))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const wrapper = await render()
+    await card(wrapper, 'terminal').get('button[title="Duplicate"]').trigger('click')
+    await flushPromises()
+    expect(createTheme).toHaveBeenCalledWith({ name: 'terminal-copy', from: 'terminal', copy_settings: true })
+  })
+})
+
+describe('theme create', () => {
+  // A theme based on another must look like it does now, edits included.
+  it('copies the base theme settings', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [] })
+    const wrapper = await render()
+    await wrapper.findAll('button').find(b => b.text() === 'New Theme')!.trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    await modal.get('input[type="text"]').setValue('Harbour')
+    await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
+    await flushPromises()
+    expect(createTheme).toHaveBeenCalledWith({ name: 'Harbour', from: undefined, copy_settings: true })
+  })
+})
+
+describe('theme build after create', () => {
+  // The server answers before the rebuild that publishes the new theme's
+  // stylesheet finishes; the gallery waits for it and reports a failure.
+  async function createHarbour() {
+    const wrapper = await render()
+    await wrapper.findAll('button').find(b => b.text() === 'New Theme')!.trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    await modal.get('input[type="text"]').setValue('Harbour')
+    await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('waits for the rebuild the create started', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-3' })
+    const wrapper = await createHarbour()
+    expect(waitForBuild).toHaveBeenCalledWith('build-3')
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('harbour')
+  })
+
+  it('shows a failed rebuild as an error and keeps the new theme', async () => {
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-4' })
+    vi.mocked(waitForBuild).mockRejectedValueOnce(new Error('Build failed. Check the server logs.'))
+    const wrapper = await createHarbour()
+    expect(wrapper.text()).toContain('Build failed. Check the server logs.')
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('harbour')
+  })
+
+  /** The card of `slug`, and whether it opens the theme. */
+  function cardOf(wrapper: VueWrapper, slug: string) {
+    const name = wrapper.findAll('.theme-name').find(el => el.text() === slug)!
+    const link = name.element.closest('a, [aria-disabled]')!
+    return { building: link.textContent!.includes('Building'), opens: link.tagName === 'A' }
+  }
+
+  it('closes the dialog at once and shows the card as building until its build lands', async () => {
+    let finish!: () => void
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-5' })
+    vi.mocked(waitForBuild).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ status: 'ok', theme_exclusions: [] })
+    }))
+    const wrapper = await createHarbour()
+
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('button').find(b => b.text() === 'New Theme')!.attributes('disabled')).toBeUndefined()
+    expect(cardOf(wrapper, 'harbour')).toEqual({ building: true, opens: false })
+
+    finish()
+    await flushPromises()
+    expect(cardOf(wrapper, 'harbour')).toEqual({ building: false, opens: true })
+  })
+
+  it('stops waiting after a time limit, shows an error and opens the card again', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [], build_id: 'build-6' })
+    vi.mocked(waitForBuild).mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = await createHarbour()
+    expect(cardOf(wrapper, 'harbour').building).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(BUILD_WAIT_MS)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('The build for harbour did not finish in time')
+    expect(cardOf(wrapper, 'harbour')).toEqual({ building: false, opens: true })
+  })
+})
+
+/** Buttons whose name (text, title or aria-label) mentions "default". */
+function defaultButtons(wrapper: VueWrapper) {
+  return wrapper.findAll('button').filter(b =>
+    [b.text(), b.attributes('title'), b.attributes('aria-label')].some(name => /default/i.test(name ?? '')))
+}
+
+describe('theme gallery site default', () => {
+  // The site default theme is set in Settings, Appearance only.
+  it('has no Make default action and labels the settings default as Site default', async () => {
+    vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal', default_theme: 'editorial' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+    const wrapper = await render()
+    expect(defaultButtons(wrapper)).toHaveLength(0)
+    const label = (slug: string) => card(wrapper, slug).findAll('a.theme-site-default')
+    expect(label('editorial').map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
+    for (const slug of ['codex', 'terminal', 'vanilla-base']) expect(label(slug), slug).toHaveLength(0)
+  })
+
+  // A link inside a link is invalid HTML; browsers split it and the
+  // inner one can end up outside the card.
+  it('puts no link inside another link', async () => {
+    vi.mocked(getSettings).mockResolvedValueOnce({ config: { homepage_theme: 'terminal', default_theme: 'editorial' } } as unknown as Awaited<ReturnType<typeof getSettings>>)
+    const wrapper = await render()
+    expect(wrapper.findAll('a.theme-site-default')).toHaveLength(1)
+    expect(wrapper.findAll('a a')).toHaveLength(0)
+    expect(wrapper.findAll('a button')).toHaveLength(0)
   })
 })

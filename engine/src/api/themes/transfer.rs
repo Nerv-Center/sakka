@@ -1,5 +1,6 @@
 //! Theme export / import — moving a whole theme directory across instances as a
-//! single `.zip`.
+//! single `.zip`, with the theme's settings from the database in
+//! [`settings::SETTINGS_FILE`] at the archive root.
 //!
 //! This is the **trusted** transfer tier: the admin who imports a package
 //! vouches for its contents the way you vouch for a program you chose to
@@ -44,6 +45,10 @@ use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 
 use super::ThemeInfo;
+
+mod settings;
+
+use sakka_db::theme_configs::ThemeConfigRow;
 
 // ── Limits ─────────────────────────────────────────────────────────────────
 
@@ -94,14 +99,22 @@ impl From<ImportError> for ApiError {
 // ── Export core ────────────────────────────────────────────────────────────
 
 /// Build an in-memory `.zip` of a theme directory, with files at the archive
-/// root (so `theme.toml` sits at the top — symmetric with what import expects).
+/// root (so `theme.toml` sits at the top — symmetric with what import expects),
+/// plus `settings_file` (the theme's stored settings, from
+/// [`settings::to_file`]) as [`settings::SETTINGS_FILE`] when given.
 ///
 /// Dotfiles and dot-directories are skipped, matching the rest of the theme
 /// tooling (see [`super`]'s `collect_files_recursive`): `.git`, `.DS_Store`,
-/// editor backups never travel with a theme.
-pub fn export_theme_to_zip_bytes(theme_dir: &Path) -> anyhow::Result<Vec<u8>> {
+/// editor backups never travel with a theme. A settings file in the folder
+/// (left by an older importer) is skipped too: the database is the source.
+pub fn export_theme_to_zip_bytes(
+    theme_dir: &Path,
+    settings_file: Option<&[u8]>,
+) -> anyhow::Result<Vec<u8>> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_exportable_files(theme_dir, &mut files);
+    let stale_settings = theme_dir.join(settings::SETTINGS_FILE);
+    files.retain(|path| *path != stale_settings);
     files.sort();
 
     let buf = Cursor::new(Vec::new());
@@ -116,6 +129,10 @@ pub fn export_theme_to_zip_bytes(theme_dir: &Path) -> anyhow::Result<Vec<u8>> {
         let data = std::fs::read(path)?;
         zip.start_file(archive_name, options)?;
         zip.write_all(&data)?;
+    }
+    if let Some(file) = settings_file {
+        zip.start_file(settings::SETTINGS_FILE, options)?;
+        zip.write_all(file)?;
     }
 
     let cursor = zip.finish()?;
@@ -147,8 +164,19 @@ fn collect_exportable_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 // ── Import core ────────────────────────────────────────────────────────────
 
-/// Validate `zip_bytes` and install it as `themes/<slug>/`, returning the
-/// installed theme's top-level `.html` template names.
+/// What an import installed.
+#[derive(Debug)]
+pub struct InstalledTheme {
+    /// The theme's top-level `.html` template names.
+    pub templates: Vec<String>,
+    /// The settings from the archive's [`settings::SETTINGS_FILE`], for the
+    /// caller to store; empty when the archive has none.
+    pub settings: Vec<ThemeConfigRow>,
+}
+
+/// Validate `zip_bytes` and install its files as `themes/<slug>/`, returning
+/// the installed theme's top-level `.html` template names and the settings the
+/// archive carries (which this function does not store).
 ///
 /// Pure with respect to app state — it touches only the filesystem
 /// (`themes_dir` plus a throwaway temp dir), so it is exercised directly in
@@ -159,13 +187,14 @@ fn collect_exportable_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// 1. collision check (never overwrite, never touch the built-in),
 /// 2. extract every entry into a *temp* dir with full zip-slip / symlink /
 ///    size / count validation — failing closed on the first bad entry,
-/// 3. require + parse `theme.toml` at the package root,
+/// 3. require + parse `theme.toml` at the package root, and parse the settings
+///    file when there is one (taking it out of the theme folder),
 /// 4. only then move the temp dir into place.
 pub fn install_theme_from_zip_bytes(
     zip_bytes: &[u8],
     themes_dir: &Path,
     slug: &str,
-) -> Result<Vec<String>, ImportError> {
+) -> Result<InstalledTheme, ImportError> {
     let target = themes_dir.join(slug);
     if slug == sakka_db::theme_assignments::BUILTIN_THEME {
         return Err(ImportError::Conflict(
@@ -187,8 +216,8 @@ pub fn install_theme_from_zip_bytes(
     // funnels the body through a closure so cleanup happens exactly once.
     let result = extract_and_validate(zip_bytes, &staging);
 
-    let templates = match result {
-        Ok(t) => t,
+    let installed = match result {
+        Ok(installed) => installed,
         Err(e) => {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(e);
@@ -202,13 +231,13 @@ pub fn install_theme_from_zip_bytes(
         return Err(ImportError::Io(format!("install theme: {e}")));
     }
 
-    Ok(templates)
+    Ok(installed)
 }
 
 /// Extract `zip_bytes` into the already-created `dest` dir under full
-/// validation, then require and parse `theme.toml`. Returns the top-level
-/// template names on success. Caller owns cleanup of `dest`.
-fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, ImportError> {
+/// validation, then require and parse `theme.toml` and take out and parse the
+/// settings file. Caller owns cleanup of `dest`.
+fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<InstalledTheme, ImportError> {
     let reader = Cursor::new(zip_bytes);
     let mut archive = zip::ZipArchive::new(reader)
         .map_err(|e| ImportError::BadArchive(format!("Not a valid zip archive: {e}")))?;
@@ -278,6 +307,19 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
             ))
         })?;
 
+        // The settings file is parsed into memory, so it gets its own, much
+        // smaller cap, checked before it is written out.
+        if rel == Path::new(settings::SETTINGS_FILE)
+            && entry.size() > settings::MAX_FILE_BYTES as u64
+        {
+            return Err(ImportError::BadArchive(format!(
+                "{} is too large ({} bytes, the limit is {})",
+                settings::SETTINGS_FILE,
+                entry.size(),
+                settings::MAX_FILE_BYTES
+            )));
+        }
+
         let out_path = canonical_dest.join(&rel);
 
         if entry.is_dir() {
@@ -341,7 +383,33 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         }
     }
 
-    Ok(list_top_level_templates(dest))
+    let settings_path = dest.join(settings::SETTINGS_FILE);
+    let settings = if settings_path.is_file() {
+        // An entry can understate its size; check what was written before
+        // reading it into memory.
+        let len = std::fs::metadata(&settings_path)
+            .map_err(|e| ImportError::Io(format!("read settings: {e}")))?
+            .len();
+        if len > settings::MAX_FILE_BYTES as u64 {
+            return Err(ImportError::BadArchive(format!(
+                "{} is too large ({len} bytes, the limit is {})",
+                settings::SETTINGS_FILE,
+                settings::MAX_FILE_BYTES
+            )));
+        }
+        let bytes = std::fs::read(&settings_path)
+            .map_err(|e| ImportError::Io(format!("read settings: {e}")))?;
+        std::fs::remove_file(&settings_path)
+            .map_err(|e| ImportError::Io(format!("remove settings file: {e}")))?;
+        settings::from_file(&bytes).map_err(ImportError::BadArchive)?
+    } else {
+        Vec::new()
+    };
+
+    Ok(InstalledTheme {
+        templates: list_top_level_templates(dest),
+        settings,
+    })
 }
 
 /// Assert `path` resolves inside `root`. `path`'s parent is canonicalized (it is
@@ -423,7 +491,8 @@ fn move_dir(src: &Path, dst: &Path) -> anyhow::Result<()> {
 /// `GET /api/themes/{name}/export` — download a theme directory as a `.zip`.
 ///
 /// Admin-only. The archive carries the theme's files at its root (so
-/// `theme.toml` is top-level), ready to be re-imported via the import endpoint.
+/// `theme.toml` is top-level) and its stored settings, ready to be re-imported
+/// via the import endpoint.
 pub async fn export(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -436,7 +505,17 @@ pub async fn export(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
 
-    let bytes = export_theme_to_zip_bytes(&theme_dir).map_err(ApiError::from)?;
+    let mut settings = sakka_db::theme_configs::get_all(&state.pool, &name).await?;
+    settings.retain(|(scope, _, _)| settings::is_theme_wide(scope));
+    // Fail clearly, before building the archive, when the settings exceed
+    // what an import accepts.
+    let settings_file = if settings.is_empty() {
+        None
+    } else {
+        Some(settings::to_file(&settings).map_err(ApiError::conflict)?)
+    };
+    let bytes =
+        export_theme_to_zip_bytes(&theme_dir, settings_file.as_deref()).map_err(ApiError::from)?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -511,12 +590,22 @@ pub async fn import(
     let themes_dir = state.project_dir.join("themes");
     std::fs::create_dir_all(&themes_dir)?;
 
-    let templates = install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug)?;
+    let installed = install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug)?;
+    // Replace rather than add: rows left under this slug by a deleted theme of
+    // the same name must not mix with the imported settings.
+    if let Err(error) =
+        sakka_db::theme_configs::replace_theme(&state.pool, &slug, &installed.settings).await
+    {
+        // Fail closed: no theme without the settings its archive carries.
+        let _ = std::fs::remove_dir_all(themes_dir.join(&slug));
+        return Err(error.into());
+    }
 
     state
         .commit_queue
         .commit(format!("Import theme {slug}"))
         .await;
+    let build_id = super::catalog::start_site_rebuild(&state);
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -539,8 +628,9 @@ pub async fn import(
             .await;
     Ok(Json(ThemeInfo {
         slug,
-        templates,
+        templates: installed.templates,
         palette,
+        build_id,
     }))
 }
 
@@ -562,365 +652,4 @@ fn slug_from_filename(filename: &str) -> String {
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use zip::write::SimpleFileOptions;
-
-    /// A minimal valid manifest body for a child theme.
-    const VALID_MANIFEST: &str = "name = \"Imported\"\ninherits = \"vanilla-base\"\n";
-
-    /// Build an in-memory zip from `(path, bytes)` pairs, files at the root.
-    fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let buf = Cursor::new(Vec::new());
-        let mut zip = zip::ZipWriter::new(buf);
-        let opts =
-            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (name, data) in files {
-            zip.start_file(*name, opts).unwrap();
-            zip.write_all(data).unwrap();
-        }
-        zip.finish().unwrap().into_inner()
-    }
-
-    /// A well-formed package: manifest + a template + a static asset + a script.
-    fn valid_package() -> Vec<u8> {
-        make_zip(&[
-            ("theme.toml", VALID_MANIFEST.as_bytes()),
-            ("base.html", b"<html><body>{{ content }}</body></html>"),
-            ("home.html", b"<html>home</html>"),
-            ("static/style.css", b"body{color:red}"),
-            ("static/app.js", b"console.log('trusted script runs as-is')"),
-            ("partials/header.html", b"<header></header>"),
-        ])
-    }
-
-    #[test]
-    fn import_rejects_false_uncompressed_size_as_bad_archive() {
-        let mut bytes = make_zip(&[("theme.toml", VALID_MANIFEST.as_bytes())]);
-        let central = bytes.windows(4).position(|b| b == b"PK\x01\x02").unwrap();
-        // Both headers claim one byte, while the compressed manifest is longer.
-        bytes[22..26].copy_from_slice(&1_u32.to_le_bytes());
-        bytes[central + 24..central + 28].copy_from_slice(&1_u32.to_le_bytes());
-        let tmp = tempfile::tempdir().unwrap();
-        let error = install_theme_from_zip_bytes(&bytes, tmp.path(), "lying-size").unwrap_err();
-        assert!(matches!(error, ImportError::BadArchive(_)), "{error:?}");
-        assert!(!tmp.path().join("lying-size").exists());
-    }
-
-    // ── Export ──────────────────────────────────────────────────────────
-
-    #[test]
-    fn export_contains_manifest_and_files_skips_dotfiles() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let theme = tmp.path().join("mytheme");
-        std::fs::create_dir_all(theme.join("static")).unwrap();
-        std::fs::create_dir_all(theme.join(".git")).unwrap();
-        std::fs::write(theme.join("theme.toml"), VALID_MANIFEST).unwrap();
-        std::fs::write(theme.join("base.html"), "<html></html>").unwrap();
-        std::fs::write(theme.join("static/style.css"), "body{}").unwrap();
-        std::fs::write(theme.join(".DS_Store"), "junk").unwrap();
-        std::fs::write(theme.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
-
-        let bytes = export_theme_to_zip_bytes(&theme).unwrap();
-        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-
-        let mut names: Vec<String> = (0..archive.len())
-            .map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned())
-            .collect();
-        names.sort();
-
-        assert!(names.contains(&"theme.toml".to_string()));
-        assert!(names.contains(&"base.html".to_string()));
-        assert!(names.contains(&"static/style.css".to_string()));
-        // Dotfiles and dot-directories are excluded.
-        assert!(!names.iter().any(|n| n.contains(".DS_Store")));
-        assert!(!names.iter().any(|n| n.contains(".git")));
-    }
-
-    // ── Import happy path ───────────────────────────────────────────────
-
-    #[test]
-    fn import_installs_theme_with_intact_contents() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        let templates =
-            install_theme_from_zip_bytes(&valid_package(), &themes, "imported").unwrap();
-
-        let dir = themes.join("imported");
-        assert!(dir.join("theme.toml").is_file());
-        assert_eq!(
-            std::fs::read_to_string(dir.join("base.html")).unwrap(),
-            "<html><body>{{ content }}</body></html>"
-        );
-        // Script installed verbatim — trusted tier does not strip it.
-        assert_eq!(
-            std::fs::read_to_string(dir.join("static/app.js")).unwrap(),
-            "console.log('trusted script runs as-is')"
-        );
-        assert!(dir.join("partials/header.html").is_file());
-
-        assert_eq!(
-            templates,
-            vec!["base.html".to_string(), "home.html".to_string()]
-        );
-
-        // Staging dir cleaned up — no leftover .theme-import-tmp children.
-        let tmp_base = tmp.path().join(".theme-import-tmp");
-        if tmp_base.exists() {
-            assert_eq!(std::fs::read_dir(&tmp_base).unwrap().count(), 0);
-        }
-    }
-
-    // ── Zip-slip ────────────────────────────────────────────────────────
-
-    #[test]
-    fn import_rejects_zip_slip_dotdot_and_writes_nothing() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        // A sentinel a successful slip would clobber.
-        let sentinel = tmp.path().join("evil.txt");
-        std::fs::write(&sentinel, "original").unwrap();
-
-        let evil = make_zip(&[
-            ("theme.toml", VALID_MANIFEST.as_bytes()),
-            ("../evil.txt", b"PWNED"),
-        ]);
-
-        let err = install_theme_from_zip_bytes(&evil, &themes, "slip").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-
-        // Nothing escaped, nothing installed.
-        assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "original");
-        assert!(!themes.join("slip").exists());
-    }
-
-    #[test]
-    fn import_rejects_absolute_path_entry() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        // Forward-slash absolute (Unix) and a drive-letter style (Windows). The
-        // crate's enclosed_name rejects both as un-enclosed.
-        let evil_unix = make_zip(&[
-            ("theme.toml", VALID_MANIFEST.as_bytes()),
-            ("/etc/cron.d/pwn", b"* * * * * root id"),
-        ]);
-        assert!(matches!(
-            install_theme_from_zip_bytes(&evil_unix, &themes, "abs1").unwrap_err(),
-            ImportError::BadArchive(_)
-        ));
-        assert!(!themes.join("abs1").exists());
-
-        let evil_win = make_zip(&[
-            ("theme.toml", VALID_MANIFEST.as_bytes()),
-            ("C:\\Windows\\System32\\evil.dll", b"MZ"),
-        ]);
-        // On non-Windows hosts a backslash name is a single odd filename rather
-        // than a drive path, so it may extract safely inside the root; the
-        // contract we assert everywhere is only that nothing escapes and the
-        // forward-slash absolute form is always rejected. So just assert no
-        // escape happened (the file, if written, is inside the staging/theme).
-        let _ = install_theme_from_zip_bytes(&evil_win, &themes, "abs2");
-        // Whatever the platform did, nothing was created above `themes`.
-        assert!(!tmp.path().join("Windows").exists());
-    }
-
-    // ── Symlink ─────────────────────────────────────────────────────────
-
-    #[test]
-    fn import_rejects_symlink_entry() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        // Build a zip carrying a real symlink entry. `add_symlink` sets the
-        // S_IFLNK mode bits in external_attributes that `is_symlink()` reads —
-        // the public `unix_permissions` setter masks with `& 0o777` and so
-        // cannot produce a symlink, hence the dedicated API here.
-        let buf = Cursor::new(Vec::new());
-        let mut zip = zip::ZipWriter::new(buf);
-        let plain =
-            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file("theme.toml", plain).unwrap();
-        zip.write_all(VALID_MANIFEST.as_bytes()).unwrap();
-        zip.add_symlink("link", "/etc/passwd", SimpleFileOptions::default())
-            .unwrap();
-        let bytes = zip.finish().unwrap().into_inner();
-
-        let err = install_theme_from_zip_bytes(&bytes, &themes, "lnk").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-        assert!(!themes.join("lnk").exists());
-    }
-
-    // ── Size / bomb ─────────────────────────────────────────────────────
-
-    #[test]
-    fn import_rejects_too_many_entries() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        let buf = Cursor::new(Vec::new());
-        let mut zip = zip::ZipWriter::new(buf);
-        let opts = SimpleFileOptions::default();
-        zip.start_file("theme.toml", opts).unwrap();
-        zip.write_all(VALID_MANIFEST.as_bytes()).unwrap();
-        for i in 0..(MAX_ENTRIES + 5) {
-            zip.start_file(format!("f{i}.txt"), opts).unwrap();
-            zip.write_all(b"x").unwrap();
-        }
-        let bytes = zip.finish().unwrap().into_inner();
-
-        let err = install_theme_from_zip_bytes(&bytes, &themes, "many").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-        assert!(!themes.join("many").exists());
-    }
-
-    #[test]
-    fn import_rejects_oversized_uncompressed() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        // One highly-compressible member larger than the uncompressed cap. Zeroes
-        // deflate to almost nothing, so the *compressed* archive stays tiny while
-        // the declared/expanded size blows the budget — the zip-bomb shape.
-        let big = vec![0u8; (MAX_UNCOMPRESSED_BYTES + 1024) as usize];
-        let bytes = make_zip(&[
-            ("theme.toml", VALID_MANIFEST.as_bytes()),
-            ("static/huge.bin", &big),
-        ]);
-        // Sanity: the compressed archive itself is small (true bomb).
-        assert!(bytes.len() < 1024 * 1024, "bomb should compress small");
-
-        let err = install_theme_from_zip_bytes(&bytes, &themes, "bomb").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-        assert!(!themes.join("bomb").exists());
-    }
-
-    // ── Manifest validation ─────────────────────────────────────────────
-
-    #[test]
-    fn import_rejects_missing_manifest() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        let no_manifest = make_zip(&[("base.html", b"<html></html>")]);
-        let err = install_theme_from_zip_bytes(&no_manifest, &themes, "nomani").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-        assert!(!themes.join("nomani").exists());
-    }
-
-    #[test]
-    fn import_rejects_unknown_manifest_field() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        // deny_unknown_fields → an unmodeled key is a hard parse error.
-        let bad = make_zip(&[(
-            "theme.toml",
-            b"inherits = \"vanilla-base\"\nbogus_field = true\n",
-        )]);
-        let err = install_theme_from_zip_bytes(&bad, &themes, "badfield").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-        assert!(!themes.join("badfield").exists());
-    }
-
-    #[test]
-    fn import_rejects_malformed_toml() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        let bad = make_zip(&[("theme.toml", b"this is = = not toml\n")]);
-        let err = install_theme_from_zip_bytes(&bad, &themes, "badtoml").unwrap_err();
-        assert!(matches!(err, ImportError::BadArchive(_)), "got {err:?}");
-        assert!(!themes.join("badtoml").exists());
-    }
-
-    // ── Collision ───────────────────────────────────────────────────────
-
-    #[test]
-    fn import_rejects_existing_slug() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(themes.join("taken")).unwrap();
-        std::fs::write(themes.join("taken").join("marker"), "keep me").unwrap();
-
-        let err = install_theme_from_zip_bytes(&valid_package(), &themes, "taken").unwrap_err();
-        assert!(matches!(err, ImportError::Conflict(_)), "got {err:?}");
-        // Existing theme untouched.
-        assert_eq!(
-            std::fs::read_to_string(themes.join("taken").join("marker")).unwrap(),
-            "keep me"
-        );
-    }
-
-    #[test]
-    fn import_rejects_builtin_slug() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let themes = tmp.path().join("themes");
-        std::fs::create_dir_all(&themes).unwrap();
-
-        let builtin = sakka_db::theme_assignments::BUILTIN_THEME;
-        let err = install_theme_from_zip_bytes(&valid_package(), &themes, builtin).unwrap_err();
-        assert!(matches!(err, ImportError::Conflict(_)), "got {err:?}");
-        assert!(!themes.join(builtin).exists());
-    }
-
-    // ── Round-trip ──────────────────────────────────────────────────────
-
-    #[test]
-    fn export_then_import_round_trips() {
-        let tmp = tempfile::TempDir::new().unwrap();
-
-        // Author a source theme on disk.
-        let src = tmp.path().join("themes").join("source");
-        std::fs::create_dir_all(src.join("static/fonts")).unwrap();
-        std::fs::create_dir_all(src.join("partials")).unwrap();
-        std::fs::write(src.join("theme.toml"), VALID_MANIFEST).unwrap();
-        std::fs::write(src.join("base.html"), "<html>{{ body }}</html>").unwrap();
-        std::fs::write(src.join("static/style.css"), "body{margin:0}").unwrap();
-        std::fs::write(src.join("static/app.js"), "// scripts survive").unwrap();
-        std::fs::write(src.join("partials/header.html"), "<header/>").unwrap();
-
-        // Export → import under a fresh slug.
-        let zip = export_theme_to_zip_bytes(&src).unwrap();
-        let themes = tmp.path().join("themes");
-        let templates = install_theme_from_zip_bytes(&zip, &themes, "copy").unwrap();
-        assert_eq!(templates, vec!["base.html".to_string()]);
-
-        // Every source file is present byte-for-byte in the imported copy.
-        let dst = themes.join("copy");
-        for rel in [
-            "theme.toml",
-            "base.html",
-            "static/style.css",
-            "static/app.js",
-            "partials/header.html",
-        ] {
-            let a = std::fs::read(src.join(rel)).unwrap();
-            let b = std::fs::read(dst.join(rel)).unwrap();
-            assert_eq!(a, b, "file '{rel}' differs after round-trip");
-        }
-    }
-
-    // ── Slug derivation ─────────────────────────────────────────────────
-
-    #[test]
-    fn slug_from_filename_strips_zip_and_path() {
-        assert_eq!(slug_from_filename("Cool Theme.zip"), "cool-theme");
-        assert_eq!(slug_from_filename("cool.ZIP"), "cool");
-        assert_eq!(slug_from_filename("/tmp/evil/../My_Theme.zip"), "my-theme");
-        assert_eq!(slug_from_filename("C:\\Users\\x\\theme.zip"), "theme");
-        // No extension is fine; slugify still normalizes.
-        assert_eq!(slug_from_filename("Plain Name"), "plain-name");
-    }
-}
+mod tests;

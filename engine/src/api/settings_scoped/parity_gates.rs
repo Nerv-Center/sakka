@@ -133,6 +133,9 @@ fn every_legacy_space_field_has_a_manifest_entry() {
 async fn every_writable_key_round_trips_through_its_scope() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
+    // The theme settings must name a theme with a folder; the generic
+    // `Str` sample below is "x".
+    std::fs::create_dir_all(state.project_dir.join("themes/x")).unwrap();
 
     sakka_db::spaces::insert(
         &state.pool,

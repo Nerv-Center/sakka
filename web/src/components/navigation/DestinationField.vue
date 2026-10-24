@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { DestinationPage, LinkDestination, SectionDestination } from '@/api/generated'
 import { getDestinationSections, searchDestinations } from '@/api/space-navigation'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import { useDestinationOwner } from './destination-context'
 import DestinationPicker from './DestinationPicker.vue'
 
-const props = defineProps<{ modelValue?: LinkDestination | null; legacyUrl?: string; space?: string; removable?: boolean }>()
+const props = defineProps<{ modelValue?: LinkDestination | null; legacyUrl?: string; space?: string; removable?: boolean; error?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: LinkDestination | null]; 'update:legacyUrl': [value: string] }>()
 const { t } = usePageEditorI18n()
+const errorId = useId()
 const inheritedOwner = useDestinationOwner()
 const owner = computed(() => props.space ?? inheritedOwner?.value)
 const open = ref(false), loading = ref(false), failed = ref(false)
@@ -52,8 +53,9 @@ function clear() { emit('update:legacyUrl', ''); emit('update:modelValue', null)
 <template>
   <div class="destination-field">
     <span class="field-label">{{ t('destination') }}</span>
-    <button v-if="owner" type="button" class="destination-control" aria-haspopup="dialog" :aria-expanded="open" @click="open = true"><span>{{ name }}<small v-if="summary && !summary.published">{{ t('draft') }}</small></span><span class="i-carbon-chevron-right" aria-hidden="true" /></button>
-    <label v-else class="url-only"><span>{{ t('url') }}</span><input class="input-base" :value="legacyUrl" @input="emit('update:legacyUrl', ($event.target as HTMLInputElement).value)"></label>
+    <button v-if="owner" type="button" class="destination-control" aria-haspopup="dialog" :aria-expanded="open" :aria-invalid="error ? 'true' : undefined" :aria-describedby="error ? errorId : undefined" @click="open = true"><span>{{ name }}<small v-if="summary && !summary.published">{{ t('draft') }}</small></span><span class="i-carbon-chevron-right" aria-hidden="true" /></button>
+    <label v-else class="url-only"><span>{{ t('url') }}</span><input class="input-base" :value="legacyUrl" :aria-invalid="error ? 'true' : undefined" :aria-describedby="error ? errorId : undefined" @input="emit('update:legacyUrl', ($event.target as HTMLInputElement).value)"></label>
+    <p v-if="error" :id="errorId" role="alert" class="field-error">{{ error }}</p>
     <p v-if="failed" role="alert" class="field-error">{{ t('destinationUnavailable') }}</p>
     <p v-else-if="summary && !summary.published" class="field-error">{{ t('destinationUnpublished', { title: summary.title }) }} <RouterLink v-if="target?.kind === 'page' && target.scope.kind === 'this_space'" :to="`/s/${encodeURIComponent(owner!)}/pages/${encodeURIComponent(target.key)}`">{{ t('openPage') }}</RouterLink></p>
     <label v-if="target?.kind === 'portal' || target?.kind === 'page'" class="section-field"><span>{{ t('section') }}</span><select :value="modelValue?.section_id ?? ''" class="input-base" :disabled="loading || failed" @change="setSection(($event.target as HTMLSelectElement).value)"><option value="">{{ t('topOfPage') }}</option><option v-if="missingSection" :value="modelValue?.section_id">{{ t('sectionUnavailable') }}</option><option v-for="section in sections" :key="section.id" :value="section.id">{{ section.name }}</option></select></label>

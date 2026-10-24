@@ -2,6 +2,14 @@ use super::*;
 use serde_json::json;
 use tempfile::TempDir;
 
+/// The site default and homepage themes a build resolved.
+fn site(default: &str, homepage: &str) -> crate::site_themes::SiteThemes {
+    crate::site_themes::SiteThemes {
+        default: default.to_string(),
+        homepage: homepage.to_string(),
+    }
+}
+
 fn write_theme(themes: &std::path::Path) {
     let t = themes.join("cosmos");
     std::fs::create_dir_all(&t).unwrap();
@@ -37,9 +45,14 @@ async fn backdrop_only_background_is_emitted() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
-        .await
-        .unwrap();
+    let map = resolve_scope_map(
+        &pool,
+        &themes,
+        &site("vanilla-base", "vanilla-base"),
+        BACKGROUND_KEY,
+    )
+    .await
+    .unwrap();
     let v = map
         .get("default")
         .expect("backdrop-only scope must be kept");
@@ -61,9 +74,14 @@ async fn backdrop_only_background_is_emitted() {
     )
     .await
     .unwrap();
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
-        .await
-        .unwrap();
+    let map = resolve_scope_map(
+        &pool,
+        &themes,
+        &site("vanilla-base", "vanilla-base"),
+        BACKGROUND_KEY,
+    )
+    .await
+    .unwrap();
     assert!(
         map.get("default").is_none(),
         "hidden backdrop is not emitted"
@@ -172,9 +190,6 @@ async fn resolve_scope_map_theme_aware_filters_none() {
     let pool = sakka_db::test_support::pool().await;
 
     // cosmos is the site default (→ "default" and "homepage" scopes use it).
-    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
-        .await
-        .unwrap();
     // The "kernel" space is assigned the terminal theme (effect = none → excluded).
     sakka_db::theme_assignments::set(&pool, "space.kernel", "terminal")
         .await
@@ -183,7 +198,7 @@ async fn resolve_scope_map_theme_aware_filters_none() {
         .await
         .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), BACKGROUND_KEY)
         .await
         .unwrap();
 
@@ -565,9 +580,6 @@ async fn resolve_scope_map_drops_css_unsafe_values() {
     let themes = tmp.path().join("themes");
     write_theme(&themes); // cosmos
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_assignments::set(&pool, "default", "cosmos")
-        .await
-        .unwrap();
 
     // A malicious background as if written through the generic config door.
     sakka_db::theme_configs::set(
@@ -580,21 +592,192 @@ async fn resolve_scope_map_drops_css_unsafe_values() {
     .await
     .unwrap();
 
-    let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY)
+    let map = resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), BACKGROUND_KEY)
         .await
         .unwrap();
-    assert!(
-        !map.contains_key("default"),
-        "a scope with CSS-unsafe strings must be dropped from the emitted config",
+    // Only the unsafe value is dropped; the rest of the scope still renders.
+    assert_eq!(map.get("default"), Some(&json!({"effect": "starfield"})));
+}
+
+// ── Decoration media names ───────────────────────────────────────────
+
+fn apostrophe_layer() -> Value {
+    json!({
+        "id": "a", "placement": "wallpaper", "visible": true,
+        "url": "/media/Bob's%20banner.png", "filename": "Bob's banner.png",
+        "size": "cover", "position": "center center"
+    })
+}
+
+/// Media names keep apostrophes (`sanitize_filename` keeps them and
+/// `encodeURIComponent` leaves them alone), so a layer's url and filename are
+/// media references and display text, not CSS values.
+#[tokio::test]
+async fn a_decoration_with_an_apostrophe_in_its_file_name_saves_and_renders() {
+    let tmp = TempDir::new().unwrap();
+    let state = put_test_state(tmp.path()).await;
+
+    let _ = put_appearance(
+        &state,
+        &test_auth(),
+        "cosmos",
+        "default",
+        DECORATION_KEY,
+        json!([apostrophe_layer()]),
+    )
+    .await
+    .expect("an apostrophe in a media name is accepted");
+
+    let map = resolve_scope_map(
+        &state.pool,
+        &state.project_dir.join("themes"),
+        &site("cosmos", "cosmos"),
+        DECORATION_KEY,
+    )
+    .await
+    .unwrap();
+    assert_eq!(map.get("default"), Some(&json!([apostrophe_layer()])));
+}
+
+/// A row saved before a stricter check must not lose the whole scope: only the
+/// value that fails is left out of the emitted config.
+#[tokio::test]
+async fn an_old_decoration_with_one_bad_value_loses_only_that_value() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    write_theme(&themes);
+    let pool = sakka_db::test_support::pool().await;
+    let mut bad = apostrophe_layer();
+    bad["size"] = json!("x(");
+    bad["id"] = json!("b");
+    sakka_db::theme_configs::set(
+        &pool,
+        "cosmos",
+        "default",
+        DECORATION_KEY,
+        &json!([apostrophe_layer(), bad]),
+    )
+    .await
+    .unwrap();
+
+    let map = resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), DECORATION_KEY)
+        .await
+        .unwrap();
+
+    let mut expected_bad = apostrophe_layer();
+    expected_bad["id"] = json!("b");
+    expected_bad.as_object_mut().unwrap().remove("size");
+    assert_eq!(
+        map.get("default"),
+        Some(&json!([apostrophe_layer(), expected_bad]))
     );
+}
+
+#[tokio::test]
+async fn a_rejected_appearance_save_names_the_field() {
+    let tmp = TempDir::new().unwrap();
+    let state = put_test_state(tmp.path()).await;
+    let mut bad = apostrophe_layer();
+    bad["size"] = json!("x(");
+
+    let error = put_appearance(
+        &state,
+        &test_auth(),
+        "cosmos",
+        "default",
+        DECORATION_KEY,
+        json!([apostrophe_layer(), bad]),
+    )
+    .await
+    .expect_err("an unbalanced size is rejected");
+
+    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert!(format!("{error:?}").contains("[1].size"), "{error:?}");
+}
+
+#[test]
+fn decoration_media_urls_are_checked_as_urls() {
+    let layer = |url: &str| json!([{ "url": url, "placement": "wallpaper" }]);
+    assert!(appearance_value_is_safe(&layer("/media/a(1).png")));
+    assert!(appearance_value_is_safe(&layer(
+        "https://cdn.example/x.png"
+    )));
+    for url in [
+        "//evil.example/x.png",
+        "javascript:alert(1)",
+        "/media/a\"b.png",
+        "/media/a b.png",
+        "/media/a
+b",
+    ] {
+        assert!(!appearance_value_is_safe(&layer(url)), "{url:?}");
+    }
 }
 #[tokio::test]
 async fn resolve_scope_map_propagates_database_failure() {
     let pool = sakka_db::test_support::pool().await;
     pool.close().await;
     assert!(
-        resolve_scope_map(&pool, Path::new("."), BACKGROUND_KEY)
-            .await
-            .is_err()
+        resolve_scope_map(
+            &pool,
+            Path::new("."),
+            &site("vanilla-base", "vanilla-base"),
+            BACKGROUND_KEY
+        )
+        .await
+        .is_err()
     );
+}
+
+// ── Saving publishes ─────────────────────────────────────────────────────────
+
+/// The background effect, backdrop and decoration are written into the built
+/// site, so each save must request the rebuild that publishes it.
+#[tokio::test]
+async fn saving_background_or_decoration_requests_one_rebuild_each() {
+    let tmp = TempDir::new().unwrap();
+    let state = put_test_state(tmp.path()).await;
+    let auth = test_auth();
+    let saves = [
+        (BACKGROUND_KEY, json!({ "effect": "grain" })),
+        (
+            BACKGROUND_KEY,
+            json!({ "backdrop": { "image": "mascot.png", "height": "80vh", "visible": true } }),
+        ),
+        (DECORATION_KEY, json!([{ "image": "leaf.png" }])),
+        (DECORATION_KEY, Value::Null),
+    ];
+    for (key, body) in saves {
+        let before = state.build_queue.requested();
+        let _ = put_appearance(&state, &auth, "cosmos", "default", key, body.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            state.build_queue.requested(),
+            before + 1,
+            "{key} save {body} must request one rebuild"
+        );
+    }
+}
+
+/// The homepage takes its background from the theme it renders with, the
+/// `site.homepage_theme` setting, not from a `theme_assignments` row.
+#[tokio::test]
+async fn the_homepage_background_comes_from_the_homepage_theme() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    write_theme(&themes); // cosmos, starfield by default
+    let pool = sakka_db::test_support::pool().await;
+
+    let map = resolve_scope_map(
+        &pool,
+        &themes,
+        &site("vanilla-base", "cosmos"),
+        BACKGROUND_KEY,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(map["homepage"]["effect"], "starfield");
+    assert!(!map.contains_key("default"));
 }

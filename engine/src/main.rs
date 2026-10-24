@@ -3,6 +3,8 @@ mod cache;
 mod cli;
 mod commands;
 mod compiler_process;
+#[cfg(feature = "serve")]
+mod component_chrome;
 #[cfg(test)]
 mod dependency_regressions;
 mod font_metadata;
@@ -14,6 +16,8 @@ mod layout_cascade;
 mod maintenance;
 mod page_controls;
 mod publication;
+#[cfg(feature = "serve")]
+mod site_themes;
 
 #[cfg(feature = "serve")]
 mod api;

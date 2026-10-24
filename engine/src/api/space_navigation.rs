@@ -100,9 +100,10 @@ pub struct NavigationCatalog {
 async fn theme_catalog(state: &AppState, space: &str) -> Result<NavigationCatalog, ApiError> {
     let themes = state.project_dir.join("themes");
     let mut theme =
-        sakka_db::theme_assignments::resolve(&state.pool, &format!("space.{space}")).await?;
+        crate::site_themes::scope_theme(&state.pool, &state.project_dir, &format!("space.{space}"))
+            .await?;
     if !themes.join(&theme).is_dir() {
-        theme = sakka_db::theme_assignments::get_default(&state.pool).await?;
+        theme = crate::site_themes::default_theme(&state.pool, &state.project_dir).await?;
     }
     tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
         let engine =

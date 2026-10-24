@@ -21,14 +21,14 @@ pub struct ThemeQuery {
     pub theme: Option<String>,
 }
 
-/// Resolve the theme slug: explicit param > default assignment > built-in.
-async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
+/// Resolve the theme slug: explicit param, else the site default theme.
+async fn resolve_theme(state: &AppState, query_theme: Option<&str>) -> String {
     if let Some(t) = query_theme
         && !t.is_empty()
     {
         return t.to_string();
     }
-    sakka_db::theme_assignments::get_default(pool)
+    crate::site_themes::default_theme(&state.pool, &state.project_dir)
         .await
         .unwrap_or_else(|_| sakka_db::theme_assignments::BUILTIN_THEME.to_string())
 }
@@ -346,28 +346,6 @@ static COMPONENTS: &[ComponentDef] = &[
             default: "soft",
         }],
     },
-    ComponentDef {
-        name: "buttons",
-        label: "Buttons",
-        icon: "i-carbon-touch-1",
-        description: "Depth and border treatment for buttons. Shape comes from the global Shape preset.",
-        keys: &[
-            KeyDef {
-                key: "depth",
-                kind: ValueKind::Enum {
-                    variants: &["flat", "subtle", "raised"],
-                },
-                default: "subtle",
-            },
-            KeyDef {
-                key: "borders",
-                kind: ValueKind::Enum {
-                    variants: &["none", "hairline", "visible"],
-                },
-                default: "hairline",
-            },
-        ],
-    },
 ];
 
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
@@ -503,7 +481,7 @@ pub async fn get_config(
         return Err(ApiError::not_found(format!("unknown component: {name}")));
     };
 
-    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+    let theme = resolve_theme(&state, query.theme.as_deref()).await;
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
         .await?
         .unwrap_or_default();
@@ -526,7 +504,8 @@ pub struct ComponentConfigPatch {
 /// `PUT /api/components/:name/config?theme=<slug>` — validate and write config.
 ///
 /// All keys and values are validated against the registry before any write
-/// is performed — the operation is all-or-nothing.
+/// is performed — the operation is all-or-nothing. A save requests a site
+/// rebuild, which publishes it.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
@@ -556,7 +535,7 @@ pub async fn update_config(
         }
     }
 
-    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+    let theme = resolve_theme(&state, query.theme.as_deref()).await;
 
     // Existing overrides → apply set → drop reset keys.
     let mut config_obj = serde_json::Map::new();
@@ -585,6 +564,10 @@ pub async fn update_config(
         )
         .await?;
     }
+
+    // The settings are written into the built stylesheet and pages, so the
+    // public site shows the save only after a rebuild.
+    state.build_queue.build_background();
 
     // Re-read and return current state (same cascade as get_config).
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)

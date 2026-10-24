@@ -5,6 +5,9 @@ import { useI18n } from 'vue-i18n'
 import { getPage, updatePage, triggerBuild } from '@/api/client'
 import type { PageFull, UpdatePageRequest } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import LeavePrompt from '@/components/ui/LeavePrompt.vue'
+import { useLeaveGuard } from '@/composables/useLeaveGuard'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -29,6 +32,12 @@ const layout = ref<'default' | 'blank'>('default')
 const inNav = ref(false)
 const navOrder = ref(0)
 
+// The editable state as last loaded or saved, to tell whether leaving
+// would lose edits.
+const currentState = computed(() => JSON.stringify([title.value, mode.value, blocks.value, codeBody.value, layout.value, inNav.value, navOrder.value]))
+const savedState = ref('')
+const dirty = computed(() => page.value !== null && currentState.value !== savedState.value)
+
 onMounted(async () => {
   try {
     page.value = await getPage(slug)
@@ -42,6 +51,7 @@ onMounted(async () => {
     } else {
       codeBody.value = page.value.body
     }
+    savedState.value = currentState.value
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to load page')
   } finally {
@@ -49,9 +59,11 @@ onMounted(async () => {
   }
 })
 
-async function save() {
+/** Saves and rebuilds. Returns whether both succeeded. */
+async function save(): Promise<boolean> {
   saving.value = true
   error.value = ''
+  const sent = currentState.value
   try {
     const data: UpdatePageRequest = {
       title: title.value,
@@ -62,14 +74,52 @@ async function save() {
       nav_order: navOrder.value,
     }
     page.value = await updatePage(slug, data)
+    savedState.value = sent
     await triggerBuild()
     saved.value = true
     setTimeout(() => { saved.value = false }, 2000)
+    return true
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to save')
+    return false
   } finally {
     saving.value = false
   }
+}
+
+// ── Leave guard ──────────────────────────────────────────────────────
+
+const leave = useLeaveGuard({ isDirty: () => dirty.value, save })
+
+// ── Mode switch ──────────────────────────────────────────────────────
+
+// Only the current mode's content is saved, so switching away from a mode
+// that has content would save an empty page. Ask first, and on confirm
+// drop the old content so the editor shows what will be saved.
+const pendingMode = ref<'block' | 'code' | null>(null)
+
+function hasContent() {
+  return mode.value === 'block' ? blocks.value.length > 0 : codeBody.value.trim() !== ''
+}
+
+function applyMode(next: 'block' | 'code') {
+  if (next === 'code') blocks.value = []
+  else codeBody.value = ''
+  mode.value = next
+}
+
+function _onModeChange(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value as 'block' | 'code'
+  if (next === mode.value) return
+  if (!hasContent()) { applyMode(next); return }
+  select.value = mode.value
+  pendingMode.value = next
+}
+
+function _handleConfirmMode() {
+  if (pendingMode.value) applyMode(pendingMode.value)
+  pendingMode.value = null
 }
 
 // ── Block operations ─────────────────────────────────────────────────
@@ -275,7 +325,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
             <div class="space-y-3 text-sm">
               <div>
                 <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pageEditorPage.modeLabel') }}</label>
-                <select v-model="mode" class="input-base w-full text-sm">
+                <select :value="mode" class="input-base w-full text-sm" @change="_onModeChange">
                   <option value="block">{{ t('pages.pageEditorPage.modeBlock') }}</option>
                   <option value="code">{{ t('pages.pageEditorPage.modeCode') }}</option>
                 </select>
@@ -300,6 +350,24 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
         </div>
       </div>
     </div>
+
+    <ConfirmModal
+      v-if="pendingMode"
+      :title="pendingMode === 'code' ? t('pages.pageEditorPage.switchToCodeTitle') : t('pages.pageEditorPage.switchToBlocksTitle')"
+      :message="pendingMode === 'code' ? t('pages.pageEditorPage.switchToCodeMessage') : t('pages.pageEditorPage.switchToBlocksMessage')"
+      :confirm-label="pendingMode === 'code' ? t('pages.pageEditorPage.switchToCode') : t('pages.pageEditorPage.switchToBlocks')"
+      @confirm="_handleConfirmMode"
+      @cancel="pendingMode = null"
+    />
+
+    <LeavePrompt
+      v-if="leave.prompting.value"
+      :save-label="saveLabel"
+      :saving="saving"
+      @stay="leave.finishLeave(false)"
+      @discard="leave.finishLeave(true)"
+      @save="leave.saveAndLeave"
+    />
   </div>
 </template>
 

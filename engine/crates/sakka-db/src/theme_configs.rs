@@ -89,6 +89,21 @@ pub async fn get_many_for_key(
     Ok(out)
 }
 
+/// Every config entry in `scope` across all themes, as `(theme, key, config)`,
+/// ordered by theme then key. One query for what the build needs per theme.
+pub async fn get_all_in_scope(pool: &Pool, scope: &str) -> Result<Vec<(String, String, Value)>> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(crate::sq(
+        "SELECT theme_slug, key, config FROM theme_configs WHERE scope = $1 ORDER BY theme_slug, key",
+    ))
+    .bind(scope)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(theme, key, json)| Ok((theme, key, serde_json::from_str(&json)?)))
+        .collect()
+}
+
 /// Set (upsert) a config blob for a theme/scope/key.
 pub async fn set(pool: &Pool, theme: &str, scope: &str, key: &str, config: &Value) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
@@ -109,29 +124,41 @@ pub async fn set(pool: &Pool, theme: &str, scope: &str, key: &str, config: &Valu
     Ok(())
 }
 
-/// Copy all config entries from one theme to another (all scopes).
-pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
-    let rows = get_all(pool, from).await?;
+/// One stored config of a theme: `(scope, key, config)`.
+pub type ThemeConfigRow = (String, String, Value);
+
+/// Replace every config entry of `theme` (all scopes) with `rows`, in one write
+/// transaction, so the theme ends up with exactly `rows` and never with a mix.
+pub async fn replace_theme(pool: &Pool, theme: &str, rows: &[ThemeConfigRow]) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    let mut count = 0u64;
-    for (scope, key, config) in &rows {
-        let json_str = serde_json::to_string(config)?;
+    let mut tx = crate::begin_write(pool).await?;
+    sqlx::query(crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1"))
+        .bind(theme)
+        .execute(&mut **tx)
+        .await?;
+    for (scope, key, config) in rows {
         sqlx::query(crate::sq(
             "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
-                VALUES ($1, $2, $3, $4, $5)
-                ON CONFLICT(theme_slug, scope, key)
-                DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at",
+                VALUES ($1, $2, $3, $4, $5)",
         ))
-        .bind(to)
+        .bind(theme)
         .bind(scope)
         .bind(key)
-        .bind(&json_str)
+        .bind(serde_json::to_string(config)?)
         .bind(now)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
-        count += 1;
     }
-    Ok(count)
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Make `to`'s config entries (all scopes) a copy of `from`'s, replacing any
+/// `to` already had. Returns the number of entries copied.
+pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
+    let rows = get_all(pool, from).await?;
+    replace_theme(pool, to, &rows).await?;
+    Ok(rows.len() as u64)
 }
 
 /// Delete a single config entry.
@@ -156,10 +183,10 @@ pub async fn delete_theme(pool: &Pool, theme: &str) -> Result<u64> {
     Ok(result.rows_affected())
 }
 
-/// Returns all configs for a theme as (scope, key, config) tuples.
-async fn get_all(pool: &Pool, theme: &str) -> Result<Vec<(String, String, Value)>> {
+/// Every config entry of a theme (all scopes), ordered by scope then key.
+pub async fn get_all(pool: &Pool, theme: &str) -> Result<Vec<ThemeConfigRow>> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(crate::sq(
-        "SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1",
+        "SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1 ORDER BY scope, key",
     ))
     .bind(theme)
     .fetch_all(pool)
@@ -319,6 +346,56 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(p.is_array());
+    }
+
+    /// A copy starts from exactly the source's settings: rows left under the
+    /// target slug (a deleted theme of the same name) don't survive it.
+    #[tokio::test]
+    async fn copy_theme_replaces_rows_already_under_the_target() {
+        let pool = test_database().await;
+        let accent = serde_json::json!({"color.accent": "#0f766e"});
+        set(&pool, "src", "default", "tokens", &accent)
+            .await
+            .unwrap();
+        let stale = serde_json::json!({"x": "stale"});
+        set(&pool, "dst", "component", "spoiler", &stale)
+            .await
+            .unwrap();
+
+        copy_theme(&pool, "src", "dst").await.unwrap();
+
+        assert_eq!(
+            get_all(&pool, "dst").await.unwrap(),
+            vec![("default".to_string(), "tokens".to_string(), accent)]
+        );
+    }
+
+    #[tokio::test]
+    async fn get_all_in_scope_reads_one_scope_of_every_theme() {
+        let pool = test_database().await;
+        let cards = serde_json::json!({"depth": "elevated"});
+        let shape = serde_json::json!({"preset": "sharp"});
+        set(&pool, "a", "component", "cards", &cards).await.unwrap();
+        set(&pool, "b", "component", "shape", &shape).await.unwrap();
+        set(&pool, "a", "default", "tokens", &serde_json::json!({}))
+            .await
+            .unwrap();
+
+        // Migrations seed rows of their own; look at the themes made here.
+        let rows: Vec<_> = get_all_in_scope(&pool, "component")
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|(theme, _, _)| theme == "a" || theme == "b")
+            .collect();
+
+        assert_eq!(
+            rows,
+            vec![
+                ("a".to_string(), "cards".to_string(), cards),
+                ("b".to_string(), "shape".to_string(), shape),
+            ]
+        );
     }
 
     #[tokio::test]

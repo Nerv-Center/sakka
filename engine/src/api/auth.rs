@@ -755,8 +755,7 @@ pub struct AuthTheme {
 /// Public endpoint — returns the themed-card payload (background effect, auth
 /// card style, and design tokens) for the login / register pages.
 pub async fn login_theme(State(state): State<Arc<AppState>>) -> Json<AuthTheme> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(auth_theme(&state.pool, &themes_dir, "login").await)
+    Json(auth_theme(&state.pool, &state.project_dir, "login").await)
 }
 
 /// `GET /auth/invite-theme`
@@ -765,26 +764,30 @@ pub async fn login_theme(State(state): State<Arc<AppState>>) -> Json<AuthTheme> 
 /// pages. Falls back to the site-wide theme when no invitation-specific
 /// assignment is set.
 pub async fn invite_theme(State(state): State<Arc<AppState>>) -> Json<AuthTheme> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(auth_theme(&state.pool, &themes_dir, "invitation").await)
+    Json(auth_theme(&state.pool, &state.project_dir, "invitation").await)
 }
 
 /// Resolve the full themed-card payload for an auth page scope.
 ///
 /// Auth pages render a themed card (login / register / invitation). The theme
-/// assigned to `scope` (falling back to the site default) drives three things:
+/// assigned to `scope` (falling back to the site default theme setting) drives three things:
 /// the animated background `effect`, the card surface `cardStyle`, and the CSS
 /// design `tokens` the card colours resolve against. The frontend `AuthShell`
 /// injects `tokens`, applies `cardStyle`, and starts `effect`.
-async fn auth_theme(pool: &sakka_db::Pool, themes_dir: &std::path::Path, scope: &str) -> AuthTheme {
-    let theme = sakka_db::theme_assignments::resolve(pool, scope)
+async fn auth_theme(
+    pool: &sakka_db::Pool,
+    project_dir: &std::path::Path,
+    scope: &str,
+) -> AuthTheme {
+    let theme = crate::site_themes::scope_theme(pool, project_dir, scope)
         .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
+        .unwrap_or_else(|_| sakka_db::theme_assignments::BUILTIN_THEME.to_string());
+    let themes_dir = project_dir.join("themes");
 
     AuthTheme {
-        effect: resolve_bg_effect(pool, themes_dir, &theme).await,
+        effect: resolve_bg_effect(pool, &themes_dir, &theme).await,
         card_style: auth_card_style(pool, &theme).await,
-        tokens: theme_token_css(themes_dir, &theme),
+        tokens: theme_token_css(&themes_dir, &theme),
         theme,
     }
 }
@@ -830,8 +833,9 @@ async fn auth_card_style(pool: &sakka_db::Pool, theme: &str) -> String {
         .unwrap_or_else(|| "glass-default".to_string())
 }
 
-/// Resolve a theme's design tokens to a CSS string: a `:root { … }` block plus
-/// a `[data-theme="dark"] { … }` block when the theme defines dark values.
+/// Resolve a theme's design tokens to a CSS string: a `:root { … }` block plus,
+/// when the theme defines dark values, the same dark rules for a saved dark
+/// choice (`[data-theme="dark"]`) and for an OS that prefers dark.
 ///
 /// This is the same token resolution the build bakes into `style.css`,
 /// regenerated at request time. Returning only the token block (not the full

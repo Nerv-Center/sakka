@@ -521,6 +521,25 @@ pub struct SiteOverrides {
     pub show_title: Option<bool>,
 }
 
+/// The theme a `default_theme` value names: the built-in `vanilla-base` when
+/// it is unset, empty, or the legacy name `default`.
+pub fn effective_default_theme(default_theme: Option<&str>) -> &str {
+    match default_theme {
+        Some("default") | None | Some("") => "vanilla-base",
+        Some(t) => t,
+    }
+}
+
+/// The homepage theme: a non-empty `homepage_theme`, else `default_theme`.
+pub fn effective_home_theme<'a>(
+    homepage_theme: Option<&'a str>,
+    default_theme: &'a str,
+) -> &'a str {
+    homepage_theme
+        .filter(|t| !t.is_empty())
+        .unwrap_or(default_theme)
+}
+
 /// API-safe projection of SiteConfig. Has no token field at all —
 /// the compiler prevents accidental token leakage.
 #[derive(Debug, Serialize, Clone, JsonSchema)]
@@ -528,7 +547,12 @@ pub struct SiteConfigPublic {
     pub title: String,
     pub base_url: String,
     pub description: Option<String>,
+    /// The site's default theme. The settings API fills it with the resolved
+    /// theme: the `default_theme` setting over `sakka.toml`, else the built-in.
     pub default_theme: Option<String>,
+    /// The theme the homepage renders with: the `homepage_theme` setting,
+    /// else the site's default theme.
+    pub homepage_theme: String,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
@@ -547,6 +571,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             base_url: c.base_url.clone(),
             description: c.description.clone(),
             default_theme: c.default_theme.clone(),
+            homepage_theme: c.home_theme().to_string(),
             posts_per_page: c.posts_per_page,
             locale: c.locale.clone(),
             date_format: c.date_format.clone(),
@@ -778,17 +803,12 @@ impl SiteConfig {
     }
 
     pub fn theme(&self) -> &str {
-        match self.default_theme.as_deref() {
-            Some("default") | None | Some("") => "vanilla-base",
-            Some(t) => t,
-        }
+        effective_default_theme(self.default_theme.as_deref())
     }
 
     /// Theme for the homepage. Falls back to default_theme → "vanilla-base".
     pub fn home_theme(&self) -> &str {
-        self.homepage_theme
-            .as_deref()
-            .unwrap_or_else(|| self.theme())
+        effective_home_theme(self.homepage_theme.as_deref(), self.theme())
     }
 
     pub fn per_page(&self) -> usize {

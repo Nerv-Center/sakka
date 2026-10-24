@@ -12,6 +12,7 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
     let rows = sakka_db::spaces::list(&state.pool).await?;
     let metadata = sakka_db::page_drafts::context::load(&state.pool).await?;
     let category_rows = metadata.categories;
+    let site_default = crate::site_themes::default_theme(&state.pool, &state.project_dir).await?;
     let assignments: HashMap<_, _> = sakka_db::theme_assignments::get_all(&state.pool)
         .await?
         .into_iter()
@@ -75,10 +76,7 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
             }
             card_defaults.insert(theme, card);
         }
-        let default = assignments
-            .get("default")
-            .cloned()
-            .unwrap_or_else(|| "vanilla-base".into());
+        let default = site_default;
         let spaces = rows
             .into_iter()
             .map(|row| {

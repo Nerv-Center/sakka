@@ -21,9 +21,9 @@ pub struct LayoutState {
 async fn layout_state(state: &AppState) -> Result<LayoutState, ApiError> {
     use sakka_db::settings as s;
     let ov = s::layout_overrides(&state.pool).await;
-    let default_theme = sakka_db::theme_assignments::get_default(&state.pool)
+    let default_theme = crate::site_themes::default_theme(&state.pool, &state.project_dir)
         .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
+        .unwrap_or_else(|_| sakka_db::theme_assignments::BUILTIN_THEME.to_string());
     let manifest_layout = sakka_content::render::manifest::ThemeManifest::load(
         &state.project_dir.join("themes").join(&default_theme),
     )

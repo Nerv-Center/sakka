@@ -1,9 +1,16 @@
+<script lang="ts">
+/** How long the gallery follows a new theme's rebuild before it reports that
+ *  the build didn't finish. A site build takes seconds to a minute. */
+export const BUILD_WAIT_MS = 120_000
+</script>
+
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
-  getThemeAssignments, setThemeAssignment, listAdminSpaces,
+  getThemeAssignments, listAdminSpaces, waitForBuild, getSettings,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -36,11 +43,13 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref('')
 
 const { loading } = usePageLoad(async () => {
-  const [thms, assigns, spaces] = await Promise.all([
-    listThemes(), getThemeAssignments(), listAdminSpaces(),
+  const [thms, assigns, spaces, settings] = await Promise.all([
+    listThemes(), getThemeAssignments(), listAdminSpaces(), getSettings(),
   ])
   themeList.value = thms
   assignments.value = assigns
+  homepageTheme.value = settings.config.homepage_theme
+  siteDefault.value = settings.config.default_theme ?? 'vanilla-base'
   spaceSlugs.value = spaces.map(space => space.slug)
 }, error)
 
@@ -48,20 +57,21 @@ async function reloadAssignments() {
   assignments.value = await getThemeAssignments()
 }
 
+// The site default and homepage themes (Settings, Appearance), as the server
+// resolves them. Neither is an assignment.
+const homepageTheme = ref('')
+const siteDefault = ref('vanilla-base')
+
 function themeChips(slug: string): string[] {
   const chips: string[] = []
+  if (homepageTheme.value === slug) chips.push('Homepage')
   for (const [scope, theme] of assignments.value) {
-    if (theme !== slug) continue
-    if (scope === 'default') chips.push('Default')
-    else if (scope === 'homepage') chips.push('Homepage')
-    else if (scope.startsWith('space.')) chips.push(scope.slice(6))
+    if (theme === slug && scope.startsWith('space.')) chips.push(scope.slice(6))
   }
   return chips
 }
 
-// A space without its own assignment renders with the site default theme,
-// which falls back to vanilla-base when no default is assigned.
-const defaultTheme = computed(() => assignments.value.find(([scope]) => scope === 'default')?.[1] ?? 'vanilla-base')
+// A space without its own assignment renders with the site default theme.
 const spacesOnDefault = computed(() => {
   const assigned = new Set(assignments.value.filter(([scope]) => scope.startsWith('space.')).map(([scope]) => scope.slice(6)))
   return spaceSlugs.value.filter(slug => !assigned.has(slug)).length
@@ -69,32 +79,22 @@ const spacesOnDefault = computed(() => {
 
 function themeUsage(slug: string) {
   const chips = themeChips(slug)
-  const isDefault = chips.includes('Default')
+  const isDefault = slug === siteDefault.value
   const isHomepage = chips.includes('Homepage')
-  const usedBy = chips.filter(c => c !== 'Default' && c !== 'Homepage')
-  const byDefault = slug === defaultTheme.value ? spacesOnDefault.value : 0
-  return { inUse: chips.length > 0, isDefault, isHomepage, usedBy, byDefault, spaceCount: usedBy.length + byDefault }
+  const usedBy = chips.filter(c => c !== 'Homepage')
+  const byDefault = isDefault ? spacesOnDefault.value : 0
+  return { inUse: isDefault || chips.length > 0, isDefault, isHomepage, usedBy, byDefault, spaceCount: usedBy.length + byDefault }
 }
 
 function spacesLabel(slug: string): string {
   const { isHomepage, usedBy, byDefault, spaceCount } = themeUsage(slug)
-  if (isHomepage) return t('pages.themesPage.homepageTheme')
   if (byDefault > 0) {
     return usedBy.length > 0
       ? t('pages.themesPage.spacesPartlyByDefault', { total: spaceCount, n: byDefault })
       : t('pages.themesPage.spacesByDefault', { n: byDefault })
   }
-  return usedBy.length > 0 ? usedBy.join(', ') : t('pages.themesPage.noSpaces')
-}
-
-async function makeDefault(slug: string) {
-  error.value = ''
-  try {
-    await setThemeAssignment('default', slug)
-    await reloadAssignments()
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to set default theme')
-  }
+  if (usedBy.length > 0) return usedBy.join(', ')
+  return isHomepage ? t('pages.themesPage.homepageTheme') : t('pages.themesPage.noSpaces')
 }
 
 const filteredThemes = computed(() => {
@@ -102,6 +102,35 @@ const filteredThemes = computed(() => {
   if (!q) return themeList.value
   return themeList.value.filter(x => x.slug.toLowerCase().includes(q))
 })
+
+// Themes whose rebuild is still running; their cards don't open meanwhile.
+const building = ref(new Set<string>())
+
+/** Add a created or imported theme to the list and follow the site rebuild
+ *  that publishes its stylesheet, without holding up the dialog. */
+function addTheme(theme: ThemeInfo) {
+  themeList.value.push(theme)
+  themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+  if (theme.build_id) void followBuild(theme.slug, theme.build_id)
+}
+
+async function followBuild(slug: string, buildId: string) {
+  building.value = new Set(building.value).add(slug)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(t('pages.themesPage.buildTimedOut', { slug }))), BUILD_WAIT_MS)
+  })
+  try {
+    await Promise.race([waitForBuild(buildId), timeout])
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Build failed. Check the server logs.')
+  } finally {
+    clearTimeout(timer)
+    const rest = new Set(building.value)
+    rest.delete(slug)
+    building.value = rest
+  }
+}
 
 async function handleCreateTheme() {
   if (!newThemeName.value.trim()) return
@@ -111,12 +140,13 @@ async function handleCreateTheme() {
     const theme = await createTheme({
       name: newThemeName.value.trim(),
       from: newThemeFrom.value || undefined,
+      // A theme based on another starts out looking like it, edits included.
+      copy_settings: true,
     })
-    themeList.value.push(theme)
-    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
     newThemeName.value = ''
     newThemeFrom.value = ''
     showNewTheme.value = false
+    addTheme(theme)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to create theme')
   } finally {
@@ -144,9 +174,8 @@ async function handleDuplicateTheme(slug: string) {
   creatingTheme.value = true
   error.value = ''
   try {
-    const theme = await createTheme({ name: name.trim(), from: slug })
-    themeList.value.push(theme)
-    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+    const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
+    addTheme(theme)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to duplicate theme')
   } finally {
@@ -161,9 +190,7 @@ async function handleImportFile(event: Event) {
   importing.value = true
   error.value = ''
   try {
-    const theme = await importTheme(file)
-    themeList.value.push(theme)
-    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+    addTheme(await importTheme(file))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to import theme')
   } finally {
@@ -237,15 +264,19 @@ const themeFromOptions = computed(() => [
 
       <!-- Theme grid -->
       <div v-if="filteredThemes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <router-link
+        <div
           v-for="thm in filteredThemes"
           :key="thm.slug"
-          :to="`/themes/${thm.slug}`"
-          class="no-underline"
+          class="theme-card"
+          :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
         >
-          <div
-            class="theme-card"
-            :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
+          <!-- The whole card opens the theme. The footer's link and buttons
+               sit beside that link, not inside it, and above its hit area. -->
+          <component
+            :is="building.has(thm.slug) ? 'div' : RouterLink"
+            :to="building.has(thm.slug) ? undefined : `/themes/${thm.slug}`"
+            :aria-disabled="building.has(thm.slug) || undefined"
+            class="theme-open no-underline"
           >
             <!-- Preview thumbnail -->
             <div class="theme-preview">
@@ -253,8 +284,9 @@ const themeFromOptions = computed(() => [
 
               <!-- Badges -->
               <div class="theme-badges">
+                <span v-if="building.has(thm.slug)" class="theme-badge badge-inuse">{{ t('pages.themesPage.building') }}</span>
                 <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
-                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Default' ? 'badge-default' : chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
+                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
               </div>
             </div>
 
@@ -269,55 +301,54 @@ const themeFromOptions = computed(() => [
                 </template>
               </div>
             </div>
+          </component>
 
-            <!-- Footer -->
-            <div class="theme-footer">
+          <!-- Footer -->
+          <div class="theme-footer">
+            <div class="theme-usage">
+              <RouterLink
+                v-if="themeUsage(thm.slug).isDefault"
+                to="/admin/settings/appearance"
+                class="theme-site-default"
+              >{{ t('pages.themesPage.siteDefault') }}</RouterLink>
               <span class="theme-spaces">
                 {{ spacesLabel(thm.slug) }}
               </span>
-              <div class="theme-actions" @click.prevent.stop>
-                <button
-                  v-if="!themeUsage(thm.slug).isDefault"
-                  class="action-btn"
-                  :title="t('pages.themesPage.makeDefault')"
-                  @click="makeDefault(thm.slug)"
-                >
-                  <div class="i-carbon-star text-xs"></div>
-                </button>
-                <button
-                  class="action-btn"
-                  :title="t('pages.themesPage.assignToScopes')"
-                  @click="assigningTheme = thm.slug"
-                >
-                  <div class="i-carbon-tag text-xs"></div>
-                </button>
-                <button
-                  class="action-btn"
-                  :title="t('pages.themesPage.duplicate')"
-                  @click="handleDuplicateTheme(thm.slug)"
-                >
-                  <div class="i-carbon-copy text-xs"></div>
-                </button>
-                <button
-                  class="action-btn"
-                  :title="t('pages.themesPage.export')"
-                  @click.prevent.stop="handleExportTheme(thm.slug)"
-                >
-                  <div class="i-carbon-download text-xs"></div>
-                </button>
-                <button
-                  v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
-                  class="action-btn action-danger"
-                  :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
-                  :disabled="deletingTheme === thm.slug"
-                  @click="handleDeleteTheme(thm.slug)"
-                >
-                  <div class="i-carbon-trash-can text-xs"></div>
-                </button>
-              </div>
+            </div>
+            <div class="theme-actions">
+              <button
+                class="action-btn"
+                :title="t('pages.themesPage.assignToScopes')"
+                @click="assigningTheme = thm.slug"
+              >
+                <div class="i-carbon-tag text-xs"></div>
+              </button>
+              <button
+                class="action-btn"
+                :title="t('pages.themesPage.duplicate')"
+                @click="handleDuplicateTheme(thm.slug)"
+              >
+                <div class="i-carbon-copy text-xs"></div>
+              </button>
+              <button
+                class="action-btn"
+                :title="t('pages.themesPage.export')"
+                @click="handleExportTheme(thm.slug)"
+              >
+                <div class="i-carbon-download text-xs"></div>
+              </button>
+              <button
+                v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
+                class="action-btn action-danger"
+                :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
+                :disabled="deletingTheme === thm.slug"
+                @click="handleDeleteTheme(thm.slug)"
+              >
+                <div class="i-carbon-trash-can text-xs"></div>
+              </button>
             </div>
           </div>
-        </router-link>
+        </div>
       </div>
 
       <div v-else-if="search" class="text-center py-8 text-admin-muted text-sm">
@@ -399,6 +430,7 @@ const themeFromOptions = computed(() => [
 
 /* ── Theme cards ─────────────────────────────────────────────── */
 .theme-card {
+  position: relative;
   background: var(--admin-surface);
   border: 1px solid var(--admin-border);
   border-radius: 0.625rem;
@@ -408,6 +440,19 @@ const themeFromOptions = computed(() => [
 .theme-card:hover {
   border-color: var(--admin-accent);
   box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+.theme-open { display: block; }
+/* The link's hit area covers the whole card; the footer's own link and
+   buttons sit above it. */
+.theme-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.theme-site-default,
+.action-btn {
+  position: relative;
+  z-index: 1;
 }
 .theme-card-default {
   border-color: var(--admin-accent);
@@ -432,7 +477,6 @@ const themeFromOptions = computed(() => [
   border-radius: 99px;
 }
 .badge-builtin { background: var(--admin-bg); color: var(--admin-muted); }
-.badge-default { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .badge-homepage { background: #ecfdf5; color: #059669; }
 .badge-inuse { background: #fef3c7; color: #d97706; }
 
@@ -455,6 +499,15 @@ const themeFromOptions = computed(() => [
   justify-content: space-between;
   align-items: center;
 }
+.theme-usage { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
+.theme-site-default {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--admin-accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.theme-site-default:hover { text-decoration: underline; }
 .theme-spaces {
   font-size: 0.62rem;
   color: var(--admin-muted);

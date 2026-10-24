@@ -1,0 +1,306 @@
+use super::*;
+
+// ── resolve_theme_file: path traversal prevention ─────────────────
+
+#[test]
+fn theme_file_rejects_dot_dot() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes").join("default");
+    std::fs::create_dir_all(&themes_dir).unwrap();
+    std::fs::write(themes_dir.join("style.css"), "body{}").unwrap();
+
+    assert!(resolve_theme_file(tmp.path(), "default", "../secret.txt").is_err());
+    assert!(resolve_theme_file(tmp.path(), "default", "sub/../../etc").is_err());
+}
+
+#[test]
+fn theme_file_rejects_null_bytes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("themes/default")).unwrap();
+
+    assert!(resolve_theme_file(tmp.path(), "default", "style\0.css").is_err());
+}
+
+#[test]
+fn theme_file_rejects_absolute_paths() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("themes/default")).unwrap();
+
+    assert!(resolve_theme_file(tmp.path(), "default", "/etc/passwd").is_err());
+    assert!(resolve_theme_file(tmp.path(), "default", "\\Windows\\system32").is_err());
+}
+
+#[test]
+fn theme_file_allows_valid_subpath() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes").join("default");
+    let sub = themes_dir.join("partials");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("header.html"), "<h1>").unwrap();
+
+    let result = resolve_theme_file(tmp.path(), "default", "partials/header.html");
+    assert!(result.is_ok());
+}
+
+// ── delete: the theme's stored settings go with it ─────────────────
+
+#[tokio::test]
+async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let new_theme = || {
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        )
+    };
+
+    let _ = create(State(state.clone()), Extension(admin_auth()), new_theme())
+        .await
+        .unwrap();
+    let accent = serde_json::json!({ "color.accent": "#0f766e" });
+    sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
+        .await
+        .unwrap();
+
+    let _ = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await
+    .unwrap();
+    assert!(
+        sakka_db::theme_configs::get_all(&state.pool, "harbour")
+            .await
+            .unwrap()
+            .is_empty(),
+        "deleting a theme removes its stored settings"
+    );
+
+    let _ = create(State(state.clone()), Extension(admin_auth()), new_theme())
+        .await
+        .unwrap();
+    assert!(
+        sakka_db::theme_configs::get_all(&state.pool, "harbour")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::theme_assignments_handler::{AssignBody, set_assignment};
+    use crate::api::themes::catalog::tests::project_state;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let _ = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let accent = serde_json::json!({ "color.accent": "#0f766e" });
+    sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
+        .await
+        .unwrap();
+    sakka_db::spaces::insert(&state.pool, &space_row("example"))
+        .await
+        .unwrap();
+    let _ = set_assignment(
+        State(state.clone()),
+        Json(AssignBody {
+            scope: "space.example".into(),
+            theme_slug: "harbour".into(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    let error = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await
+    .err()
+    .expect("an assigned theme is not deleted");
+
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+    assert!(
+        format!("{error:?}").contains("space 'example'"),
+        "{error:?}"
+    );
+    assert!(state.project_dir.join("themes/harbour").is_dir());
+    assert_eq!(
+        sakka_db::theme_configs::get_all(&state.pool, "harbour")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+// ── delete: folder and rows go together, without holding the write lock ──
+
+async fn theme_with_a_setting(state: &Arc<AppState>) {
+    use crate::api::settings::tests_support::admin_auth;
+    let _ = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(
+            serde_json::from_value::<catalog::CreateTheme>(
+                serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
+            )
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let accent = serde_json::json!({ "color.accent": "#0f766e" });
+    sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
+        .await
+        .unwrap();
+}
+
+async fn rows_of_harbour(state: &AppState) -> usize {
+    sakka_db::theme_configs::get_all(&state.pool, "harbour")
+        .await
+        .unwrap()
+        .len()
+}
+
+/// The folder is moved aside before the rows go, so a folder that can't be
+/// moved leaves the theme and its settings as they were.
+#[tokio::test]
+async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    theme_with_a_setting(&state).await;
+    // A file where the trash folder goes makes the move fail.
+    std::fs::write(state.project_dir.join(".theme-trash"), "").unwrap();
+
+    let result = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert!(state.project_dir.join("themes/harbour").is_dir());
+    assert_eq!(rows_of_harbour(&state).await, 1);
+}
+
+/// When the rows can't be deleted, the moved folder is put back.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    theme_with_a_setting(&state).await;
+    sqlx::query(
+        "CREATE TRIGGER refuse_delete BEFORE DELETE ON theme_configs \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    let result = delete(
+        State(state.clone()),
+        Extension(admin_auth()),
+        Path("harbour".to_string()),
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert!(
+        state
+            .project_dir
+            .join("themes/harbour/theme.toml")
+            .is_file()
+    );
+    assert_eq!(rows_of_harbour(&state).await, 1);
+}
+
+/// The homepage and the site's default pages render with the themes the
+/// settings name; deleting either would break the site.
+#[tokio::test]
+async fn the_theme_the_settings_use_cannot_be_deleted() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::settings_scoped::patch_instance_settings;
+    use crate::api::themes::catalog::tests::project_state;
+
+    for (key, place) in [
+        ("site.homepage_theme", "the homepage"),
+        ("site.default_theme", "the site default"),
+    ] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = project_state(tmp.path()).await;
+        theme_with_a_setting(&state).await;
+        let mut patch = serde_json::Map::new();
+        patch.insert(key.to_string(), serde_json::json!("harbour"));
+        let _ = patch_instance_settings(State(state.clone()), Extension(admin_auth()), Json(patch))
+            .await
+            .unwrap();
+
+        let error = delete(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("harbour".to_string()),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("the theme in {key} is not deleted"));
+
+        assert_eq!(error.status(), axum::http::StatusCode::CONFLICT, "{key}");
+        assert!(format!("{error:?}").contains(place), "{key}: {error:?}");
+        assert!(state.project_dir.join("themes/harbour").is_dir(), "{key}");
+        assert_eq!(rows_of_harbour(&state).await, 1, "{key}");
+    }
+}
+
+/// A minimal space row.
+fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
+    sakka_db::spaces::SpaceRow {
+        slug: slug.into(),
+        name: slug.into(),
+        description: None,
+        theme: None,
+        space_type: "blog".into(),
+        layout: None,
+        sections_json: None,
+        cover: None,
+        cover_remix_id: None,
+        visibility: "public".parse().unwrap(),
+        default_visibility: None,
+        default_license: None,
+        sort_order: 0,
+        backend_name: None,
+        git_remote: None,
+        cover_video: None,
+        card_label: None,
+        accent_color: None,
+        card_source: None,
+        card_animation: None,
+    }
+}

@@ -188,6 +188,124 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     }
   })
 
+  test('leaving with unsaved edits asks: Stay keeps, Discard drops, Save keeps', async ({ page, request }) => {
+    const theme = 'e2e-edit-leave'
+    await request.delete(`/api/themes/${theme}`).catch(() => {})
+    await request.post(`/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    const hexInput = page.locator('.pl-9 input[type="text"]').first()
+    const prompt = page.getByRole('dialog', { name: 'Leave without saving?' })
+
+    async function openEditor() {
+      await page.goto(`/_kanri/admin/themes/${theme}/edit`)
+      await expect(page.locator('.activity-bar')).toBeVisible()
+      await expectCleanBaseline(page)
+      await openSiteColors(page)
+      await expect(hexInput).toBeVisible()
+    }
+    async function edit(value: string) {
+      await hexInput.clear()
+      await hexInput.fill(value)
+      await hexInput.press('Enter')
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    }
+    const back = () => page.getByRole('button', { name: theme, exact: true }).click()
+    const detailUrl = new RegExp(`/_kanri/admin/themes/${theme}$`)
+
+    try {
+      await openEditor()
+      const original = await hexInput.inputValue()
+
+      await edit('#aa0011')
+      await back()
+      await expect(prompt).toBeVisible()
+      await page.getByTestId('leave-stay').click()
+      await expect(prompt).not.toBeVisible()
+      await expect(page).toHaveURL(/\/edit$/)
+      await expect(hexInput).toHaveValue('#aa0011')
+
+      await back()
+      await page.getByTestId('leave-discard').click()
+      await expect(page).toHaveURL(detailUrl)
+      await openEditor()
+      await expect(hexInput).toHaveValue(original)
+
+      await edit('#aa0022')
+      await back()
+      await page.getByTestId('leave-save').click()
+      await expect(page).toHaveURL(detailUrl)
+      await openEditor()
+      await expect(hexInput).toHaveValue('#aa0022')
+    } finally {
+      await request.delete(`/api/themes/${theme}`).catch(() => {})
+    }
+  })
+
+  test('switching scope with unsaved edits asks: Stay keeps, Discard drops, a failed Save stays', async ({ page, request }) => {
+    const theme = 'e2e-edit-scope-switch'
+    await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': '' } })
+    await request.delete(`/api/themes/${theme}`).catch(() => {})
+    await request.post(`/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    // The Homepage scope is offered for the theme the homepage renders with.
+    expect((await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': theme } })).ok()).toBe(true)
+    const hexInput = page.locator('.pl-9 input[type="text"]').first()
+    const prompt = page.getByRole('dialog', { name: 'Leave without saving?' })
+    const scopeTrigger = page.locator('.ui-toolbar .select-trigger')
+    async function edit(value: string) {
+      // A scope switch reloads the controls; they take input once it ends.
+      await expect(page.locator('.panel-body[aria-busy="true"]')).toHaveCount(0)
+      await hexInput.clear()
+      await hexInput.fill(value)
+      await hexInput.press('Enter')
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    }
+    async function pickScope(name: string) {
+      await scopeTrigger.click({ timeout: 10_000 })
+      await page.getByRole('option', { name, exact: true }).click({ timeout: 10_000 })
+    }
+
+    try {
+      await page.goto(`/_kanri/admin/themes/${theme}/edit`)
+      await expect(page.locator('.activity-bar')).toBeVisible()
+      await expectCleanBaseline(page)
+      await openSiteColors(page)
+      await expect(hexInput).toBeVisible()
+      const original = await hexInput.inputValue()
+
+      // Stay: same scope, edit kept.
+      await edit('#aa0033')
+      await pickScope('Homepage')
+      await expect(prompt).toBeVisible()
+      await page.getByTestId('leave-stay').click({ timeout: 10_000 })
+      await expect(prompt).not.toBeVisible()
+      await expect(scopeTrigger).toContainText('Site-wide')
+      await expect(hexInput).toHaveValue('#aa0033')
+
+      // Discard: the switch goes ahead and the edit is gone.
+      await pickScope('Homepage')
+      await page.getByTestId('leave-discard').click({ timeout: 10_000 })
+      await expect(scopeTrigger).toContainText('Homepage')
+      await expect(hexInput).toHaveValue(original)
+      await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+      // A failed Save stays on the edited scope with the edit intact.
+      await pickScope('Site-wide')
+      await expect(scopeTrigger).toContainText('Site-wide')
+      await edit('#aa0044')
+      await page.route(`**/api/themes/${theme}/tokens?scope=default`, route =>
+        route.request().method() === 'PUT' ? route.fulfill({ status: 500, body: '{"error":"disk full"}', contentType: 'application/json' }) : route.continue())
+      await pickScope('Homepage')
+      await page.getByTestId('leave-save').click({ timeout: 10_000 })
+      await expect(prompt).not.toBeVisible()
+      await expect(scopeTrigger).toContainText('Site-wide')
+      await expect(hexInput).toHaveValue('#aa0044')
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': '' } })
+      await request.delete(`/api/themes/${theme}`).catch(() => {})
+    }
+  })
+
   test('selecting a background effect marks as unsaved', async ({ page, request }) => {
     const theme = 'e2e-edit-dirty-fx'
     await request.delete(`/api/themes/${theme}`).catch(() => {})

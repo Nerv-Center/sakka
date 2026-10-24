@@ -67,6 +67,7 @@
           ]
         },
         "default_theme": {
+          "description": "The site's default theme. The settings API fills it with the resolved\ntheme: the `default_theme` setting over `sakka.toml`, else the built-in.",
           "type": [
             "string",
             "null"
@@ -86,6 +87,10 @@
         },
         "editor": {
           "$ref": "#/$defs/EditorConfig"
+        },
+        "homepage_theme": {
+          "description": "The theme the homepage renders with: the `homepage_theme` setting,\nelse the site's default theme.",
+          "type": "string"
         },
         "locale": {
           "type": [
@@ -114,6 +119,7 @@
       "required": [
         "title",
         "base_url",
+        "homepage_theme",
         "editor",
         "allow_custom_js",
         "show_license_footer",

@@ -248,3 +248,47 @@ test.describe('Spoiler Editor', () => {
   })
 })
 
+
+test.describe('Shape editor', () => {
+  test.afterEach(async ({ request }) => {
+    await request.put(`/api/components/shape/config?theme=${THEME}`, { data: { reset: ['preset'] } })
+  })
+
+  for (const { name, choice, css } of [
+    { name: 'shape', choice: 'Rounded', css: '--radius: 0.75rem;' },
+  ]) {
+    test(`${name}: controls, preview and a save that reaches the public CSS`, async ({ page, request }) => {
+      await page.goto(`${COMPONENTS}/${name}`)
+      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+
+      // The preview renders the sample page, not an error.
+      await expect(page.frameLocator('iframe').getByRole('button', { name: 'Subscribe' })).toBeVisible()
+      await expect(page.getByTestId('component-cascade-panel')).toBeVisible()
+
+      await page.getByRole('radio', { name: choice, exact: true }).click()
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+      await expect.poll(
+        async () => (await request.get(`/static/themes/${THEME}/style.css`)).text(),
+        { timeout: 30_000 },
+      ).toContain(css)
+    })
+  }
+
+  test('an overridden value stays readable in the inheritance list', async ({ page }) => {
+    await page.goto(`${COMPONENTS}/shape`)
+    await page.getByRole('radio', { name: 'Rounded', exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+    const row = page.getByTestId('component-cascade-panel').locator('.cascade-row', { hasText: 'preset' })
+    await expect(row.getByRole('button', { name: 'Reset' })).toBeVisible()
+    const value = row.locator('.cascade-val')
+    await expect(value).toHaveText('rounded')
+    // The chip and Reset button must not squeeze the value out of sight.
+    const clipped = await value.evaluate(el => el.clientWidth === 0 || el.scrollWidth > el.clientWidth)
+    expect(clipped, 'the value "rounded" is clipped').toBe(false)
+  })
+})

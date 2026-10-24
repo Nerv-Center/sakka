@@ -25,6 +25,7 @@ describe('SettingsResponse (getSettings)', () => {
       base_url: 'https://example.test',
       description: null,
       default_theme: null,
+      homepage_theme: 'vanilla-base',
       posts_per_page: 10,
       locale: null,
       date_format: null,

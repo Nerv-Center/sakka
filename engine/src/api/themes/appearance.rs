@@ -26,53 +26,153 @@ use super::tokens::{ScopeQuery, validate_scope};
 pub(crate) const BACKGROUND_KEY: &str = "background";
 pub(crate) const DECORATION_KEY: &str = "decoration";
 
-/// Recursively verify that every string inside an appearance value (a
-/// background object or a decoration-layer array) is safe to emit into the
-/// client-side CSS / inline-style sinks it reaches (`url(...)`, `background-*`,
-/// `mix-blend-mode`, the `customSize` value, …). Reuses the token
-/// write-boundary guard. Numbers, booleans, and null carry no injection vector.
+/// Where a value sits inside an appearance value, which decides how its
+/// strings are checked.
+#[derive(Clone, Copy)]
+enum Place {
+    /// A background object, or anything nested in a field without its own rule.
+    Css,
+    /// The `backdrop` object of a background.
+    Backdrop,
+    /// One layer of a decoration (the items of a top-level array).
+    Layer,
+}
+
+/// Walk an appearance value (a background object or a decoration-layer array)
+/// and return it with every unsafe string left out, plus the path of each one
+/// left out (`[1].size`, `backdrop.image`).
 ///
-/// Applied both as a write-time reject (PUT) and an emit-time drop, so a value
-/// smuggled in through the generic `theme-configs` endpoint still cannot inject
-/// CSS into the served `bg-config.js` / `deco-config.js`.
-fn appearance_value_is_safe(value: &Value) -> bool {
+/// Strings are CSS values emitted into client-side style sinks (`url(...)`,
+/// `background-*`, `mix-blend-mode`, …) and get the token write-boundary guard,
+/// with two kinds of exceptions that are not CSS values:
+/// - `backdrop.image` / `backdrop.video` are DOM `src` paths
+///   (`backdrop_media_path_is_valid`);
+/// - a decoration layer's `url` is a media URL (`decoration_media_url_is_valid`)
+///   and its `filename` is display text (`display_text_is_valid`). Media names
+///   keep apostrophes and parentheses, which the CSS check refuses.
+///
+/// The write path rejects a value with any path left out and names it; the
+/// emit path uses the cleaned value, so a row saved under older rules loses
+/// only the values that fail, never its whole scope.
+fn clean_appearance_value(value: &Value) -> (Value, Vec<String>) {
+    let mut dropped = Vec::new();
+    let top = if value.is_array() {
+        Place::Layer
+    } else {
+        Place::Css
+    };
+    let cleaned = match value {
+        // A top-level array is a decoration: each item is one layer.
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| clean_at(item, top, &format!("[{i}]"), &mut dropped))
+                .collect(),
+        ),
+        _ => clean_at(value, top, "", &mut dropped).unwrap_or(Value::Null),
+    };
+    (cleaned, dropped)
+}
+
+/// Clean `value` found at `path` within `place`; `None` drops it.
+fn clean_at(value: &Value, place: Place, path: &str, dropped: &mut Vec<String>) -> Option<Value> {
     match value {
-        Value::String(s) => is_safe_css_value(s),
-        Value::Array(items) => items.iter().all(appearance_value_is_safe),
-        Value::Object(map) => map.iter().all(|(k, v)| {
-            // `backdrop` gets one field-specific rule: `image`/`video` are DOM
-            // <img>/<video src> values, not CSS values (see
-            // `backdrop_media_path_is_valid`) — every other field, at any
-            // depth, keeps the generic CSS-value walk.
-            if k == "backdrop" {
-                backdrop_value_is_safe(v)
-            } else {
-                appearance_value_is_safe(v)
-            }
-        }),
-        _ => true,
+        Value::String(s) if is_safe_css_value(s) => Some(value.clone()),
+        Value::String(_) => {
+            dropped.push(path.to_string());
+            None
+        }
+        Value::Array(items) => Some(Value::Array(
+            items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| {
+                    clean_at(item, Place::Css, &format!("{path}[{i}]"), dropped)
+                })
+                .collect(),
+        )),
+        Value::Object(map) => Some(Value::Object(
+            map.iter()
+                .filter_map(|(key, field)| {
+                    let field_path = if path.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{path}.{key}")
+                    };
+                    let kept = clean_field(place, key, field, &field_path, dropped)?;
+                    Some((key.clone(), kept))
+                })
+                .collect(),
+        )),
+        _ => Some(value.clone()),
     }
 }
 
-/// The `backdrop` object's `image`/`video` fields are validated against
-/// `backdrop_media_path_is_valid` instead of `is_safe_css_value`; every other
-/// backdrop field (height, fade, mode, visible, …) keeps the generic
-/// CSS-value walk via `appearance_value_is_safe`. Shared by the write-time
-/// reject (`put_appearance`) and the emit-time drop (`resolve_scope_map`),
-/// same as `appearance_value_is_safe` itself.
-fn backdrop_value_is_safe(value: &Value) -> bool {
-    let Value::Object(map) = value else {
-        // Not an object shape (null, a stray scalar/array) — fall back to the
-        // generic walk so a malformed `backdrop` still gets checked rather
-        // than a free pass.
-        return appearance_value_is_safe(value);
-    };
-    map.iter().all(|(k, v)| match (k.as_str(), v) {
-        ("image", Value::String(s)) | ("video", Value::String(s)) => {
-            s.is_empty() || backdrop_media_path_is_valid(s)
+/// Clean one object field, applying the field-specific rules of `place`.
+fn clean_field(
+    place: Place,
+    key: &str,
+    field: &Value,
+    path: &str,
+    dropped: &mut Vec<String>,
+) -> Option<Value> {
+    let rule: Option<fn(&str) -> bool> = match (place, key) {
+        (Place::Backdrop, "image" | "video") => {
+            Some(|s| s.is_empty() || backdrop_media_path_is_valid(s))
         }
-        _ => appearance_value_is_safe(v),
-    })
+        (Place::Layer, "url") => Some(|s| s.is_empty() || decoration_media_url_is_valid(s)),
+        (Place::Layer, "filename") => Some(display_text_is_valid),
+        _ => None,
+    };
+    match (rule, field) {
+        (Some(valid), Value::String(s)) => {
+            if valid(s) {
+                Some(field.clone())
+            } else {
+                dropped.push(path.to_string());
+                None
+            }
+        }
+        _ => {
+            let inner = match (place, key) {
+                (Place::Css, "backdrop") => Place::Backdrop,
+                _ => Place::Css,
+            };
+            clean_at(field, inner, path, dropped)
+        }
+    }
+}
+
+/// Whether nothing in an appearance value would be left out by
+/// [`clean_appearance_value`]. The handlers use the paths it reports; tests
+/// check whole values with this.
+#[cfg(test)]
+fn appearance_value_is_safe(value: &Value) -> bool {
+    clean_appearance_value(value).1.is_empty()
+}
+
+/// A decoration layer's `url`: a same-site path (`/media/...`) or an
+/// `http(s)` URL. `decorations.js` puts it in a quoted CSS string and an
+/// `<img src>`, so it may hold `'`, `(` and `)` (media names keep them) but not
+/// a quote or backslash that would end that string, whitespace, control
+/// characters, angle brackets, or another scheme. `//` (protocol-relative) is
+/// refused like other off-site forms without a scheme.
+fn decoration_media_url_is_valid(value: &str) -> bool {
+    let rooted = value.starts_with('/') && !value.starts_with("//");
+    let web = value.starts_with("https://") || value.starts_with("http://");
+    (rooted || web)
+        && value.len() <= 2048
+        && !value.contains("..")
+        && !value.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || matches!(c, '"' | '\\' | '<' | '>' | '`')
+        })
+}
+
+/// A decoration layer's `filename`: shown in the editor only, never emitted
+/// into CSS, so any text without control characters, bounded in length.
+fn display_text_is_valid(value: &str) -> bool {
+    value.len() <= 256 && !value.chars().any(char::is_control)
 }
 
 /// A backdrop object produces client DOM only when visible with media; used
@@ -304,10 +404,14 @@ async fn put_appearance(
     let cleared = body.is_null()
         || body.as_object().map(|o| o.is_empty()).unwrap_or(false)
         || body.as_array().map(|a| a.is_empty()).unwrap_or(false);
-    if !cleared && !appearance_value_is_safe(&body) {
-        return Err(ApiError::bad_request(
-            "appearance value contains characters unsafe to emit into CSS",
-        ));
+    if !cleared {
+        let (_, dropped) = clean_appearance_value(&body);
+        if !dropped.is_empty() {
+            return Err(ApiError::bad_request(format!(
+                "These fields contain characters that can't be used: {}",
+                dropped.join(", ")
+            )));
+        }
     }
     if !cleared && !appearance_value_within_limits(&body) {
         return Err(ApiError::bad_request(
@@ -411,10 +515,14 @@ pub async fn put_decoration(
 /// theme + scope. Only entries with a real effect (background) or a non-empty
 /// array (decoration) are included — `none`/null values are filtered out.
 ///
+/// `site` gives the site default and homepage themes (see `crate::site_themes`);
+/// each space renders with its `theme_assignments` row, else the site default.
+///
 /// `key` must be `BACKGROUND_KEY` or `DECORATION_KEY`.
 pub(crate) async fn resolve_scope_map(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    site: &crate::site_themes::SiteThemes,
     key: &str,
 ) -> anyhow::Result<serde_json::Map<String, Value>> {
     let assigned: std::collections::HashMap<String, String> =
@@ -422,7 +530,7 @@ pub(crate) async fn resolve_scope_map(
             .await?
             .into_iter()
             .collect();
-    let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
+    let default_theme = site.default.clone();
 
     let mut scopes = vec!["default".to_string(), "homepage".to_string()];
     for r in sakka_db::spaces::list(pool).await? {
@@ -433,10 +541,14 @@ pub(crate) async fn resolve_scope_map(
     let scope_theme: Vec<(String, String)> = scopes
         .iter()
         .map(|scope| {
-            let theme = assigned
-                .get(scope)
-                .cloned()
-                .unwrap_or_else(|| default_theme.clone());
+            let theme = match scope.as_str() {
+                "default" => site.default.clone(),
+                "homepage" => site.homepage.clone(),
+                _ => assigned
+                    .get(scope)
+                    .cloned()
+                    .unwrap_or_else(|| default_theme.clone()),
+            };
             (scope.clone(), theme)
         })
         .collect();
@@ -474,12 +586,11 @@ pub(crate) async fn resolve_scope_map(
             })
             .unwrap_or_else(|| manifest_default(themes_dir, &theme, key).unwrap_or(Value::Null));
 
-        // Defence in depth: drop a scope whose value carries CSS-unsafe strings
-        // (e.g. written through the generic theme-configs endpoint) so the
-        // emitted bg/deco config can't smuggle styles into served pages.
-        if !appearance_value_is_safe(&v) {
-            continue;
-        }
+        // Defence in depth: leave out every unsafe string (e.g. one written
+        // through the generic theme-configs endpoint, or saved under older
+        // rules) so the emitted bg/deco config can't smuggle styles into served
+        // pages. Only the failing values go; the rest of the scope renders.
+        let (v, _) = clean_appearance_value(&v);
         let keep = match key {
             // A background scope is emitted when it carries ANY client-applied
             // payload: a running effect, or a usable backdrop (the top-artwork

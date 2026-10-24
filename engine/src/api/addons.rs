@@ -72,7 +72,7 @@ pub(crate) async fn resolve_addons_css(
     }
 
     // The theme rendering this scope provides the slot → container mappings.
-    let theme = sakka_db::theme_assignments::resolve(pool, scope).await?;
+    let theme = crate::site_themes::scope_theme(pool, project_dir, scope).await?;
     let manifest = ThemeManifest::load(&project_dir.join("themes").join(&theme))
         .ok()
         .flatten();
@@ -238,7 +238,7 @@ pub async fn list_placements(
         .await
         .map_err(|e| ApiError::internal(format!("list placements: {e}")))?;
 
-    let theme = sakka_db::theme_assignments::resolve(&state.pool, &q.scope)
+    let theme = crate::site_themes::scope_theme(&state.pool, &state.project_dir, &q.scope)
         .await
         .unwrap_or_default();
     let manifest = ThemeManifest::load(&state.project_dir.join("themes").join(&theme))
@@ -315,7 +315,7 @@ pub async fn preview_addons(
     State(state): State<Arc<AppState>>,
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<CssResponse>, ApiError> {
-    let theme = sakka_db::theme_assignments::resolve(&state.pool, &body.scope)
+    let theme = crate::site_themes::scope_theme(&state.pool, &state.project_dir, &body.scope)
         .await
         .unwrap_or_default();
     let manifest = ThemeManifest::load(&state.project_dir.join("themes").join(&theme))

@@ -39,7 +39,7 @@ function stubFetch(): RecordedCall[] {
       payload = {
         config: {
           title: 'Tech', base_url: 'http://localhost',
-          description: null, default_theme: null, posts_per_page: null,
+          description: null, default_theme: null, homepage_theme: 'vanilla-base', posts_per_page: null,
           locale: null, date_format: null, default_license: null, default_visibility: null,
           editor: { tinymist_lsp: true },
           allow_custom_js: false, show_license_footer: true, show_license_badge: true,

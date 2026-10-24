@@ -59,14 +59,15 @@ test.describe('Theme Resolution', () => {
     await page.request.delete(`/api/themes/e2e-theme-clear`).catch(() => {})
   })
 
-  test('component config lists shape and buttons', async ({ page }) => {
+  test('component config lists shape and cards, not buttons', async ({ page }) => {
     const res = await page.request.get(`/api/components`)
     expect(res.ok()).toBe(true)
     const components = await res.json()
     const names = components.map((c: { name: string }) => c.name)
     expect(names).toContain('shape')
-    expect(names).toContain('buttons')
     expect(names).toContain('cards')
+    // No public element uses the button settings, so they are not offered.
+    expect(names).not.toContain('buttons')
   })
 
   // Component config responses are a cascade envelope ({ values, sources,
@@ -78,14 +79,6 @@ test.describe('Theme Resolution', () => {
     const config = await res.json()
     expect(config.values.preset).toBeDefined()
     expect(['sharp', 'soft', 'rounded']).toContain(config.values.preset)
-  })
-
-  test('buttons component has depth and borders keys', async ({ page }) => {
-    const res = await page.request.get(`/api/components/buttons/config`)
-    expect(res.ok()).toBe(true)
-    const config = await res.json()
-    expect(config.values.depth).toBeDefined()
-    expect(config.values.borders).toBeDefined()
   })
 
   test('cards component no longer has shape key', async ({ page }) => {
@@ -118,19 +111,13 @@ test.describe('Theme Resolution', () => {
     expect((await restored.json()).sources.preset).not.toBe('instance')
   })
 
-  test('buttons preset can be updated', async ({ page }) => {
+  test('buttons settings can be neither read nor saved', async ({ page }) => {
+    const readRes = await page.request.get(`/api/components/buttons/config`)
+    expect(readRes.status()).toBe(404)
     const updateRes = await page.request.put(`/api/components/buttons/config`, {
       data: { set: { depth: 'raised', borders: 'visible' } },
     })
-    expect(updateRes.ok()).toBe(true)
-    const updated = await updateRes.json()
-    expect(updated.values.depth).toBe('raised')
-    expect(updated.values.borders).toBe('visible')
-
-    // Restore by reset — back to the inherited defaults.
-    await page.request.put(`/api/components/buttons/config`, {
-      data: { reset: ['depth', 'borders'] },
-    })
+    expect(updateRes.status()).toBe(404)
   })
 
   // Regression: space create with theme must write to theme_assignments,

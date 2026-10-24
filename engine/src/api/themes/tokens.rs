@@ -5,8 +5,9 @@
 //! editor read that surface plus the current values, and store a per-scope
 //! override delta (token-path → value) in the `theme_configs` table under key
 //! `"tokens"`. Overrides resolve **base → inheritance → default-scope →
-//! this-scope** and are emitted as a small `:root { … }` sheet that cascades
-//! over the theme's base stylesheet ([`scope_tokens_css`]).
+//! this-scope** and are emitted as a small sheet that cascades over the theme's
+//! base stylesheet ([`scope_tokens_css`]). Light overrides of tokens with a dark
+//! value apply in light mode only; see `emit_overrides_css`.
 //!
 //! The axum handlers are thin; the resolution and validation live in
 //! [`resolve_scope_css`] and [`validate_overrides`] so they can be tested
@@ -32,7 +33,7 @@ use sakka_content::render::{manifest, tokens as token_emit};
 const TOKENS_KEY: &str = "tokens";
 
 /// `theme_configs` key for a scope's DARK-mode token-override map — parallel to
-/// [`TOKENS_KEY`], emitted into the `[data-theme="dark"]` block.
+/// [`TOKENS_KEY`], emitted into the dark-mode rules.
 const TOKENS_DARK_KEY: &str = "tokens-dark";
 
 /// Cap on overrides per scope — a stored-config abuse guard, not a UX limit
@@ -52,9 +53,9 @@ pub struct CssQuery {
     scope: String,
 }
 
-/// PUT body for token overrides: separate light + dark maps. The dark map targets
-/// the `[data-theme="dark"]` block; both default to empty so a caller may send
-/// only the mode it changed.
+/// PUT body for token overrides: separate light + dark maps, applied in light and
+/// dark mode; both default to empty so a caller may send only the mode it
+/// changed.
 #[derive(Deserialize)]
 pub struct TokenOverridesBody {
     #[serde(default)]
@@ -296,19 +297,24 @@ pub async fn get_overrides(
     if !themes_dir.join(&name).exists() {
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
-    collect_theme_overrides(&state.pool, &themes_dir, &name)
+    let site = crate::site_themes::resolve(&state.pool, &state.project_dir)
+        .await
+        .map_err(|e| ApiError::internal(format!("failed to resolve the site themes: {e:#}")))?;
+    collect_theme_overrides(&state.pool, &themes_dir, &site, &name)
         .await
         .map(Json)
         .map_err(|e| ApiError::bad_request(format!("failed to collect overrides: {e:#}")))
 }
 
 /// Which scopes render with `theme`, in display order: Site-wide, Homepage (when
-/// it resolves to this theme), then each space that resolves to it. Pure so the
-/// selection rule is unit-testable without a DB. `assigned` maps an explicit
-/// scope→theme; both the homepage and each space fall back to `default_theme`.
+/// `homepage_theme` is this theme), then each space that resolves to it. Pure so
+/// the selection rule is unit-testable without a DB. `assigned` maps an explicit
+/// space scope→theme, falling back to `default_theme`; the homepage theme comes
+/// from the settings (`crate::site_themes`), never from `assigned`.
 pub(crate) fn select_theme_scopes(
     theme: &str,
     default_theme: &str,
+    homepage_theme: &str,
     assigned: &std::collections::HashMap<String, String>,
     spaces: &[(String, String)],
 ) -> Vec<(String, ScopeKind, String)> {
@@ -318,11 +324,7 @@ pub(crate) fn select_theme_scopes(
         "Site-wide".to_string(),
     )];
 
-    let home = assigned
-        .get("homepage")
-        .map(String::as_str)
-        .unwrap_or(default_theme);
-    if home == theme {
+    if homepage_theme == theme {
         out.push((
             "homepage".to_string(),
             ScopeKind::Homepage,
@@ -349,6 +351,7 @@ pub(crate) fn select_theme_scopes(
 pub(crate) async fn collect_theme_overrides(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    site: &crate::site_themes::SiteThemes,
     theme: &str,
 ) -> anyhow::Result<ThemeOverrides> {
     let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
@@ -361,9 +364,6 @@ pub(crate) async fn collect_theme_overrides(
             .unwrap_or_default()
             .into_iter()
             .collect();
-    let default_theme = sakka_db::theme_assignments::get_default(pool)
-        .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
     let spaces: Vec<(String, String)> = sakka_db::spaces::list(pool)
         .await
         .unwrap_or_default()
@@ -371,7 +371,7 @@ pub(crate) async fn collect_theme_overrides(
         .map(|r| (r.slug, r.name))
         .collect();
 
-    let specs = select_theme_scopes(theme, &default_theme, &assigned, &spaces);
+    let specs = select_theme_scopes(theme, &site.default, &site.homepage, &assigned, &spaces);
     let mut scopes = Vec::with_capacity(specs.len());
     for (scope, kind, label) in specs {
         let light = load_scope_delta(pool, theme, &scope, TOKENS_KEY).await?;
@@ -464,11 +464,13 @@ pub(crate) fn validate_overrides(
     }
     let allowed = token_emit::token_css_vars(base_json, delta_json)
         .map_err(|e| format!("token resolution failed: {e}"))?;
+    let css_strings = token_emit::token_css_strings(base_json, delta_json)
+        .map_err(|e| format!("token resolution failed: {e}"))?;
     for (path, value) in overrides {
-        if !allowed.contains_key(path) {
+        let Some(css_var) = allowed.get(path) else {
             return Err(format!("unknown token '{path}'"));
-        }
-        if !token_emit::is_safe_css_value(value) {
+        };
+        if !token_emit::is_safe_token_value(css_strings.contains(css_var), value) {
             return Err(format!("unsafe value for token '{path}'"));
         }
     }
@@ -657,20 +659,21 @@ mod tests {
 
     #[test]
     fn select_scopes_always_leads_with_site_wide() {
-        let scopes = select_theme_scopes("editorial", "editorial", &assigned(&[]), &[]);
+        let scopes =
+            select_theme_scopes("editorial", "editorial", "editorial", &assigned(&[]), &[]);
         assert_eq!(scopes[0].0, "default");
         assert_eq!(scopes[0].1, ScopeKind::Site);
     }
 
     #[test]
     fn select_scopes_includes_homepage_only_when_it_renders_with_the_theme() {
-        let a = assigned(&[("default", "vanilla-base"), ("homepage", "editorial")]);
-        let ed = select_theme_scopes("editorial", "vanilla-base", &a, &[]);
+        let a = assigned(&[("default", "vanilla-base")]);
+        let ed = select_theme_scopes("editorial", "vanilla-base", "editorial", &a, &[]);
         assert!(
             ed.iter().any(|(s, _, _)| s == "homepage"),
             "editorial owns the homepage"
         );
-        let term = select_theme_scopes("terminal", "vanilla-base", &a, &[]);
+        let term = select_theme_scopes("terminal", "vanilla-base", "editorial", &a, &[]);
         assert!(
             !term.iter().any(|(s, _, _)| s == "homepage"),
             "terminal does not"
@@ -678,10 +681,12 @@ mod tests {
     }
 
     #[test]
-    fn select_scopes_homepage_falls_back_to_default_theme() {
-        // No homepage assignment → it resolves through the site default.
-        let a = assigned(&[("default", "editorial")]);
-        let ed = select_theme_scopes("editorial", "editorial", &a, &[]);
+    fn select_scopes_ignore_a_homepage_assignment() {
+        // A homepage row is never read; only the homepage theme counts.
+        let a = assigned(&[("default", "editorial"), ("homepage", "editorial")]);
+        let ed = select_theme_scopes("editorial", "editorial", "terminal", &a, &[]);
+        assert!(!ed.iter().any(|(s, _, _)| s == "homepage"));
+        let ed = select_theme_scopes("editorial", "editorial", "editorial", &a, &[]);
         assert!(ed.iter().any(|(s, _, _)| s == "homepage"));
     }
 
@@ -694,18 +699,20 @@ mod tests {
             ("politics".to_string(), "Politics".to_string()), // explicit terminal
             ("food".to_string(), "Food".to_string()), // inherits editorial
         ];
-        let ed: Vec<String> = select_theme_scopes("editorial", "editorial", &a, &spaces)
-            .into_iter()
-            .map(|(s, _, _)| s)
-            .collect();
+        let ed: Vec<String> =
+            select_theme_scopes("editorial", "editorial", "editorial", &a, &spaces)
+                .into_iter()
+                .map(|(s, _, _)| s)
+                .collect();
         assert!(ed.contains(&"space.news".to_string()));
         assert!(ed.contains(&"space.food".to_string()));
         assert!(!ed.contains(&"space.politics".to_string()));
 
-        let term: Vec<String> = select_theme_scopes("terminal", "editorial", &a, &spaces)
-            .into_iter()
-            .map(|(s, _, _)| s)
-            .collect();
+        let term: Vec<String> =
+            select_theme_scopes("terminal", "editorial", "editorial", &a, &spaces)
+                .into_iter()
+                .map(|(s, _, _)| s)
+                .collect();
         assert!(term.contains(&"space.politics".to_string()));
         assert!(!term.contains(&"space.news".to_string()));
     }
@@ -745,9 +752,6 @@ mod tests {
         let pool = sakka_db::test_support::pool().await;
 
         // terminal is the default theme; "kernel" inherits it, "paper" overrides to vanilla-base.
-        sakka_db::theme_assignments::set(&pool, "default", "terminal")
-            .await
-            .unwrap();
         sakka_db::theme_assignments::set(&pool, "space.paper", "vanilla-base")
             .await
             .unwrap();
@@ -768,7 +772,11 @@ mod tests {
         )
         .await;
 
-        let out = collect_theme_overrides(&pool, &themes, "terminal")
+        let site = crate::site_themes::SiteThemes {
+            default: "terminal".into(),
+            homepage: "terminal".into(),
+        };
+        let out = collect_theme_overrides(&pool, &themes, &site, "terminal")
             .await
             .unwrap();
         let by_scope: std::collections::HashMap<&str, &ScopeOverrideEntry> =
@@ -789,5 +797,49 @@ mod tests {
         );
         // Base resolved values are present for diffing against.
         assert!(out.base.contains_key("color.accent"), "base values present");
+    }
+
+    /// An ornament glyph is a quoted CSS string, so "(" saves; the same value
+    /// for an ordinary token is still refused.
+    #[test]
+    fn validate_overrides_lets_css_string_tokens_hold_brackets() {
+        let base = r#"{
+            "ornament": { "glyph": { "$type": "string", "$value": "", "$extensions": { "sakka": { "cssVar": "--ornament", "cssString": true } } } },
+            "dimension": { "radius": { "$type": "dimension", "$value": "8px", "$extensions": { "sakka": { "cssVar": "--radius" } } } }
+        }"#;
+        let set = |path: &str, value: &str| -> BTreeMap<String, String> {
+            [(path.to_string(), value.to_string())].into()
+        };
+        assert!(validate_overrides(base, None, &set("ornament.glyph", "(")).is_ok());
+        assert!(validate_overrides(base, None, &set("dimension.radius", "(")).is_err());
+    }
+
+    /// The theme editor offers the Homepage scope for the theme the homepage
+    /// renders with, which is the `site.homepage_theme` setting; a homepage
+    /// row in `theme_assignments` is never read.
+    #[tokio::test]
+    async fn the_homepage_scope_follows_the_homepage_theme_setting() {
+        let tmp = TempDir::new().unwrap();
+        write_theme_fixtures(&tmp.path().join("themes"));
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        sakka_db::theme_assignments::set(&state.pool, "homepage", "vanilla-base")
+            .await
+            .unwrap();
+        sakka_db::settings::set(&state.pool, sakka_db::settings::HOMEPAGE_THEME, "terminal")
+            .await
+            .unwrap();
+        let has_homepage =
+            |overrides: &ThemeOverrides| overrides.scopes.iter().any(|s| s.scope == "homepage");
+
+        let Json(terminal) = get_overrides(State(state.clone()), AxumPath("terminal".into()))
+            .await
+            .unwrap();
+        let Json(vanilla) = get_overrides(State(state.clone()), AxumPath("vanilla-base".into()))
+            .await
+            .unwrap();
+
+        assert!(has_homepage(&terminal), "terminal renders the homepage");
+        assert!(!has_homepage(&vanilla), "the assignment row is not read");
     }
 }

@@ -12,6 +12,7 @@ pub(in crate::builder) async fn append_component_vars(
     output_dir: &Path,
     themes_dir: &Path,
     pool: &sakka_db::Pool,
+    default_theme: &str,
 ) -> Result<()> {
     use crate::api::components::pattern_to_css;
     use sakka_db::settings as s;
@@ -31,12 +32,48 @@ pub(in crate::builder) async fn append_component_vars(
     let layout_ov = s::build::layout_overrides(pool).await?;
 
     // ── Per-theme component vars ─────────────────────────────────────
-    // Collect all themes from assignments + the default.
-    let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
+    // Every theme the build publishes a stylesheet for: the assigned ones, the
+    // default, and every theme folder, so an unassigned theme previews in the
+    // editor with its own component settings. A theme without a built
+    // stylesheet is skipped below.
+    let default_theme = default_theme.to_string();
     let all_assignments = sakka_db::theme_assignments::get_all(pool).await?;
     let mut themes: std::collections::BTreeSet<String> =
         all_assignments.into_iter().map(|(_, t)| t).collect();
     themes.insert(default_theme.clone());
+    // A themes folder that can't be listed (or read to the end) is logged, and
+    // the build goes on with the themes found so far.
+    match tokio::fs::read_dir(themes_dir).await {
+        Ok(mut entries) => loop {
+            match entries.next_entry().await {
+                Ok(Some(entry)) => {
+                    if entry.file_type().await.is_ok_and(|t| t.is_dir())
+                        && let Ok(name) = entry.file_name().into_string()
+                        && !name.starts_with('.')
+                    {
+                        themes.insert(name);
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    tracing::warn!("Reading {} failed: {error}", themes_dir.display());
+                    break;
+                }
+            }
+        },
+        Err(error) => tracing::warn!("Reading {} failed: {error}", themes_dir.display()),
+    }
+
+    // Every theme's stored component settings, in one query: theme -> name -> config.
+    let mut stored: std::collections::HashMap<
+        String,
+        std::collections::HashMap<String, serde_json::Value>,
+    > = std::collections::HashMap::new();
+    for (theme, name, config) in
+        sakka_db::theme_configs::get_all_in_scope(pool, "component").await?
+    {
+        stored.entry(theme).or_default().insert(name, config);
+    }
 
     // Generate CSS for each theme from its own component configs.
     let generate_component_css = |spoiler_cfg: &serde_json::Value,
@@ -84,32 +121,16 @@ pub(in crate::builder) async fn append_component_vars(
         let btn_depth = v(buttons_cfg, "depth", "subtle");
         let btn_borders = v(buttons_cfg, "borders", "hairline");
 
-        let (card_radius, card_radius_sm, card_radius_lg) = match shape_preset.as_str() {
-            "sharp" => ("0", "0", "0"),
-            "rounded" => ("0.75rem", "0.375rem", "1rem"),
-            _ => ("0.5rem", "0.25rem", "0.75rem"),
-        };
+        let (card_radius, card_radius_sm, card_radius_lg) =
+            crate::component_chrome::shape_radii(&shape_preset);
         let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
             "flat" => ("none", "none"),
             "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
             _ => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
         };
-        let card_border = match cd_borders.as_str() {
-            "none" => "none",
-            "visible" => "1px solid var(--border)",
-            _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
-        };
-
-        let btn_shadow = match btn_depth.as_str() {
-            "flat" => "none",
-            "raised" => "0 2px 4px rgb(0 0 0 / 12%)",
-            _ => "0 1px 2px rgb(0 0 0 / 8%)", // subtle
-        };
-        let btn_border = match btn_borders.as_str() {
-            "none" => "none",
-            "visible" => "1px solid var(--border)",
-            _ => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
-        };
+        let card_border = crate::component_chrome::chrome_border(&cd_borders);
+        let btn_shadow = crate::component_chrome::button_shadow(&btn_depth);
+        let btn_border = crate::component_chrome::chrome_border(&btn_borders);
 
         let mut css = format!(
             "\n/* component vars — auto-generated */\n\
@@ -160,42 +181,20 @@ pub(in crate::builder) async fn append_component_vars(
             .map(|m| m.components.clone())
             .unwrap_or_default();
 
-        let spoiler_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
-                .await?
-                .unwrap_or_default(),
-            mc.get("spoiler"),
-        );
-        let carousel_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "carousel")
-                .await?
-                .unwrap_or_default(),
-            mc.get("carousel"),
-        );
-        let compare_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "compare")
-                .await?
-                .unwrap_or_default(),
-            mc.get("compare"),
-        );
-        let cards_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "cards")
-                .await?
-                .unwrap_or_default(),
-            mc.get("cards"),
-        );
-        let shape_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "shape")
-                .await?
-                .unwrap_or_default(),
-            mc.get("shape"),
-        );
-        let buttons_cfg = merge_component_cfg(
-            &sakka_db::theme_configs::get(pool, theme, "component", "buttons")
-                .await?
-                .unwrap_or_default(),
-            mc.get("buttons"),
-        );
+        let own = stored.get(theme.as_str());
+        let cfg = |name: &str| {
+            merge_component_cfg(
+                own.and_then(|configs| configs.get(name))
+                    .unwrap_or(&serde_json::Value::Null),
+                mc.get(name),
+            )
+        };
+        let spoiler_cfg = cfg("spoiler");
+        let carousel_cfg = cfg("carousel");
+        let compare_cfg = cfg("compare");
+        let cards_cfg = cfg("cards");
+        let shape_cfg = cfg("shape");
+        let buttons_cfg = cfg("buttons");
 
         let component_css = generate_component_css(
             &spoiler_cfg,

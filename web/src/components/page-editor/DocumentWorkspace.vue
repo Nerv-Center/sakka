@@ -114,15 +114,29 @@ async function addSection(type: SectionTypeDef) {
     sectionName.value?.scrollIntoView({ block: 'nearest' })
   }
 }
+// The preview reloads at the top on every draft change; it reports its scroll
+// position and gets it back on load.
+let previewScrollY = 0
 function onPreviewMessage(event: MessageEvent) {
-  if (event.source !== frame.value?.contentWindow || !event.data || event.data.type !== 'sakka:page-section' || typeof event.data.id !== 'string') return
+  if (event.source !== frame.value?.contentWindow || !event.data) return
+  if (event.data.type === 'sakka:preview-scroll') {
+    if (typeof event.data.y === 'number' && Number.isFinite(event.data.y)) previewScrollY = event.data.y
+    return
+  }
+  if (event.data.type !== 'sakka:page-section' || typeof event.data.id !== 'string') return
   if (!editor.entries.value.some(entry => entry.section.id === event.data.id)) return
   select(event.data.id); advanced.value = false; pane.value = 'controls'
 }
-function onFrameLoad() { previewReady.value = true; frame.value?.contentWindow?.postMessage({ type: 'sakka:select-section', id: selectedId.value }, '*') }
+function onFrameLoad() {
+  previewReady.value = true
+  const preview = frame.value?.contentWindow
+  preview?.postMessage({ type: 'sakka:select-section', id: selectedId.value }, '*')
+  preview?.postMessage({ type: 'sakka:restore-scroll', y: previewScrollY }, '*')
+}
 watch(draft, () => { clearTimeout(timer); timer = setTimeout(() => { void requestPreview() }, 450) }, { deep: true })
 watch(previewUrl, () => { previewReady.value = false })
-watch(previewRoute, () => { void requestPreview() })
+// Another page opens at the top.
+watch(previewRoute, () => { previewScrollY = 0; void requestPreview() })
 watch(advanced, () => { if (inspector.value) inspector.value.scrollTop = 0 }, { flush: 'post' })
 function canLeave() {
   if (!dirty.value && (!busy.value || publicationAccepted.value)) return true

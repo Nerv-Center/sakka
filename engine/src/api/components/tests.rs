@@ -330,6 +330,17 @@ fn test_list_components_includes_all() {
     assert!(names.contains(&"figure"), "must list figure");
 }
 
+/// No public element uses the Buttons settings yet, so the admin doesn't offer
+/// them: the list leaves Buttons out and its config can't be read or saved.
+#[test]
+fn buttons_are_not_offered() {
+    let Json(list) = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(list_components());
+    assert!(!list.iter().any(|c| c.name == "buttons"));
+    assert!(find_component("buttons").is_none());
+}
+
 // ── Handler-level round-trip tests ──────────────────────────────
 
 use tempfile::TempDir;
@@ -606,25 +617,6 @@ fn test_shape_preset_validates() {
 }
 
 #[test]
-fn test_registry_contains_buttons() {
-    let def = find_component("buttons").unwrap();
-    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
-    assert!(keys.contains(&"depth"));
-    assert!(keys.contains(&"borders"));
-    assert_eq!(keys.len(), 2);
-}
-
-#[test]
-fn test_buttons_depth_validates() {
-    let def = find_component("buttons").unwrap();
-    let depth = def.keys.iter().find(|k| k.key == "depth").unwrap();
-    assert!(depth.kind.validate("flat"));
-    assert!(depth.kind.validate("subtle"));
-    assert!(depth.kind.validate("raised"));
-    assert!(!depth.kind.validate("elevated")); // cards uses elevated, buttons uses raised
-}
-
-#[test]
 fn test_cards_no_longer_has_shape() {
     let def = find_component("cards").unwrap();
     let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
@@ -729,4 +721,152 @@ async fn fixture_spoiler_uses_placeholder_for_legacy_only_image_in_every_mode() 
         html.contains("Image preview"),
         "missing image retains its placeholder"
     );
+}
+
+// ── Saving publishes ─────────────────────────────────────────────────────────
+
+/// Component settings are written into the built stylesheet, so a save must
+/// request the rebuild that publishes it; nothing else starts one.
+#[tokio::test]
+async fn saving_a_component_setting_requests_one_rebuild() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let before = state.build_queue.requested();
+
+    let _ = update_config(
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: [("depth".to_string(), "elevated".to_string())].into(),
+            reset: vec![],
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(state.build_queue.requested(), before + 1);
+}
+
+#[tokio::test]
+async fn resetting_a_component_setting_requests_one_rebuild() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let before = state.build_queue.requested();
+
+    let _ = update_config(
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: Default::default(),
+            reset: vec!["depth".to_string()],
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(state.build_queue.requested(), before + 1);
+}
+
+#[tokio::test]
+async fn a_rejected_component_setting_requests_no_rebuild() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let before = state.build_queue.requested();
+
+    let rejected = update_config(
+        State(state.clone()),
+        Path("cards".into()),
+        theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: [("shape".to_string(), "rounded".to_string())].into(),
+            reset: vec![],
+        }),
+    )
+    .await;
+
+    assert!(rejected.is_err());
+    assert_eq!(state.build_queue.requested(), before);
+}
+
+/// Cards take their corner radius from the Shape component, as the built CSS
+/// does, so the cards preview must too.
+#[tokio::test]
+async fn cards_fixture_uses_the_shape_preset() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let theme = resolve_theme(&state, None).await;
+    sakka_db::theme_configs::set(
+        &state.pool,
+        &theme,
+        "component",
+        "shape",
+        &serde_json::json!({ "preset": "sharp" }),
+    )
+    .await
+    .unwrap();
+
+    let html = fixture_html(state, "cards").await;
+
+    assert!(html.contains("--radius: 0;"), "{html}");
+}
+
+/// Every component the editors list has a preview; a missing one showed the
+/// raw 404 JSON inside the Shape and Buttons editors.
+#[tokio::test]
+async fn every_component_has_a_preview_fixture() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    for def in COMPONENTS {
+        let response = fixture(State(state.clone()), Path(def.name.to_string()))
+            .await
+            .unwrap_or_else(|error| panic!("{} has no fixture: {error:?}", def.name));
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::OK,
+            "{}",
+            def.name
+        );
+    }
+}
+
+#[tokio::test]
+async fn shape_fixture_shows_the_saved_preset() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let theme = resolve_theme(&state, None).await;
+    let rounded = serde_json::json!({ "preset": "rounded" });
+    sakka_db::theme_configs::set(&state.pool, &theme, "component", "shape", &rounded)
+        .await
+        .unwrap();
+
+    let shape = fixture_html(state, "shape").await;
+
+    assert!(shape.contains("--radius: 0.75rem;"), "{shape}");
+}
+
+/// The preview route is public and the generic config PUT stores any JSON, so
+/// stored values are escaped where the cards preview prints them.
+#[tokio::test]
+async fn cards_fixture_escapes_stored_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let theme = resolve_theme(&state, None).await;
+    for (name, config) in [
+        (
+            "cards",
+            serde_json::json!({ "depth": "<b>d</b>", "borders": "<b>b</b>" }),
+        ),
+        ("shape", serde_json::json!({ "preset": "<b>s</b>" })),
+    ] {
+        sakka_db::theme_configs::set(&state.pool, &theme, "component", name, &config)
+            .await
+            .unwrap();
+    }
+
+    let html = fixture_html(state, "cards").await;
+
+    assert!(!html.contains("<b>"), "{html}");
+    assert!(html.contains("&lt;b&gt;d&lt;/b&gt;"), "{html}");
 }

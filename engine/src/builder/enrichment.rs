@@ -10,7 +10,6 @@ use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
 use crate::builder::pipeline;
 use crate::builder::render::render_with_portals;
-use crate::builder::render::resolve_default_theme;
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
@@ -53,7 +52,10 @@ pub(super) async fn resolve_space_theme(
     default_theme: &str,
     card_default_by_theme: &mut std::collections::HashMap<String, Option<String>>,
 ) -> Result<(Option<String>, Option<String>, Option<ThemeExclusion>)> {
-    let (space_theme, notice) = match sakka_db::theme_assignments::resolve(pool, scope).await? {
+    let assigned = sakka_db::theme_assignments::get(pool, scope)
+        .await?
+        .unwrap_or_else(|| default_theme.to_string());
+    let (space_theme, notice) = match assigned {
         slug if themes_dir.join(&slug).is_dir() => (Some(slug), None),
         slug => {
             let reason = format!(
@@ -178,8 +180,12 @@ pub(super) async fn build_in_generation(
     )?);
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let active_theme = sakka_db::theme_assignments::get_default(&pool).await?;
-    let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await?;
+    // The site and homepage themes, from the same sakka.toml and overrides
+    // the render uses.
+    let site = crate::site_themes::SiteThemes::from(&config, &overrides)
+        .with_rendered_homepage(&project_dir.join("themes"))
+        .await;
+    let spoiler_labels_json = build_spoiler_labels_json(&pool, &site.default).await?;
     // Home sections are instance data (settings), not theme data.
     let home_sections = sakka_db::settings::build::home_sections(&pool).await?;
     // Read canary secret + policy to decide whether to inject canary tokens
@@ -244,9 +250,9 @@ pub(super) async fn build_in_generation(
     let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await?;
 
     let themes_dir = project_dir.join("themes");
-    // Computed once here so a dangling space assignment (below) falls back
-    // onto the exact theme the build will actually use as its anchor.
-    let default_theme = resolve_default_theme(&project_dir, &overrides)?;
+    // A dangling space assignment (below) falls back onto the exact theme
+    // the build uses as its anchor.
+    let default_theme = site.default.clone();
 
     // Theme assignments that turned out to be dangling (a scope's assigned
     // slug has no directory under themes/) — collected during preload below,
@@ -389,7 +395,7 @@ pub(super) async fn build_in_generation(
 
     // Append component CSS vars to output/static/style.css so they override
     // any hardcoded vars without requiring a template change.
-    append_component_vars(&output_dir, &themes_dir, &pool).await?;
+    append_component_vars(&output_dir, &themes_dir, &pool, &default_theme).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
     let config = sakka_content::config::SiteConfig::load(&project_dir)?;
@@ -403,11 +409,10 @@ pub(super) async fn build_in_generation(
     // pass, so their precompressed variants would otherwise be served stale.
     refresh_appended_static_variants(&output_dir).await?;
 
-    // Inject per-scope background effect config into all HTML pages
-    inject_bg_effect(&output_dir, &pool, &themes_dir).await?;
-
-    // Inject per-scope decoration layer config into all HTML pages
-    inject_deco_layers(&output_dir, &pool, &themes_dir).await?;
+    // Inject per-scope background effect and decoration layer config into
+    // all HTML pages. The homepage scope follows the homepage theme setting.
+    inject_bg_effect(&output_dir, &pool, &themes_dir, &site).await?;
+    inject_deco_layers(&output_dir, &pool, &themes_dir, &site).await?;
 
     // Inject analytics script into all HTML pages (only if feature enabled)
     #[cfg(feature = "analytics")]
@@ -509,11 +514,12 @@ pub(super) async fn inject_bg_effect(
     output_dir: &Path,
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    site: &crate::site_themes::SiteThemes,
 ) -> Result<()> {
     use crate::api::themes::appearance::{BACKGROUND_KEY, resolve_scope_map};
 
     let map: serde_json::Map<String, serde_json::Value> =
-        resolve_scope_map(pool, themes_dir, BACKGROUND_KEY).await?;
+        resolve_scope_map(pool, themes_dir, site, BACKGROUND_KEY).await?;
     if map.is_empty() {
         return Ok(());
     }
@@ -591,11 +597,12 @@ pub(super) async fn inject_deco_layers(
     output_dir: &Path,
     pool: &sakka_db::Pool,
     themes_dir: &Path,
+    site: &crate::site_themes::SiteThemes,
 ) -> Result<()> {
     use crate::api::themes::appearance::{DECORATION_KEY, resolve_scope_map};
 
     let map: serde_json::Map<String, serde_json::Value> =
-        resolve_scope_map(pool, themes_dir, DECORATION_KEY).await?;
+        resolve_scope_map(pool, themes_dir, site, DECORATION_KEY).await?;
     if map.is_empty() {
         return Ok(());
     }

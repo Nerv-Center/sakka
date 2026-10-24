@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 
 use crate::api::ApiError;
 use crate::api::components::{ComponentDef, find_component, resolve_theme};
+use crate::component_chrome::shape_radii;
 use crate::serve::AppState;
 
 /// Escape HTML special characters in user-supplied text before
@@ -67,6 +68,7 @@ pub async fn fixture(
         "compare" => compare_fixture(&state, output).await,
         "figure" => figure_fixture(&state, output).await,
         "cards" => cards_fixture(&state).await,
+        "shape" => shape_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -159,7 +161,7 @@ pub(super) async fn spoiler_fixture(
     output: Option<&FsPath>,
 ) -> Result<Response, ApiError> {
     let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     // HexColor / Integer / Float values are validated on write, so direct
@@ -381,7 +383,7 @@ pub(super) async fn spoiler_fixture(
 
 async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("carousel").expect("carousel is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let speed = cfg
@@ -485,7 +487,7 @@ async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<R
 
 async fn compare_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("compare").expect("compare is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let color = cfg
@@ -573,7 +575,7 @@ async fn compare_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Re
 
 async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("figure").expect("figure is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let style = cfg.get("style").map(|s| s.as_str()).unwrap_or("none");
@@ -663,18 +665,19 @@ async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Res
 
 async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("cards").expect("cards is always in COMPONENTS");
-    let theme = resolve_theme(&state.pool, None).await;
+    let theme = resolve_theme(&state, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
 
-    let shape = cfg.get("shape").map(|s| s.as_str()).unwrap_or("soft");
+    let shape_def = find_component("shape").expect("shape is always in COMPONENTS");
+    let shape_cfg = load_component_config(&state.pool, &theme, shape_def).await?;
+    let shape = shape_cfg
+        .get("preset")
+        .map(|s| s.as_str())
+        .unwrap_or("soft");
     let depth = cfg.get("depth").map(|s| s.as_str()).unwrap_or("subtle");
     let borders = cfg.get("borders").map(|s| s.as_str()).unwrap_or("hairline");
 
-    let radius = match shape {
-        "sharp" => "0",
-        "rounded" => "0.75rem",
-        _ => "0.5rem",
-    };
+    let (radius, _, _) = shape_radii(shape);
     let shadow = match depth {
         "flat" => "none",
         "elevated" => "0 2px 8px rgb(0 0 0 / 12%)",
@@ -691,6 +694,10 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
         _ => "1px solid rgba(0,0,0,0.06)",
     };
 
+    // Stored values print as text: the route is public and the generic config
+    // PUT stores any JSON.
+    let (shape_text, depth_text, borders_text) =
+        (html_escape(shape), html_escape(depth), html_escape(borders));
     let html = format!(
         r#"<!DOCTYPE html>
 <html lang="en">
@@ -757,9 +764,9 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     </div>
   </div>
   <div class="info">
-    <strong>Shape:</strong> {shape} &middot;
-    <strong>Depth:</strong> {depth} &middot;
-    <strong>Borders:</strong> {borders}
+    <strong>Shape:</strong> {shape_text}<br>
+    <strong>Depth:</strong> {depth_text}<br>
+    <strong>Borders:</strong> {borders_text}
   </div>
 <script src="/static/components.js" defer></script>
 </body>
@@ -772,4 +779,83 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
         html,
     )
         .into_response())
+}
+
+/// The saved settings of `name` for the default theme.
+async fn saved_config(
+    state: &AppState,
+    name: &str,
+) -> Result<HashMap<&'static str, String>, ApiError> {
+    let def = find_component(name).expect("fixture components are in COMPONENTS");
+    let theme = resolve_theme(&state, None).await;
+    load_component_config(&state.pool, &theme, def).await
+}
+
+fn html_response(html: String) -> Result<Response, ApiError> {
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+        .into_response())
+}
+
+/// The Shape preview page: a card, buttons, a field, tags and a panel, drawn
+/// with the radius variables the build writes.
+fn shape_page(root_vars: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shape preview</title>
+  <style>
+    :root {{
+      {root_vars}
+      --accent: #2563eb; --fg: #222; --muted: #666; --border: #e5e5e5;
+      --card-bg: #fff; --bg: #f5f5f5;
+    }}
+    body {{ padding: 2rem; font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 0; }}
+    .card {{ max-width: 22rem; background: var(--card-bg); border: 1px solid var(--border);
+             border-radius: var(--radius); padding: 1rem; margin-bottom: 1.5rem; }}
+    .card h3 {{ margin: 0 0 0.25rem; font-size: 0.95rem; }}
+    .card p {{ margin: 0; font-size: 0.82rem; color: var(--muted); }}
+    .row {{ display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.5rem; }}
+    .btn {{ font: inherit; font-size: 0.85rem; padding: 0.45rem 1rem; cursor: pointer;
+            border-radius: var(--radius-sm); border: 1px solid var(--border); }}
+    .btn-primary {{ background: var(--accent); color: #fff; }}
+    .btn-secondary {{ background: var(--card-bg); color: var(--fg); }}
+    input {{ font: inherit; font-size: 0.85rem; padding: 0.45rem 0.6rem; border: 1px solid var(--border);
+             border-radius: var(--radius-sm); }}
+    .tag {{ font-size: 0.75rem; padding: 0.15rem 0.5rem; background: rgb(0 0 0 / 5%);
+            border-radius: var(--radius-sm); }}
+    .panel {{ max-width: 22rem; height: 4rem; background: var(--card-bg); border: 1px solid var(--border);
+              border-radius: var(--radius-lg); }}
+  </style>
+</head>
+<body>
+  <div class="card"><h3>Getting Started with Typst</h3><p>An introduction to the modern typesetting system.</p></div>
+  <div class="row">
+    <button class="btn btn-primary" type="button">Subscribe</button>
+    <button class="btn btn-secondary" type="button">Read more</button>
+  </div>
+  <div class="row">
+    <input type="text" value="Search posts" aria-label="Search posts">
+    <span class="tag">tutorial</span><span class="tag">wiki</span>
+  </div>
+  <div class="panel"></div>
+<script src="/static/components.js" defer></script>
+</body>
+</html>"#
+    )
+}
+
+/// Shape preview: the saved Shape preset's corners on cards, buttons, fields,
+/// tags and panels.
+async fn shape_fixture(state: &AppState) -> Result<Response, ApiError> {
+    let shape = saved_config(state, "shape").await?;
+    let (radius, radius_sm, radius_lg) = shape_radii(&shape["preset"]);
+    let vars = format!("--radius: {radius}; --radius-sm: {radius_sm}; --radius-lg: {radius_lg};");
+    html_response(shape_page(&vars))
 }

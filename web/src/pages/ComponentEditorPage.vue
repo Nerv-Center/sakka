@@ -228,9 +228,7 @@ function onCustomVideo(e: Event) {
         </template>
 
         <!-- Inheritance — the cascade made visible: every key shows where its
-             value comes from, with reset back to the theme/builtin default.
-             Renders for ALL components, including ones without a dedicated
-             editor module (shape, buttons). -->
+             value comes from, with reset back to the theme/builtin default. -->
         <div class="cascade-panel" data-testid="component-cascade-panel">
           <div class="cascade-title">{{ t('pages.componentEditorPage.inheritance') }}</div>
           <div v-for="(src, key) in sources" :key="key" class="cascade-row">
@@ -266,13 +264,20 @@ function onCustomVideo(e: Event) {
   padding: 0.25rem 0;
   font-size: 0.75rem;
 }
+/* In a narrow panel the key gives way first, so the chip and Reset button
+   never squeeze the value out of sight. */
 .cascade-key {
   font-family: ui-monospace, monospace;
   color: var(--admin-muted, #6b7280);
-  min-width: 7.5rem;
+  flex: 0 1 7.5rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cascade-val {
   color: var(--admin-fg, #374151);
+  flex: 0 0 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

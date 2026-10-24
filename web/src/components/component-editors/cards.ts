@@ -6,12 +6,6 @@ export const groups: UiEditorGroup[] = [
   { key: 'image', label: 'Image', icon: 'i-carbon-image' },
 ]
 
-const SHAPE_MAP: Record<string, [string, string, string]> = {
-  sharp:   ['0', '0', '0'],
-  soft:    ['0.5rem', '0.25rem', '0.75rem'],
-  rounded: ['0.75rem', '0.375rem', '1rem'],
-}
-
 const DEPTH_MAP: Record<string, [string, string]> = {
   flat:     ['none', 'none'],
   subtle:   ['0 1px 3px rgb(0 0 0 / 8%)', '0 4px 12px rgb(0 0 0 / 12%)'],
@@ -25,11 +19,6 @@ const BORDER_MAP: Record<string, string> = {
 }
 
 function applyAll(config: Record<string, string>, inject: InjectVarFn) {
-  const [r, rs, rl] = SHAPE_MAP[config.shape ?? 'soft'] ?? SHAPE_MAP.soft!
-  inject('--radius', r)
-  inject('--radius-sm', rs)
-  inject('--radius-lg', rl)
-
   const [s, sl] = DEPTH_MAP[config.depth ?? 'subtle'] ?? DEPTH_MAP.subtle!
   inject('--shadow', s)
   inject('--shadow-lg', sl)

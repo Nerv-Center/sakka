@@ -69,7 +69,9 @@
 
     if (layer.placement === 'wallpaper') {
       el.classList.add('sakka-deco-wallpaper');
-      el.style.backgroundImage = 'url(' + layer.url + ')';
+      // A quoted CSS string: media names may hold ' ( ) and the server keeps
+      // " and \ out of layer urls, so the url can't end the string early.
+      el.style.backgroundImage = 'url("' + layer.url + '")';
       el.style.backgroundSize = layer.size || 'cover';
       el.style.backgroundPosition = layer.position || 'center center';
       el.style.backgroundRepeat = layer.repeat || 'no-repeat';

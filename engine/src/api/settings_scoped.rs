@@ -362,6 +362,7 @@ async fn apply_instance(
     mut entries: Vec<ValidatedEntry>,
 ) -> Result<(), ApiError> {
     check_crawler_cross_field(state, &entries).await?;
+    check_theme_settings(state, &entries).await?;
 
     // `site.custom_snippets`: strip JS-typed snippets when custom JS isn't
     // allowed. Ports `settings.rs`'s `update_settings` JS-filtering
@@ -441,6 +442,46 @@ async fn apply_instance(
     Ok(())
 }
 
+async fn check_theme_settings(
+    state: &AppState,
+    entries: &[ValidatedEntry],
+) -> Result<(), ApiError> {
+    check_theme_values(
+        &state.project_dir,
+        &entries
+            .iter()
+            .map(|entry| (entry.def.key, entry.value.as_deref()))
+            .collect::<Vec<_>>(),
+    )
+    .await
+}
+
+/// The site default and homepage theme settings must name a theme with a
+/// folder under `themes/`: every build loads both, so a missing one would
+/// fail each later build. An empty value means unset and is always allowed.
+/// Other keys are ignored. Checks instance PATCHes and settings imports.
+pub(crate) async fn check_theme_values(
+    project_dir: &std::path::Path,
+    values: &[(&str, Option<&str>)],
+) -> Result<(), ApiError> {
+    for &(key, value) in values {
+        let theme = match (key, value) {
+            (_, None | Some("")) => continue,
+            ("site.default_theme", Some(value)) => {
+                sakka_content::config::effective_default_theme(Some(value))
+            }
+            ("site.homepage_theme", Some(value)) => value,
+            _ => continue,
+        };
+        if !crate::site_themes::theme_exists(&project_dir.join("themes"), theme).await {
+            return Err(ApiError::bad_request(format!(
+                "'{key}': Theme '{theme}' does not exist"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Legacy `update_settings` silently dropped any `crawler.*` flag unless
 /// `crawler_policy` was already `"custom"` — a control a settings UI could
 /// toggle with no visible effect on save. The scoped API rejects such a
@@ -513,6 +554,16 @@ async fn apply_space(
     let mut row = sakka_db::spaces::get(&state.pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
+    // Checked before the loop below writes anything: a space theme must
+    // name a theme with a folder, and an empty value clears it.
+    if let Some(theme) = entries
+        .iter()
+        .find(|entry| entry.def.key == "theme")
+        .and_then(|entry| entry.value.as_deref())
+        .filter(|theme| !theme.is_empty())
+    {
+        crate::api::theme_assignments_handler::require_theme(&state.project_dir, theme).await?;
+    }
 
     for entry in &entries {
         let value = &entry.value;
@@ -523,9 +574,11 @@ async fn apply_space(
             // is the one place both sides agree on that scope string).
             "theme" => {
                 let scope = format!("space.{slug}");
-                match value {
-                    Some(v) => sakka_db::theme_assignments::set(&state.pool, &scope, v).await?,
-                    None => {
+                match value.as_deref() {
+                    Some(v) if !v.is_empty() => {
+                        sakka_db::theme_assignments::set(&state.pool, &scope, v).await?
+                    }
+                    _ => {
                         sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
                     }
                 }

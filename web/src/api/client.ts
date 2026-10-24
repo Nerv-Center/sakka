@@ -1692,8 +1692,9 @@ export interface AuthBgEffect {
  *
  * The assigned theme drives all three: the animated background `effect`, the
  * card surface `cardStyle` (`glass-default`, `solid-mondrian`, …), and the CSS
- * design `tokens` (`:root{…}` + `[data-theme=dark]{…}`) the card colours
- * resolve against. Consumed by `AuthShell`.
+ * design `tokens` (`:root{…}` plus dark rules for a saved dark choice and an
+ * OS that prefers dark) the card colours resolve against. Consumed by
+ * `AuthShell`.
  */
 // `effect` is `Option<serde_json::Value>` in Rust (free-form background-effect
 // config — each effect kind has different fields), so the validated contract

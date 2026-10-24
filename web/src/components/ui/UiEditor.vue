@@ -19,6 +19,8 @@ const props = defineProps<{
   saveDisabled?: boolean
   saveStatus: 'idle' | 'saved' | 'error'
   building?: boolean
+  /** The controls are being reloaded; they take no input until it ends. */
+  busy?: boolean
   hideConfig?: boolean
   hideFilter?: boolean
   /** Keep controls above a preview whose width is part of the task. */
@@ -225,7 +227,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
               <div class="i-carbon-close text-sm"></div>
             </button>
           </div>
-          <div class="panel-body">
+          <div class="panel-body" :inert="busy || undefined" :aria-busy="busy || undefined">
             <slot name="config" />
           </div>
           <!-- Resize handle -->

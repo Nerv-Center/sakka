@@ -3,6 +3,13 @@
   "title": "ThemeInfo",
   "type": "object",
   "properties": {
+    "build_id": {
+      "description": "The site rebuild a create or import started, which publishes the new\ntheme's stylesheet; follow it with `GET /api/build/{id}`. Absent in\nlistings, and when too many rebuilds are tracked to track this one (it\nruns either way).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "palette": {
       "anyOf": [
         {

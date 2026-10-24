@@ -12,7 +12,9 @@ use sakka_content::config::{SiteConfig, SiteConfigPublic};
 
 use super::ApiError;
 use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find, validate_patch};
-use super::settings_scoped::{apply_toml_field, decode, rebuild_ip_reputation, toml_field};
+use super::settings_scoped::{
+    apply_toml_field, check_theme_values, decode, rebuild_ip_reputation, toml_field,
+};
 
 /// Key prefixes that contain secrets and must never appear in the
 /// unauthenticated `GET /settings` response.
@@ -98,14 +100,16 @@ pub async fn get_settings(
     let config = SiteConfig::load(&state.project_dir)?;
     // Mutable site settings from DB (override TOML values)
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
+    let site_themes = crate::site_themes::SiteThemes::from(&config, &overrides)
+        .with_rendered_homepage(&state.project_dir.join("themes"))
+        .await;
 
     let public_config = SiteConfigPublic {
         title: overrides.title.unwrap_or_else(|| config.title.clone()),
         base_url: config.base_url.clone(),
         description: overrides.description.or_else(|| config.description.clone()),
-        default_theme: overrides
-            .default_theme
-            .or_else(|| config.default_theme.clone()),
+        default_theme: Some(site_themes.default),
+        homepage_theme: site_themes.homepage,
         posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
         locale: overrides.locale.or_else(|| config.locale.clone()),
         date_format: overrides.date_format.or_else(|| config.date_format.clone()),
@@ -468,6 +472,14 @@ async fn import_v1(
     }
     let (kept, refused) = check_import_values(kept);
     refuse_invalid_values(refused)?;
+    check_theme_values(
+        &state.project_dir,
+        &kept
+            .iter()
+            .map(|(k, v)| (k.as_str(), Some(v.as_str())))
+            .collect::<Vec<_>>(),
+    )
+    .await?;
 
     let entries: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
@@ -631,6 +643,14 @@ async fn import_v2(
     let (infra, refused_infra) = check_import_values(infra);
     refused.extend(refused_infra);
     refuse_invalid_values(refused)?;
+    check_theme_values(
+        &state.project_dir,
+        &settings
+            .iter()
+            .map(|(k, v)| (k.as_str(), Some(v.as_str())))
+            .collect::<Vec<_>>(),
+    )
+    .await?;
 
     // `extra`'s stripping pass — computed before any write, but it never
     // rejects the request by itself, so it doesn't need to run before the

@@ -155,6 +155,24 @@ pub const MEDIA_CONVERT_VIDEO_CRF: &str = "media.convert.video.crf";
 pub const MEDIA_CONVERT_VIDEO_AV1: &str = "media.convert.video.av1";
 pub const MEDIA_CONVERT_VIDEO_MAX_HEIGHT: &str = "media.convert.video.max_height";
 
+/// The `site.default_theme` and `site.homepage_theme` settings, empty values
+/// as `None`, read in one query.
+pub async fn get_theme_settings(pool: &Pool) -> Result<(Option<String>, Option<String>)> {
+    let rows: Vec<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT key, value FROM settings WHERE key IN ($1, $2)",
+    ))
+    .bind(SITE_DEFAULT_THEME)
+    .bind(HOMEPAGE_THEME)
+    .fetch_all(pool)
+    .await?;
+    let value = |key: &str| {
+        rows.iter()
+            .find(|(k, v)| k == key && !v.is_empty())
+            .map(|(_, v)| v.clone())
+    };
+    Ok((value(SITE_DEFAULT_THEME), value(HOMEPAGE_THEME)))
+}
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &Pool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());

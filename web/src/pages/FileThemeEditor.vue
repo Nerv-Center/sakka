@@ -13,6 +13,16 @@ import { backdropHasMedia, type BackdropConfig } from '@/composables/useThemePag
 export function isBgOverridden(effect: string, backdrop: BackdropConfig | null): boolean {
   return effect !== 'none' || backdropHasMedia(backdrop)
 }
+
+// Panels whose variables a token theme cannot store: they are stylesheet
+// variables, not tokens, and token themes save token overrides only.
+const FILE_ONLY_GROUPS = new Set(['body', 'header', 'footer'])
+
+/** The variable groups the editor offers: all of them for a theme edited as a
+ *  stylesheet, and only those whose edits can be saved for a token theme. */
+export function editableVarGroups<G extends { key: string }>(groups: G[], tokenMode: boolean): G[] {
+  return tokenMode ? groups.filter(g => !FILE_ONLY_GROUPS.has(g.key)) : groups
+}
 </script>
 
 <script setup lang="ts">
@@ -33,6 +43,8 @@ import { colorToHex, varLabel } from '@/utils/css-vars'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
+import { useLeaveGuard } from '@/composables/useLeaveGuard'
+import LeavePrompt from '@/components/ui/LeavePrompt.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useColorPicker } from '@/composables/useColorPicker'
 import { useThemeFonts } from '@/composables/useThemeFonts'
@@ -246,7 +258,7 @@ const dimensionFields = computed(() => manifestFields(['dimension.']))
 // Token mode appends a Layout group when the theme declares dimension tokens,
 // and a Structure group when it declares structural variants.
 const editorGroups = computed<UiEditorGroup[]>(() => {
-  const groups: UiEditorGroup[] = [...ps.visibleGroups.value]
+  const groups: UiEditorGroup[] = editableVarGroups(ps.visibleGroups.value, props.tokenMode)
   if (dimensionFields.value.length) groups.push(LAYOUT_GROUP)
   if (hasStructure.value) groups.push(STRUCTURE_GROUP)
   return groups
@@ -377,22 +389,40 @@ async function loadTokens(scope: ThemeScope) {
   }
 }
 
+// Leaving the editor, or switching the edited scope, with unsaved edits asks
+// first: Stay, Discard, or Save.
+const leave = useLeaveGuard({ isDirty: () => isDirty.value, save })
+
 // Scope-switch handling. `scopeReady` gates out the initial programmatic set
-// (loaded explicitly below); `suppressScopeWatch` lets a declined "discard?"
-// prompt revert the selector without re-triggering a reload.
+// (loaded explicitly below); `suppressScopeWatch` lets the selector go back
+// without re-triggering a reload. With unsaved edits the selector goes back to
+// the edited scope while the prompt is open, so Save writes the edits to the
+// scope they belong to; on Discard or a successful save it moves on.
 let scopeReady = false
+// True while a scope switch reloads the controls; an edit made meanwhile
+// would be overwritten by the load.
+const scopeLoading = ref(false)
 let suppressScopeWatch = false
+let scopeSwitchConfirmed = false
 watch(() => tscope.scope.value, async (newScope, oldScope) => {
   if (suppressScopeWatch) { suppressScopeWatch = false; return }
   if (!scopeReady || newScope === oldScope) return
-  if (isDirty.value) {
-    if (!window.confirm('Discard unsaved changes? Switching scope reloads values.')) {
-      suppressScopeWatch = true
-      tscope.scope.value = oldScope
-      return
+  if (isDirty.value && !scopeSwitchConfirmed) {
+    suppressScopeWatch = true
+    tscope.scope.value = oldScope
+    if (await leave.confirmLeave()) {
+      scopeSwitchConfirmed = true
+      tscope.scope.value = newScope
     }
+    return
   }
-  await Promise.all([loadTokens(newScope), ps.loadForScope(newScope)])
+  scopeSwitchConfirmed = false
+  scopeLoading.value = true
+  try {
+    await Promise.all([loadTokens(newScope), ps.loadForScope(newScope)])
+  } finally {
+    scopeLoading.value = false
+  }
   refreshPreview()
 })
 
@@ -445,13 +475,11 @@ watch(activeGroup, () => {
 })
 
 // --- Save ---
-function save() {
-  if (isReadOnly.value) return
-  if (props.tokenMode) {
-    saveTokens()
-    return
-  }
-  doSave(async () => {
+/** Saves the edits; resolves whether the save succeeded. */
+function save(): Promise<boolean> {
+  if (isReadOnly.value) return Promise.resolve(false)
+  if (props.tokenMode) return saveTokens()
+  return doSave(async () => {
     building.value = true
     try {
       await updateThemeFile(themeSlug, 'static/style.css', tv.fileContent.value)
@@ -469,8 +497,8 @@ function save() {
 // each changed var name back to its token path, and persist as overrides plus
 // any structure changes. No triggerBuild — token + structure overrides apply
 // live (preview injection) and resolve server-side at render time.
-function saveTokens() {
-  doSave(async () => {
+function saveTokens(): Promise<boolean> {
+  return doSave(async () => {
     // Full override set per mode: keep every originally-overridden path (at its
     // current value) plus any var changed from its loaded value. Sending the full
     // set rather than a diff makes the backend's replace correct — sequential
@@ -562,6 +590,7 @@ function resetAll() {
       :saving="saving"
       :save-status="saveStatus"
       :building="building"
+      :busy="scopeLoading"
       :hide-config="false"
       @save="save"
       @reset="resetAll"
@@ -911,6 +940,15 @@ function resetAll() {
         />
       </div>
     </Teleport>
+
+    <LeavePrompt
+      v-if="leave.prompting.value"
+      :save-label="t('ui.uiEditor.save')"
+      :saving="saving"
+      @stay="leave.finishLeave(false)"
+      @discard="leave.finishLeave(true)"
+      @save="leave.saveAndLeave"
+    />
 
     <!-- Media picker modal -->
     <MediaPickerModal

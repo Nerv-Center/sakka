@@ -729,6 +729,7 @@
     "theme": {
       "seedSwatchLabel": "Seed color swatch",
       "seedHexLabel": "Seed color hex value",
+      "colorPickerLabel": "{label} picker",
       "modeHeading": "Theme mode",
       "modeAuto": "Auto (follows your OS preference)",
       "modeLight": "Light",
@@ -943,14 +944,13 @@
     }
   },
   "componentEditors": {
+    "shapeConfig": {
+      "cornersLabel": "Corners",
+      "sharp": "Sharp",
+      "soft": "Soft",
+      "rounded": "Rounded"
+    },
     "cardsConfig": {
-      "shapeLabel": "Shape",
-      "shapeSharpLabel": "Sharp",
-      "shapeSharpDesc": "No rounding — architectural, editorial feel",
-      "shapeSoftLabel": "Soft",
-      "shapeSoftDesc": "Subtle rounding — modern default",
-      "shapeRoundedLabel": "Rounded",
-      "shapeRoundedDesc": "Generous rounding — friendly, approachable",
       "depthLabel": "Depth",
       "depthFlatLabel": "Flat",
       "depthFlatDesc": "No shadows — clean and minimal",
@@ -2319,7 +2319,6 @@
     "assignThemeModal": {
       "title": "Assign: {theme}",
       "hint": "Check the surfaces that should use this theme. Unchecked surfaces inherit the site default.",
-      "homepage": "Homepage",
       "login": "Login",
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
@@ -2696,6 +2695,8 @@
       "categoryCount": "{n} categories | {n} category | {n} categories"
     },
     "themesPage": {
+      "building": "Building",
+      "buildTimedOut": "The build for {slug} did not finish in time. Check the server logs.",
       "title": "Themes",
       "count": "{n} themes",
       "cancel": "Cancel",
@@ -2716,7 +2717,7 @@
       "spacesPartlyByDefault": "{total} spaces, {n} by default",
       "homepageTheme": "Homepage theme",
       "noSpaces": "No spaces",
-      "makeDefault": "Make Default",
+      "siteDefault": "Site default",
       "assignToScopes": "Assign to scopes",
       "duplicate": "Duplicate",
       "export": "Export",
@@ -2740,13 +2741,12 @@
       "breadcrumbThemes": "Themes",
       "badgeToken": "Token theme",
       "badgeBuiltin": "Built-in",
-      "badgeDefault": "Default",
+      "badgeSiteDefault": "Site default",
       "inherits": "Inherits",
       "appliedTo": "applied to {n} spaces | applied to {n} space | applied to {n} spaces",
       "palette": "Palette",
       "toolComponents": "Components",
       "toolPortal": "Portal & branding",
-      "actionMakeDefault": "Make default",
       "actionDuplicate": "Duplicate",
       "actionExport": "Export",
       "actionDelete": "Delete",
@@ -2754,7 +2754,7 @@
       "reset": "Reset",
       "appliedToSection": "Applied to",
       "appliedToHint": "— every surface that renders with this theme, and how each is tuned",
-      "assignBtn": "Assign to a space / homepage",
+      "assignBtn": "Assign theme",
       "baseForEvery": "base for every use",
       "noGlobalOverrides": "No global overrides",
       "inheritsDefaults": "Inherits the theme defaults",
@@ -3204,7 +3204,13 @@
       "layoutDefault": "Default (themed)",
       "layoutBlank": "Blank (no wrapper)",
       "showInNav": "Show in nav",
-      "navOrder": "Nav order"
+      "navOrder": "Nav order",
+      "switchToCodeTitle": "Switch to code?",
+      "switchToCodeMessage": "The page's blocks will be removed.",
+      "switchToCode": "Switch to code",
+      "switchToBlocksTitle": "Switch to blocks?",
+      "switchToBlocksMessage": "The page's code will be removed.",
+      "switchToBlocks": "Switch to blocks"
     },
     "editorPage": {
       "loading": "Loading...",
@@ -3594,6 +3600,11 @@
     }
   },
   "ui": {
+    "leavePrompt": {
+      "title": "Leave without saving?",
+      "stay": "Stay",
+      "discard": "Discard"
+    },
     "previewStatus": {
       "unavailable": "Preview unavailable",
       "updateFailed": "Preview could not be updated",

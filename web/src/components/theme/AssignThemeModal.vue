@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// Assign a theme to scopes (homepage + each space). Self-contained: loads the
+// Assign a theme to scopes (login, invitation and each space). The homepage
+// theme is set in Settings, Appearance only. Self-contained: loads the
 // space list + current assignments, toggles them, and emits `changed` so the
-// opener can refetch. Unchecked scopes inherit the site default theme.
+// opener can refetch. Unchecked scopes use the site default theme.
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  listSpaces, getThemeAssignments, setThemeAssignment, deleteThemeAssignment,
+  listSpaces, getThemeAssignments, setThemeAssignment, deleteThemeAssignment, getSettings,
 } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import BaseModal from '@/components/ui/BaseModal.vue'
@@ -19,11 +20,15 @@ const emit = defineEmits<{ close: []; changed: [] }>()
 
 const spaces = ref<SpaceInfo[]>([])
 const assignments = ref<[string, string][]>([])
+// The site default theme (Settings, Appearance), which unassigned scopes use.
+const siteDefault = ref('vanilla-base')
 const error = ref('')
 
 async function load() {
   try {
-    [spaces.value, assignments.value] = await Promise.all([listSpaces(), getThemeAssignments()])
+    let settings
+    [spaces.value, assignments.value, settings] = await Promise.all([listSpaces(), getThemeAssignments(), getSettings()])
+    siteDefault.value = settings.config.default_theme ?? 'vanilla-base'
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to load spaces')
   }
@@ -35,9 +40,7 @@ function isAssigned(scope: string): boolean {
 }
 function currentThemeFor(scope: string): string {
   const match = assignments.value.find(([s]) => s === scope)
-  if (match) return match[1]
-  const def = assignments.value.find(([s]) => s === 'default')
-  return def ? def[1] : 'vanilla-base'
+  return match ? match[1] : siteDefault.value
 }
 
 async function toggle(scope: string) {
@@ -60,19 +63,6 @@ async function toggle(scope: string) {
       <p class="text-xs text-admin-muted mb-3">
         {{ t('theme.assignThemeModal.hint') }}
       </p>
-
-      <!-- Homepage -->
-      <div
-        class="assign-row"
-        :class="isAssigned('homepage') ? 'assign-row-active' : ''"
-        @click="toggle('homepage')"
-      >
-        <input type="checkbox" :checked="isAssigned('homepage')" class="pointer-events-none accent-admin-accent">
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.homepage') }}</div>
-        </div>
-        <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
-      </div>
 
       <!-- Login -->
       <div
