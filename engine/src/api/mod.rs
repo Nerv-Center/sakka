@@ -920,6 +920,8 @@ mod csrf_http_tests;
 mod editor_read_auth_tests;
 #[cfg(test)]
 mod rbac_http_test;
+#[cfg(test)]
+mod backlink_security_test;
 
 #[cfg(test)]
 mod local_identity_tests;

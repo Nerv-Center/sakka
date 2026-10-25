@@ -589,6 +589,9 @@ pub async fn list_backlinks(
     let raw_backlinks: Vec<(String, sakka_content::content::graph::ContentData)> = graph
         .backlinks_to(content_id)
         .into_iter()
+        // Backlink URLs in the editor use the current space. Keep the same
+        // boundary for authorization before checking per-post visibility.
+        .filter(|(id, _)| graph.parent_space_of_content(*id).0 == space_id)
         .map(|(id, data)| {
             let (_, cat_data) = graph.parent_category(id);
             (cat_data.slug.clone(), data.clone())
