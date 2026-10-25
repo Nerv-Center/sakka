@@ -477,12 +477,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/components/{name}/config",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/components/{name}/fixture",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,

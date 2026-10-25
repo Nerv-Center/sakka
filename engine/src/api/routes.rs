@@ -206,8 +206,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
         .route("/components", get(components::list_components))
-        .route("/components/{name}/config", get(components::get_config))
-        .route("/components/{name}/fixture", get(components::fixture))
         .route("/layout", get(layout::get_layout))
         // LSP WebSocket proxy — inline auth via ?token= query param because
         // WebSocket connections cannot carry the Authorization header
@@ -401,8 +399,9 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/components/{name}/config",
-            axum::routing::put(components::update_config),
+            get(components::get_config).put(components::update_config),
         )
+        .route("/components/{name}/fixture", get(components::fixture))
         .route("/layout", axum::routing::put(layout::update_layout))
         .route(
             "/home-sections",

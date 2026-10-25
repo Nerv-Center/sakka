@@ -179,3 +179,28 @@ async fn anonymous_cannot_enumerate_installed_packages() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(!body.contains("\"installed\":true"));
 }
+
+#[tokio::test]
+async fn anonymous_cannot_read_unpublished_component_settings_or_fixture() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::theme_configs::set(
+        &pool,
+        "vanilla-base",
+        "component",
+        "spoiler",
+        &serde_json::json!({ "reveal_label": "CTF{component_editor_draft}" }),
+    )
+    .await
+    .unwrap();
+    let app = app(tmp.path(), pool).await;
+    for uri in [
+        "/components/spoiler/config",
+        "/components/spoiler/fixture",
+    ] {
+        let (status, body) = anonymous_get(&app, uri).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        assert!(!body.contains("CTF{component_editor_draft}"), "{uri}");
+    }
+}
