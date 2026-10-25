@@ -167,10 +167,6 @@ pub fn router(state: ApiState) -> Router {
         // and filters results against `can_view_private_media`.
         .route("/media/backends", get(media::list_backends))
         .route("/settings", get(settings::get_settings))
-        .route(
-            "/themes/{name}/home-spaces-preview",
-            get(themes::home_spaces_preview),
-        )
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
         .route("/components", get(components::list_components))
@@ -318,6 +314,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/themes/{name}/hero-decorators/{key}/preview",
             get(themes::hero_decorator_preview),
+        )
+        .route(
+            "/themes/{name}/home-spaces-preview",
+            get(themes::home_spaces_preview),
         )
         .route(
             "/themes/{name}/fonts/{filename}",

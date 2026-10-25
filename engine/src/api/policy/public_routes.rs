@@ -365,7 +365,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/home-spaces-preview",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,

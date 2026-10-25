@@ -405,3 +405,23 @@ async fn anonymous_cannot_read_theme_hero_catalogs_or_previews() {
         assert!(!body.contains(marker), "{uri}");
     }
 }
+
+#[tokio::test]
+async fn anonymous_cannot_render_unassigned_theme_partial() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let source = tmp.path().join("themes/vanilla-base");
+    let theme = tmp.path().join("themes/ctf-unassigned");
+    crate::commands::copy_dir_recursive(&source, &theme).unwrap();
+    let partial = theme.join("partials/home_spaces.html");
+    let mut html = std::fs::read_to_string(&partial).unwrap();
+    html.push_str("\n<span hidden>CTF{unassigned_partial}</span>\n");
+    std::fs::write(partial, html).unwrap();
+
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/themes/ctf-unassigned/home-spaces-preview").await;
+    assert!(!body.contains("CTF{unassigned_partial}"));
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
