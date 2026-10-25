@@ -92,6 +92,7 @@ pub mod categories;
 pub mod client_ip;
 pub mod components;
 pub mod crawlers_handler;
+mod csrf;
 mod encoding_handler;
 pub mod firewall_handler;
 pub mod git_handler;
@@ -378,6 +379,10 @@ async fn auth_middleware(
     mut req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
+    if csrf::reject_unsafe_cookie_request(&req, &state) {
+        return ApiError::forbidden("Cross-origin session write is forbidden").into_response();
+    }
+
     // Dev mode: no global token configured → pass all requests through.
     // Try to inject the real AuthUser from the session so handlers that
     // extract Extension<AuthUser> work correctly.  If no valid token is
@@ -907,6 +912,8 @@ mod admin_read_auth_tests;
 mod auth_enforcement;
 #[cfg(test)]
 mod capability_matrix_test;
+#[cfg(test)]
+mod csrf_http_tests;
 #[cfg(test)]
 mod editor_read_auth_tests;
 #[cfg(test)]
