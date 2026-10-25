@@ -945,7 +945,7 @@ fn no_phantom_policies() {
 /// format drifting from the paths stored in the table.
 #[test]
 fn every_policy_entry_resolves_and_api_prefix_is_stripped() {
-    for p in policy::ROUTE_POLICIES {
+    for p in policy::ROUTE_POLICIES.iter() {
         assert_eq!(
             policy::lookup(&p.method, p.path),
             Some(p.auth),
