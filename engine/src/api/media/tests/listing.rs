@@ -1,5 +1,134 @@
 use super::*;
 
+#[tokio::test]
+async fn outsider_admin_cannot_list_private_space_media() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Media listing test\"\nbase_url = \"http://localhost\"\n",
+    )
+    .unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "private-list", "private")
+        .await;
+    let (owner_id, owner_session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "media-list-owner",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let (_, outsider_session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "media-list-outsider",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    crate::api::rbac_http_test::grant_space_role(&state.pool, owner_id, "private-list", "author")
+        .await;
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: "private-list/canary.png".into(),
+            content_type: "image/png".into(),
+            size: 7,
+            sha256: "private-canary-hash".into(),
+            uploaded_at: 1,
+            uploaded_by: Some(owner_id),
+            backend: "local".into(),
+            is_private: true,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let app = crate::api::router(state);
+    for (session, expected_count) in [(owner_session, 1), (outsider_session, 0)] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/admin/media?space=private-list")
+                    .header("cookie", format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let entries: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            entries.len(),
+            expected_count,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
+}
+
+#[tokio::test]
+async fn admin_media_pages_count_only_visible_rows() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Media listing test\"\nbase_url = \"http://localhost\"\n",
+    )
+    .unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "private-list", "private")
+        .await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "public-list", "public").await;
+    for (filename, uploaded_at, is_private) in [
+        ("private-list/hidden.png", 3, true),
+        ("public-list/first.png", 2, false),
+        ("public-list/second.png", 1, false),
+    ] {
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: filename.into(),
+                content_type: "image/png".into(),
+                size: 1,
+                sha256: "test".into(),
+                uploaded_at,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    for (offset, expected) in [(0, "public-list/first.png"), (1, "public-list/second.png")] {
+        let Json(rows) = list_admin(
+            State(state.clone()),
+            axum::Extension(AuthUser {
+                id: 0,
+                username: "outside-admin".into(),
+                role: "admin".into(),
+            }),
+            Query(AdminMediaQuery {
+                uploader: None,
+                space: None,
+                backend: None,
+                limit: Some(1),
+                offset: Some(offset),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].filename, expected);
+    }
+}
+
 // ── /api/media list privacy: regression tests for the public leak ────
 //
 // Background: `/api/media` (GET) used to be on the *public* sub-router
@@ -285,6 +414,11 @@ async fn list_admin_clamps_negative_limit() {
 
     let Json(entries) = list_admin(
         State(state),
+        axum::Extension(AuthUser {
+            id: 0,
+            username: "listing-test-admin".into(),
+            role: "admin".into(),
+        }),
         Query(AdminMediaQuery {
             uploader: None,
             space: None,

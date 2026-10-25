@@ -82,6 +82,7 @@ async fn admin_media_applies_space_and_backend_before_pagination() {
     )
     .unwrap();
     let state = tests::make_state(tmp.path()).await;
+    tests::create_public_space_in_db(&state.pool, "target").await;
     for (index, filename, backend) in [
         (1, "target/older.png", "local"),
         (2, "target/newer.png", "other"),
@@ -106,6 +107,11 @@ async fn admin_media_applies_space_and_backend_before_pagination() {
     }
     let Json(rows) = media::list_admin(
         State(state),
+        Extension(AuthUser {
+            id: 0,
+            username: "listing-test-admin".into(),
+            role: "admin".into(),
+        }),
         Query(media::AdminMediaQuery {
             uploader: None,
             space: Some("target".into()),
@@ -200,6 +206,7 @@ async fn admin_can_remove_pending_media_without_receiving_its_storage_url() {
     )
     .unwrap();
     let state = tests::make_state(tmp.path()).await;
+    tests::create_public_space_in_db(&state.pool, "target").await;
     let row = sakka_db::media::MediaRow {
         filename: "target/pending.png".into(),
         content_type: "image/png".into(),
@@ -217,6 +224,11 @@ async fn admin_can_remove_pending_media_without_receiving_its_storage_url() {
         .unwrap();
     let Json(rows) = media::list_admin(
         State(state),
+        Extension(AuthUser {
+            id: 0,
+            username: "listing-test-admin".into(),
+            role: "admin".into(),
+        }),
         Query(media::AdminMediaQuery {
             uploader: None,
             space: Some("target".into()),
