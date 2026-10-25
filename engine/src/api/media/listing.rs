@@ -10,7 +10,8 @@ use crate::api::media::*;
 ///
 /// Items present on the filesystem but absent from the DB (e.g. theme
 /// scaffolding assets, files restored out-of-band) inherit their space's
-/// privacy. Unscoped files and public-space files remain public.
+/// privacy. Files scoped to a missing space are hidden. Unscoped files and
+/// public-space files remain public.
 ///
 /// Prior bug: this endpoint was on the public sub-router and returned
 /// every filesystem entry to anonymous callers, leaking private filenames.
@@ -52,7 +53,8 @@ pub async fn list(
                 sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, slug)
                     .await?,
             ),
-            None => (false, false),
+            // No space can authorize disclosure of this scoped file.
+            None => (true, false),
         };
         space_visible.insert(slug.to_string(), decision);
     }

@@ -140,13 +140,14 @@ pub(super) async fn serve_media(
     let mut is_private_response = false;
     if let Some(scope) = media::scoped_prefix(&path) {
         let space = match sakka_db::spaces::get(&state.pool, scope).await {
-            Ok(space) => space,
+            Ok(Some(space)) => space,
+            Ok(None) => return StatusCode::NOT_FOUND.into_response(),
             Err(error) => {
                 tracing::error!(%error, "could not verify media space privacy");
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
         };
-        if space.is_some_and(|space| !space.visibility.is_readable_without_role()) {
+        if !space.visibility.is_readable_without_role() {
             let Some(user) = crate::api::posts::try_extract_auth(&state, req.headers()).await
             else {
                 return StatusCode::NOT_FOUND.into_response();
