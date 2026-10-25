@@ -183,6 +183,58 @@ pub async fn require_space_read(
     }
 }
 
+/// Check whether a caller can read a private media file. A system admin has no
+/// implicit access to private space files or another user's unscoped upload.
+pub(crate) async fn can_view_private_media(
+    state: &AppState,
+    auth_user: Option<&AuthUser>,
+    filename: &str,
+    row: &sakka_db::media::MediaRow,
+) -> bool {
+    let Some(space_slug) = sakka_media::scoped_prefix(filename) else {
+        return matches!(
+            (auth_user, row.uploaded_by),
+            (Some(u), Some(uid)) if u.id == uid,
+        );
+    };
+    let space = match sakka_db::spaces::get(&state.pool, space_slug)
+        .await
+        .ok()
+        .flatten()
+    {
+        Some(space) => space,
+        None => return false,
+    };
+    let Some(user) = auth_user else {
+        return false;
+    };
+    if !space.visibility.is_readable_without_role() {
+        sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, space_slug)
+            .await
+            .unwrap_or(false)
+    } else {
+        sakka_db::permissions::has_write_role_in_space(&state.pool, user.id, space_slug)
+            .await
+            .unwrap_or(false)
+    }
+}
+
+/// Apply the same space and private-row gates as `/media` before issuing a
+/// worker capability or serving an encoded derivative of a source file.
+pub(crate) async fn require_media_source_read(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    row: &sakka_db::media::MediaRow,
+) -> Result<(), ApiError> {
+    if let Some(space) = sakka_media::scoped_prefix(&row.filename) {
+        require_space_read(state, Some(auth_user), space).await?;
+    }
+    if row.is_private && !can_view_private_media(state, Some(auth_user), &row.filename, row).await {
+        return Err(ApiError::not_found("Media file not found"));
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Post-level helpers
 // ---------------------------------------------------------------------------

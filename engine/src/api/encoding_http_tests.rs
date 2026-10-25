@@ -1,4 +1,4 @@
-use super::rbac_http_test::{create_test_user, make_state};
+use super::rbac_http_test::{create_test_user, grant_space_role, make_state, seed_space};
 use axum::{
     body::Body,
     http::{Request, StatusCode},
@@ -64,6 +64,124 @@ async fn seed_media(pool: &sakka_db::Pool, name: &str, content_type: &str) {
 }
 
 #[tokio::test]
+async fn outsider_admin_cannot_queue_private_space_media_for_worker_read() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "private-proof", "private").await;
+    let (owner_id, _) =
+        create_test_user(&state.pool, "source-owner", sakka_db::users::Role::Admin).await;
+    let (outsider_id, outsider_session) =
+        create_test_user(&state.pool, "outside-admin", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, owner_id, "private-proof", "author").await;
+    let filename = "private-proof/source.png";
+    state
+        .backend("local")
+        .unwrap()
+        .upload(filename, b"private source", "image/png")
+        .await
+        .unwrap();
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: filename.into(),
+            content_type: "image/png".into(),
+            size: 14,
+            sha256: "a".repeat(64),
+            uploaded_at: 1,
+            uploaded_by: Some(owner_id),
+            backend: "local".into(),
+            is_private: true,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let app = super::router(state.clone());
+    let payload = json!({
+        "filenames": [filename],
+        "recipe": {"version":1,"kind":"avif","quality":80,"video":null,"blender":null}
+    });
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/admin/encoding/submit",
+        &outsider_session,
+        payload.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(
+        sakka_db::baitai_jobs::list_recent(&state.pool, 10)
+            .await
+            .unwrap()
+            .is_empty(),
+        "denied admin must not mint a worker source capability"
+    );
+
+    grant_space_role(&state.pool, outsider_id, "private-proof", "reader").await;
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/admin/encoding/submit",
+        &outsider_session,
+        payload,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["results"][0]["job_id"].is_number());
+}
+
+#[tokio::test]
+async fn outsider_admin_cannot_queue_private_blender_source() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "private-proof", "private").await;
+    let (owner_id, _) =
+        create_test_user(&state.pool, "blend-owner", sakka_db::users::Role::Admin).await;
+    let (outsider_id, outsider_session) =
+        create_test_user(&state.pool, "blend-outsider", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, owner_id, "private-proof", "author").await;
+    let filename = "private-proof/model.blend";
+    seed_media(&state.pool, filename, "application/octet-stream").await;
+    let mut row = sakka_db::media::find(&state.pool, filename)
+        .await
+        .unwrap()
+        .unwrap();
+    row.is_private = true;
+    row.uploaded_by = Some(owner_id);
+    sakka_db::media::upsert(&state.pool, &row).await.unwrap();
+    let app = super::router(state.clone());
+    let payload = json!({"media_filename":filename,"frame":1,"format":"png"});
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/admin/baitai/render",
+        &outsider_session,
+        payload.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(
+        sakka_db::baitai_jobs::list_recent(&state.pool, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    grant_space_role(&state.pool, outsider_id, "private-proof", "reader").await;
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/admin/baitai/render",
+        &outsider_session,
+        payload,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["job_id"].is_number());
+}
+
+#[tokio::test]
 async fn encoding_routes_require_instance_admin() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
@@ -106,6 +224,7 @@ async fn encoding_default_reports_a_deleted_preset_as_conflict() {
 async fn encoding_presets_snapshot_jobs_without_changing_defaults() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "blog", "public").await;
     let (_, token) =
         create_test_user(&state.pool, "encoding-admin", sakka_db::users::Role::Admin).await;
     seed_media(&state.pool, "blog/movie.mp4", "video/mp4").await;
@@ -242,6 +361,12 @@ async fn encoding_output_links_use_the_admin_gate_and_exact_assigned_path() {
     sakka_db::media::set_visibility(&state.pool, "private.mp4", true)
         .await
         .unwrap();
+    let mut source = sakka_db::media::find(&state.pool, "private.mp4")
+        .await
+        .unwrap()
+        .unwrap();
+    source.uploaded_by = Some(uid);
+    sakka_db::media::upsert(&state.pool, &source).await.unwrap();
     let app = super::router(state.clone());
     let (_, response) = call(
         &app,
@@ -306,6 +431,24 @@ async fn encoding_output_links_use_the_admin_gate_and_exact_assigned_path() {
         .await
         .unwrap();
     assert_eq!(&bytes[..], b"encoded-test-output");
+    let (_, outsider) = create_test_user(
+        &state.pool,
+        "other-output-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let denied = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/admin/baitai/jobs/{id}/output/mp4"))
+                .header("cookie", format!("sakka_session={outsider}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
     let ranged = app
         .clone()
         .oneshot(

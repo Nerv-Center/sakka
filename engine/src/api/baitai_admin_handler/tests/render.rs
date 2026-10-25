@@ -39,6 +39,7 @@ fn render_req(uri: &str, session: Option<&str>, body: &str) -> Request<Body> {
 async fn render_job_admin_valid_blend_returns_job_id() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "renders", "public").await;
     seed_blend(&state.pool, "renders/scene.blend").await;
 
     let tok = create_session(&state.pool, "admin-render", sakka_db::users::Role::Admin).await;

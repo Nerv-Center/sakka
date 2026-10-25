@@ -335,10 +335,13 @@ async fn explicit_admin_retry_refreshes_bound_refs_atomically_for_an_unchanged_s
     sakka_db::baitai_jobs::mark_failed(&state.pool, id, "unbound legacy work", 0)
         .await
         .unwrap();
-    let Json(response) =
-        crate::api::baitai_admin_handler::retry_job(State(state.clone()), Path(id))
-            .await
-            .unwrap();
+    let Json(response) = crate::api::baitai_admin_handler::retry_job(
+        State(state.clone()),
+        Extension(user),
+        Path(id),
+    )
+    .await
+    .unwrap();
     assert!(response.retried);
     let job = sakka_db::baitai_jobs::get(&state.pool, id)
         .await

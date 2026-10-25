@@ -370,6 +370,7 @@ pub async fn render_job(
     let db_row = sakka_db::media::find(&state.pool, &req.media_filename)
         .await?
         .ok_or_else(|| ApiError::not_found("no such media file"))?;
+    super::access::require_media_source_read(&state, &auth_user, &db_row).await?;
 
     // ── 4. Derive space from the filename; the backend comes from the stored
     //       row inside `submit` (the mint authority), not from here. ───────────
@@ -413,6 +414,7 @@ pub async fn render_job(
 /// failed job with that id exists (guards against double-retry and missing ids).
 pub async fn retry_job(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
     // Proxy to the hub when configured. The hub emits its own state change,
@@ -439,6 +441,7 @@ pub async fn retry_job(
         let row = sakka_db::media::find(&state.pool, &job.media_filename)
             .await?
             .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
+        super::access::require_media_source_read(&state, &auth_user, &row).await?;
         if !source_is_current(
             &row,
             &job.backend,
@@ -509,6 +512,7 @@ pub async fn retry_job(
     let row = sakka_db::media::find(&state.pool, &job.media_filename)
         .await?
         .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
+    super::access::require_media_source_read(&state, &auth_user, &row).await?;
     if !source_is_current(
         &row,
         &job.backend,
@@ -820,6 +824,7 @@ mod hub_proxy_tests {
 
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "blog", "public").await;
         sakka_db::media::upsert(
             &pool,
             &sakka_db::media::MediaRow {

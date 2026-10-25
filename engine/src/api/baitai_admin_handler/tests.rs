@@ -134,6 +134,7 @@ async fn list_jobs_unauthenticated_gets_401() {
 async fn retry_failed_job_returns_true_and_resets_status() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
     // Create an owner-user + baitai token (claimed_by FK requirement).
     let hash = crate::api::auth::hash_password("pw").expect("hash");
@@ -226,6 +227,7 @@ async fn retry_failed_job_returns_true_and_resets_status() {
 async fn retry_failed_manual_job_rejects_replaced_source() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
     let hash = crate::api::auth::hash_password("pw").expect("hash");
     let uid = sakka_db::users::create(
@@ -319,6 +321,7 @@ async fn retry_failed_manual_job_rejects_replaced_source() {
 async fn retry_failed_legacy_job_rejects_newer_source_row() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
     let hash = crate::api::auth::hash_password("pw").expect("hash");
     let uid = sakka_db::users::create(
         &state.pool,

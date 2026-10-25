@@ -359,6 +359,7 @@ pub async fn submit(
         let row = rows
             .get(name)
             .ok_or_else(|| ApiError::not_found(format!("No such media file: {name}")))?;
+        super::access::require_media_source_read(&state, &user, row).await?;
         if state.backend(&row.backend).is_none() {
             return Err(ApiError::bad_request(format!(
                 "Storage backend is unavailable for {name}"

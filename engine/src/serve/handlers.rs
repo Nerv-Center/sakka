@@ -206,7 +206,14 @@ pub(super) async fn serve_media(
             }
             if row.is_private {
                 let auth_user = crate::api::posts::try_extract_auth(&state, req.headers()).await;
-                if !can_view_private_media(&state, auth_user.as_ref(), candidate, &row).await {
+                if !crate::api::access::can_view_private_media(
+                    &state,
+                    auth_user.as_ref(),
+                    candidate,
+                    &row,
+                )
+                .await
+                {
                     // 404, not 403 — no existence oracle.
                     return StatusCode::NOT_FOUND.into_response();
                 }
@@ -313,48 +320,6 @@ async fn media_read_unchanged(
         }
     }
     true
-}
-
-/// Check whether `auth_user` can fetch a private media file.
-///
-/// Decision table:
-/// - File scoped to a private space → reader/author/editor/space-admin suffices.
-/// - File scoped to a public space (manually marked private) → author/editor/space-admin only.
-/// - Unscoped file → uploader only.
-pub(crate) async fn can_view_private_media(
-    state: &AppState,
-    auth_user: Option<&crate::api::auth::AuthUser>,
-    filename: &str,
-    row: &sakka_db::media::MediaRow,
-) -> bool {
-    let Some(space_slug) = media::scoped_prefix(filename) else {
-        // Unscoped: only the original uploader may fetch.
-        return matches!(
-            (auth_user, row.uploaded_by),
-            (Some(u), Some(uid)) if u.id == uid,
-        );
-    };
-    let space = match sakka_db::spaces::get(&state.pool, space_slug)
-        .await
-        .ok()
-        .flatten()
-    {
-        Some(s) => s,
-        None => return false,
-    };
-    let Some(u) = auth_user else {
-        return false;
-    };
-
-    if !space.visibility.is_readable_without_role() {
-        sakka_db::permissions::has_any_role_in_space(&state.pool, u.id, space_slug)
-            .await
-            .unwrap_or(false)
-    } else {
-        sakka_db::permissions::has_write_role_in_space(&state.pool, u.id, space_slug)
-            .await
-            .unwrap_or(false)
-    }
 }
 
 /// Dedicated hidden-link trap. Traversal is an automation signal, not proof
