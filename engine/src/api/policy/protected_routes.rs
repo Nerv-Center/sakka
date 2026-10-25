@@ -62,7 +62,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::DELETE,
         path: "/media/{*filename}",
-        auth: HandlerGated("owner-or-admin on uploaded_by"),
+        auth: HandlerGated("owner-or-admin + scoped space-write"),
     },
     RoutePolicy {
         method: Method::PUT,

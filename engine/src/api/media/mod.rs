@@ -3,6 +3,8 @@
 mod listing;
 pub mod move_ops;
 mod operations;
+#[cfg(test)]
+mod revocation_tests;
 mod upload;
 pub mod validation;
 
@@ -381,6 +383,14 @@ pub async fn delete(
         None => sakka_db::media::uploads::owner(&state.pool, &filename).await?,
     };
     require_owner_or_admin(&auth_user, uploaded_by)?;
+    // Upload ownership alone does not retain write access after a user's
+    // permission in the file's space is revoked. Instance admins retain the
+    // existing ability to remove any media file.
+    if auth_user.role != "admin"
+        && let Some(space) = media::scoped_prefix(&filename)
+    {
+        require_space_write(&state.pool, &auth_user, space).await?;
+    }
     let mut claim =
         operations::claim(&state, &auth_user, std::slice::from_ref(&filename), true).await?;
     // Re-read after claiming: the earlier row was only an authorization hint.
