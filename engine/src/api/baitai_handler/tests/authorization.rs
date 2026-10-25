@@ -89,6 +89,94 @@ async fn a_user_scoped_token_is_rejected_on_baitai_routes() {
 }
 
 #[tokio::test]
+async fn demoted_worker_key_owner_cannot_read_a_claimed_private_source() {
+    use sha2::Digest;
+
+    let tmp = TempDir::new().unwrap();
+    let (state, raw) = state_with_baitai_token(tmp.path()).await;
+    let owner =
+        sakka_db::api_tokens::find_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
+            .await
+            .unwrap()
+            .unwrap()
+            .user_id;
+    let filename = "private-proof/flag.png";
+    let bytes = b"synthetic private source";
+    state
+        .backend("local")
+        .unwrap()
+        .upload(filename, bytes, "image/png")
+        .await
+        .unwrap();
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: filename.into(),
+            content_type: "image/png".into(),
+            size: bytes.len() as i64,
+            sha256: sha2::Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            uploaded_at: 1,
+            uploaded_by: Some(owner),
+            backend: "local".into(),
+            is_private: true,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let job_id = enqueue_bound(
+        &state,
+        filename,
+        Some("private-proof"),
+        "local",
+        "avif",
+        80,
+        None,
+    )
+    .await
+    .unwrap();
+    let app = crate::api::router(state.clone());
+    let authorization = format!("Bearer {raw}");
+    let claim = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/baitai/jobs/next")
+                .header("authorization", authorization.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(claim.status(), StatusCode::OK);
+    let claim_body = axum::body::to_bytes(claim.into_body(), 4096).await.unwrap();
+    let claimed: NextJobResponse = serde_json::from_slice(&claim_body).unwrap();
+    assert_eq!(claimed.job.unwrap().id, job_id);
+
+    sakka_db::users::update_role(&state.pool, owner, sakka_db::users::Role::User)
+        .await
+        .unwrap();
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/baitai/jobs/{job_id}/source"))
+                .header("authorization", authorization)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::UNAUTHORIZED,
+        "demoting the key owner must revoke private source access"
+    );
+}
+
+#[tokio::test]
 async fn worker_plane_is_rate_limited_per_api_key() {
     // Baitai limits by API key (the token id), like an AI API. Prove: a key's
     // worker-plane calls pass up to the burst, then 429 with a Retry-After

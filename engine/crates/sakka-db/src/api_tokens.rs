@@ -61,6 +61,30 @@ pub async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTok
     Ok(row)
 }
 
+/// Find a valid baitai worker token only while its owner is an admin.
+/// The owner role is checked on every worker request, so demotion immediately
+/// removes access to queued private media without waiting for token expiry.
+pub async fn find_admin_baitai_by_hash(
+    pool: &Pool,
+    token_hash: &str,
+) -> Result<Option<ApiTokenRow>> {
+    let now = chrono::Utc::now().timestamp();
+    let row = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
+        "SELECT t.id, t.user_id, t.name, t.token_hash, t.scope,
+                t.created_at, t.last_used_at, t.expires_at
+         FROM api_tokens t
+         JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = $1 AND t.scope = 'baitai'
+           AND u.role = 'admin'
+           AND (t.expires_at IS NULL OR t.expires_at > $2)",
+    ))
+    .bind(token_hash)
+    .bind(now)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>> {
     let rows = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
         "SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY created_at ASC",
