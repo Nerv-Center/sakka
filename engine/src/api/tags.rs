@@ -62,6 +62,20 @@ mod tests {
     async fn call_list(tmp: &std::path::Path) -> Vec<TagInfo> {
         let pool = sakka_db::test_support::pool().await;
         let content_dir = tmp.join("content");
+        if let Ok(spaces) = std::fs::read_dir(&content_dir) {
+            for entry in spaces.flatten() {
+                let slug = entry.file_name().to_string_lossy().into_owned();
+                sqlx::query(sakka_db::sq(
+                    "INSERT INTO spaces (slug, name, space_type, visibility)
+                     VALUES ($1, $2, 'blog', 'public')",
+                ))
+                .bind(&slug)
+                .bind(&slug)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        }
         sakka_db::posts::sync_from_dir(&pool, &content_dir)
             .await
             .expect("sync");

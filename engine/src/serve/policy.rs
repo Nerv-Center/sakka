@@ -50,6 +50,14 @@ pub(super) fn apply_security_headers(
         if handler_set_csp && name == header::CONTENT_SECURITY_POLICY {
             continue;
         }
+        if name.as_str() == "referrer-policy"
+            && res
+                .headers()
+                .get(name)
+                .is_some_and(|value| value == "no-referrer")
+        {
+            continue;
+        }
         res.headers_mut().insert(name.clone(), value.clone());
     }
 }

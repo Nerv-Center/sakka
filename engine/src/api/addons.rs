@@ -41,9 +41,18 @@ pub async fn addons_css(
     State(state): State<Arc<AppState>>,
     Query(q): Query<AddonsCssQuery>,
 ) -> impl IntoResponse {
-    let css = resolve_addons_css(&state.pool, &state.project_dir, &q.scope)
+    let css = if crate::site_themes::public_scope_theme(&state.pool, &state.project_dir, &q.scope)
         .await
-        .unwrap_or_default();
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        resolve_addons_css(&state.pool, &state.project_dir, &q.scope)
+            .await
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     (
         [
             (header::CONTENT_TYPE, "text/css; charset=utf-8"),

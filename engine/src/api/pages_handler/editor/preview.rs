@@ -157,8 +157,8 @@ pub(crate) async fn render_owned(
         }
     }
     let project_dir = state.project_dir.clone();
-    let (html, script_sources) =
-        tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Vec<String>)> {
+    let (html, script_sources, theme) =
+        tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Vec<String>, String)> {
             // Hold the shared CPU permit in the blocking closure until rendering
             // ends, even if the requesting browser disconnects.
             let _permit = permit;
@@ -282,12 +282,17 @@ pub(crate) async fn render_owned(
             if html.len() > 10 * 1024 * 1024 {
                 anyhow::bail!("Preview exceeds 10 MiB");
             }
-            Ok((html, script_sources))
+            Ok((html, script_sources, theme.to_owned()))
         })
         .await
         .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))??;
-    let token =
-        crate::api::preview_handler::store_section_preview_html(&state, html, script_sources).await;
+    let token = crate::api::preview_handler::store_section_preview_html(
+        &state,
+        html,
+        script_sources,
+        &theme,
+    )
+    .await?;
     Ok(Json(StorePreviewResponse { token }))
 }
 

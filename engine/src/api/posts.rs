@@ -7,7 +7,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    PostMeta, can_read_post, readable_post_keys_in_space, require_space_read,
+    PostMeta, can_read_post, discoverable_post_keys_in_space, require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
@@ -55,6 +55,19 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
         .filter(|mtime| *mtime > 0)
 }
 
+/// Match the builder's publication-time rule for indexed API reads.
+pub(crate) fn is_future_publish_at(publish_at: Option<&str>) -> bool {
+    publish_at
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .is_some_and(|time| time > chrono::Utc::now())
+}
+
+pub(crate) fn is_publicly_listed(fm: &Frontmatter) -> bool {
+    !fm.draft
+        && fm.visibility.is_listed()
+        && !sakka_content::content::graph::is_future_publish_at(fm)
+}
+
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
 
@@ -92,9 +105,9 @@ pub async fn list_all(
 ///      `SpaceRead` entry in `policy.rs` makes the `enforce_policy` middleware
 ///      call `require_space_read` before the handler ever runs (404 for a
 ///      private space the caller has no role in — no existence disclosure).
-///   2. `readable_post_keys_in_space` drops draft/private posts the caller can't
-///      see (keeps own-authored + share-granted) in two batched queries rather
-///      than a per-post N+1.
+///   2. The SQL query applies per-post discovery before pagination, keeping
+///      own-authored and share-granted posts without exposing hidden row
+///      positions through offsets.
 pub async fn list_in_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -105,24 +118,15 @@ pub async fn list_in_space(
 
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::posts::list_in_space(&state.pool, &space_slug, limit, offset).await?;
-
-    // Per-post RBAC in one batched pass: non-restricted posts pass through;
-    // draft/private posts require authorship or an explicit share.
-    let candidates: Vec<(String, String, PostVisibility, bool)> = rows
-        .iter()
-        .map(|r| (r.category.clone(), r.slug.clone(), r.visibility, r.draft))
-        .collect();
-    let readable =
-        readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
-
-    let posts: Vec<PostEntry> = rows
-        .into_iter()
-        .filter(|r| readable.contains(&(r.category.clone(), r.slug.clone())))
-        .map(PostEntry::from)
-        .collect();
-
-    Ok(Json(posts))
+    let rows = sakka_db::posts::list_discoverable_in_space(
+        &state.pool,
+        &space_slug,
+        auth_user.id,
+        limit,
+        offset,
+    )
+    .await?;
+    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
 /// GET /api/posts/readable
@@ -191,7 +195,7 @@ pub async fn list(
             // Filter: only listed (public) posts, never drafts. Unlisted =
             // URL-only (reachable via get_one, omitted from feeds). Space is
             // already gated above; per-post visibility is the second layer.
-            if fm.draft || !fm.visibility.is_listed() {
+            if !is_publicly_listed(&fm) {
                 continue;
             }
             let slug = path
@@ -292,7 +296,7 @@ pub async fn get_one(
     //    This is the pre-existing published-post gating system (separate from draft sharing).
 
     // --- Gate 1: Draft check (author-only, no role bypass) ---
-    if fm.draft {
+    if fm.draft || sakka_content::content::graph::is_future_publish_at(&fm) {
         let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug)
             .await
             .ok()
@@ -555,6 +559,28 @@ pub async fn list_backlinks(
             ))
         })?;
 
+    let (_, target_category) = graph.parent_category(content_id);
+    let target = graph.content(content_id);
+    let author_id = sakka_db::posts::find_author_id(
+        &state.pool,
+        &space_slug,
+        &target_category.slug,
+        &post_slug,
+    )
+    .await?;
+    let target_meta = PostMeta {
+        space_slug: &space_slug,
+        category_slug: &target_category.slug,
+        slug: &post_slug,
+        author_id,
+        visibility: target.frontmatter.visibility,
+        draft: target.frontmatter.draft
+            || sakka_content::content::graph::is_future_publish_at(&target.frontmatter),
+    };
+    if !can_read_post(&state, Some(&auth_user), &target_meta).await? {
+        return Err(ApiError::not_found("Post not found"));
+    }
+
     // Collect backlinks.
     // Apply per-post access rules: for each backlink, check whether the
     // caller can read it. Drafts are author-only unless shared via post_shares.
@@ -578,12 +604,13 @@ pub async fn list_backlinks(
                 category_slug.clone(),
                 src_data.slug.clone(),
                 src_data.frontmatter.visibility,
-                src_data.frontmatter.draft,
+                src_data.frontmatter.draft
+                    || sakka_content::content::graph::is_future_publish_at(&src_data.frontmatter),
             )
         })
         .collect();
     let readable =
-        readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
+        discoverable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
 
     let mut backlinks: Vec<BacklinkRef> = Vec::new();
     for (category_slug, src_data) in raw_backlinks {
@@ -693,8 +720,8 @@ pub async fn list_lightweight(
         .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
 
     // Collect PostLight items across all categories in the space.
-    // Apply per-post RBAC: non-draft public/unlisted posts are always included;
-    // draft or private posts are checked against author_id + post_shares.
+    // Apply per-post discovery: unlisted posts require membership or a grant;
+    // unpublished posts require authorship or a share.
     let mut all_content: Vec<(String, sakka_content::content::graph::ContentData)> = Vec::new();
     for (cat_id, cat_data) in graph.categories_of(space_id) {
         for (_, content_data) in graph.contents_of(cat_id) {
@@ -712,12 +739,13 @@ pub async fn list_lightweight(
                 cat_slug.clone(),
                 cd.slug.clone(),
                 cd.frontmatter.visibility,
-                cd.frontmatter.draft,
+                cd.frontmatter.draft
+                    || sakka_content::content::graph::is_future_publish_at(&cd.frontmatter),
             )
         })
         .collect();
     let readable =
-        readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
+        discoverable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
 
     let project_dir = state.project_dir.clone();
     let mut posts: Vec<PostLight> = Vec::new();

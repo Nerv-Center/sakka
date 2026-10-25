@@ -326,8 +326,8 @@ pub(super) mod tests {
         .expect("the build finishes")
     }
 
-    /// The editor previews a theme with `/static/themes/<slug>/style.css`, so a
-    /// new theme needs the rebuild that publishes it. Create must not wait for
+    /// Theme creation still starts a build, but an unassigned theme stays out of
+    /// the public output. Create must not wait for
     /// that build inside the request: `/api` requests time out after 30 s, and a
     /// build queued behind a running one can take longer.
     #[tokio::test]
@@ -363,8 +363,8 @@ pub(super) mod tests {
             crate::builder::BuildStatus::Succeeded
         );
         assert!(
-            serves_stylesheet(&state, "harbour-light"),
-            "the live site must serve the stylesheet once that build finishes"
+            !serves_stylesheet(&state, "harbour-light"),
+            "an unassigned theme must stay out of the public build"
         );
     }
 
@@ -444,8 +444,8 @@ pub(super) mod tests {
         assert_eq!(scopes, ["default", "homepage", "space.example"]);
     }
 
-    /// The editor previews an unassigned theme with its built stylesheet, so
-    /// that stylesheet must carry the theme's component settings too.
+    /// The tokenized editor preview builds an unassigned theme separately, with
+    /// its copied component settings, outside the public output.
     #[tokio::test]
     async fn an_unassigned_duplicate_has_its_component_settings_built() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -469,9 +469,18 @@ pub(super) mod tests {
         .unwrap();
         finish_build(&state, &theme.build_id.unwrap()).await;
 
-        let site = crate::publication::Snapshot::open(&state.output_dir).unwrap();
+        assert!(!serves_stylesheet(&state, "harbour-night"));
+        let preview = tempfile::TempDir::new().unwrap();
+        crate::builder::build_preview_theme_assets(
+            &state.project_dir,
+            &state.pool,
+            "harbour-night",
+            preview.path(),
+        )
+        .await
+        .unwrap();
         let css =
-            std::fs::read_to_string(site.path().join("static/themes/harbour-night/style.css"))
+            std::fs::read_to_string(preview.path().join("static/themes/harbour-night/style.css"))
                 .unwrap();
         assert!(css.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 18%);"));
     }

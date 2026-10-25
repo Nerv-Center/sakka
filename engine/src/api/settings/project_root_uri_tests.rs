@@ -30,7 +30,7 @@ base_url = "http://localhost"
 }
 
 #[tokio::test]
-async fn get_settings_includes_project_root_uri_for_authed_caller() {
+async fn get_settings_includes_project_root_uri_for_admin_caller() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = crate::api::posts::tests::make_state(tmp.path()).await;
     std::fs::write(
@@ -45,9 +45,9 @@ base_url = "http://localhost"
     // Create a session so try_extract_auth resolves to a user.
     let user_id = sakka_db::users::create(
         &state.pool,
-        "settings-viewer",
+        "settings-admin",
         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-        sakka_db::users::Role::User,
+        sakka_db::users::Role::Admin,
     )
     .await
     .unwrap();

@@ -202,6 +202,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
+        path: "/preview/assets/{token}/{theme}/{*path}",
+        auth: Public,
+    },
+    RoutePolicy {
+        method: Method::GET,
         path: "/posts",
         auth: Public,
     },
@@ -285,7 +290,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/media/backends",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,

@@ -118,6 +118,30 @@ pub(crate) async fn scope_theme(
     })
 }
 
+/// Resolve the theme of a reader-visible scope. A private or missing space
+/// has no public CSS, even when its authoring settings contain overrides.
+pub(crate) async fn public_scope_theme(
+    pool: &sakka_db::Pool,
+    project_dir: &Path,
+    scope: &str,
+) -> anyhow::Result<Option<String>> {
+    match scope {
+        "default" | "homepage" => Ok(Some(scope_theme(pool, project_dir, scope).await?)),
+        _ => {
+            let Some(slug) = scope.strip_prefix("space.").filter(|slug| !slug.is_empty()) else {
+                return Ok(None);
+            };
+            let Some(space) = sakka_db::spaces::get(pool, slug).await? else {
+                return Ok(None);
+            };
+            if !space.visibility.is_readable_without_role() {
+                return Ok(None);
+            }
+            Ok(Some(scope_theme(pool, project_dir, scope).await?))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

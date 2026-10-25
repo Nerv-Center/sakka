@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::ApiError;
-use super::access::{can_read_space, readable_post_keys_in_space};
+use super::access::{can_read_space, discoverable_post_keys_in_space};
 use super::posts::try_extract_auth;
 use crate::serve::AppState;
 
@@ -155,7 +155,7 @@ pub async fn get_profile(
                 category.clone(),
                 slug.clone(),
                 m.visibility,
-                m.draft,
+                m.draft || super::posts::is_future_publish_at(m.publish_at.as_deref()),
             ));
         }
     }
@@ -164,7 +164,7 @@ pub async fn get_profile(
     for (space, candidates) in &by_space {
         // Gate on SPACE visibility first: a public/unlisted post that lives in a
         // PRIVATE space must not leak to a viewer with no per-space role.
-        // `readable_post_keys_in_space` only applies the post-level draft/private
+        // `discoverable_post_keys_in_space` only applies the post-level discovery
         // rule and assumes the space-read gate already passed — so without this a
         // public contribution in a private space would surface in the profile.
         if !can_read_space(&state, auth_user.as_ref(), space)
@@ -173,7 +173,7 @@ pub async fn get_profile(
         {
             continue;
         }
-        let ok = readable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
+        let ok = discoverable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
             .await
             .unwrap_or_default();
         for (category, slug) in ok {
@@ -306,7 +306,7 @@ mod tests {
 
     /// A draft / private contributed post must be filtered out of the profile
     /// for a viewer who can't read it (here: anonymous).  Exercises the batched
-    /// per-space read check (`readable_post_keys_in_space`) that replaced the
+    /// per-space discovery check (`discoverable_post_keys_in_space`) that replaced the
     /// per-row `find_post_metadata` + `can_read_post`.
     #[tokio::test]
     async fn hides_unreadable_draft_contribution_from_anonymous_viewer() {

@@ -236,6 +236,71 @@ async fn serves_compressed_assets_and_404_without_exposing_store() {
     }
 }
 
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn old_publication_cannot_serve_unassigned_theme_assets() {
+    use axum::http::{Request, StatusCode};
+    let tmp = tempfile::tempdir().unwrap();
+    let build = BuildGeneration::begin(tmp.path()).unwrap();
+    std::fs::write(build.path().join("index.html"), "hello").unwrap();
+    std::fs::write(build.path().join("404.html"), "missing").unwrap();
+    for theme in ["used", "unused"] {
+        let dir = build.path().join("static/themes").join(theme);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("style.css"), theme).unwrap();
+    }
+    std::fs::write(
+        build.path().join("published-themes.json"),
+        serde_json::to_vec(&vec!["used"]).unwrap(),
+    )
+    .unwrap();
+    build.publish().unwrap();
+
+    let response = serve(
+        tmp.path().to_owned(),
+        Request::builder()
+            .uri("/static/themes/used/style.css")
+            .body(axum::body::Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    for uri in [
+        "/static/themes/unused/style.css",
+        "/static/%74hemes/unused/style.css",
+        "/static/./themes/unused/style.css",
+    ] {
+        let response = serve(
+            tmp.path().to_owned(),
+            Request::builder()
+                .uri(uri)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+
+    // A generation made by an older build has no visibility manifest.
+    // Treat it as unknown rather than continuing to publish every theme.
+    let old = BuildGeneration::begin(tmp.path()).unwrap();
+    std::fs::write(old.path().join("index.html"), "hello").unwrap();
+    std::fs::write(old.path().join("404.html"), "missing").unwrap();
+    let dir = old.path().join("static/themes/used");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("style.css"), "used").unwrap();
+    old.publish().unwrap();
+    let response = serve(
+        tmp.path().to_owned(),
+        Request::builder()
+            .uri("/static/themes/used/style.css")
+            .body(axum::body::Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
 #[test]
 fn failed_pointer_replacement_does_not_displace_old_manifest() {
     let tmp = tempfile::tempdir().unwrap();

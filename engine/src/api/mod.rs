@@ -913,6 +913,8 @@ mod auth_enforcement;
 #[cfg(test)]
 mod capability_matrix_test;
 #[cfg(test)]
+mod confidentiality_tests;
+#[cfg(test)]
 mod csrf_http_tests;
 #[cfg(test)]
 mod editor_read_auth_tests;

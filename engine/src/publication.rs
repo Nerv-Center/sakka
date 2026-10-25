@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 const DIRECTORY: &str = ".sakka-public";
 const MANIFEST_LIMIT: u64 = 4096;
 const FORMAT: &[u8] = b"sakka-public-v1\n";
+pub(crate) const PUBLISHED_THEMES_MANIFEST: &str = "published-themes.json";
+const THEMES_MANIFEST_LIMIT: u64 = 64 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -572,6 +574,26 @@ pub async fn serve(output: PathBuf, request: axum::extract::Request) -> axum::re
                 .into_response();
         }
     };
+    match requested_theme(request.uri().path()) {
+        Ok(Some(theme)) => {
+            let manifest = snapshot.path().join(PUBLISHED_THEMES_MANIFEST);
+            let permitted = match tokio::fs::metadata(&manifest).await {
+                Ok(metadata) if metadata.is_file() && metadata.len() <= THEMES_MANIFEST_LIMIT => {
+                    tokio::fs::read(&manifest)
+                        .await
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
+                        .is_some_and(|themes| themes.iter().any(|name| name == &theme))
+                }
+                _ => false,
+            };
+            if !permitted {
+                return axum::http::StatusCode::NOT_FOUND.into_response();
+            }
+        }
+        Ok(None) => {}
+        Err(()) => return axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
     let service = ServeDir::new(snapshot.path())
         .precompressed_br()
         .precompressed_gzip()
@@ -586,6 +608,50 @@ pub async fn serve(output: PathBuf, request: axum::extract::Request) -> axum::re
             chunk
         }))
     })
+}
+
+/// Decode and normalize the URL before checking a namespaced theme path.
+/// This catches encoded or dotted spellings that a static server may resolve
+/// to the same file.
+#[cfg(feature = "serve")]
+fn requested_theme(path: &str) -> std::result::Result<Option<String>, ()> {
+    let input = path.as_bytes();
+    let mut decoded = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while index < input.len() {
+        if input[index] == b'%' {
+            let high = input.get(index + 1).and_then(|b| (*b as char).to_digit(16));
+            let low = input.get(index + 2).and_then(|b| (*b as char).to_digit(16));
+            let (Some(high), Some(low)) = (high, low) else {
+                return Err(());
+            };
+            decoded.push(((high << 4) | low) as u8);
+            index += 3;
+        } else {
+            decoded.push(input[index]);
+            index += 1;
+        }
+    }
+    let decoded = String::from_utf8(decoded).map_err(|_| ())?;
+    if decoded.contains('\0') {
+        return Err(());
+    }
+    let mut parts = Vec::new();
+    for part in decoded.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => return Err(()),
+            _ => parts.push(part),
+        }
+    }
+    if parts.len() >= 3
+        && parts[0].eq_ignore_ascii_case("static")
+        && parts[1].eq_ignore_ascii_case("themes")
+    {
+        Ok(Some(parts[2].to_owned()))
+    } else {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]

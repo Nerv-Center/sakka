@@ -67,6 +67,22 @@ fn security_headers_preserve_a_handler_set_csp() {
 }
 
 #[test]
+fn preview_no_referrer_survives_site_default_headers() {
+    let name = HeaderName::from_static("referrer-policy");
+    let mut res = axum::response::Response::new(axum::body::Body::empty());
+    res.headers_mut()
+        .insert(name.clone(), HeaderValue::from_static("no-referrer"));
+    apply_security_headers(
+        &mut res,
+        &[(
+            name.clone(),
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
+        )],
+    );
+    assert_eq!(res.headers().get(name).unwrap(), "no-referrer");
+}
+
+#[test]
 fn security_headers_apply_site_default_when_handler_set_none() {
     // The common case: a handler that sets no CSP gets the site default.
     let mut res = axum::response::Response::new(axum::body::Body::empty());

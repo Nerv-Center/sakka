@@ -65,7 +65,7 @@ pub async fn list_for_post(
     let (fm, _body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
 
     // Post-level RBAC: same draft + private-post bitfield gate as `get_one`.
-    if fm.draft {
+    if fm.draft || sakka_content::content::graph::is_future_publish_at(&fm) {
         // Draft: author-only (no admin bypass — matches model).
         let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug)
             .await

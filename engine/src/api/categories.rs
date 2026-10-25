@@ -57,13 +57,46 @@ pub struct DeleteCategoryPayload {
     target_category: Option<String>,
 }
 
-/// Count .typ files in a directory.
+/// Count reader-listed posts without loading their potentially large bodies.
+fn listed_frontmatter(
+    path: &std::path::Path,
+) -> Option<sakka_content::content::frontmatter::Frontmatter> {
+    use std::io::{BufRead, Read};
+
+    const MAX_FRONTMATTER_BYTES: u64 = 64 * 1024;
+    let file = std::fs::File::open(path).ok()?;
+    let mut header = String::new();
+    let mut opened = false;
+    for line in std::io::BufReader::new(file.take(MAX_FRONTMATTER_BYTES)).lines() {
+        let line = line.ok()?;
+        let delimiter = line.trim() == "---";
+        header.push_str(&line);
+        header.push('\n');
+        if delimiter {
+            if opened {
+                return sakka_content::content::frontmatter::parse_frontmatter(&header)
+                    .ok()
+                    .map(|(frontmatter, _)| frontmatter);
+            }
+            opened = true;
+        }
+    }
+    None
+}
+
 fn count_posts(dir: &std::path::Path) -> usize {
     std::fs::read_dir(dir)
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok())
-                .filter(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("typ"))
+                .filter(|e| {
+                    let path = e.path();
+                    if path.extension().and_then(|ext| ext.to_str()) != Some("typ") {
+                        return false;
+                    }
+                    listed_frontmatter(&path)
+                        .is_some_and(|fm| super::posts::is_publicly_listed(&fm))
+                })
                 .count()
         })
         .unwrap_or(0)
@@ -455,6 +488,18 @@ mod tests {
     fn count_posts_nonexistent_dir() {
         let tmp = TempDir::new().unwrap();
         assert_eq!(count_posts(&tmp.path().join("nope")), 0);
+    }
+
+    #[test]
+    fn count_posts_bounds_frontmatter_read() {
+        let tmp = TempDir::new().unwrap();
+        let title = "a".repeat(128 * 1024);
+        std::fs::write(
+            tmp.path().join("oversized.typ"),
+            format!("---\ntitle = \"{title}\"\ndate = \"2024-01-01\"\n---\n= Body\n"),
+        )
+        .unwrap();
+        assert_eq!(count_posts(tmp.path()), 0);
     }
 
     #[test]

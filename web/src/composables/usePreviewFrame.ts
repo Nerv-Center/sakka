@@ -148,7 +148,7 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
       const res = await fetch('/api/preview/html', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: buildPreviewDoc(prepared, channel) }), signal,
+        body: JSON.stringify({ html: buildPreviewDoc(prepared, channel), theme: prepared.theme }), signal,
       })
       if (!res.ok) throw new Error(`Preview storage failed: ${res.status}`)
       const json: unknown = await res.json()

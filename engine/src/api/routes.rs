@@ -157,6 +157,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/invite/{token}", get(invitations_handler::get_public))
         // Serve stored preview HTML (60s-TTL token is the auth).
         .route("/preview/html/{token}", get(preview_handler::get_preview))
+        .route(
+            "/preview/assets/{token}/{theme}/{*path}",
+            get(preview_handler::get_preview_asset),
+        )
         .merge(public_content)
         .route("/spaces/section-types", get(spaces::section_types))
         // NOTE: `/media` GET is intentionally NOT on the public router.
@@ -165,7 +169,6 @@ pub fn router(state: ApiState) -> Router {
         // filesystem without consulting the `media.is_private` DB column.
         // The listing endpoint is moved to the protected sub-router below
         // and filters results against `can_view_private_media`.
-        .route("/media/backends", get(media::list_backends))
         .route("/settings", get(settings::get_settings))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
@@ -176,6 +179,7 @@ pub fn router(state: ApiState) -> Router {
 
     // Write routes require auth
     let protected = Router::new()
+        .route("/media/backends", get(media::list_backends))
         .route("/spaces", post(spaces::create))
         .route("/spaces/{space}", axum::routing::put(spaces::update))
         .route("/spaces/{space}/categories", post(categories::create))

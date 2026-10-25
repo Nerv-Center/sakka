@@ -96,7 +96,7 @@ pub async fn preview(
     };
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
-    let (html, sources) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+    let (html, sources, theme) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         let _permit = permit;
         let mut graph =
             ContentGraph::load(&project.join("content"), config, false, Some(&preloaded))?;
@@ -225,7 +225,7 @@ pub async fn preview(
         editor::preview::append_site_snippets(&mut html, &snippets, allow_js)?;
         let html = pages::document_editor_preview(&html, allow_js, &root_id);
         anyhow::ensure!(html.len() <= 10 * 1024 * 1024, "Preview exceeds 10 MiB");
-        Ok((html, sources))
+        Ok((html, sources, theme))
     })
     .await
     .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
@@ -234,6 +234,7 @@ pub async fn preview(
         Err(error) => ApiError::from(error),
     })?;
     let token =
-        crate::api::preview_handler::store_section_preview_html(&state, html, sources).await;
+        crate::api::preview_handler::store_section_preview_html(&state, html, sources, &theme)
+            .await?;
     Ok(Json(StorePreviewResponse { token }))
 }

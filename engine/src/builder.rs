@@ -54,3 +54,32 @@ pub struct ThemeExclusion {
 pub struct BuildReport {
     pub theme_exclusions: Vec<ThemeExclusion>,
 }
+
+/// Build one theme's editor assets outside the public output generation.
+/// The preview token owns the destination and removes it when it expires.
+#[cfg(feature = "serve")]
+pub(crate) async fn build_preview_theme_assets(
+    project_dir: &std::path::Path,
+    pool: &sakka_db::Pool,
+    theme: &str,
+    output_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    let default_theme = crate::site_themes::default_theme(pool, project_dir).await?;
+    let themes_dir = project_dir.join("themes");
+    let theme_name = theme.to_owned();
+    let output = output_dir.to_owned();
+    let sources = themes_dir.clone();
+    let default = default_theme.clone();
+    tokio::task::spawn_blocking(move || {
+        assets::copy_theme_static_assets(&sources, &output, &default, &[&theme_name])
+    })
+    .await??;
+    enrichment::append_component_vars(output_dir, &themes_dir, pool, &default_theme).await?;
+    let config = sakka_content::config::SiteConfig::load(project_dir)?;
+    let (css, _) =
+        enrichment::resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
+    if !css.is_empty() {
+        enrichment::append_custom_css(output_dir, &css).await?;
+    }
+    Ok(())
+}

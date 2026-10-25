@@ -38,9 +38,8 @@ pub struct SettingsResponse {
     /// the host OS (drive letter on Windows). Used by the LSP client to
     /// construct valid `documentUri` values for tinymist.
     ///
-    /// Omitted from responses to unauthenticated callers — disclosing the
-    /// server's filesystem layout to anonymous probes is gratuitous, and
-    /// the only legitimate consumer (the editor) is always authenticated.
+    /// Omitted unless the caller may use authoring tools. A generic account
+    /// does not need the server's filesystem layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_root_uri: Option<String>,
     /// Runtime settings stored in the DB (e.g. `registration_open`, `invite_ttl_hours`).
@@ -76,22 +75,52 @@ pub async fn get_settings(
         show_license_badge: overrides.show_license_badge.unwrap_or(true),
     };
 
-    let themes = list_themes(&state.project_dir);
-    // Only authenticated callers receive the project root URI. The endpoint
-    // is on the public router (login page reads branding/locale here), but
-    // disclosing the host filesystem layout to anonymous probes adds no
-    // value for unauthenticated callers and helps server-fingerprinting.
+    // The login page needs public branding, while the theme catalog and the
+    // filesystem root serve authoring controls. Resolve the caller's roles
+    // before adding either field to this public endpoint's response.
     let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
-    let project_root_uri = auth_user
-        .as_ref()
-        .map(|_| path_to_file_uri(&state.project_dir));
+    let operator_admin = auth_user.as_ref().is_some_and(|u| u.role == "admin");
+    let dev_admin = state.dev_mode && state.api_token_hash.is_none();
+    let roles = if let Some(user) = auth_user.as_ref().filter(|_| !operator_admin) {
+        sakka_db::permissions::list_for_user(&state.pool, user.id).await?
+    } else {
+        Vec::new()
+    };
+    let can_use_editor = operator_admin
+        || dev_admin
+        || roles.iter().any(|permission| {
+            crate::api::access::SpaceRole::from_str(&permission.role)
+                .is_some_and(|role| role.at_least(crate::api::access::SpaceRole::Author))
+        });
+    let project_root_uri = can_use_editor.then(|| path_to_file_uri(&state.project_dir));
+    let mut can_select_theme = operator_admin || dev_admin;
+    if !can_select_theme {
+        for permission in &roles {
+            if crate::api::access::SpaceRole::from_str(&permission.role)
+                == Some(crate::api::access::SpaceRole::SpaceAdmin)
+                && sakka_db::settings::space_admin_customization_allowed(
+                    &state.pool,
+                    &permission.space_slug,
+                )
+                .await
+            {
+                can_select_theme = true;
+                break;
+            }
+        }
+    }
+    let themes = if can_select_theme {
+        list_themes(&state.project_dir)
+    } else {
+        Vec::new()
+    };
     // The runtime map contains unpublished editor data and operational settings.
     // Only admins read it. Tokenless development grants the synthetic admin on
     // write paths too; configured API authentication must not widen anonymous reads.
     let is_admin = auth_user
         .as_ref()
         .is_some_and(|u| u.role == "admin" && u.id != 0)
-        || (state.dev_mode && state.api_token_hash.is_none());
+        || dev_admin;
     let runtime_settings = if is_admin {
         filter_secret_keys(
             sakka_db::settings::get_all(&state.pool)
@@ -676,9 +705,8 @@ mod export_import_v2_tests;
 // Background: `GET /api/settings` is on the public sub-router (the login
 // page reads branding/locale before sign-in). The `project_root_uri`
 // field — an absolute `file://` URI for the project directory — used to
-// be returned to every caller, leaking the host filesystem layout to
-// anonymous probes. Fix: include it only when the request carries valid
-// credentials.
+// be returned to every caller, leaking the host filesystem layout. Include
+// it only for admins and users with a per-space write role.
 
 #[cfg(test)]
 mod project_root_uri_tests;

@@ -384,8 +384,8 @@ async fn upload(filename: &str, bytes: &[u8]) -> Multipart {
     Multipart::from_request(request, &()).await.unwrap()
 }
 
-/// An imported theme needs the rebuild that publishes its stylesheet, and the
-/// import must not wait for it inside the request.
+/// An imported theme starts a rebuild without waiting inside the request, but
+/// it stays out of public assets until assigned.
 #[tokio::test]
 async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
     use crate::api::settings::tests_support::admin_auth;
@@ -412,7 +412,7 @@ async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
         finish_build(&state, &id).await,
         crate::builder::BuildStatus::Succeeded
     );
-    assert!(serves_stylesheet(&state, "imported"));
+    assert!(!serves_stylesheet(&state, "imported"));
 }
 
 async fn export_archive(state: &Arc<AppState>, theme: &str) -> Vec<u8> {

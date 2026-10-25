@@ -706,15 +706,22 @@ pub(super) fn render_with_portals(
         eprintln!("Warning: failed to save build cache: {}", e);
     }
 
-    // Copy theme static assets — each theme gets its own /static/themes/{name}/
-    // directory. The default theme also copies to /static/ for backward compat.
+    // Copy only themes referenced by rendered pages. Unassigned theme source
+    // must not enter the public output generation.
     //
     // Inheritance: if a theme declares `inherits = "base"` in theme.toml, its
     // base's static/ is copied first, then the child's static/ overlays it
     // (child files win). A child without its own static/ still gets the base
     // assets. Token CSS is emitted as base+delta so overridden tokens take
     // effect, and the theme's identity.css structural skin is appended last.
-    copy_theme_static_assets(&themes_dir, output_dir, &default_theme)?;
+    let mut published_themes = graph.unique_themes();
+    for theme in &page_themes {
+        if !excluded_theme_names.contains(theme) && !published_themes.contains(&theme.as_str()) {
+            published_themes.push(theme);
+        }
+    }
+    published_themes.sort_unstable();
+    copy_theme_static_assets(&themes_dir, output_dir, &default_theme, &published_themes)?;
 
     // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
     if minify {
@@ -729,6 +736,10 @@ pub(super) fn render_with_portals(
         .map(|(_, space)| space.slug.as_str())
         .collect();
     copy_content_assets(&content_dir, output_dir, &included_spaces)?;
+    std::fs::write(
+        output_dir.join(crate::publication::PUBLISHED_THEMES_MANIFEST),
+        serde_json::to_vec(&published_themes)?,
+    )?;
 
     println!(
         "\nRender complete: {} compiled, {} cached, {} errors",

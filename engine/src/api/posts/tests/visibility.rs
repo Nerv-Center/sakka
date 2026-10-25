@@ -129,9 +129,9 @@ async fn reading_contributors_needs_the_same_access_as_the_post() {
 }
 
 /// The space's management list reads the post index; a reader with no grant
-/// sees public and unlisted posts only.
+/// discovers only listed public posts.
 #[tokio::test]
-async fn space_post_list_needs_a_grant_for_anything_but_public_or_unlisted() {
+async fn space_post_list_requires_a_grant_to_discover_unlisted_posts() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     create_public_space_in_db(&state.pool, "blog").await;
@@ -181,7 +181,7 @@ async fn space_post_list_needs_a_grant_for_anything_but_public_or_unlisted() {
 
     let mut slugs: Vec<String> = posts.into_iter().map(|post| post.info.slug).collect();
     slugs.sort();
-    assert_eq!(slugs, ["public", "unlisted"]);
+    assert_eq!(slugs, ["public"]);
 }
 
 /// A post saved with an empty visibility loads in the editor as private.

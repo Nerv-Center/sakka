@@ -52,14 +52,13 @@ pub(super) fn version_page_controls(output_dir: &Path, base_url: &str) -> Result
     Ok(())
 }
 
-/// Copy every theme's static assets into the output tree and append its
-/// generated identity layer.
+/// Copy the requested themes' static assets into the output tree and append
+/// each theme's generated identity layer.
 ///
 /// Each theme gets its own `static/themes/{name}/` directory; the default theme
-/// also copies to `static/` for backward compat. Every theme **on disk** is
-/// built, not just the ones a space currently uses: the theme editor previews
-/// and the cross-theme hub need an unused theme's stylesheet (with its appended
-/// identity skin) to exist too.
+/// also copies to `static/` for backward compat. The public build passes only
+/// themes used by rendered pages; editor previews build their requested theme
+/// into a short-lived private directory.
 ///
 /// Inheritance: a theme that declares `inherits = "base"` in `theme.toml` gets
 /// its ancestors' `static/` copied first, then its own `static/` overlaid (child
@@ -71,17 +70,9 @@ pub(super) fn copy_theme_static_assets(
     themes_dir: &Path,
     output_dir: &Path,
     default_theme: &str,
+    theme_names: &[&str],
 ) -> Result<()> {
-    let mut all_themes = Vec::new();
-    for entry in std::fs::read_dir(themes_dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir()
-            && let Ok(name) = entry.file_name().into_string()
-        {
-            all_themes.push(name);
-        }
-    }
-    for theme_name in &all_themes {
+    for &theme_name in theme_names {
         let directories =
             match sakka_content::render::templates::theme_directories(themes_dir, theme_name) {
                 Ok(directories) => directories,

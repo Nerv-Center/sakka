@@ -1,6 +1,8 @@
 //! Real-router regressions for administrative reads exposed to anonymous callers.
 //! Synthetic markers stand for unpublished configuration and private metadata.
 
+use std::io::Write;
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -48,6 +50,7 @@ async fn public_settings_omit_unpublished_admin_runtime_values() {
     )
     .await
     .unwrap();
+    std::fs::create_dir_all(tmp.path().join("themes/ctf-unpublished-theme")).unwrap();
     let app = app(tmp.path(), pool).await;
     let (status, body) = anonymous_get(&app, "/settings").await;
     assert_eq!(status, StatusCode::OK); // public branding still loads
@@ -56,6 +59,155 @@ async fn public_settings_omit_unpublished_admin_runtime_values() {
     assert!(!runtime.contains_key("security.abuseipdb_daily_quota"));
     assert!(!runtime.contains_key("site.custom_snippets"));
     assert!(!body.contains("CTF{unpublished_snippet}"));
+    assert!(!body.contains("ctf-unpublished-theme"));
+}
+
+#[tokio::test]
+async fn viewer_settings_omit_editor_project_path_and_theme_catalog() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    std::fs::create_dir_all(tmp.path().join("themes/ctf-unpublished-theme")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let viewer_id = sakka_db::users::create(
+        &pool,
+        "viewer",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &token, viewer_id, 3600)
+        .await
+        .unwrap();
+    let app = app(tmp.path(), pool).await;
+    let request = Request::builder()
+        .uri("/settings")
+        .header("cookie", format!("sakka_session={token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let response: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(response["themes"], serde_json::json!([]));
+    assert!(response.get("project_root_uri").is_none());
+}
+
+#[tokio::test]
+async fn space_admin_theme_catalog_follows_customization_policy() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    std::fs::create_dir_all(tmp.path().join("themes/ctf-unpublished-theme")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let user_id = sakka_db::users::create(
+        &pool,
+        "space-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&pool, user_id, "proof", "space-admin")
+        .await
+        .unwrap();
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    let app = app(tmp.path(), pool.clone()).await;
+    let request = || {
+        Request::builder()
+            .uri("/settings")
+            .header("cookie", format!("sakka_session={token}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let response = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["themes"], serde_json::json!(["ctf-unpublished-theme"]));
+    assert!(json.get("project_root_uri").is_some());
+
+    sakka_db::settings::set(
+        &pool,
+        &sakka_db::settings::space_customization_key("proof"),
+        "false",
+    )
+    .await
+    .unwrap();
+    let response = app.oneshot(request()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["themes"], serde_json::json!([]));
+    assert!(json.get("project_root_uri").is_some());
+}
+
+#[tokio::test]
+async fn media_backend_catalog_is_admin_only() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(tmp.path().join("sakka.toml"))
+        .unwrap()
+        .write_all(b"\n[media.backends.ctf-private-cdn]\ntype = 'local'\n")
+        .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let viewer_id = sakka_db::users::create(
+        &pool,
+        "backend-viewer",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let viewer_token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &viewer_token, viewer_id, 3600)
+        .await
+        .unwrap();
+    let admin_id = sakka_db::users::create(
+        &pool,
+        "backend-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let admin_token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &admin_token, admin_id, 3600)
+        .await
+        .unwrap();
+    let app = app(tmp.path(), pool).await;
+
+    let (status, body) = anonymous_get(&app, "/media/backends").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("ctf-private-cdn"));
+    for (token, expected) in [
+        (&viewer_token, StatusCode::FORBIDDEN),
+        (&admin_token, StatusCode::OK),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/media/backends")
+                    .header("cookie", format!("sakka_session={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        assert_eq!(
+            body.windows(b"ctf-private-cdn".len())
+                .any(|bytes| bytes == b"ctf-private-cdn"),
+            expected == StatusCode::OK
+        );
+    }
 }
 
 #[tokio::test]

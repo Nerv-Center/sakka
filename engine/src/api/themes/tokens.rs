@@ -266,7 +266,15 @@ pub async fn scope_tokens_css(
     State(state): State<Arc<AppState>>,
     Query(q): Query<CssQuery>,
 ) -> impl IntoResponse {
-    let css = if validate_slug(&q.theme).is_ok() && is_valid_scope(&q.scope) {
+    let css = if validate_slug(&q.theme).is_ok()
+        && is_valid_scope(&q.scope)
+        && crate::site_themes::public_scope_theme(&state.pool, &state.project_dir, &q.scope)
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some(q.theme.as_str())
+    {
         let themes_dir = state.project_dir.join("themes");
         resolve_scope_css(&state.pool, &themes_dir, &q.theme, &q.scope)
             .await

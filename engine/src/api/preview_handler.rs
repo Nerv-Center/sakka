@@ -17,13 +17,19 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 
+use crate::api::ApiError;
+use crate::api::auth::AuthUser;
 use crate::api::auth::{generate_token, sha256_hex};
 use crate::serve::AppState;
+
+mod assets;
+pub use assets::get_preview_asset;
 
 const MAX_ENTRIES: usize = 50;
 const TTL: Duration = Duration::from_secs(60);
@@ -35,6 +41,7 @@ pub struct PreviewEntry {
     pub html: String,
     pub created_at: Instant,
     script_sources: Option<Vec<String>>,
+    assets: Option<assets::ThemeAssets>,
 }
 
 /// Trusted theme assets allowed in a section-page preview. Exact filenames
@@ -111,8 +118,10 @@ pub(crate) async fn store_section_preview_html(
     state: &Arc<AppState>,
     html: String,
     script_sources: Vec<String>,
-) -> String {
-    store_preview_entry(state, html, Some(script_sources)).await
+    theme: &str,
+) -> Result<String, ApiError> {
+    let assets = assets::build_theme_assets(state, theme).await?;
+    Ok(store_preview_entry(state, html, Some(script_sources), Some(assets)).await)
 }
 
 /// Insert `html` into the preview store with TTL sweep and MAX_ENTRIES eviction.
@@ -121,16 +130,18 @@ pub(crate) async fn store_section_preview_html(
 /// The corresponding hash is what's keyed in the store; the client presents
 /// the raw token to `GET /api/preview/html/{token}`, which re-hashes it.
 pub(crate) async fn store_preview_html(state: &Arc<AppState>, html: String) -> String {
-    store_preview_entry(state, html, None).await
+    store_preview_entry(state, html, None, None).await
 }
 
 async fn store_preview_entry(
     state: &Arc<AppState>,
     html: String,
     script_sources: Option<Vec<String>>,
+    assets: Option<assets::ThemeAssets>,
 ) -> String {
     let raw = generate_token();
     let hash = sha256_hex(&raw);
+    let expiry_hash = hash.clone();
     let now = Instant::now();
 
     {
@@ -153,9 +164,20 @@ async fn store_preview_entry(
                 html,
                 created_at: now,
                 script_sources,
+                assets,
             },
         );
     }
+
+    // The store's lazy sweep alone can retain copied theme files indefinitely
+    // on an idle server. Expire this entry even if no later request arrives.
+    let preview_store = Arc::downgrade(&state.preview_store);
+    tokio::spawn(async move {
+        tokio::time::sleep(TTL).await;
+        if let Some(store) = preview_store.upgrade() {
+            store.lock().await.remove(&expiry_hash);
+        }
+    });
 
     raw
 }
@@ -170,10 +192,16 @@ pub struct StorePreviewResponse {
 /// Requires authentication (protected router). Accepts JSON `{ "html": "..." }`.
 pub async fn store_preview(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<StorePayload>,
-) -> impl IntoResponse {
-    let raw = store_preview_html(&state, payload.html).await;
-    Json(StorePreviewResponse { token: raw })
+) -> Result<Json<StorePreviewResponse>, ApiError> {
+    let assets = if let Some(theme) = payload.theme.as_deref() {
+        assets::prepare_theme_assets(&state, &user, theme).await?
+    } else {
+        None
+    };
+    let raw = store_preview_entry(&state, payload.html, None, assets).await;
+    Ok(Json(StorePreviewResponse { token: raw }))
 }
 
 /// `GET /api/preview/html/{token}` — serve stored HTML while the token lives.
@@ -184,33 +212,19 @@ pub async fn get_preview(
     State(state): State<Arc<AppState>>,
     Path(token): Path<String>,
 ) -> impl IntoResponse {
-    let hash = sha256_hex(&token);
-    let now = Instant::now();
-
-    let entry = {
-        let mut store = state.preview_store.lock().await;
-        match store.get(&hash) {
-            Some(entry) if now.duration_since(entry.created_at) < TTL => Some(entry.clone()),
-            Some(_) => {
-                store.remove(&hash); // expired — sweep it
-                None
-            }
-            None => None,
-        }
-    };
-
-    match entry {
+    match lookup_preview(&state, &token).await {
         Some(entry) => {
             // Generate a per-request nonce for inline scripts instead of
             // blanket 'unsafe-inline'. Inject it into existing <script> tags.
             let nonce = generate_token();
-            let (body, csp) = render_preview_response(entry, &nonce);
+            let (body, csp) = render_preview_response(entry, &nonce, &token);
             (
                 StatusCode::OK,
                 [
                     (header::CONTENT_TYPE.as_str(), "text/html; charset=utf-8"),
                     (header::X_FRAME_OPTIONS.as_str(), "SAMEORIGIN"),
                     (header::CACHE_CONTROL.as_str(), "no-store"),
+                    ("referrer-policy", "no-referrer"),
                     (header::CONTENT_SECURITY_POLICY.as_str(), &csp),
                 ],
                 body,
@@ -221,7 +235,25 @@ pub async fn get_preview(
     }
 }
 
-fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String) {
+async fn lookup_preview(state: &AppState, token: &str) -> Option<PreviewEntry> {
+    if token.len() > 128 {
+        return None;
+    }
+    let hash = sha256_hex(token);
+    let now = Instant::now();
+    let mut store = state.preview_store.lock().await;
+    match store.get(&hash) {
+        Some(entry) if now.duration_since(entry.created_at) < TTL => Some(entry.clone()),
+        Some(_) => {
+            store.remove(&hash);
+            None
+        }
+        None => None,
+    }
+}
+
+fn render_preview_response(entry: PreviewEntry, nonce: &str, token: &str) -> (String, String) {
+    let theme_assets = entry.assets.clone();
     let (mut body, sources) = match entry.script_sources {
         Some(sources) => (
             entry
@@ -234,7 +266,14 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
                     "<script data-sakka-preview-script ",
                     &format!("<script nonce=\"{nonce}\" "),
                 ),
-            sources.join(" "),
+            sources
+                .into_iter()
+                .map(|source| match &theme_assets {
+                    Some(assets) => assets::rewrite_theme_url_value(&source, assets, token),
+                    None => source,
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
         ),
         None => (
             entry
@@ -243,6 +282,9 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
             "'self'".into(),
         ),
     };
+    if let Some(assets) = &theme_assets {
+        body = assets::rewrite_theme_urls(&body, assets, token);
+    }
     // Only successful preview responses can acknowledge this navigation. A
     // failed/expired token also fires iframe load, but has no readiness script.
     // The channel identifies a navigation, never a session or permission.
@@ -271,6 +313,8 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
 #[derive(serde::Deserialize)]
 pub struct StorePayload {
     pub html: String,
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 #[cfg(test)]
@@ -285,8 +329,9 @@ mod tests {
                 html: "<html><body>Preview</body></html>".into(),
                 created_at: Instant::now(),
                 script_sources,
+                assets: None,
             };
-            let (body, csp) = render_preview_response(entry, "ready-nonce");
+            let (body, csp) = render_preview_response(entry, "ready-nonce", "test-token");
             assert!(body.contains("sakka:preview-ready"));
             assert!(body.contains("sakka-preview-channel"));
             assert!(body.contains("<script nonce=\"ready-nonce\">"));
@@ -308,8 +353,9 @@ mod tests {
             html,
             created_at: Instant::now(),
             script_sources: Some(vec![]),
+            assets: None,
         };
-        let (body, csp) = render_preview_response(entry, "test-nonce");
+        let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
         assert!(body.contains("<script nonce=\"test-nonce\" data-editor-root=\"sidebar-news\">"));
         assert!(body.contains("<script>custom()</script>"));
         assert_eq!(body.matches("nonce=").count(), 2);
@@ -337,8 +383,9 @@ mod tests {
             html: "<html></html>".into(),
             created_at: Instant::now(),
             script_sources: Some(vec!["http://localhost/static/components.js".into()]),
+            assets: None,
         };
-        let (_, csp) = render_preview_response(entry, "nonce");
+        let (_, csp) = render_preview_response(entry, "nonce", "test-token");
         assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com;"));
         assert!(csp.contains("sandbox allow-scripts;"));
         assert!(!csp.contains("allow-same-origin"));
@@ -352,9 +399,9 @@ mod tests {
                 .unwrap();
         let entry = PreviewEntry {
             html: "<script src=\"https://example.com/static/custom.js\" defer></script><script>staleInline()</script><script data-sakka-preview-script>bridge()</script>".into(),
-            created_at: Instant::now(), script_sources: Some(sources),
+            created_at: Instant::now(), script_sources: Some(sources), assets: None,
         };
-        let (body, csp) = render_preview_response(entry, "test-nonce");
+        let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
         let scripts = csp
             .split(';')
             .find(|directive| directive.trim_start().starts_with("script-src "))
@@ -407,8 +454,9 @@ mod tests {
             html: "<script>themePreview()</script>".into(),
             created_at: Instant::now(),
             script_sources: None,
+            assets: None,
         };
-        let (body, csp) = render_preview_response(entry, "test-nonce");
+        let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
 
         // The script is still executed (nonce is intact) ...
         assert!(body.contains("<script nonce=\"test-nonce\">themePreview()</script>"));
@@ -436,8 +484,9 @@ mod tests {
             html: "<script data-sakka-preview-script>themePreview()</script>".into(),
             created_at: Instant::now(),
             script_sources: Some(vec!["'self'".to_string()]),
+            assets: None,
         };
-        let (_body, csp) = render_preview_response(entry, "test-nonce");
+        let (_body, csp) = render_preview_response(entry, "test-nonce", "test-token");
         assert!(csp.contains("sandbox allow-scripts"), "got: {csp}");
         assert!(!csp.contains("allow-same-origin"), "got: {csp}");
     }
@@ -549,6 +598,34 @@ mod tests {
             }
             assert!(map.len() < MAX_ENTRIES);
         }
+    }
+
+    #[tokio::test]
+    async fn expired_preview_releases_theme_files_without_another_request() {
+        let project = tempfile::tempdir().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
+        tokio::time::pause();
+        let directory = tempfile::tempdir().unwrap();
+        let preview_path = directory.path().to_owned();
+        let assets = assets::ThemeAssets {
+            theme: "draft".into(),
+            base_url: "http://localhost".into(),
+            directory: Arc::new(directory),
+        };
+        let token = store_preview_entry(&state, "<html></html>".into(), None, Some(assets)).await;
+        assert!(preview_path.exists());
+        assert_eq!(state.preview_store.lock().await.len(), 1);
+
+        tokio::task::yield_now().await;
+        tokio::time::advance(TTL + Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            !preview_path.exists(),
+            "expired preview files remain on disk"
+        );
+        assert!(state.preview_store.lock().await.is_empty());
+        assert!(lookup_preview(&state, &token).await.is_none());
     }
 
     // --- Security regression tests ---
