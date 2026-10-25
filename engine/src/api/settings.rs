@@ -16,8 +16,7 @@ use super::settings_scoped::{
     apply_toml_field, check_theme_values, decode, rebuild_ip_reputation, toml_field,
 };
 
-/// Key prefixes that contain secrets and must never appear in the
-/// unauthenticated `GET /settings` response.
+/// Keys that contain secrets and must never appear in a settings response.
 const SECRET_KEY_PREFIXES: &[&str] = &[
     "security.abuseipdb_key",
     "security.crowdsec_key",
@@ -25,53 +24,9 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
     "crawler.canary_secret",
 ];
 
-/// Operational/posture keys that are admin-only — registration policy,
-/// invite TTL, the MAC access-control policy document, and the firewall's
-/// own IP-reputation/GeoIP posture (master switch, confidence threshold,
-/// Tor/VPN blocking, the CrowdSec LAPI URL, the GeoIP database's host
-/// filesystem path, and the blocked/allowed country lists). Returning them anonymously fingerprints the deployment's
-/// auth *and* firewall posture for free — e.g. `"security.block_tor":
-/// "false"` tells a scanner Tor exits aren't filtered here, and
-/// `geoip.mmdb_path` leaks a host filesystem path, the same disclosure
-/// class `project_root_uri` above already guards against. The three
-/// provider secrets (`security.abuseipdb_key`/`crowdsec_key`/
-/// `getipintel_email`) don't need an entry here — `SECRET_KEY_PREFIXES`
-/// strips them unconditionally, admins included.
-///
-/// The admin settings/firewall pages (`GeneralSettings.vue`,
-/// `DashboardTab.vue`, `AutomatedTab.vue`, `IntegrationsSettings.vue`) *do*
-/// read these keys off this same public endpoint via the SPA's
-/// `getSettings()` — that's safe only because the browser's session cookie
-/// rides along on every fetch (`credentials: 'include'`), so an admin's own
-/// request still resolves `is_admin = true` below and gets the unfiltered
-/// map; a non-admin or anonymous caller hitting this same endpoint never
-/// does.
-const PRIVATE_RUNTIME_KEYS: &[&str] = &[
-    "registration_open",
-    "invite_ttl_hours",
-    "security.mac_config",
-    "security.ip_reputation_enabled",
-    "security.ip_reputation_threshold",
-    "security.block_tor",
-    "security.block_vpn",
-    "security.crowdsec_url",
-    "geoip.mmdb_path",
-    "geoip.blocked_countries",
-    "geoip.allowed_countries",
-];
-
-/// Strip secret keys from the runtime settings map — always — and the
-/// admin-only operational keys unless the caller is an authenticated admin
-/// (the admin settings UI must read the current registration policy back;
-/// the anonymous-fingerprinting concern only applies to unauthed callers).
-fn filter_secret_keys(
-    mut map: HashMap<String, String>,
-    include_private: bool,
-) -> HashMap<String, String> {
-    map.retain(|key, _| {
-        !SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
-            && (include_private || !PRIVATE_RUNTIME_KEYS.iter().any(|k| key == *k))
-    });
+/// Runtime settings are admin-only; strip write-only secrets even for admins.
+fn filter_secret_keys(mut map: HashMap<String, String>) -> HashMap<String, String> {
+    map.retain(|key, _| !SECRET_KEY_PREFIXES.iter().any(|secret| key == *secret));
     map
 }
 
@@ -122,10 +77,6 @@ pub async fn get_settings(
     };
 
     let themes = list_themes(&state.project_dir);
-    let runtime_settings = sakka_db::settings::get_all(&state.pool)
-        .await
-        .unwrap_or_default();
-
     // Only authenticated callers receive the project root URI. The endpoint
     // is on the public router (login page reads branding/locale here), but
     // disclosing the host filesystem layout to anonymous probes adds no
@@ -134,20 +85,28 @@ pub async fn get_settings(
     let project_root_uri = auth_user
         .as_ref()
         .map(|_| path_to_file_uri(&state.project_dir));
-    // Admins additionally read the operational keys (registration policy etc.)
-    // so the settings UI can display current values; they stay hidden from
-    // everyone else. Tokenless development grants the synthetic admin on write
-    // paths too; configured API authentication must not widen anonymous reads.
+    // The runtime map contains unpublished editor data and operational settings.
+    // Only admins read it. Tokenless development grants the synthetic admin on
+    // write paths too; configured API authentication must not widen anonymous reads.
     let is_admin = auth_user
         .as_ref()
         .is_some_and(|u| u.role == "admin" && u.id != 0)
         || (state.dev_mode && state.api_token_hash.is_none());
+    let runtime_settings = if is_admin {
+        filter_secret_keys(
+            sakka_db::settings::get_all(&state.pool)
+                .await
+                .unwrap_or_default(),
+        )
+    } else {
+        HashMap::new()
+    };
 
     Ok(Json(SettingsResponse {
         config: public_config,
         themes,
         project_root_uri,
-        runtime_settings: filter_secret_keys(runtime_settings, is_admin),
+        runtime_settings,
     }))
 }
 

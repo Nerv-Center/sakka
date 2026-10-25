@@ -1,0 +1,135 @@
+//! Real-router regressions for administrative reads exposed to anonymous callers.
+//! Synthetic markers stand for unpublished configuration and private metadata.
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use tower::ServiceExt;
+
+use crate::serve::AppState;
+
+fn config(tmp: &std::path::Path) {
+    std::fs::write(
+        tmp.join("sakka.toml"),
+        "title = 'CTF'\nbase_url = ''\n[server]\ndev_mode = false\n",
+    )
+    .unwrap();
+}
+
+async fn app(tmp: &std::path::Path, pool: sakka_db::Pool) -> Router {
+    let state = std::sync::Arc::new(AppState {
+        api_token_hash: Some(crate::api::auth::hash_password("test-global-token").unwrap()),
+        dev_mode: false,
+        ..crate::serve::test_app_state(tmp, pool).await
+    });
+    crate::api::router(state)
+}
+
+async fn anonymous_get(app: &Router, uri: &str) -> (StatusCode, String) {
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn public_settings_omit_unpublished_admin_runtime_values() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::settings::set(&pool, "security.abuseipdb_daily_quota", "12345")
+        .await
+        .unwrap();
+    sakka_db::settings::set(
+        &pool,
+        sakka_db::settings::SITE_CUSTOM_SNIPPETS,
+        r#"[{"id":"ctf","type":"css","enabled":false,"code":"CTF{unpublished_snippet}"}]"#,
+    )
+    .await
+    .unwrap();
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/settings").await;
+    assert_eq!(status, StatusCode::OK); // public branding still loads
+    let response: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let runtime = response["runtime_settings"].as_object().unwrap();
+    assert!(!runtime.contains_key("security.abuseipdb_daily_quota"));
+    assert!(!runtime.contains_key("site.custom_snippets"));
+    assert!(!body.contains("CTF{unpublished_snippet}"));
+}
+
+#[tokio::test]
+async fn anonymous_cannot_enumerate_private_space_theme_assignments() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::theme_assignments::set(&pool, "space.ctf-private-space", "vanilla-base")
+        .await
+        .unwrap();
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/theme-assignments").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("ctf-private-space"));
+}
+
+#[tokio::test]
+async fn anonymous_cannot_read_unpublished_portal_fields() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::settings::set(
+        &pool,
+        sakka_db::settings::HOME_SECTIONS,
+        r#"[{"type":"spaces","ctf_private_note":"CTF{portal_draft}"}]"#,
+    )
+    .await
+    .unwrap();
+    let app = app(tmp.path(), pool).await;
+    for uri in ["/home-sections", "/portal/config"] {
+        let (status, body) = anonymous_get(&app, uri).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        assert!(!body.contains("CTF{portal_draft}"), "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn anonymous_cannot_read_unpublished_theme_manifest() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let theme = tmp.path().join("themes/ctf-unpublished");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), "name = 'CTF{manifest_source}'\n").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/themes/ctf-unpublished/manifest").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("CTF{manifest_source}"));
+}
+
+#[tokio::test]
+async fn anonymous_cannot_enumerate_installed_bundles() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let lib = tmp.path().join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(lib.join("note-me.typ"), "// @frozen\n").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/bundles").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("\"installed\":true"));
+}
+
+#[tokio::test]
+async fn anonymous_cannot_enumerate_installed_packages() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let lib = tmp.path().join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(lib.join("note-me.typ"), "// @frozen\n").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/packages?q=note-me&per_page=100").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("\"installed\":true"));
+}

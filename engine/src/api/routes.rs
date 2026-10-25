@@ -169,7 +169,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
         .route("/themes/{name}/fonts", get(themes::list_fonts))
-        .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route("/themes/{name}/tokens", get(themes::get_tokens))
         .route("/themes/{name}/structure", get(themes::get_structure))
         .route("/themes/{name}/card-styles", get(themes::get_card_styles))
@@ -208,18 +207,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
-        .route("/bundles", get(bundles::list_bundles))
         .route("/components", get(components::list_components))
         .route("/components/{name}/config", get(components::get_config))
         .route("/components/{name}/fixture", get(components::fixture))
         .route("/layout", get(layout::get_layout))
-        .route("/home-sections", get(home_sections::get_home_sections))
-        .route("/portal/config", get(home_sections::get_portal_config))
-        .route(
-            "/theme-assignments",
-            get(theme_assignments_handler::list_assignments),
-        )
-        .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
         // WebSocket connections cannot carry the Authorization header
         .route("/lsp", get(lsp::lsp_ws_handler));
@@ -287,6 +278,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files", get(themes::list_files))
+        .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route(
             "/themes/{name}/files/{*path}",
             get(themes::get_file).put(themes::update_file),
@@ -386,6 +378,8 @@ pub fn router(state: ApiState) -> Router {
             get(git_handler::get_config).put(git_handler::update_config),
         )
         .route("/lib", get(lib_handler::list))
+        .route("/bundles", get(bundles::list_bundles))
+        .route("/packages", get(packages::search_packages))
         .route("/snippets", get(snippets::list_snippets))
         .route(
             "/lib/{name}",
@@ -410,7 +404,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/layout", axum::routing::put(layout::update_layout))
         .route(
             "/home-sections",
-            axum::routing::put(home_sections::update_home_sections),
+            get(home_sections::get_home_sections).put(home_sections::update_home_sections),
         )
         .route("/home-sections/preview", post(home_sections::preview_home))
         .route(
@@ -419,11 +413,12 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/portal/config",
-            axum::routing::put(home_sections::update_portal_config),
+            get(home_sections::get_portal_config).put(home_sections::update_portal_config),
         )
         .route(
             "/theme-assignments",
-            axum::routing::put(theme_assignments_handler::set_assignment),
+            get(theme_assignments_handler::list_assignments)
+                .put(theme_assignments_handler::set_assignment),
         )
         .route(
             "/theme-assignments/{scope}",

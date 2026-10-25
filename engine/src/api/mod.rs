@@ -902,6 +902,8 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
 mod tests;
 
 #[cfg(test)]
+mod admin_read_auth_tests;
+#[cfg(test)]
 mod auth_enforcement;
 #[cfg(test)]
 mod capability_matrix_test;

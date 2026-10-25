@@ -98,10 +98,9 @@ async fn admin_sees_private_keys_but_never_secrets() {
 /// off `Secret` onto `AdminPrivate` (so an admin can finally read the
 /// policy back — see `settings_scoped.rs`'s `http_tests` module,
 /// `admin_reads_reflect_a_stored_custom_mac_config_not_defaults`) must
-/// not also make it visible to anonymous or non-admin callers. It's a
-/// `PRIVATE_RUNTIME_KEYS` entry now, so it gets exactly the same
-/// treatment as `registration_open` above — present for an admin, absent
-/// for everyone else.
+/// not also make it visible to anonymous or non-admin callers. The
+/// runtime settings map gets exactly the same treatment as
+/// `registration_open` above — present for an admin, absent for everyone else.
 #[tokio::test]
 async fn anon_and_non_admin_do_not_see_mac_config() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -431,19 +430,9 @@ base_url = "http://localhost"
     let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
         .await
         .unwrap();
-    for key in PRIVATE_RUNTIME_KEYS {
-        assert!(
-            !anon.0.runtime_settings.contains_key(*key),
-            "dev_mode leaked private runtime key `{key}` to an \
-             anonymous caller despite a configured API token"
-        );
-    }
     assert!(
-        !anon
-            .0
-            .runtime_settings
-            .contains_key("security.abuseipdb_key"),
-        "secrets must stay filtered for anonymous callers"
+        anon.0.runtime_settings.is_empty(),
+        "dev_mode leaked runtime settings to an anonymous caller despite a configured API token"
     );
 
     // An authenticated admin (id != 0) still reads the private keys back.

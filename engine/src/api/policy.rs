@@ -357,7 +357,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/manifest",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
@@ -499,7 +499,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/bundles",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
@@ -529,17 +529,17 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/home-sections",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/portal/config",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/theme-assignments",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
@@ -549,7 +549,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/packages",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
