@@ -46,6 +46,7 @@ async fn scalability_auth_state_maps_have_no_size_limit() {
                 format!("ticket_{i}"),
                 crate::api::lsp::LspTicket {
                     expiry: std::time::Instant::now(),
+                    user_id: 0,
                     space: format!("space-{i}"),
                 },
             );

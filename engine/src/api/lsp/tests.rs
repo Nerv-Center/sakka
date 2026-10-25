@@ -1,4 +1,5 @@
 use super::*;
+use axum::response::IntoResponse;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -44,12 +45,21 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
 async fn redeeming_a_ticket_returns_its_bound_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "ticket-admin",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
     let raw = "rawtoken123";
     let hash = crate::api::auth::sha256_hex(raw);
     state.lsp_tickets.lock().await.insert(
         hash,
         LspTicket {
             expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            user_id,
             space: "alpha".into(),
         },
     );
@@ -59,6 +69,71 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
     }
     // single-use: gone after redemption
     assert!(state.lsp_tickets.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "revoked-writer",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+
+    let response = crate::api::auth::lsp_ticket(
+        axum::extract::State(state.clone()),
+        axum::Extension(crate::api::auth::AuthUser {
+            id: user_id,
+            username: "revoked-writer".into(),
+            role: "user".into(),
+        }),
+        axum::Json(crate::api::auth::LspTicketRequest {
+            space: "alpha".into(),
+        }),
+    )
+    .await
+    .unwrap()
+    .into_response();
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let ticket = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["ticket"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    sakka_db::permissions::delete(&state.pool, user_id, "alpha")
+        .await
+        .unwrap();
+    assert!(
+        authenticate_lsp_token(&state, &ticket).await.is_none(),
+        "revoked writer's unexpired ticket must not authorize an LSP session"
+    );
+    assert!(state.lsp_tickets.lock().await.is_empty());
+
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+    let fresh = "fresh-writer-ticket";
+    state.lsp_tickets.lock().await.insert(
+        crate::api::auth::sha256_hex(fresh),
+        LspTicket {
+            expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            user_id,
+            space: "alpha".into(),
+        },
+    );
+    assert!(matches!(
+        authenticate_lsp_token(&state, fresh).await,
+        Some(LspAuth::Space(space)) if space == "alpha"
+    ));
 }
 
 #[test]

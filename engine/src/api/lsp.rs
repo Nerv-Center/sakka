@@ -23,11 +23,12 @@ mod transport;
 mod workspace;
 use session::proxy_lsp;
 
-/// An issued LSP ticket: bound to one space at issuance time so the WebSocket
-/// handler can scope tinymist's root to that space's content dir.
+/// An issued LSP ticket: bound to its user and one space so redemption can
+/// recheck current access before tinymist opens that space's content dir.
 #[derive(Clone)]
 pub struct LspTicket {
     pub expiry: std::time::Instant,
+    pub user_id: i64,
     pub space: String,
 }
 
@@ -185,15 +186,27 @@ pub(crate) enum LspAuth {
 /// comment in [`lsp_ws_handler`].
 pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Option<LspAuth> {
     let hash = crate::api::auth::sha256_hex(token);
-    {
+    let ticket = {
         let mut tickets = state.lsp_tickets.lock().await;
-        let now = std::time::Instant::now();
-        if let Some(ticket) = tickets.get(&hash).cloned() {
-            tickets.remove(&hash); // single-use: always discard
-            if ticket.expiry > now {
-                return Some(LspAuth::Space(ticket.space));
-            }
+        tickets.remove(&hash) // single-use, including denied or expired tickets
+    };
+    if let Some(ticket) = ticket {
+        if ticket.expiry <= std::time::Instant::now() {
+            return None;
         }
+        let user = sakka_db::users::find_by_id(&state.pool, ticket.user_id)
+            .await
+            .ok()
+            .flatten()?;
+        let allowed = user.role == "admin"
+            || sakka_db::permissions::has_write_role_in_space(
+                &state.pool,
+                ticket.user_id,
+                &ticket.space,
+            )
+            .await
+            .ok()?;
+        return allowed.then_some(LspAuth::Space(ticket.space));
     }
     if let Some(hash_pw) = state.api_token_hash.as_deref() {
         let hash_pw = hash_pw.to_owned();

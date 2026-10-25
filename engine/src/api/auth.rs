@@ -901,6 +901,7 @@ pub async fn lsp_ticket(
             hash,
             crate::api::lsp::LspTicket {
                 expiry,
+                user_id: auth_user.id,
                 space: body.space.clone(),
             },
         );
