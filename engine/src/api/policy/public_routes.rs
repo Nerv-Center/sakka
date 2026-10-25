@@ -1,6 +1,6 @@
 //! Public and read-only route policy entries.
-use axum::http::Method;
 use super::{AuthLevel::*, RoutePolicy};
+use axum::http::Method;
 
 pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
@@ -324,16 +324,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
-        path: "/themes/{name}/tokens",
-        auth: Public,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/themes/{name}/structure",
-        auth: Public,
-    },
-    RoutePolicy {
-        method: Method::GET,
         path: "/themes/{name}/card-styles",
         auth: Public,
     },
@@ -431,16 +421,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
-        path: "/themes/{name}/background",
-        auth: Public,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/themes/{name}/decoration",
-        auth: Public,
-    },
-    RoutePolicy {
-        method: Method::GET,
         path: "/theme-tokens.css",
         auth: Public,
     },
@@ -483,11 +463,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         method: Method::GET,
         path: "/components/{name}/fixture",
         auth: Admin,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/layout",
-        auth: Public,
     },
     RoutePolicy {
         method: Method::GET,

@@ -169,8 +169,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
         .route("/themes/{name}/fonts", get(themes::list_fonts))
-        .route("/themes/{name}/tokens", get(themes::get_tokens))
-        .route("/themes/{name}/structure", get(themes::get_structure))
         .route("/themes/{name}/card-styles", get(themes::get_card_styles))
         .route(
             "/themes/{name}/card-styles/{style}/preview",
@@ -201,12 +199,9 @@ pub fn router(state: ApiState) -> Router {
             "/themes/{name}/home-spaces-preview",
             get(themes::home_spaces_preview),
         )
-        .route("/themes/{name}/background", get(themes::get_background))
-        .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
         .route("/components", get(components::list_components))
-        .route("/layout", get(layout::get_layout))
         // LSP WebSocket proxy — inline auth via ?token= query param because
         // WebSocket connections cannot carry the Authorization header
         .route("/lsp", get(lsp::lsp_ws_handler));
@@ -306,19 +301,19 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/hero-preview", post(themes::hero_preview))
         .route(
             "/themes/{name}/tokens",
-            axum::routing::put(themes::put_tokens),
+            get(themes::get_tokens).put(themes::put_tokens),
         )
         .route(
             "/themes/{name}/structure",
-            axum::routing::put(themes::put_structure),
+            get(themes::get_structure).put(themes::put_structure),
         )
         .route(
             "/themes/{name}/background",
-            axum::routing::put(themes::put_background),
+            get(themes::get_background).put(themes::put_background),
         )
         .route(
             "/themes/{name}/decoration",
-            axum::routing::put(themes::put_decoration),
+            get(themes::get_decoration).put(themes::put_decoration),
         )
         .route(
             "/themes/{name}/fonts",
@@ -402,7 +397,10 @@ pub fn router(state: ApiState) -> Router {
             get(components::get_config).put(components::update_config),
         )
         .route("/components/{name}/fixture", get(components::fixture))
-        .route("/layout", axum::routing::put(layout::update_layout))
+        .route(
+            "/layout",
+            get(layout::get_layout).put(layout::update_layout),
+        )
         .route(
             "/home-sections",
             get(home_sections::get_home_sections).put(home_sections::update_home_sections),

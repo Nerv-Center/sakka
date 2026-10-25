@@ -50,7 +50,7 @@ pub struct ThemeStructure {
 /// `GET /api/themes/{name}/structure?scope=…` — the resolved current values
 /// (manifest defaults ⊕ default-scope ⊕ this-scope) plus this scope's own
 /// override set (so the editor can show which variants are customized *here*).
-/// **Public** (it mirrors [`super::tokens::get_tokens`]).
+/// Admin-only editor state.
 pub async fn get_structure(
     State(state): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,

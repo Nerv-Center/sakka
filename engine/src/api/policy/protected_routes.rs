@@ -1,6 +1,6 @@
 //! Authenticated and administrative route policy entries.
-use axum::http::Method;
 use super::{AuthLevel::*, RoutePolicy};
+use axum::http::Method;
 
 pub(super) const ROUTES: &[RoutePolicy] = &[
     // ── Protected: content management ────────────────────────────────
@@ -136,8 +136,18 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Admin,
     },
     RoutePolicy {
+        method: Method::GET,
+        path: "/themes/{name}/tokens",
+        auth: Admin,
+    },
+    RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/tokens",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/themes/{name}/structure",
         auth: Admin,
     },
     RoutePolicy {
@@ -146,8 +156,18 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Admin,
     },
     RoutePolicy {
+        method: Method::GET,
+        path: "/themes/{name}/background",
+        auth: Admin,
+    },
+    RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/background",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/themes/{name}/decoration",
         auth: Admin,
     },
     RoutePolicy {
@@ -324,6 +344,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/components/{name}/config",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/layout",
         auth: Admin,
     },
     RoutePolicy {

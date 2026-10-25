@@ -464,7 +464,7 @@ async fn put_appearance(
 // ── Axum handlers ──────────────────────────────────────────────────────────
 
 /// `GET /api/themes/{name}/background?scope=…` — resolved background value
-/// plus this scope's own override (if any). **Public**.
+/// plus this scope's own override (if any). **Admin**.
 pub async fn get_background(
     State(s): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
@@ -486,7 +486,7 @@ pub async fn put_background(
 }
 
 /// `GET /api/themes/{name}/decoration?scope=…` — resolved decoration value
-/// plus this scope's own override (if any). **Public**.
+/// plus this scope's own override (if any). **Admin**.
 pub async fn get_decoration(
     State(s): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
