@@ -191,15 +191,9 @@ async fn can_preview_theme(
         let Some(role) = SpaceRole::from_str(&permission.role) else {
             continue;
         };
-        if role == SpaceRole::SpaceAdmin
-            && sakka_db::settings::space_admin_customization_allowed(
-                &state.pool,
-                &permission.space_slug,
-            )
-            .await
-        {
-            return Ok(true);
-        }
+        // A space role grants access only to the theme actually used by that
+        // space. A space-admin may customize their space, but that does not
+        // grant access to every unpublished theme's preview assets.
         let scope = format!("space.{}", permission.space_slug);
         if role.at_least(SpaceRole::Author)
             && crate::site_themes::scope_theme(&state.pool, &state.project_dir, &scope)
@@ -286,6 +280,48 @@ pub async fn get_preview_asset(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn space_admin_cannot_preview_an_unassigned_theme() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Preview test\"\nbase_url = \"http://localhost\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(tmp.path().join("themes/assigned")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("themes/unpublished")).unwrap();
+
+        let pool = sakka_db::test_support::pool().await;
+        let user_id = sakka_db::users::create(
+            &pool,
+            "space-admin",
+            "unused-password-hash",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&pool, user_id, "owned-space", "space-admin")
+            .await
+            .unwrap();
+        sakka_db::theme_assignments::set(&pool, "space.owned-space", "assigned")
+            .await
+            .unwrap();
+        let state = crate::serve::test_app_state(tmp.path(), pool).await;
+        let user = AuthUser {
+            id: user_id,
+            role: "user".into(),
+            username: "space-admin".into(),
+        };
+
+        assert!(can_preview_theme(&state, &user, "assigned").await.unwrap());
+        assert!(
+            !can_preview_theme(&state, &user, "unpublished")
+                .await
+                .unwrap(),
+            "space customization must not expose another theme's private assets"
+        );
+    }
 
     #[test]
     fn rewrite_keeps_external_urls_even_with_embedded_local_paths() {
