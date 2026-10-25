@@ -300,7 +300,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
@@ -315,7 +315,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/fonts",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
@@ -325,42 +325,42 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/card-styles",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/card-styles/{style}/preview",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/section-styles",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/section-styles/{style}/preview",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/hero-styles",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/hero-decorators",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/hero-styles/{style}/preview",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/hero-decorators/{key}/preview",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,

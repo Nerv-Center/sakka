@@ -469,11 +469,11 @@ async fn section_preview_viewer_denied() {
 // ── Tests: GET /themes/{name}/section-styles[ /{style}/preview ] ─────────────
 //
 // The catalog GET + its live tile preview, the section analogue of the
-// card-styles routes. Both are Public (the picker is read-only); the tile
-// carries the same restrictive CSP as the card-style tile.
+// card-styles routes. Both require admin access; the tile carries the same
+// restrictive CSP as the card-style tile.
 
 /// GET /themes/{name}/section-styles lists every `[sections.*]` key the catalog
-/// offers — including a freshly-PUT style — and is reachable anonymously.
+/// offers — including a freshly-PUT style — to an administrator.
 #[tokio::test]
 async fn get_section_styles_lists_catalog_keys() {
     let tmp = TempDir::new().unwrap();
@@ -515,18 +515,18 @@ async fn get_section_styles_lists_catalog_keys() {
         "PUT section must succeed"
     );
 
-    // The catalog GET is Public — no token — and lists the authored key.
+    // The catalog GET lists the authored key for an administrator.
     let resp = router(state)
         .oneshot(get_request(
             "/themes/catalog-section-theme/section-styles",
-            None,
+            Some(&token),
         ))
         .await
         .unwrap();
     assert_eq!(
         resp.status(),
         StatusCode::OK,
-        "GET section-styles must be Public-reachable (200); got {}",
+        "GET section-styles must be admin-reachable (200); got {}",
         resp.status()
     );
     let keys: Vec<String> = serde_json::from_slice(&body_bytes(resp).await).expect("json array");
@@ -538,7 +538,7 @@ async fn get_section_styles_lists_catalog_keys() {
 
 /// GET /themes/{name}/section-styles/{style}/preview returns a self-contained HTML
 /// tile rendering the named section, with the same restrictive CSP as the
-/// card-style tile (no scripts), reachable anonymously.
+/// card-style tile (no scripts), for an administrator.
 #[tokio::test]
 async fn section_style_preview_tile_renders_with_restrictive_csp() {
     let tmp = TempDir::new().unwrap();
@@ -547,6 +547,12 @@ async fn section_style_preview_tile_renders_with_restrictive_csp() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-section-style-tile",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     let themes_dir = state.project_dir.join("themes");
     // Pick the first section style the built-in theme actually ships, so the test
     // tracks the theme's catalog rather than hardcoding a key that may be renamed.
@@ -559,7 +565,7 @@ async fn section_style_preview_tile_renders_with_restrictive_csp() {
     let resp = router(state)
         .oneshot(get_request(
             &format!("/themes/vanilla-base/section-styles/{style}/preview"),
-            None,
+            Some(&token),
         ))
         .await
         .unwrap();
@@ -634,28 +640,37 @@ async fn put_section_builtin_theme_is_403() {
 
 // ── Hero-catalog API endpoints ─────────────────────────────────────────────────
 // The hero-style and hero-decorator catalog lists + their preview tiles.
-// Both catalog GETs are Public (the picker is read-only); each tile carries
+// Both catalog GETs require admin access; each tile carries
 // the same restrictive inert CSP as the card/section tiles.
 
 /// GET /themes/{name}/hero-styles lists every `[heroes.*]` key the catalog
-/// offers and is reachable anonymously. The vanilla-base theme ships at least
+/// offers to an administrator. The vanilla-base theme ships at least
 /// "focus", so we restore it and assert the key is present.
 #[tokio::test]
-async fn hero_styles_endpoint_is_public_and_lists_builtins() {
+async fn hero_styles_endpoint_lists_builtins_for_admin() {
     let tmp = TempDir::new().unwrap();
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-hero-styles",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let resp = router(state)
-        .oneshot(get_request("/themes/vanilla-base/hero-styles", None))
+        .oneshot(get_request(
+            "/themes/vanilla-base/hero-styles",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
     assert_eq!(
         resp.status(),
         StatusCode::OK,
-        "GET hero-styles must be Public-reachable (200); got {}",
+        "GET hero-styles must be admin-reachable (200); got {}",
         resp.status()
     );
 
@@ -668,23 +683,32 @@ async fn hero_styles_endpoint_is_public_and_lists_builtins() {
 }
 
 /// GET /themes/{name}/hero-decorators lists every `[hero_decorators.*]` key
-/// and is reachable anonymously. The vanilla-base theme ships "rune".
+/// for an administrator. The vanilla-base theme ships "rune".
 #[tokio::test]
-async fn hero_decorators_endpoint_is_public_and_lists_builtins() {
+async fn hero_decorators_endpoint_lists_builtins_for_admin() {
     let tmp = TempDir::new().unwrap();
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-hero-decorators",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
 
     let resp = router(state)
-        .oneshot(get_request("/themes/vanilla-base/hero-decorators", None))
+        .oneshot(get_request(
+            "/themes/vanilla-base/hero-decorators",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
     assert_eq!(
         resp.status(),
         StatusCode::OK,
-        "GET hero-decorators must be Public-reachable (200); got {}",
+        "GET hero-decorators must be admin-reachable (200); got {}",
         resp.status()
     );
 
@@ -698,13 +722,19 @@ async fn hero_decorators_endpoint_is_public_and_lists_builtins() {
 
 /// GET /themes/{name}/hero-styles/{style}/preview returns a self-contained
 /// HTML tile with the same restrictive CSP as the section-style tile (no
-/// scripts), reachable anonymously.
+/// scripts), for an administrator.
 #[tokio::test]
 async fn hero_style_preview_tile_renders_with_restrictive_csp() {
     let tmp = TempDir::new().unwrap();
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-hero-style-tile",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     let themes_dir = state.project_dir.join("themes");
     // Use the first style the built-in theme ships so the test tracks the catalog.
     let styles = sakka_content::render::pages::theme_hero_styles(&themes_dir, "vanilla-base");
@@ -716,7 +746,7 @@ async fn hero_style_preview_tile_renders_with_restrictive_csp() {
     let resp = router(state)
         .oneshot(get_request(
             &format!("/themes/vanilla-base/hero-styles/{style}/preview"),
-            None,
+            Some(&token),
         ))
         .await
         .unwrap();
@@ -745,13 +775,19 @@ async fn hero_style_preview_tile_renders_with_restrictive_csp() {
 }
 
 /// GET /themes/{name}/hero-decorators/{key}/preview returns a self-contained
-/// HTML tile with the inert CSP, reachable anonymously.
+/// HTML tile with the inert CSP, for an administrator.
 #[tokio::test]
 async fn hero_decorator_preview_tile_renders_with_restrictive_csp() {
     let tmp = TempDir::new().unwrap();
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(
+        &state.pool,
+        "admin-hero-decorator-tile",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     let themes_dir = state.project_dir.join("themes");
     // Use the first decorator the built-in theme ships.
     let decos = sakka_content::render::pages::theme_hero_decorators(&themes_dir, "vanilla-base");
@@ -763,7 +799,7 @@ async fn hero_decorator_preview_tile_renders_with_restrictive_csp() {
     let resp = router(state)
         .oneshot(get_request(
             &format!("/themes/vanilla-base/hero-decorators/{key}/preview"),
-            None,
+            Some(&token),
         ))
         .await
         .unwrap();

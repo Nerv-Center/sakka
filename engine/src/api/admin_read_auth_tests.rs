@@ -270,3 +270,138 @@ async fn anonymous_cannot_read_theme_editor_overrides() {
         assert!(!body.contains(marker), "{uri}");
     }
 }
+
+#[tokio::test]
+async fn anonymous_cannot_enumerate_unpublished_themes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    std::fs::create_dir_all(tmp.path().join("themes/ctf-unpublished-inventory")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/themes").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("ctf-unpublished-inventory"));
+}
+
+#[tokio::test]
+async fn anonymous_cannot_list_unpublished_theme_fonts() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let fonts = tmp.path().join("themes/ctf-private/static/fonts");
+    std::fs::create_dir_all(&fonts).unwrap();
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/static/fonts/PlayfairDisplay-Regular.woff2"
+        ),
+        fonts.join("CTFPrivate-Regular.woff2"),
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    let (status, body) = anonymous_get(&app, "/themes/ctf-private/fonts").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains("CTFPrivate-Regular.woff2"));
+}
+
+#[tokio::test]
+async fn anonymous_cannot_read_unpublished_card_style_catalog_or_preview() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let theme = tmp.path().join("themes/ctf-private");
+    std::fs::create_dir_all(theme.join("static")).unwrap();
+    std::fs::write(
+        theme.join("theme.toml"),
+        concat!(
+            "name = 'Private'\n",
+            "[cards.ctfprivate]\n",
+            "style = 'ctfprivate'\n",
+            "slots = [{ region = 'title', source = 'name' }]\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        theme.join("static/style.css"),
+        ".space-card--ctfprivate { color: #123abc; }\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    for uri in [
+        "/themes/ctf-private/card-styles",
+        "/themes/ctf-private/card-styles/ctfprivate/preview",
+    ] {
+        let (status, body) = anonymous_get(&app, uri).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        assert!(!body.contains("ctfprivate"), "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn anonymous_cannot_read_theme_section_style_catalog_or_preview() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let theme = tmp.path().join("themes/ctf-private");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(
+        theme.join("theme.toml"),
+        concat!(
+            "name = 'Private'\n",
+            "inherits = 'vanilla-base'\n",
+            "[sections.ctfsection]\n",
+            "style = 'ctfsection'\n",
+            "slots = [{ region = 'title', source = 'title' }]\n",
+        ),
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    for uri in [
+        "/themes/ctf-private/section-styles",
+        "/themes/ctf-private/section-styles/ctfsection/preview",
+    ] {
+        let (status, body) = anonymous_get(&app, uri).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        assert!(!body.contains("ctfsection"), "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn anonymous_cannot_read_theme_hero_catalogs_or_previews() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let theme = tmp.path().join("themes/ctf-private");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(
+        theme.join("theme.toml"),
+        concat!(
+            "name = 'Private'\n",
+            "inherits = 'vanilla-base'\n",
+            "[heroes.ctfhero]\n",
+            "style = 'ctfhero'\n",
+            "mode = 'focus'\n",
+            "slots = [{ region = 'title', source = 'title' }]\n",
+            "[hero_decorators.ctfdeco]\n",
+            "style = 'ctfdeco'\n",
+            "accepts_image = false\n",
+        ),
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    for (uri, marker) in [
+        ("/themes/ctf-private/hero-styles", "ctfhero"),
+        ("/themes/ctf-private/hero-decorators", "ctfdeco"),
+        ("/themes/ctf-private/hero-styles/ctfhero/preview", "ctfhero"),
+        (
+            "/themes/ctf-private/hero-decorators/ctfdeco/preview",
+            "ctfdeco",
+        ),
+    ] {
+        let (status, body) = anonymous_get(&app, uri).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        assert!(!body.contains(marker), "{uri}");
+    }
+}

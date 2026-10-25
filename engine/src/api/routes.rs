@@ -167,34 +167,6 @@ pub fn router(state: ApiState) -> Router {
         // and filters results against `can_view_private_media`.
         .route("/media/backends", get(media::list_backends))
         .route("/settings", get(settings::get_settings))
-        .route("/themes", get(themes::list))
-        .route("/themes/{name}/fonts", get(themes::list_fonts))
-        .route("/themes/{name}/card-styles", get(themes::get_card_styles))
-        .route(
-            "/themes/{name}/card-styles/{style}/preview",
-            get(themes::card_style_preview),
-        )
-        .route(
-            "/themes/{name}/section-styles",
-            get(themes::get_section_styles),
-        )
-        .route(
-            "/themes/{name}/section-styles/{style}/preview",
-            get(themes::section_style_preview),
-        )
-        .route("/themes/{name}/hero-styles", get(themes::get_hero_styles))
-        .route(
-            "/themes/{name}/hero-decorators",
-            get(themes::get_hero_decorators),
-        )
-        .route(
-            "/themes/{name}/hero-styles/{style}/preview",
-            get(themes::hero_style_preview),
-        )
-        .route(
-            "/themes/{name}/hero-decorators/{key}/preview",
-            get(themes::hero_decorator_preview),
-        )
         .route(
             "/themes/{name}/home-spaces-preview",
             get(themes::home_spaces_preview),
@@ -266,7 +238,7 @@ pub fn router(state: ApiState) -> Router {
             "/settings/space/{space}",
             get(settings_scoped::get_space_settings).patch(settings_scoped::patch_space_settings),
         )
-        .route("/themes", post(themes::create))
+        .route("/themes", get(themes::list).post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files", get(themes::list_files))
         .route("/themes/{name}/manifest", get(themes::get_manifest))
@@ -317,7 +289,35 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/themes/{name}/fonts",
-            post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+            get(themes::list_fonts)
+                .post(themes::upload_font)
+                .layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+        )
+        .route("/themes/{name}/card-styles", get(themes::get_card_styles))
+        .route(
+            "/themes/{name}/card-styles/{style}/preview",
+            get(themes::card_style_preview),
+        )
+        .route(
+            "/themes/{name}/section-styles",
+            get(themes::get_section_styles),
+        )
+        .route(
+            "/themes/{name}/section-styles/{style}/preview",
+            get(themes::section_style_preview),
+        )
+        .route("/themes/{name}/hero-styles", get(themes::get_hero_styles))
+        .route(
+            "/themes/{name}/hero-decorators",
+            get(themes::get_hero_decorators),
+        )
+        .route(
+            "/themes/{name}/hero-styles/{style}/preview",
+            get(themes::hero_style_preview),
+        )
+        .route(
+            "/themes/{name}/hero-decorators/{key}/preview",
+            get(themes::hero_decorator_preview),
         )
         .route(
             "/themes/{name}/fonts/{filename}",
