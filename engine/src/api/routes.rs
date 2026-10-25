@@ -209,7 +209,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
         .route("/bundles", get(bundles::list_bundles))
-        .route("/snippets", get(snippets::list_snippets))
         .route("/components", get(components::list_components))
         .route("/components/{name}/config", get(components::get_config))
         .route("/components/{name}/fixture", get(components::fixture))
@@ -219,10 +218,6 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/theme-assignments",
             get(theme_assignments_handler::list_assignments),
-        )
-        .route(
-            "/theme-configs/{scope}/{key}",
-            get(theme_configs_handler::get_config),
         )
         .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
@@ -391,6 +386,7 @@ pub fn router(state: ApiState) -> Router {
             get(git_handler::get_config).put(git_handler::update_config),
         )
         .route("/lib", get(lib_handler::list))
+        .route("/snippets", get(snippets::list_snippets))
         .route(
             "/lib/{name}",
             get(lib_handler::get_one)
@@ -435,7 +431,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/theme-configs/{scope}/{key}",
-            axum::routing::put(theme_configs_handler::set_config),
+            get(theme_configs_handler::get_config).put(theme_configs_handler::set_config),
         )
         .route(
             "/profile",

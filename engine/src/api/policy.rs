@@ -504,7 +504,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/snippets",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
@@ -544,7 +544,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/theme-configs/{scope}/{key}",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,
