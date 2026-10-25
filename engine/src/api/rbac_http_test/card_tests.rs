@@ -4,8 +4,8 @@ use super::*;
 
 // ── Tests: GET /themes/{name}/cards/{key} ─────────────────────────────────────
 
-/// Public endpoint returns the card's `CardSpec` and its CSS block for an
-/// existing card style. No authentication required.
+/// Admin endpoint returns the card's `CardSpec` and its CSS block for an
+/// existing card style.
 #[tokio::test]
 async fn get_card_returns_spec_and_css() {
     let tmp = TempDir::new().unwrap();
@@ -43,12 +43,14 @@ async fn get_card_returns_spec_and_css() {
     .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "card-reader", sakka_db::users::Role::Admin).await;
     let app = router(state);
 
     let resp = app
         .oneshot(get_request(
             "/themes/fixture-theme/cards/chapter",
-            None, // Public endpoint — no auth required
+            Some(&token),
         ))
         .await
         .unwrap();
@@ -88,10 +90,15 @@ async fn get_card_unknown_key_gets_404() {
     std::fs::write(theme_dir.join("theme.toml"), "name = \"Empty\"\n").expect("write theme.toml");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "card-unknown", sakka_db::users::Role::Admin).await;
     let app = router(state);
 
     let resp = app
-        .oneshot(get_request("/themes/empty-theme/cards/nonexistent", None))
+        .oneshot(get_request(
+            "/themes/empty-theme/cards/nonexistent",
+            Some(&token),
+        ))
         .await
         .unwrap();
 
@@ -313,27 +320,6 @@ async fn delete_card_removes_both_blocks() {
     assert!(
         css.is_empty(),
         "read_card_css for 'gone' must be empty after DELETE; got {css:?}"
-    );
-}
-
-/// GET /spaces/{space}/invitations by a space-admin → 200 (handler runs).
-#[tokio::test]
-async fn space_invitations_list_space_admin_gets_200() {
-    let tmp = TempDir::new().unwrap();
-    let state = make_state(tmp.path()).await;
-
-    let (uid, token) = create_test_user(&state.pool, "sa-list", sakka_db::users::Role::User).await;
-    grant_space_role(&state.pool, uid, "listspace", "space-admin").await;
-
-    let resp = router(state)
-        .oneshot(get_request("/spaces/listspace/invitations", Some(&token)))
-        .await
-        .unwrap();
-
-    assert_eq!(
-        resp.status(),
-        StatusCode::OK,
-        "space-admin must get 200 on GET /spaces/{{space}}/invitations"
     );
 }
 

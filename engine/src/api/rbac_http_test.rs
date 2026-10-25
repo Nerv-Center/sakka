@@ -2907,6 +2907,7 @@ async fn space_invitations_create_space_admin_reaches_handler() {
 }
 
 mod card_tests;
+mod invitation_tests;
 mod section_tests;
 
 // ── Tests: POST/PUT/DELETE /spaces/{space}/{category}/posts write-path denial ─

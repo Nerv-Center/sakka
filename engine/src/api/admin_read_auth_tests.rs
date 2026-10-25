@@ -107,6 +107,52 @@ async fn anonymous_cannot_read_unpublished_theme_manifest() {
 }
 
 #[tokio::test]
+async fn anonymous_cannot_read_unpublished_theme_style_source() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    let theme = tmp.path().join("themes/ctf-unpublished");
+    std::fs::create_dir_all(theme.join("static")).unwrap();
+    std::fs::write(
+        theme.join("theme.toml"),
+        concat!(
+            "name = 'Unpublished'\n",
+            "[cards.chapter]\n",
+            "style = 'chapter'\n",
+            "slots = [{ region = 'title', source = 'name' }]\n",
+            "[sections.editorial]\n",
+            "style = 'editorial'\n",
+            "slots = [{ region = 'title', source = 'title' }]\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        theme.join("static/style.css"),
+        concat!(
+            "/* >>> sakka-card:chapter */\n",
+            ".space-card--chapter { --private-note: 'CTF{card_draft}'; }\n",
+            "/* <<< sakka-card:chapter */\n",
+            "/* >>> sakka-section:editorial */\n",
+            ".section--editorial { --private-note: 'CTF{section_draft}'; }\n",
+            "/* <<< sakka-section:editorial */\n",
+        ),
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let app = app(tmp.path(), pool).await;
+    for (uri, marker) in [
+        ("/themes/ctf-unpublished/cards/chapter", "CTF{card_draft}"),
+        (
+            "/themes/ctf-unpublished/sections/editorial",
+            "CTF{section_draft}",
+        ),
+    ] {
+        let (status, body) = anonymous_get(&app, uri).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        assert!(!body.contains(marker), "{uri}");
+    }
+}
+
+#[tokio::test]
 async fn anonymous_cannot_enumerate_installed_bundles() {
     let tmp = tempfile::TempDir::new().unwrap();
     config(tmp.path());

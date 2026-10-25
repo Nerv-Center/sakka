@@ -417,7 +417,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/cards/{key}",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::PUT,
@@ -437,7 +437,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/sections/{key}",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::PUT,

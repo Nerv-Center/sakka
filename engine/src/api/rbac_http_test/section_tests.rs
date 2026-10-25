@@ -4,8 +4,8 @@ use super::*;
 
 // ── Tests: GET /themes/{name}/sections/{key} ─────────────────────────────────
 
-/// Public endpoint returns the section's `SectionSpec` and its CSS block for an
-/// existing section style. No authentication required.
+/// Admin endpoint returns the section's `SectionSpec` and its CSS block for an
+/// existing section style.
 #[tokio::test]
 async fn get_section_returns_spec_and_css() {
     let tmp = TempDir::new().unwrap();
@@ -41,12 +41,14 @@ async fn get_section_returns_spec_and_css() {
     .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "section-reader", sakka_db::users::Role::Admin).await;
     let app = router(state);
 
     let resp = app
         .oneshot(get_request(
             "/themes/section-fixture-theme/sections/editorial",
-            None, // Public endpoint — no auth required
+            Some(&token),
         ))
         .await
         .unwrap();
@@ -86,12 +88,14 @@ async fn get_section_unknown_key_gets_404() {
         .expect("write theme.toml");
 
     let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "section-unknown", sakka_db::users::Role::Admin).await;
     let app = router(state);
 
     let resp = app
         .oneshot(get_request(
             "/themes/empty-section-theme/sections/nonexistent",
-            None,
+            Some(&token),
         ))
         .await
         .unwrap();
