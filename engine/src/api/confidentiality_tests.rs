@@ -424,3 +424,156 @@ async fn unpublished_theme_assets_require_a_scoped_preview_token() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn published_post_does_not_expose_its_private_git_history_to_viewer() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = 'Proof'\nbase_url = 'http://localhost'\n",
+    )
+    .unwrap();
+    let post_path = tmp.path().join("content/proof/general/listed.typ");
+    std::fs::create_dir_all(post_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &post_path,
+        "---\ntitle = 'Private draft'\ndate = '2026-01-01'\n\
+         draft = true\nvisibility = 'private'\n---\n= CTF{historic_draft_blob}\n",
+    )
+    .unwrap();
+    let changed = ["content/proof/general/listed.typ"];
+    let draft_commit =
+        sakka_git::commit_to_codename(tmp.path(), "history-proof", &changed, "Draft revision")
+            .unwrap()
+            .unwrap();
+    std::fs::write(
+        &post_path,
+        "---\ntitle = 'Published'\ndate = '2026-01-01'\n\
+         visibility = 'public'\n---\n= Public body\n",
+    )
+    .unwrap();
+    sakka_git::commit_to_codename(tmp.path(), "history-proof", &changed, "Publish revision")
+        .unwrap()
+        .unwrap();
+
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::spaces::insert(
+        &pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: "proof".into(),
+            name: "Proof".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".parse().unwrap(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: Some("history-proof".into()),
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
+    sakka_db::categories::insert(
+        &pool,
+        &sakka_db::categories::CategoryRow {
+            space: "proof".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let viewer_id = sakka_db::users::create(
+        &pool,
+        "history-viewer",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let author_id = sakka_db::users::create(
+        &pool,
+        "history-author",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let current_source = std::fs::read_to_string(&post_path).unwrap();
+    let (frontmatter, _) =
+        sakka_content::content::frontmatter::parse_frontmatter(&current_source).unwrap();
+    let post = sakka_db::posts::row_from_fm(
+        "proof",
+        "general",
+        "listed",
+        &frontmatter,
+        &post_path,
+        Some(author_id),
+    );
+    sakka_db::posts::upsert(&pool, &post).await.unwrap();
+    sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
+        .await
+        .unwrap();
+    let admin_id = sakka_db::users::create(
+        &pool,
+        "history-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let viewer_token = sakka_auth::generate_token();
+    let author_token = sakka_auth::generate_token();
+    let admin_token = sakka_auth::generate_token();
+    for (token, id) in [
+        (&viewer_token, viewer_id),
+        (&author_token, author_id),
+        (&admin_token, admin_id),
+    ] {
+        sakka_db::sessions::create(&pool, token, id, 3600)
+            .await
+            .unwrap();
+    }
+    let state = Arc::new(AppState {
+        api_token_hash: Some(auth::hash_password("production-proof-token").unwrap()),
+        ..crate::serve::test_app_state(tmp.path(), pool).await
+    });
+    let app = router(state);
+    let (status, current) =
+        authenticated_get(&app, "/spaces/proof/general/posts/listed", &viewer_token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!current.contains("CTF{historic_draft_blob}"));
+
+    for path in [
+        "/git/history/proof/general/listed".to_string(),
+        format!("/git/version/{draft_commit}/proof/general/listed"),
+        format!("/git/diff/{draft_commit}/proof/general/listed"),
+    ] {
+        let (status, body) = authenticated_get(&app, &path, &viewer_token).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+        assert!(!body.contains("CTF{historic_draft_blob}"), "{path}: {body}");
+        let (status, author_body) = authenticated_get(&app, &path, &author_token).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {author_body}");
+        let (status, admin_body) = authenticated_get(&app, &path, &admin_token).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {admin_body}");
+        if path.contains("/version/") || path.contains("/diff/") {
+            assert!(author_body.contains("CTF{historic_draft_blob}"));
+            assert!(admin_body.contains("CTF{historic_draft_blob}"));
+        }
+    }
+}

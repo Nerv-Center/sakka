@@ -254,23 +254,22 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/git/status",
         auth: Auth,
     },
-    // git content reads run TWO gates: require_space_read + require_post_read
-    // (draft/private post history is author/share-only — system admin does not
-    // bypass). Multi-gate -> HandlerGated (covered by rbac_http_test git tests).
+    // Historical revisions can contain earlier private drafts even when the
+    // current post is public. Reads require space, post, and owner/admin gates.
     RoutePolicy {
         method: Method::GET,
         path: "/git/history/{space}/{category}/{slug}",
-        auth: HandlerGated("space-read + post-read: draft/private history is author/share-only"),
+        auth: HandlerGated("space-read + post-read + owner-or-admin"),
     },
     RoutePolicy {
         method: Method::GET,
         path: "/git/version/{commit_id}/{space}/{category}/{slug}",
-        auth: HandlerGated("space-read + post-read: draft/private history is author/share-only"),
+        auth: HandlerGated("space-read + post-read + owner-or-admin"),
     },
     RoutePolicy {
         method: Method::GET,
         path: "/git/diff/{commit_id}/{space}/{category}/{slug}",
-        auth: HandlerGated("space-read + post-read: draft/private history is author/share-only"),
+        auth: HandlerGated("space-read + post-read + owner-or-admin"),
     },
     // POST /git/restore: HandlerGated (multi-gate: require_owner_or_admin + require_space_write).
     RoutePolicy {

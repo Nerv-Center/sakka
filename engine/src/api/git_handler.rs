@@ -91,6 +91,20 @@ fn clamp_history_limit(limit: Option<usize>) -> usize {
         .clamp(1, HISTORY_MAX_LIMIT)
 }
 
+async fn require_history_read(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<(), ApiError> {
+    require_space_read(state, Some(user), space).await?;
+    require_post_read(state, user, space, category, slug).await?;
+    // A public revision does not make its earlier drafts public.
+    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug).await?;
+    require_owner_or_admin(user, author_id)
+}
+
 // --- Handlers ---
 
 pub async fn get_status(
@@ -137,12 +151,7 @@ pub async fn get_history(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
-    // Space visibility gate: private spaces require per-space role.
-    // Git history for private spaces is sensitive (may include deleted content).
-    require_space_read(&state, Some(&auth_user), &space).await?;
-    // Post-level gate: a draft / published-private post's history (commit
-    // metadata) must not leak to space readers who can't read the post itself.
-    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
+    require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     // Not routed through `api::pagination`: `limit` is a `usize`, so it
     // cannot arrive negative (deserialization rejects that) and it does
@@ -177,11 +186,7 @@ pub async fn get_version(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    // Space visibility gate: private spaces require per-space role.
-    require_space_read(&state, Some(&auth_user), &space).await?;
-    // Post-level gate: a draft / published-private post's content at any commit
-    // must not leak to space readers who can't read the post itself.
-    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
+    require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -229,11 +234,7 @@ pub async fn get_diff(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    // Space visibility gate: private spaces require per-space role.
-    require_space_read(&state, Some(&auth_user), &space).await?;
-    // Post-level gate: a draft / published-private post's content diff must not
-    // leak to space readers who can't read the post itself.
-    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
+    require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
