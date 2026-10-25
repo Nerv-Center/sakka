@@ -1060,7 +1060,7 @@ async fn test_lsp_auth_accepts_ticket_and_consumes_it() {
 
     // First use accepts and must return the correct Space variant.
     match crate::api::lsp::authenticate_lsp_token(&state, &ticket).await {
-        Some(crate::api::lsp::LspAuth::Space(s)) => assert_eq!(s, "alpha"),
+        Some(crate::api::lsp::LspAuth::Space { slug: s, .. }) => assert_eq!(s, "alpha"),
         other => panic!("expected Space(alpha), got {:?}", other),
     }
     // Second use rejects (single-use).
