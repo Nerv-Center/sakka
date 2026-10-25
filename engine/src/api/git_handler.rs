@@ -97,12 +97,13 @@ async fn require_history_read(
     space: &str,
     category: &str,
     slug: &str,
-) -> Result<(), ApiError> {
+) -> Result<Option<String>, ApiError> {
     require_space_read(state, Some(user), space).await?;
     require_post_read(state, user, space, category, slug).await?;
     // A public revision does not make its earlier drafts public.
     let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug).await?;
-    require_owner_or_admin(user, author_id)
+    require_owner_or_admin(user, author_id)?;
+    Ok(sakka_db::posts::history_start_oid(&state.pool, space, category, slug).await?)
 }
 
 fn history_entries(
@@ -110,27 +111,29 @@ fn history_entries(
     user: &AuthUser,
     codename: Option<&str>,
     repo_rel: &str,
+    history_start_oid: Option<&str>,
     limit: usize,
 ) -> Vec<git::VersionEntry> {
     let result = match (codename, user.role == "admin") {
         (Some(codename), true) => {
             git::codename_file_history(&state.project_dir, codename, repo_rel, limit)
         }
-        (Some(codename), false) => git::codename_file_history_current_incarnation(
-            &state.project_dir,
-            codename,
-            repo_rel,
-            limit,
+        (Some(codename), false) => history_start_oid.map_or_else(
+            || Ok(Vec::new()),
+            |start| {
+                git::codename_file_history_since(
+                    &state.project_dir,
+                    codename,
+                    repo_rel,
+                    start,
+                    limit,
+                )
+            },
         ),
         (None, true) => {
             git::file_history(&state.project_dir, &format!("content/{repo_rel}"), limit)
         }
-        (None, false) => git::file_history_current_incarnation(
-            &state.project_dir,
-            &format!("content/{repo_rel}"),
-            &state.project_dir.join("content").join(repo_rel),
-            limit,
-        ),
+        (None, false) => Ok(Vec::new()),
     };
     result.unwrap_or_default()
 }
@@ -197,7 +200,8 @@ pub async fn get_history(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
-    require_history_read(&state, &auth_user, &space, &category, &slug).await?;
+    let history_start_oid =
+        require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     // Not routed through `api::pagination`: `limit` is a `usize`, so it
     // cannot arrive negative (deserialization rejects that) and it does
@@ -212,7 +216,14 @@ pub async fn get_history(
         .and_then(|s| s.git_remote);
 
     let repo_rel = format!("{space}/{category}/{slug}.typ");
-    let entries = history_entries(&state, &auth_user, codename.as_deref(), &repo_rel, limit);
+    let entries = history_entries(
+        &state,
+        &auth_user,
+        codename.as_deref(),
+        &repo_rel,
+        history_start_oid.as_deref(),
+        limit,
+    );
 
     Ok(Json(entries))
 }
@@ -227,7 +238,8 @@ pub async fn get_version(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    require_history_read(&state, &auth_user, &space, &category, &slug).await?;
+    let history_start_oid =
+        require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -238,6 +250,7 @@ pub async fn get_version(
         &auth_user,
         codename.as_deref(),
         &repo_rel,
+        history_start_oid.as_deref(),
         HISTORY_MAX_LIMIT,
     );
     require_history_version(&auth_user, &entries, &commit_id)?;
@@ -280,7 +293,8 @@ pub async fn get_diff(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    require_history_read(&state, &auth_user, &space, &category, &slug).await?;
+    let history_start_oid =
+        require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -292,6 +306,7 @@ pub async fn get_diff(
             &auth_user,
             codename.as_deref(),
             &repo_rel,
+            history_start_oid.as_deref(),
             HISTORY_MAX_LIMIT,
         );
         require_history_version(&auth_user, &entries, &commit_id)?;
@@ -339,6 +354,29 @@ pub async fn restore(
     let codename = sakka_db::spaces::get(&state.pool, &payload.space)
         .await?
         .and_then(|s| s.git_remote);
+
+    if auth_user.role != "admin" {
+        let repo_rel = format!(
+            "{}/{}/{}.typ",
+            payload.space, payload.category, payload.slug
+        );
+        let history_start_oid = sakka_db::posts::history_start_oid(
+            &state.pool,
+            &payload.space,
+            &payload.category,
+            &payload.slug,
+        )
+        .await?;
+        let entries = history_entries(
+            &state,
+            &auth_user,
+            codename.as_deref(),
+            &repo_rel,
+            history_start_oid.as_deref(),
+            HISTORY_MAX_LIMIT,
+        );
+        require_history_version(&auth_user, &entries, &payload.version_id)?;
+    }
 
     if let Some(ref cn) = codename {
         git::codename_restore_file(&state.project_dir, cn, &payload.version_id, &rel_path)?;

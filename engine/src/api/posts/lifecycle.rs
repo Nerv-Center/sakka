@@ -23,6 +23,12 @@ pub async fn move_post(
     require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
     require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
+    let target_codename = sakka_db::spaces::get(&state.pool, &payload.target_space)
+        .await?
+        .and_then(|row| row.git_remote);
+    let target_head_before = target_codename
+        .as_deref()
+        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
 
     let content_dir = state.project_dir.join("content");
     let src_path = content_dir
@@ -97,6 +103,29 @@ pub async fn move_post(
     );
     crate::api::commit_for_space(&state, &space, vec![old_rel], msg.clone()).await;
     crate::api::commit_for_space(&state, &payload.target_space, vec![new_rel], msg).await;
+
+    if let Some(codename) = target_codename.as_deref()
+        && let Some(author_id) = author_id
+    {
+        let repo_rel = format!(
+            "{}/{}/{}.typ",
+            payload.target_space, payload.target_category, slug
+        );
+        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
+            && Some(&head_after) != target_head_before.as_ref()
+            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        {
+            sakka_db::posts::record_history_start(
+                &state.pool,
+                &payload.target_space,
+                &payload.target_category,
+                &slug,
+                &head_after,
+                author_id,
+            )
+            .await?;
+        }
+    }
 
     state.build_queue.build_background();
 

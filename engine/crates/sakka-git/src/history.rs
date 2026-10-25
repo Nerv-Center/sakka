@@ -135,6 +135,84 @@ pub fn file_history_current_incarnation(
     Ok(entries)
 }
 
+/// Return an existing codename repository's HEAD, without creating one.
+pub fn codename_head_oid(project_dir: &Path, codename: &str) -> Option<String> {
+    let repo = Repository::open(project_dir.join(".repos").join(codename)).ok()?;
+    Some(repo.head().ok()?.peel_to_commit().ok()?.id().to_string())
+}
+
+/// Confirm that the active source equals the blob committed at HEAD.
+pub fn codename_head_matches_source(project_dir: &Path, codename: &str, rel_path: &str) -> bool {
+    let Ok(repo) = Repository::open(project_dir.join(".repos").join(codename)) else {
+        return false;
+    };
+    let Ok(head) = repo.head().and_then(|head| head.peel_to_commit()) else {
+        return false;
+    };
+    let Ok(tree) = head.tree() else { return false };
+    let Some(blob_oid) = tree_entry_blob(&repo, &tree, rel_path) else {
+        return false;
+    };
+    let Ok(blob) = repo.find_blob(blob_oid) else {
+        return false;
+    };
+    working_copy_matches(&blob, &project_dir.join("content").join(rel_path))
+}
+
+/// Owner-readable revisions from HEAD through the recorded first commit of
+/// this post. A missing or unreachable boundary denies the entire history.
+pub fn codename_file_history_since(
+    project_dir: &Path,
+    codename: &str,
+    rel_path: &str,
+    start_oid: &str,
+    limit: usize,
+) -> Result<Vec<VersionEntry>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let Ok(anchor) = Oid::from_str(start_oid) else {
+        return Ok(Vec::new());
+    };
+    let repo = Repository::open(project_dir.join(".repos").join(codename))?;
+    let mut commit = repo.head()?.peel_to_commit()?;
+    let Some(head_blob) = tree_entry_blob(&repo, &commit.tree()?, rel_path) else {
+        return Ok(Vec::new());
+    };
+    if !working_copy_matches(
+        &repo.find_blob(head_blob)?,
+        &project_dir.join("content").join(rel_path),
+    ) {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    loop {
+        let parent = if commit.parent_count() > 0 {
+            Some(commit.parent(0)?)
+        } else {
+            None
+        };
+        let current_blob = tree_entry_blob(&repo, &commit.tree()?, rel_path);
+        let parent_blob = match parent.as_ref() {
+            Some(parent) => tree_entry_blob(&repo, &parent.tree()?, rel_path),
+            None => None,
+        };
+        if current_blob.is_none() {
+            return Ok(Vec::new());
+        }
+        if current_blob != parent_blob && entries.len() < limit {
+            entries.push(version_entry(&commit));
+        }
+        if commit.id() == anchor {
+            return Ok(entries);
+        }
+        let Some(parent) = parent else {
+            return Ok(Vec::new());
+        };
+        commit = parent;
+    }
+}
+
 fn working_copy_matches(blob: &git2::Blob<'_>, path: &Path) -> bool {
     let Ok(mut file) = File::open(path) else {
         return false;

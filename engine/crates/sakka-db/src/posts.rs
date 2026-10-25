@@ -57,6 +57,8 @@ mod mutations;
 pub(crate) use date_order::backfill as backfill_date_order;
 #[cfg(test)]
 mod date_order_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(feature = "postgres")]
 mod postgres_row;
 pub(crate) use mutations::rename_category_in;
@@ -221,6 +223,48 @@ pub async fn find_author_id(
     .await?;
 
     Ok(row.and_then(|(id,)| id))
+}
+
+/// Return the recorded first Git revision of this post incarnation.
+/// Legacy posts and posts whose first commit failed have no boundary.
+pub async fn history_start_oid(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<String>> {
+    let row: Option<(Option<String>,)> = sqlx::query_as(crate::sq(
+        "SELECT history_start_oid FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.and_then(|(oid,)| oid))
+}
+
+/// Set a trustworthy history boundary after the first committed write.
+/// Ordinary edits preserve an existing boundary.
+pub async fn record_history_start(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    oid: &str,
+    author_id: i64,
+) -> Result<()> {
+    sqlx::query(crate::sq(
+        "UPDATE posts SET history_start_oid=$1 WHERE space=$2 AND category=$3 AND slug=$4 AND author_id=$5 AND history_start_oid IS NULL",
+    ))
+    .bind(oid)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .bind(author_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Batch sibling of [`find_author_id`].  Given a set of `(space, category,

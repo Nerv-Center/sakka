@@ -186,7 +186,7 @@ pub async fn relocate_in(
     )
     .await?;
     let result = sqlx::query(sq(
-        "UPDATE posts SET space=$1,category=$2,slug=$3 WHERE space=$4 AND category=$5 AND slug=$6",
+        "UPDATE posts SET space=$1,category=$2,slug=$3,history_start_oid=NULL WHERE space=$4 AND category=$5 AND slug=$6",
     ))
     .bind(&row.space)
     .bind(&row.category)
@@ -235,7 +235,7 @@ pub(crate) async fn rename_category_in(
     new: &str,
 ) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(sq(
-        "UPDATE posts SET category=$1 WHERE space=$2 AND category=$3",
+        "UPDATE posts SET category=$1,history_start_oid=NULL WHERE space=$2 AND category=$3",
     ))
     .bind(new)
     .bind(space)
@@ -289,7 +289,7 @@ pub async fn move_category_posts(
         }
     }
     let result = sqlx::query(sq(
-        "UPDATE posts SET space=$1,category=$2 WHERE space=$3 AND category=$4",
+        "UPDATE posts SET space=$1,category=$2,history_start_oid=NULL WHERE space=$3 AND category=$4",
     ))
     .bind(to_space)
     .bind(to_cat)

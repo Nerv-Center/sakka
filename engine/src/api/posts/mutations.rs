@@ -195,6 +195,12 @@ pub async fn create(
         license: payload.license.filter(|s| !s.is_empty()),
         cover: payload.cover.filter(|s| !s.is_empty()),
     };
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|row| row.git_remote);
+    let head_before = codename
+        .as_deref()
+        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
 
@@ -252,6 +258,29 @@ pub async fn create(
         format!("Create {}/{}/{}", space, category, slug),
     )
     .await;
+
+    // The queue can combine a deletion and this creation into one Git commit.
+    // Record that new commit as the owner's first readable revision, rather
+    // than inferring ownership from the reused filename.
+    if let Some(codename) = codename.as_deref()
+        && auth_user.id != 0
+    {
+        let repo_rel = format!("{space}/{category}/{slug}.typ");
+        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
+            && Some(&head_after) != head_before.as_ref()
+            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        {
+            sakka_db::posts::record_history_start(
+                &state.pool,
+                &space,
+                &category,
+                &slug,
+                &head_after,
+                auth_user.id,
+            )
+            .await?;
+        }
+    }
 
     // Rebuild so the post is immediately live (serialized via BuildQueue)
     state.build_queue.build_background();
@@ -479,6 +508,12 @@ pub async fn update(
     }
 
     // Use proper TOML serialization (prevents injection)
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|row| row.git_remote);
+    let head_before = codename
+        .as_deref()
+        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
     let content = serialize_post(&fm, &body)?;
 
     // Slug rename — `new_slug` was computed above (hoisted to support the
@@ -647,6 +682,28 @@ pub async fn update(
             append_note(subject)
         };
         crate::api::commit_for_space(&state, &space, vec![rel_path], msg).await;
+    }
+
+    // A legacy row has no trustworthy creation revision. Its first newly
+    // committed edit becomes the lower history bound.
+    if let Some(codename) = codename.as_deref()
+        && let Some(author_id) = author_id
+    {
+        let repo_rel = format!("{space}/{category}/{new_slug}.typ");
+        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
+            && Some(&head_after) != head_before.as_ref()
+            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        {
+            sakka_db::posts::record_history_start(
+                &state.pool,
+                &space,
+                &category,
+                &new_slug,
+                &head_after,
+                author_id,
+            )
+            .await?;
+        }
     }
 
     state.build_queue.build_background();

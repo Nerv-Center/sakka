@@ -22,9 +22,10 @@ fn repo_lock(repo_path: &Path) -> Arc<StdMutex<()>> {
 
 mod history;
 pub use history::{
-    DiffLine, GitCommitMeta, VersionEntry, codename_file_at_version,
-    codename_file_diff, codename_file_history, codename_file_history_current_incarnation,
-    file_at_version, file_diff, file_history, file_history_current_incarnation, log_for_path,
+    DiffLine, GitCommitMeta, VersionEntry, codename_file_at_version, codename_file_diff,
+    codename_file_history, codename_file_history_current_incarnation, codename_file_history_since,
+    codename_head_matches_source, codename_head_oid, file_at_version, file_diff, file_history,
+    file_history_current_incarnation, log_for_path,
 };
 
 // --- Types ---

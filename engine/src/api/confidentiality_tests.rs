@@ -526,6 +526,16 @@ async fn published_post_does_not_expose_its_private_git_history_to_viewer() {
         Some(author_id),
     );
     sakka_db::posts::upsert(&pool, &post).await.unwrap();
+    sakka_db::posts::record_history_start(
+        &pool,
+        "proof",
+        "general",
+        "listed",
+        &draft_commit.to_string(),
+        author_id,
+    )
+    .await
+    .unwrap();
     sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
         .await
         .unwrap();
@@ -698,6 +708,16 @@ async fn new_post_owner_cannot_read_prior_owners_reused_path_history() {
         Some(new_owner),
     );
     sakka_db::posts::upsert(&pool, &new_post).await.unwrap();
+    sakka_db::posts::record_history_start(
+        &pool,
+        "proof",
+        "general",
+        "listed",
+        &new_commit.to_string(),
+        new_owner,
+    )
+    .await
+    .unwrap();
 
     let owner_token = sakka_auth::generate_token();
     sakka_db::sessions::create(&pool, &owner_token, new_owner, 3600)
@@ -768,4 +788,186 @@ async fn new_post_owner_cannot_read_prior_owners_reused_path_history() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn owner_history_excludes_predecessor_when_delete_and_create_share_commit() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = 'Proof'\nbase_url = 'http://localhost'\n",
+    )
+    .unwrap();
+    let post_path = tmp.path().join("content/proof/general/reused.typ");
+    std::fs::create_dir_all(post_path.parent().unwrap()).unwrap();
+    let changed = ["content/proof/general/reused.typ"];
+    std::fs::write(
+        &post_path,
+        "---\ntitle = 'Prior draft'\ndate = '2026-01-01'\n\
+         draft = true\nvisibility = 'private'\n---\n= CTF{batched_delete_private_draft}\n",
+    )
+    .unwrap();
+    let old_commit =
+        sakka_git::commit_to_codename(tmp.path(), "history-proof", &changed, "Prior draft")
+            .unwrap()
+            .unwrap();
+
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::spaces::insert(
+        &pool,
+        &sakka_db::spaces::SpaceRow {
+            slug: "proof".into(),
+            name: "Proof".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_remix_id: None,
+            visibility: "public".parse().unwrap(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: Some("history-proof".into()),
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
+        },
+    )
+    .await
+    .unwrap();
+    sakka_db::categories::insert(
+        &pool,
+        &sakka_db::categories::CategoryRow {
+            space: "proof".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let prior_owner = sakka_db::users::create(
+        &pool,
+        "prior-race-owner",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let owner = sakka_db::users::create(
+        &pool,
+        "new-race-owner",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let source = std::fs::read_to_string(&post_path).unwrap();
+    let (frontmatter, _) = sakka_content::content::frontmatter::parse_frontmatter(&source).unwrap();
+    sakka_db::posts::upsert(
+        &pool,
+        &sakka_db::posts::row_from_fm(
+            "proof",
+            "general",
+            "reused",
+            &frontmatter,
+            &post_path,
+            Some(prior_owner),
+        ),
+    )
+    .await
+    .unwrap();
+
+    // The delete and create requests can be coalesced before the Git queue
+    // flushes. Git records a modification, with no intervening deletion.
+    std::fs::remove_file(&post_path).unwrap();
+    sakka_db::posts::delete(&pool, "proof", "general", "reused")
+        .await
+        .unwrap();
+    sakka_db::permissions::set(&pool, owner, "proof", "author")
+        .await
+        .unwrap();
+    let owner_token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &owner_token, owner, 3600)
+        .await
+        .unwrap();
+    let state = Arc::new(AppState {
+        api_token_hash: Some(auth::hash_password("production-proof-token").unwrap()),
+        ..crate::serve::test_app_state(tmp.path(), pool.clone()).await
+    });
+    let app = router(state);
+    let created = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/spaces/proof/general/posts")
+                .header("cookie", format!("sakka_session={owner_token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "title": "New public post", "slug": "reused", "body": "New owner's body",
+                        "draft": false, "visibility": "public"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    let new_commit = sakka_git::codename_file_history(
+        tmp.path(),
+        "history-proof",
+        "proof/general/reused.typ",
+        10,
+    )
+    .unwrap()[0]
+        .full_id
+        .clone();
+    let (status, history) =
+        authenticated_get(&app, "/git/history/proof/general/reused", &owner_token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(history.contains(&new_commit.to_string()));
+    assert!(!history.contains(&old_commit.to_string()));
+    for path in [
+        format!("/git/version/{old_commit}/proof/general/reused"),
+        format!("/git/diff/{old_commit}/proof/general/reused"),
+    ] {
+        let (status, body) = authenticated_get(&app, &path, &owner_token).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+        assert!(!body.contains("CTF{batched_delete_private_draft}"));
+    }
+    let restore = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/git/restore")
+                .header("cookie", format!("sakka_session={owner_token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "space": "proof", "category": "general", "slug": "reused",
+                        "version_id": old_commit.to_string()
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(restore.status(), StatusCode::NOT_FOUND);
+    let (status, current) =
+        authenticated_get(&app, "/spaces/proof/general/posts/reused", &owner_token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!current.contains("CTF{batched_delete_private_draft}"));
 }
