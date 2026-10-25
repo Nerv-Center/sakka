@@ -208,8 +208,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
-        .route("/lib", get(lib_handler::list))
-        .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
         .route("/snippets", get(snippets::list_snippets))
         .route("/components", get(components::list_components))
@@ -392,9 +390,12 @@ pub fn router(state: ApiState) -> Router {
             "/git/config",
             get(git_handler::get_config).put(git_handler::update_config),
         )
+        .route("/lib", get(lib_handler::list))
         .route(
             "/lib/{name}",
-            axum::routing::put(lib_handler::update).delete(lib_handler::delete),
+            get(lib_handler::get_one)
+                .put(lib_handler::update)
+                .delete(lib_handler::delete),
         )
         .route(
             "/bundles/{slug}/freeze",

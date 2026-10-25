@@ -489,12 +489,12 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/lib",
-        auth: Public,
+        auth: Auth,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/lib/{name}",
-        auth: Public,
+        auth: Admin,
     },
     RoutePolicy {
         method: Method::GET,

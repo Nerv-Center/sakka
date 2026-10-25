@@ -182,3 +182,6 @@ pub async fn delete(
 
     Ok(Json(DeletedName { deleted: name }))
 }
+
+#[cfg(test)]
+mod tests;
