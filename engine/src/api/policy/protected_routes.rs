@@ -255,7 +255,8 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Auth,
     },
     // Historical revisions can contain earlier private drafts even when the
-    // current post is public. Reads require space, post, and owner/admin gates.
+    // current post is public. Owners see only the current file incarnation;
+    // admins retain full history for recovery after the space and post gates.
     RoutePolicy {
         method: Method::GET,
         path: "/git/history/{space}/{category}/{slug}",

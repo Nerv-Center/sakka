@@ -2,9 +2,10 @@
 //! Repository writes and restoration remain in the parent module.
 
 use std::path::Path;
+use std::{fs::File, io::Read};
 
 use anyhow::{Context, Result};
-use git2::{Oid, Repository};
+use git2::{Commit, Oid, Repository};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -68,37 +69,118 @@ pub fn file_history(project_dir: &Path, rel_path: &str, limit: usize) -> Result<
         };
 
         if changed {
-            let full_id = oid.to_string();
-            let id = full_id[..8.min(full_id.len())].to_string();
-            let time = commit.time();
-            let timestamp = chrono::DateTime::from_timestamp(time.seconds(), 0)
-                .map(|dt| dt.to_rfc3339())
-                .unwrap_or_default();
-
-            let raw_msg = commit.message().unwrap_or("");
-            let subject = commit
-                .summary()
-                .ok()
-                .flatten()
-                .unwrap_or(raw_msg)
-                .to_string();
-            let note = raw_msg
-                .find("\n\n")
-                .map(|pos| raw_msg[pos + 2..].trim())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string());
-
-            entries.push(VersionEntry {
-                id,
-                full_id,
-                message: subject,
-                note,
-                timestamp,
-            });
+            entries.push(version_entry(&commit));
         }
     }
 
     Ok(entries)
+}
+
+/// Read versions of the file currently checked out at `working_copy`.
+/// Stops at its most recent addition, so an owner of a reused path cannot
+/// read a prior post's history. A stale or missing working copy yields no
+/// owner-readable history.
+pub fn file_history_current_incarnation(
+    repo_dir: &Path,
+    rel_path: &str,
+    working_copy: &Path,
+    limit: usize,
+) -> Result<Vec<VersionEntry>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let repo = match Repository::open(repo_dir) {
+        Ok(repo) => repo,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut commit = match repo.head().and_then(|head| head.peel_to_commit()) {
+        Ok(commit) => commit,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let Some(head_blob) = tree_entry_blob(&repo, &commit.tree()?, rel_path) else {
+        return Ok(Vec::new());
+    };
+    if !working_copy_matches(&repo.find_blob(head_blob)?, working_copy) {
+        return Ok(Vec::new());
+    }
+
+    let mut entries = Vec::new();
+    loop {
+        let parent = if commit.parent_count() > 0 {
+            Some(commit.parent(0)?)
+        } else {
+            None
+        };
+        let current_blob = tree_entry_blob(&repo, &commit.tree()?, rel_path);
+        let parent_blob = match parent.as_ref() {
+            Some(parent) => tree_entry_blob(&repo, &parent.tree()?, rel_path),
+            None => None,
+        };
+        if current_blob != parent_blob {
+            if current_blob.is_none() {
+                break;
+            }
+            entries.push(version_entry(&commit));
+            if entries.len() >= limit {
+                break;
+            }
+        }
+        // The current file was added here. Earlier commits belong to a
+        // deleted predecessor or another incarnation of this path.
+        let Some(parent) = parent.filter(|_| parent_blob.is_some()) else {
+            break;
+        };
+        commit = parent;
+    }
+    Ok(entries)
+}
+
+fn working_copy_matches(blob: &git2::Blob<'_>, path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    if !file
+        .metadata()
+        .is_ok_and(|metadata| metadata.len() == blob.size() as u64)
+    {
+        return false;
+    }
+    let mut buffer = [0u8; 8192];
+    for expected in blob.content().chunks(buffer.len()) {
+        if file.read_exact(&mut buffer[..expected.len()]).is_err()
+            || buffer[..expected.len()] != *expected
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn version_entry(commit: &Commit<'_>) -> VersionEntry {
+    let full_id = commit.id().to_string();
+    let id = full_id[..8.min(full_id.len())].to_string();
+    let timestamp = chrono::DateTime::from_timestamp(commit.time().seconds(), 0)
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_default();
+    let raw_msg = commit.message().unwrap_or("");
+    let message = commit
+        .summary()
+        .ok()
+        .flatten()
+        .unwrap_or(raw_msg)
+        .to_string();
+    let note = raw_msg
+        .find("\n\n")
+        .map(|pos| raw_msg[pos + 2..].trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    VersionEntry {
+        id,
+        full_id,
+        message,
+        note,
+        timestamp,
+    }
 }
 
 /// Get file content at a specific commit.
@@ -180,6 +262,18 @@ pub fn codename_file_history(
 ) -> Result<Vec<VersionEntry>> {
     let repo_path = project_dir.join(".repos").join(codename);
     file_history(&repo_path, rel_path, limit)
+}
+
+/// Owner-readable history of the current working copy in a codename repo.
+pub fn codename_file_history_current_incarnation(
+    project_dir: &Path,
+    codename: &str,
+    rel_path: &str,
+    limit: usize,
+) -> Result<Vec<VersionEntry>> {
+    let repo_path = project_dir.join(".repos").join(codename);
+    let working_copy = project_dir.join("content").join(rel_path);
+    file_history_current_incarnation(&repo_path, rel_path, &working_copy, limit)
 }
 
 /// File content at a version within a codename repo.

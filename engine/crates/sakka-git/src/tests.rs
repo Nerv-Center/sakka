@@ -406,6 +406,53 @@ fn mirror_handles_file_deletion() {
 }
 
 #[test]
+fn owner_history_stops_at_reused_path_and_requires_matching_working_copy() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    let path = root.join("content/blog/general/reused.typ");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let changed = ["content/blog/general/reused.typ"];
+
+    std::fs::write(&path, "Private predecessor").unwrap();
+    let old = commit_to_codename(root, "public", &changed, "Old post")
+        .unwrap()
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    commit_to_codename(root, "public", &changed, "Delete old post")
+        .unwrap()
+        .unwrap();
+    std::fs::write(&path, "New public post").unwrap();
+    let new = commit_to_codename(root, "public", &changed, "New post")
+        .unwrap()
+        .unwrap();
+    std::fs::write(&path, "Edited public post").unwrap();
+    let edit = commit_to_codename(root, "public", &changed, "Edit new post")
+        .unwrap()
+        .unwrap();
+
+    let full = codename_file_history(root, "public", "blog/general/reused.typ", 10).unwrap();
+    assert!(full.iter().any(|entry| entry.full_id == old.to_string()));
+    let active = codename_file_history_current_incarnation(
+        root,
+        "public",
+        "blog/general/reused.typ",
+        10,
+    )
+    .unwrap();
+    assert_eq!(active.len(), 2);
+    assert_eq!(active[0].full_id, edit.to_string());
+    assert_eq!(active[1].full_id, new.to_string());
+    assert!(!active.iter().any(|entry| entry.full_id == old.to_string()));
+
+    std::fs::write(&path, "Uncommitted replacement").unwrap();
+    assert!(
+        codename_file_history_current_incarnation(root, "public", "blog/general/reused.typ", 10)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn codename_restore_writes_to_both_locations() {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();

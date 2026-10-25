@@ -105,6 +105,52 @@ async fn require_history_read(
     require_owner_or_admin(user, author_id)
 }
 
+fn history_entries(
+    state: &AppState,
+    user: &AuthUser,
+    codename: Option<&str>,
+    repo_rel: &str,
+    limit: usize,
+) -> Vec<git::VersionEntry> {
+    let result = match (codename, user.role == "admin") {
+        (Some(codename), true) => {
+            git::codename_file_history(&state.project_dir, codename, repo_rel, limit)
+        }
+        (Some(codename), false) => git::codename_file_history_current_incarnation(
+            &state.project_dir,
+            codename,
+            repo_rel,
+            limit,
+        ),
+        (None, true) => {
+            git::file_history(&state.project_dir, &format!("content/{repo_rel}"), limit)
+        }
+        (None, false) => git::file_history_current_incarnation(
+            &state.project_dir,
+            &format!("content/{repo_rel}"),
+            &state.project_dir.join("content").join(repo_rel),
+            limit,
+        ),
+    };
+    result.unwrap_or_default()
+}
+
+fn require_history_version(
+    user: &AuthUser,
+    entries: &[git::VersionEntry],
+    commit_id: &str,
+) -> Result<(), ApiError> {
+    if user.role == "admin"
+        || entries
+            .iter()
+            .any(|entry| entry.full_id == commit_id || entry.id == commit_id)
+    {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("Version not found"))
+    }
+}
+
 // --- Handlers ---
 
 pub async fn get_status(
@@ -165,13 +211,8 @@ pub async fn get_history(
         .await?
         .and_then(|s| s.git_remote);
 
-    let entries = if let Some(ref cn) = codename {
-        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
-        git::codename_file_history(&state.project_dir, cn, &repo_rel, limit).unwrap_or_default()
-    } else {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
-        git::file_history(&state.project_dir, &rel_path, limit).unwrap_or_default()
-    };
+    let repo_rel = format!("{space}/{category}/{slug}.typ");
+    let entries = history_entries(&state, &auth_user, codename.as_deref(), &repo_rel, limit);
 
     Ok(Json(entries))
 }
@@ -191,20 +232,25 @@ pub async fn get_version(
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .and_then(|s| s.git_remote);
+    let repo_rel = format!("{space}/{category}/{slug}.typ");
+    let entries = history_entries(
+        &state,
+        &auth_user,
+        codename.as_deref(),
+        &repo_rel,
+        HISTORY_MAX_LIMIT,
+    );
+    require_history_version(&auth_user, &entries, &commit_id)?;
 
-    let (raw, entries) = if let Some(ref cn) = codename {
-        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
+    let raw = if let Some(ref cn) = codename {
         let r = git::codename_file_at_version(&state.project_dir, cn, &commit_id, &repo_rel)?
             .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        let e =
-            git::codename_file_history(&state.project_dir, cn, &repo_rel, 100).unwrap_or_default();
-        (r, e)
+        r
     } else {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        let rel_path = format!("content/{repo_rel}");
         let r = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
             .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        let e = git::file_history(&state.project_dir, &rel_path, 100).unwrap_or_default();
-        (r, e)
+        r
     };
 
     let (fm, body) = parse_frontmatter(&raw)
@@ -239,12 +285,22 @@ pub async fn get_diff(
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .and_then(|s| s.git_remote);
+    let repo_rel = format!("{space}/{category}/{slug}.typ");
+    if auth_user.role != "admin" {
+        let entries = history_entries(
+            &state,
+            &auth_user,
+            codename.as_deref(),
+            &repo_rel,
+            HISTORY_MAX_LIMIT,
+        );
+        require_history_version(&auth_user, &entries, &commit_id)?;
+    }
 
     let lines = if let Some(ref cn) = codename {
-        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
         git::codename_file_diff(&state.project_dir, cn, &commit_id, &repo_rel)?
     } else {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        let rel_path = format!("content/{repo_rel}");
         git::file_diff(&state.project_dir, &commit_id, &rel_path)?
     };
 
