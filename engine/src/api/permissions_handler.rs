@@ -119,10 +119,33 @@ pub async fn delete(
 /// List all space permissions for a user.
 pub async fn list_for_user(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Path(user_id): Path<i64>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
     let rows = sakka_db::permissions::list_for_user(&state.pool, user_id).await?;
-    Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
+    let memberships: std::collections::HashSet<_> =
+        sakka_db::permissions::list_for_user(&state.pool, user.id)
+            .await?
+            .into_iter()
+            .filter(|permission| {
+                crate::api::access::SpaceRole::from_str(&permission.role).is_some()
+            })
+            .map(|permission| permission.space_slug)
+            .collect();
+    let visible: std::collections::HashSet<_> = sakka_db::spaces::list(&state.pool)
+        .await?
+        .into_iter()
+        .filter(|space| {
+            space.visibility.is_readable_without_role() || memberships.contains(&space.slug)
+        })
+        .map(|space| space.slug)
+        .collect();
+    Ok(Json(
+        rows.into_iter()
+            .filter(|row| visible.contains(&row.space_slug))
+            .map(PermissionEntry::from)
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -136,21 +159,18 @@ pub struct SpaceMemberEntry {
 
 /// `GET /api/spaces/:space/members`
 ///
-/// List this space's members (username + role). Two audiences: writers
-/// (authors/editors/space-admins) enumerate co-members to suggest draft-share
-/// recipients; a system admin enumerates any space's roster to administer it
-/// (the management surface's role mutations are already `require_space_admin`).
-/// Writers are gated by `require_space_write`; a system admin bypasses it here
-/// because listing members is administration, not authoring. Scoped to a single
-/// space (never the global user roster). The caller is excluded from the result.
+/// List co-members for writers. Instance admins may also administer public
+/// rosters; private spaces require explicit write authority. Excludes the caller.
 pub async fn list_members(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
-    // System admins administer any space's roster without a per-space write role
-    // (require_space_write's no-admin-bypass guards *authoring*, not this read).
-    if auth_user.role != "admin" {
+    crate::api::access::require_space_read(&state, Some(&auth_user), &space).await?;
+    let private = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .is_some_and(|space| !space.visibility.is_readable_without_role());
+    if auth_user.role != "admin" || private {
         require_space_write(&state.pool, &auth_user, &space).await?;
     }
     let members = sakka_db::permissions::list_members(&state.pool, &space).await?;
@@ -216,6 +236,9 @@ mod tests {
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;
+        for slug in ["tech", "cooking"] {
+            crate::api::posts::tests::create_public_space_in_db(&pool, slug).await;
+        }
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
@@ -451,7 +474,13 @@ mod tests {
         .await
         .unwrap();
 
-        let list = list_for_user(State(state), Path(target_id)).await.unwrap();
+        let list = list_for_user(
+            State(state),
+            Extension(make_auth_user(target_id)),
+            Path(target_id),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(list.0.len(), 2);
         // DB orders by space_slug ASC
@@ -543,7 +572,9 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
-        let list = list_for_user(State(state), Path(sa)).await.unwrap();
+        let list = list_for_user(State(state), Extension(member_auth(sa)), Path(sa))
+            .await
+            .unwrap();
         // sa has one permission entry in 'tech'.
         assert_eq!(list.0.len(), 1);
     }

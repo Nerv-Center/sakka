@@ -186,6 +186,9 @@ pub fn run(
 
         db::posts::sync_from_dir(&pool, &content_dir).await?;
         restore_owned_exports(&pool, &content_dir).await?;
+        for space in db::permissions::private_spaces_without_admins(&pool).await? {
+            tracing::warn!(%space, "Private space has no space administrator; local ownership repair is required");
+        }
 
         // Migrate themes/default/ → themes/vanilla-base/ if the old name exists.
         // The DB migration renames the slug but can't touch the filesystem.

@@ -62,6 +62,22 @@ pub(super) async fn claim_with_authority(
     let mut source_backend = state.default_backend.clone();
     for (index, name) in names.iter().enumerate() {
         let row = sakka_db::media::find(&state.pool, name).await?;
+        if let Some(space) = sakka_media::scoped_prefix(name) {
+            let private_space = sakka_db::spaces::get(&state.pool, space)
+                .await?
+                .is_some_and(|space| !space.visibility.is_readable_without_role());
+            if user.role != "admin"
+                || private_space
+                || row.as_ref().is_some_and(|row| row.is_private)
+            {
+                crate::api::require_space_write(&state.pool, user, space).await?;
+            }
+        } else if let Some(row) = &row
+            && row.is_private
+            && row.uploaded_by != Some(user.id)
+        {
+            return Err(ApiError::not_found("Media file not found"));
+        }
         if index == 0
             && let Some(row) = &row
         {

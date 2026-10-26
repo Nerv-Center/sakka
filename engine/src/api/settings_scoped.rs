@@ -924,6 +924,7 @@ pub async fn patch_space_settings(
     Path(space): Path<String>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
+    read_scope(&state, ScopeRef::Space(&space), false).await?;
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
     if entries
         .iter()

@@ -1,6 +1,18 @@
 use super::Pool;
 use anyhow::Result;
 
+/// Private spaces that need local ownership repair; never grants permissions.
+pub async fn private_spaces_without_admins(pool: &Pool) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(crate::sq(
+        "SELECT s.slug FROM spaces s WHERE s.visibility NOT IN ('public','unlisted')
+         AND NOT EXISTS (SELECT 1 FROM space_permissions p JOIN users u ON u.id=p.user_id
+                         WHERE p.space_slug=s.slug AND p.role IN ('space-admin','admin'))
+         ORDER BY s.slug",
+    ))
+    .fetch_all(pool)
+    .await?)
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpacePermission {
     pub user_id: i64,

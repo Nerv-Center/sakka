@@ -524,8 +524,9 @@ async fn matrix_member_management_and_delegation_ceiling() {
     let (foreign_id, foreign_sa) =
         create_test_user(&state.pool, "mx-gov-foreign", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, foreign_id, "mx-gov-other", "space-admin").await;
-    let (_, sysadmin) =
+    let (sysadmin_id, sysadmin) =
         create_test_user(&state.pool, "mx-gov-sysadmin", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, sysadmin_id, "mx-gov", "space-admin").await;
     let (target_id, _) =
         create_test_user(&state.pool, "mx-gov-target", sakka_db::users::Role::User).await;
 
@@ -560,7 +561,7 @@ async fn matrix_member_management_and_delegation_ceiling() {
         .unwrap();
     assert_eq!(
         resp.status(),
-        StatusCode::FORBIDDEN,
+        StatusCode::NOT_FOUND,
         "space-admin of mx-gov-other must not manage mx-gov members"
     );
 

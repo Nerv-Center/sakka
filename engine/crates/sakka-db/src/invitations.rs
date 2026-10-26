@@ -1,6 +1,8 @@
 use super::{Pool, q};
 use anyhow::Result;
 
+pub mod administration;
+
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct InvitationRow {
     pub token_hash: String,

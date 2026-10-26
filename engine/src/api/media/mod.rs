@@ -383,9 +383,7 @@ pub async fn delete(
         None => sakka_db::media::uploads::owner(&state.pool, &filename).await?,
     };
     require_owner_or_admin(&auth_user, uploaded_by)?;
-    // Upload ownership alone does not retain write access after a user's
-    // permission in the file's space is revoked. Instance admins retain the
-    // existing ability to remove any media file.
+    // Private-space authority is checked again by the shared filename claim.
     if auth_user.role != "admin"
         && let Some(space) = media::scoped_prefix(&filename)
     {

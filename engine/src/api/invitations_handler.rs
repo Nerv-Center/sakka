@@ -13,6 +13,8 @@ use sakka_auth::sha256_hex;
 
 use super::ApiError;
 
+mod authority;
+
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
 
@@ -182,11 +184,13 @@ pub struct InvitationListResponse {
 /// of queries regardless of page size (no per-row N+1).
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
-    let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
-    let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
+    let rows =
+        sakka_db::invitations::administration::list(&state.pool, user.id, limit, offset).await?;
+    let counts = sakka_db::invitations::administration::counts(&state.pool, user.id).await?;
 
     // Resolve every row's redeemers in ONE grouped query (not per-row), then
     // attach by token. Keeps the oversight list at a fixed query count whatever
@@ -269,6 +273,13 @@ pub async fn create(
 
     // Validate scope
     let scope_type = payload.scope_type.as_deref().unwrap_or("site");
+    authority::require_scope(
+        &state,
+        &auth_user,
+        scope_type,
+        payload.scope_value.as_deref(),
+    )
+    .await?;
     if !VALID_SCOPES.contains(&scope_type) {
         return Err(ApiError::bad_request(format!(
             "Invalid scope: '{scope_type}'"
@@ -532,9 +543,21 @@ pub struct UpdateInvitation {
 
 pub async fn update_invitation(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<UpdateInvitation>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let token_hash = &payload.token_hash;
+    let current = authority::require_invitation(&state, &user, token_hash).await?;
+    authority::require_scope(
+        &state,
+        &user,
+        payload.scope_type.as_deref().unwrap_or(&current.scope_type),
+        payload
+            .scope_value
+            .as_deref()
+            .or(current.scope_value.as_deref()),
+    )
+    .await?;
 
     // Validate role if provided
     if let Some(ref role) = payload.role
@@ -571,8 +594,10 @@ pub async fn update_invitation(
 /// Revokes (deletes) a single invitation by its token hash. Admin only.
 pub async fn revoke(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Path(token_hash): Path<String>,
 ) -> Result<StatusCode, ApiError> {
+    authority::require_invitation(&state, &user, &token_hash).await?;
     let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
     if found {
         Ok(StatusCode::NO_CONTENT)

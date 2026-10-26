@@ -351,7 +351,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/spaces/{space}/members",
-        auth: HandlerGated("space-write or admin bypass"),
+        auth: HandlerGated("space-write or public-space admin"),
     },
     RoutePolicy {
         method: Method::POST,

@@ -233,6 +233,7 @@ async fn test_list_returns_created_invitations() {
 
     let Json(resp) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationParams {
             limit: None,
             offset: None,
@@ -270,14 +271,19 @@ async fn test_revoke_deletes_invitation() {
     .unwrap();
 
     // Revoke it
-    let status = revoke(State(state.clone()), Path(created.token_hash.clone()))
-        .await
-        .unwrap();
+    let status = revoke(
+        State(state.clone()),
+        Extension(admin_user(0)),
+        Path(created.token_hash.clone()),
+    )
+    .await
+    .unwrap();
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     // List should now be empty
     let Json(resp) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationParams {
             limit: None,
             offset: None,
@@ -293,10 +299,14 @@ async fn test_revoke_nonexistent_returns_404() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
 
-    let err = revoke(State(state), Path("nonexistent_hash".into()))
-        .await
-        .err()
-        .unwrap_or_else(|| panic!("should be rejected"));
+    let err = revoke(
+        State(state),
+        Extension(admin_user(0)),
+        Path("nonexistent_hash".into()),
+    )
+    .await
+    .err()
+    .unwrap_or_else(|| panic!("should be rejected"));
 
     assert_eq!(err.0, StatusCode::NOT_FOUND);
 }
@@ -772,6 +782,7 @@ async fn instance_list_includes_redeemers() {
 
     let Json(resp) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationParams {
             limit: None,
             offset: None,
@@ -874,6 +885,7 @@ async fn instance_list_clamps_negative_limit() {
 
     let Json(resp) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationParams {
             limit: Some(-1),
             offset: Some(-1),

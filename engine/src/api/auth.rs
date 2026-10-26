@@ -872,7 +872,7 @@ pub struct LspTicketRequest {
 }
 
 /// `POST /auth/lsp-ticket` — issue a single-use, 60s ticket scoped to one space.
-/// Gated on a per-space write role (admin always passes). The space is bound to
+/// Gated on an explicit per-space write role. The space is bound to
 /// the ticket; the WebSocket handler scopes tinymist's root to it.
 pub async fn lsp_ticket(
     State(state): State<Arc<AppState>>,
@@ -880,8 +880,9 @@ pub async fn lsp_ticket(
     Json(body): Json<LspTicketRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     crate::api::validate_slug(&body.space)?;
-    let allowed = auth_user.role == "admin"
-        || sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &body.space)
+    crate::api::access::require_space_read(&state, Some(&auth_user), &body.space).await?;
+    let allowed =
+        sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &body.space)
             .await
             .map_err(ApiError::internal)?;
     if !allowed {

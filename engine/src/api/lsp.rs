@@ -183,14 +183,13 @@ impl LspAuth {
         let Self::Space { user_id, slug } = self else {
             return true;
         };
-        let Ok(Some(user)) = sakka_db::users::find_by_id(pool, *user_id).await else {
+        let Ok(Some(_)) = sakka_db::users::find_by_id(pool, *user_id).await else {
             return false;
         };
-        user.role == "admin"
-            || matches!(
-                sakka_db::permissions::has_write_role_in_space(pool, *user_id, slug).await,
-                Ok(true)
-            )
+        matches!(
+            sakka_db::permissions::has_write_role_in_space(pool, *user_id, slug).await,
+            Ok(true)
+        )
     }
 }
 

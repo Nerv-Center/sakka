@@ -13,6 +13,9 @@ use tower_governor::{
 
 use crate::serve::AppState;
 
+#[cfg(test)]
+mod private_space_authority_tests;
+
 /// Rate-limit key extractor keyed on the **real client IP** — the same
 /// XFF-aware resolution the firewall uses (`client_ip::resolve`), not the raw
 /// TCP peer. Behind a trusted reverse proxy the peer is the proxy, so keying on
@@ -601,6 +604,17 @@ async fn enforce_policy(
                     return ApiError::forbidden("not authenticated".to_string()).into_response();
                 }
             };
+            // Instance authority does not reveal private path-scoped resources.
+            if let Ok(params) = req.extract_parts::<RawPathParams>().await
+                && let Some((_, space)) = params.iter().find(|(key, _)| *key == "space")
+            {
+                if let Err(error) = access::require_space_read(&state, Some(&user), space).await {
+                    return error.into_response();
+                }
+                if let Err(error) = require_space_admin(&state.pool, &user, space).await {
+                    return error.into_response();
+                }
+            }
             let result = if level == AuthLevel::Operator {
                 operator_access::require(&state.pool, &user).await
             } else {
@@ -807,6 +821,7 @@ pub(crate) async fn require_space_write(
     user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
+    require_visible_space(pool, user, space_slug).await?;
     let perms = sakka_db::permissions::list_for_user(pool, user.id).await?;
     if sakka_db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
         Ok(())
@@ -835,16 +850,18 @@ pub(crate) async fn require_any_space_writer(
     }
 }
 
-/// Enforce that the caller may administer a space's membership: a system admin
-/// (manages any space), or a per-space `space-admin` of THIS space. Editors and
-/// below cannot manage roles. Space-admins can only ever set per-space roles —
-/// the system tier is untouchable from here — and only within their own space.
+/// Administer a private space only with an explicit space-admin role.
+/// Instance admins retain administration of public and unlisted spaces.
 pub(crate) async fn require_space_admin(
     pool: &sakka_db::Pool,
     user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
-    if user.role == "admin"
+    require_visible_space(pool, user, space_slug).await?;
+    let public = sakka_db::spaces::get(pool, space_slug)
+        .await?
+        .is_some_and(|space| space.visibility.is_readable_without_role());
+    if (public && user.role == "admin")
         || sakka_db::permissions::has_space_admin_role(pool, user.id, space_slug).await?
     {
         Ok(())
@@ -853,6 +870,23 @@ pub(crate) async fn require_space_admin(
             "requires space-admin of '{space_slug}'"
         )))
     }
+}
+
+/// Hide private spaces from callers without a recognized membership.
+async fn require_visible_space(
+    pool: &sakka_db::Pool,
+    user: &auth::AuthUser,
+    space: &str,
+) -> Result<(), ApiError> {
+    if let Some(row) = sakka_db::spaces::get(pool, space).await?
+        && !row.visibility.is_readable_without_role()
+        && !sakka_db::permissions::get(pool, user.id, space)
+            .await?
+            .is_some_and(|permission| access::SpaceRole::from_str(&permission.role).is_some())
+    {
+        return Err(ApiError::not_found("Space not found"));
+    }
+    Ok(())
 }
 
 /// Validate that a string is a plausible media filename (e.g. `photo.jpg`
@@ -917,6 +951,8 @@ mod admin_read_auth_tests;
 #[cfg(test)]
 mod auth_enforcement;
 #[cfg(test)]
+mod backlink_security_test;
+#[cfg(test)]
 mod capability_matrix_test;
 #[cfg(test)]
 mod confidentiality_tests;
@@ -926,8 +962,6 @@ mod csrf_http_tests;
 mod editor_read_auth_tests;
 #[cfg(test)]
 mod rbac_http_test;
-#[cfg(test)]
-mod backlink_security_test;
 
 #[cfg(test)]
 mod local_identity_tests;

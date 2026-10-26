@@ -109,15 +109,20 @@ pub async fn user_space_role(
 
 /// Whether the caller may change a space's presentation settings.
 ///
-/// System admins always retain this capability. A per-space space-admin has
-/// it only while the instance-admin-owned policy allows delegation.
+/// Private spaces require explicit space administration. Instance admins
+/// retain customization of readable public spaces.
 pub async fn can_customize_space(
     state: &AppState,
     auth_user: &AuthUser,
     space_slug: &str,
     role: Option<SpaceRole>,
 ) -> bool {
-    is_system_admin(auth_user)
+    (is_system_admin(auth_user)
+        && sakka_db::spaces::get(&state.pool, space_slug)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|space| space.visibility.is_readable_without_role()))
         || (role == Some(SpaceRole::SpaceAdmin)
             && sakka_db::settings::space_admin_customization_allowed(&state.pool, space_slug).await)
 }

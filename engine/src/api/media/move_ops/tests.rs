@@ -102,7 +102,7 @@ async fn outsider_admin_cannot_move_public_media_into_another_space() {
             assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
             assert_eq!(result["failed"].as_array().unwrap().len(), 1);
         } else {
-            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
         }
         assert_eq!(backend.get(source).await.unwrap(), bytes);
         assert!(backend.get(destination).await.is_err());

@@ -69,8 +69,7 @@ async fn render_home_endpoint_admin_returns_token() {
     copy_dir_recursive(&scaffold_themes, &tmp.path().join("themes")).expect("copy scaffold themes");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "render-admin", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "render-admin").await;
     let app = router(state);
 
     let resp = app
@@ -313,7 +312,7 @@ async fn locked_space_admin_keeps_space_settings_read_access() {
 }
 
 #[tokio::test]
-async fn admin_space_inventory_lists_private_targets_without_granting_member_discovery() {
+async fn admin_space_inventory_omits_private_spaces_without_membership() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     for (slug, visibility) in [
@@ -341,7 +340,6 @@ async fn admin_space_inventory_lists_private_targets_without_granting_member_dis
     assert_eq!(
         inventory,
         vec![
-            serde_json::json!({"slug": "inventory-private", "name": "inventory-private"}),
             serde_json::json!({"slug": "inventory-public", "name": "inventory-public"}),
             serde_json::json!({"slug": "inventory-unlisted", "name": "inventory-unlisted"}),
         ]

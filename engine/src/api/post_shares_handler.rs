@@ -44,6 +44,7 @@ async fn require_post_author(
     category: &str,
     slug: &str,
 ) -> Result<(), ApiError> {
+    crate::api::access::require_space_read(state, Some(auth_user), space).await?;
     let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
         .await
         .map_err(|e| ApiError::internal(format!("author lookup failed: {e}")))?;

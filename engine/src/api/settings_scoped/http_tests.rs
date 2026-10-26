@@ -1,5 +1,20 @@
 use super::*;
-use crate::api::settings::tests_support::{admin_auth, admin_state, bearer_for};
+use crate::api::settings::tests_support::{admin_auth, admin_state as base_state, bearer_for};
+
+async fn admin_state(path: &std::path::Path) -> Arc<AppState> {
+    let state = base_state(path).await;
+    let id = sakka_db::users::create(
+        &state.pool,
+        "fixture-operator",
+        "*",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    assert_eq!(id, admin_auth().id);
+    sakka_db::operators::grant(&state.pool, id).await.unwrap();
+    state
+}
 
 fn patch_body(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
     let mut m = serde_json::Map::new();
@@ -77,6 +92,9 @@ pub(super) async fn real_admin_auth(state: &AppState) -> AuthUser {
     )
     .await
     .unwrap();
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
     AuthUser {
         id: user_id,
         username: "real-admin".to_string(),

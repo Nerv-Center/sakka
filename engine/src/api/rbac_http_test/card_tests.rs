@@ -43,8 +43,7 @@ async fn get_card_returns_spec_and_css() {
     .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "card-reader", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "card-reader").await;
     let app = router(state);
 
     let resp = app
@@ -90,8 +89,7 @@ async fn get_card_unknown_key_gets_404() {
     std::fs::write(theme_dir.join("theme.toml"), "name = \"Empty\"\n").expect("write theme.toml");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "card-unknown", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "card-unknown").await;
     let app = router(state);
 
     let resp = app
@@ -125,8 +123,7 @@ async fn put_card_upserts_structure_and_css() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-card", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-card").await;
     let app = router(state.clone());
 
     let body = serde_json::json!({
@@ -185,8 +182,7 @@ async fn put_card_rejects_unknown_source() {
     std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-card2", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-card2").await;
 
     let body = serde_json::json!({
         "spec": {
@@ -227,8 +223,7 @@ async fn put_card_rejects_marker_in_css() {
     std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-put-card3", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-card3").await;
 
     let body = serde_json::json!({
         "spec": {
@@ -270,8 +265,7 @@ async fn delete_card_removes_both_blocks() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "admin-del-card", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "admin-del-card").await;
 
     // First PUT the card so it exists.
     let put_body = serde_json::json!({
@@ -343,12 +337,7 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-card-preview",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-card-preview").await;
     let app = router(state);
 
     let distinctive = ".space-card--wip{outline:7px dashed #ff00aa}";
@@ -472,12 +461,7 @@ async fn catalog_preview_tiles_are_browser_cacheable() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-tile-cache",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-tile-cache").await;
 
     let tiles = [
         "/themes/vanilla-base/card-styles/dominant/preview",

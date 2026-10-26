@@ -33,10 +33,20 @@ async fn require_space(state: &AppState, space: &str) -> Result<(), ApiError> {
 
 pub async fn list_admin_spaces(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
 ) -> Result<Json<Vec<AdminSpaceSummary>>, ApiError> {
+    let memberships: std::collections::HashSet<_> =
+        sakka_db::permissions::list_for_user(&state.pool, user.id)
+            .await?
+            .into_iter()
+            .map(|p| p.space_slug)
+            .collect();
     let spaces = sakka_db::spaces::list(&state.pool)
         .await?
         .into_iter()
+        .filter(|space| {
+            space.visibility.is_readable_without_role() || memberships.contains(&space.slug)
+        })
         .map(|space| AdminSpaceSummary {
             slug: space.slug,
             name: space.name,

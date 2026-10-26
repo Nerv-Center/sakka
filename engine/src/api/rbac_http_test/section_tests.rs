@@ -41,8 +41,7 @@ async fn get_section_returns_spec_and_css() {
     .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "section-reader", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "section-reader").await;
     let app = router(state);
 
     let resp = app
@@ -88,8 +87,7 @@ async fn get_section_unknown_key_gets_404() {
         .expect("write theme.toml");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) =
-        create_test_user(&state.pool, "section-unknown", sakka_db::users::Role::Admin).await;
+    let (_, token) = create_test_operator(&state.pool, "section-unknown").await;
     let app = router(state);
 
     let resp = app
@@ -122,12 +120,7 @@ async fn put_section_upserts_structure_and_css() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-put-section",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-section").await;
     let app = router(state.clone());
 
     let body = serde_json::json!({
@@ -194,12 +187,7 @@ async fn put_section_rejects_unknown_post_source() {
     std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-put-section2",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-section2").await;
 
     let body = serde_json::json!({
         "spec": {
@@ -243,12 +231,7 @@ async fn put_section_rejects_marker_in_css() {
     std::fs::write(theme_dir.join("static").join("style.css"), "").expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-put-section3",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-section3").await;
 
     let body = serde_json::json!({
         "spec": {
@@ -291,12 +274,7 @@ async fn delete_section_removes_both_blocks() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-del-section",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-del-section").await;
 
     // First PUT the section so it exists.
     let put_body = serde_json::json!({
@@ -365,12 +343,7 @@ async fn section_preview_admin_renders_inprogress_spec_and_css() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-section-preview",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-section-preview").await;
     let app = router(state);
 
     let distinctive = ".section--wip{outline:7px dashed #00aaff}";
@@ -486,12 +459,7 @@ async fn get_section_styles_lists_catalog_keys() {
         .expect("write style.css");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-catalog-section",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-catalog-section").await;
 
     // Author a style so the catalog has something to list.
     let put_body = serde_json::json!({
@@ -547,12 +515,7 @@ async fn section_style_preview_tile_renders_with_restrictive_csp() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-section-style-tile",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-section-style-tile").await;
     let themes_dir = state.project_dir.join("themes");
     // Pick the first section style the built-in theme actually ships, so the test
     // tracks the theme's catalog rather than hardcoding a key that may be renamed.
@@ -606,12 +569,7 @@ async fn section_style_preview_tile_renders_with_restrictive_csp() {
 async fn put_section_builtin_theme_is_403() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-put-section-builtin",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-put-section-builtin").await;
 
     let body = serde_json::json!({
         "spec": { "style": "editorial", "slots": [] },
@@ -652,12 +610,7 @@ async fn hero_styles_endpoint_lists_builtins_for_admin() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-hero-styles",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-hero-styles").await;
 
     let resp = router(state)
         .oneshot(get_request(
@@ -690,12 +643,7 @@ async fn hero_decorators_endpoint_lists_builtins_for_admin() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-hero-decorators",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-hero-decorators").await;
 
     let resp = router(state)
         .oneshot(get_request(
@@ -729,12 +677,7 @@ async fn hero_style_preview_tile_renders_with_restrictive_csp() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-hero-style-tile",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-hero-style-tile").await;
     let themes_dir = state.project_dir.join("themes");
     // Use the first style the built-in theme ships so the test tracks the catalog.
     let styles = sakka_content::render::pages::theme_hero_styles(&themes_dir, "vanilla-base");
@@ -782,12 +725,7 @@ async fn hero_decorator_preview_tile_renders_with_restrictive_csp() {
     crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
 
     let state = make_state(tmp.path()).await;
-    let (_, token) = create_test_user(
-        &state.pool,
-        "admin-hero-decorator-tile",
-        sakka_db::users::Role::Admin,
-    )
-    .await;
+    let (_, token) = create_test_operator(&state.pool, "admin-hero-decorator-tile").await;
     let themes_dir = state.project_dir.join("themes");
     // Use the first decorator the built-in theme ships.
     let decos = sakka_content::render::pages::theme_hero_decorators(&themes_dir, "vanilla-base");

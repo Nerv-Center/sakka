@@ -428,6 +428,7 @@ pub async fn update(
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
+    crate::api::require_space_admin(&state.pool, &auth_user, &space).await?;
     crate::api::space_portals::check_legacy_write(
         &state,
         &space,

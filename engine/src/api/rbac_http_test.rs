@@ -24,6 +24,13 @@ use tower::ServiceExt;
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
 
+/// An explicitly assigned operator for executable-theme and instance-code tests.
+async fn create_test_operator(pool: &sakka_db::Pool, username: &str) -> (i64, String) {
+    let (id, token) = create_test_user(pool, username, sakka_db::users::Role::Admin).await;
+    sakka_db::operators::grant(pool, id).await.unwrap();
+    (id, token)
+}
+
 /// Build an `AppState` backed by a fully migrated in-memory SQLite DB.
 /// `api_token_hash` is set so the auth middleware enforces authentication
 /// (no dev-mode bypass). Rate limits are high enough not to interfere.
@@ -318,18 +325,17 @@ async fn body_bytes(resp: axum::response::Response) -> bytes::Bytes {
     resp.into_body().collect().await.unwrap().to_bytes()
 }
 
-
+mod admin_controls;
 mod build_preview;
 mod card_tests;
-mod invitation_tests;
-mod section_tests;
-mod post_lists;
-mod management_lists;
-mod space_content;
-mod history_access;
-mod post_writes;
-mod membership;
-mod media_access;
-mod space_invitations;
-mod admin_controls;
 mod enforce_policy_tests;
+mod history_access;
+mod invitation_tests;
+mod management_lists;
+mod media_access;
+mod membership;
+mod post_lists;
+mod post_writes;
+mod section_tests;
+mod space_content;
+mod space_invitations;

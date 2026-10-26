@@ -224,6 +224,7 @@ async fn permissions_non_space_admin_blocked_via_http() {
 async fn space_members_writer_lists_co_members_anon_401() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "team3", "public").await;
     let (wid, wtoken) = create_test_user(&state.pool, "writer", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, wid, "team3", "author").await;
     let (oid, _) = create_test_user(&state.pool, "other", sakka_db::users::Role::User).await;
@@ -264,8 +265,7 @@ async fn space_members_writer_lists_co_members_anon_401() {
 async fn admin_git_remotes_route_is_wired_and_admin_gated() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    let (_aid, atoken) =
-        create_test_user(&state.pool, "gradmin", sakka_db::users::Role::Admin).await;
+    let (_aid, atoken) = create_test_operator(&state.pool, "gradmin").await;
     let (_uid, utoken) = create_test_user(&state.pool, "gruser", sakka_db::users::Role::User).await;
 
     let resp = router(state.clone())
@@ -398,4 +398,3 @@ async fn lsp_ticket_no_write_role_gets_403() {
         "reader must be refused an LSP ticket for the space (per-space write gate)"
     );
 }
-
