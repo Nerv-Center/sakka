@@ -52,6 +52,11 @@ struct CancelResp {
     canceled: bool,
 }
 
+#[derive(Deserialize)]
+struct CapabilityHashesResp {
+    hashes: Vec<String>,
+}
+
 /// Blocking POST of a job to the hub's `/v1/jobs`. Returns the hub's job id.
 fn submit_blocking(hub_url: &str, submit_key: &str, spec: &HubSubmit) -> Result<i64> {
     let url = format!("{}/v1/jobs", hub_url.trim_end_matches('/'));
@@ -130,6 +135,43 @@ pub async fn get_job(hub_url: &str, admin_key: &str, id: i64) -> Result<Option<H
     tokio::task::spawn_blocking(move || get_job_blocking(&hub_url, &admin_key, id))
         .await
         .context("baitai-hub get-job task panicked")?
+}
+
+fn capability_hashes_blocking(
+    hub_url: &str,
+    admin_key: &str,
+    id: i64,
+) -> Result<Option<Vec<String>>> {
+    let url = format!(
+        "{}/admin/jobs/{id}/capability-hashes",
+        hub_url.trim_end_matches('/')
+    );
+    let mut response = match request_agent()
+        .get(&url)
+        .header("authorization", &format!("Bearer {admin_key}"))
+        .call()
+    {
+        Ok(response) => response,
+        Err(ureq::Error::StatusCode(404)) => return Ok(None),
+        Err(error) => return Err(error).context("get capability hashes from baitai-hub failed"),
+    };
+    let response: CapabilityHashesResp = response
+        .body_mut()
+        .read_json()
+        .context("parse baitai-hub capability hashes")?;
+    Ok(Some(response.hashes))
+}
+
+pub async fn capability_hashes(
+    hub_url: &str,
+    admin_key: &str,
+    id: i64,
+) -> Result<Option<Vec<String>>> {
+    let hub_url = hub_url.to_string();
+    let admin_key = admin_key.to_string();
+    tokio::task::spawn_blocking(move || capability_hashes_blocking(&hub_url, &admin_key, id))
+        .await
+        .context("baitai-hub capability-hashes task panicked")?
 }
 
 /// Blocking POST `{hub}/admin/jobs/{id}/cancel`. Returns the hub's `canceled` flag.

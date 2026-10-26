@@ -16,7 +16,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
-use sakka_auth::media_cap::{CapOp, MediaCapPayload, validate_media_cap};
+use sakka_auth::media_cap::{CapOp, MediaCapPayload, create_media_cap, validate_media_cap};
 
 use super::ApiError;
 use crate::serve::AppState;
@@ -77,6 +77,19 @@ async fn put_cap(
 }
 
 pub(crate) async fn verify_source(state: &AppState, p: &MediaCapPayload) -> Result<(), ApiError> {
+    let token = create_media_cap(
+        state.share_secret.as_bytes(),
+        &p.backend,
+        &p.media_path,
+        p.op,
+        p.expires_at,
+        &p.source_filename,
+        &p.source_version,
+    );
+    let token_hash = super::auth::sha256_hex(&token);
+    if sakka_db::media_cap_revocations::contains(&state.pool, &token_hash).await? {
+        return Err(ApiError::forbidden("media capability was revoked"));
+    }
     if sakka_db::media::versions::get(&state.pool, &p.source_filename)
         .await?
         .as_deref()
@@ -218,6 +231,8 @@ mod tests {
     use sakka_auth::media_cap::create_media_cap;
     use tempfile::TempDir;
     use tower::ServiceExt;
+
+    mod canceled_job;
 
     fn now() -> u64 {
         std::time::SystemTime::now()

@@ -67,6 +67,7 @@ pub mod honeypot;
 pub mod invitations;
 pub mod mac;
 pub mod media;
+pub mod media_cap_revocations;
 pub mod media_remixes;
 pub mod notify;
 pub mod oidc;

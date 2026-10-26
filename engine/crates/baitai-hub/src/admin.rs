@@ -57,6 +57,46 @@ struct CancelResponse {
     canceled: bool,
 }
 
+#[derive(Serialize)]
+struct CapabilityHashesResponse {
+    hashes: Vec<String>,
+}
+
+/// Return only hashes of a pending job's bearer capabilities. Sakka stores
+/// these hashes before it asks the hub to cancel the job.
+async fn capability_hashes(
+    State(state): State<Arc<HubState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<CapabilityHashesResponse>, HubError> {
+    let row = crate::db::jobs::get(&state.pool, id)
+        .await?
+        .filter(|row| matches!(row.status.as_str(), "pending" | "processing"))
+        .ok_or_else(|| HubError::not_found("pending job not found"))?;
+    let mut urls = vec![
+        row.download_url
+            .ok_or_else(|| HubError::internal("job has no source capability"))?,
+    ];
+    let outputs: Vec<baitai_types::JobOutput> = serde_json::from_str(
+        row.outputs_json
+            .as_deref()
+            .ok_or_else(|| HubError::internal("job has no output capabilities"))?,
+    )
+    .map_err(|_| HubError::internal("job has invalid output capabilities"))?;
+    urls.extend(outputs.into_iter().map(|output| output.url));
+    let hashes = urls
+        .into_iter()
+        .map(|url| {
+            let token = url
+                .rsplit_once("/media-cap/")
+                .map(|(_, token)| token)
+                .filter(|token| !token.is_empty() && !token.contains('/'))
+                .ok_or_else(|| HubError::internal("job has invalid capability URL"))?;
+            Ok(crate::auth::sha256_hex(token))
+        })
+        .collect::<Result<Vec<_>, HubError>>()?;
+    Ok(Json(CapabilityHashesResponse { hashes }))
+}
+
 /// `GET /admin/jobs` — the most-recent jobs (capped at 100) plus the
 /// encoder-online flag. Returns the shared `HubAdminJob` projection (the
 /// job-plane fields the hub owns); a proxying client layers byte-plane
@@ -176,6 +216,7 @@ pub fn admin_routes(state: Arc<HubState>) -> Router<Arc<HubState>> {
     Router::new()
         .route("/admin/jobs", get(list_jobs))
         .route("/admin/jobs/{id}", get(get_job))
+        .route("/admin/jobs/{id}/capability-hashes", get(capability_hashes))
         .route("/admin/jobs/{id}/retry", post(retry_job))
         .route(
             "/admin/jobs/{id}/retry-with-refs",
@@ -200,6 +241,71 @@ mod tests {
             .await
             .unwrap();
         st
+    }
+
+    #[tokio::test]
+    async fn capability_hashes_require_admin_and_hide_bearer_urls() {
+        let st = state_with_admin().await;
+        let id = crate::db::jobs::enqueue(
+            &st.pool,
+            "blog/cat.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            Some("/media-cap/read-proof"),
+            Some(r#"[{"format":"avif","url":"/media-cap/write-proof"}]"#),
+        )
+        .await
+        .unwrap();
+        let uri = format!("/admin/jobs/{id}/capability-hashes");
+        let app = crate::router(st.clone());
+        let anonymous = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri.as_str())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri.as_str())
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let hashes = body["hashes"].as_array().unwrap();
+        assert_eq!(hashes.len(), 2);
+        assert!(hashes.contains(&serde_json::json!(crate::auth::sha256_hex("read-proof"))));
+        assert!(hashes.contains(&serde_json::json!(crate::auth::sha256_hex("write-proof"))));
+        assert!(!String::from_utf8_lossy(&bytes).contains("/media-cap/"));
+        crate::db::jobs::cancel(&st.pool, id).await.unwrap();
+        let canceled = app
+            .oneshot(
+                Request::builder()
+                    .uri(uri.as_str())
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(canceled.status(), StatusCode::NOT_FOUND);
     }
 
     /// Enqueue an avif job attributed to a worker key (for claimed_by FK), then

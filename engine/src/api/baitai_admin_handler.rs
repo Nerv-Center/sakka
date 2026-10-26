@@ -571,6 +571,24 @@ pub async fn cancel_job(
         state.baitai_hub_url.as_deref(),
         state.baitai_admin_key.as_deref(),
     ) {
+        let hashes = crate::api::baitai_client::capability_hashes(hub_url, admin_key, id)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "baitai-hub capability lookup failed");
+                ApiError::internal("baitai-hub capability lookup failed")
+            })?
+            .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+        if hashes.is_empty() {
+            return Err(ApiError::internal(
+                "baitai-hub job has no media capabilities",
+            ));
+        }
+        sakka_db::media_cap_revocations::insert_many(
+            &state.pool,
+            &hashes,
+            chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+        )
+        .await?;
         let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, id)
             .await
             .map_err(|e| {
@@ -586,6 +604,17 @@ pub async fn cancel_job(
         };
     }
 
+    let job = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
+        .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+    let hashes = capability_hashes(job.download_url.as_deref(), job.outputs_json.as_deref())?;
+    sakka_db::media_cap_revocations::insert_many(
+        &state.pool,
+        &hashes,
+        chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+    )
+    .await?;
     if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
         emit(&state, id, "canceled", 0);
         Ok(Json(CancelResponse { canceled: true }))
@@ -594,6 +623,30 @@ pub async fn cancel_job(
             "no pending/processing baitai job with that id",
         ))
     }
+}
+
+fn capability_hashes(
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<Vec<String>, ApiError> {
+    let mut urls = Vec::new();
+    if let Some(url) = download_url {
+        urls.push(url.to_string());
+    }
+    if let Some(raw) = outputs_json {
+        let outputs: Vec<baitai_types::JobOutput> = serde_json::from_str(raw)?;
+        urls.extend(outputs.into_iter().map(|output| output.url));
+    }
+    urls.into_iter()
+        .map(|url| {
+            let token = url
+                .rsplit_once("/media-cap/")
+                .map(|(_, token)| token)
+                .filter(|token| !token.is_empty() && !token.contains('/'))
+                .ok_or_else(|| ApiError::internal("job has an invalid media capability"))?;
+            Ok(super::auth::sha256_hex(token))
+        })
+        .collect()
 }
 
 /// `GET /api/admin/baitai/events` — Server-Sent Events stream of baitai job-state
@@ -755,6 +808,29 @@ mod hub_proxy_tests {
             .unwrap()
             .unwrap();
         assert_eq!(row.status, "canceled", "cancel must act on the hub's row");
+        for token in ["READ", "WRITE"] {
+            assert!(
+                sakka_db::media_cap_revocations::contains(
+                    &pool,
+                    &crate::api::auth::sha256_hex(token),
+                )
+                .await
+                .unwrap(),
+                "hub cancellation must revoke {token} in Sakka"
+            );
+        }
+        let repeated = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                    .header("cookie", format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(repeated.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test(flavor = "multi_thread")]
