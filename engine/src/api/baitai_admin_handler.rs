@@ -363,6 +363,7 @@ pub async fn retry_job(
 /// with that id exists (terminal `done`/`failed`/`canceled` and missing ids).
 pub async fn cancel_job(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
     // Proxy to the hub when configured. The hub emits its own state change,
@@ -372,6 +373,18 @@ pub async fn cancel_job(
         state.baitai_hub_url.as_deref(),
         state.baitai_admin_key.as_deref(),
     ) {
+        let job = super::baitai_client::get_job(hub_url, admin_key, id)
+            .await?
+            .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
+            .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+        let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
+        super::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            &job.media_filename,
+            row.as_ref(),
+        )
+        .await?;
         let hashes = crate::api::baitai_client::capability_hashes(hub_url, admin_key, id)
             .await
             .map_err(|error| {
@@ -409,6 +422,14 @@ pub async fn cancel_job(
         .await?
         .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
         .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+    let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
+    super::access::require_media_filename_read(
+        &state,
+        &auth_user,
+        &job.media_filename,
+        row.as_ref(),
+    )
+    .await?;
     let hashes = capability_hashes(job.download_url.as_deref(), job.outputs_json.as_deref())?;
     sakka_db::media_cap_revocations::insert_many(
         &state.pool,
@@ -525,6 +546,109 @@ mod hub_proxy_tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn private_hub_job_is_hidden_and_cannot_be_canceled_by_outsider() {
+        let (hub_url, hub_pool, submit_key, admin_key) = spawn_hub().await;
+        let job_id = crate::api::baitai_client::submit(
+            &hub_url,
+            &submit_key,
+            baitai_types::HubSubmit {
+                kind: baitai_types::JobKind::Avif,
+                media_filename: "vault/secret.png".into(),
+                space: Some("vault".into()),
+                backend: "local".into(),
+                quality: 80,
+                params: None,
+                download_url: "https://sakka.example/api/media-cap/READ2".into(),
+                outputs: vec![baitai_types::JobOutput {
+                    format: "avif".into(),
+                    url: "https://sakka.example/api/media-cap/WRITE2".into(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "vault", "private").await;
+        let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        state.api_token_hash = Some(crate::api::auth::hash_password("admin-global").unwrap());
+        state.baitai_hub_url = Some(hub_url);
+        state.baitai_admin_key = Some(admin_key);
+        let app = crate::api::router(std::sync::Arc::new(state));
+        let session = admin_session(&pool).await;
+        let get = || {
+            Request::builder()
+                .uri("/admin/baitai/jobs")
+                .header("cookie", format!("sakka_session={session}"))
+                .body(Body::empty())
+                .unwrap()
+        };
+        let cancel = || {
+            Request::builder()
+                .method("POST")
+                .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                .header("cookie", format!("sakka_session={session}"))
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(get()).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            app.clone().oneshot(cancel()).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            baitai_hub::db::jobs::get(&hub_pool, job_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "pending"
+        );
+
+        let admin_id = sakka_db::users::find_by_username(&pool, "proxy-admin")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        sakka_db::permissions::set(&pool, admin_id, "vault", "reader")
+            .await
+            .unwrap();
+        let response = app.clone().oneshot(get()).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            app.oneshot(cancel()).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            baitai_hub::db::jobs::get(&hub_pool, job_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "canceled"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn admin_queue_is_proxied_from_the_hub() {
         let (hub_url, hub_pool, submit_key, admin_key) = spawn_hub().await;
 
@@ -549,6 +673,7 @@ mod hub_proxy_tests {
         // A Sakka AppState configured to PROXY the hub.
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "blog", "public").await;
         let token_hash = crate::api::auth::hash_password("admin-global").unwrap();
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         st.api_token_hash = Some(token_hash);

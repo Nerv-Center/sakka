@@ -6,6 +6,8 @@ use axum::http::{Request, StatusCode};
 use tempfile::TempDir;
 use tower::ServiceExt; // oneshot
 
+mod queue_access;
+
 // ── helpers ───────────────────────────────────────────────────────────────
 
 /// Build an AppState with auth enforcement enabled (NOT dev mode), so the
@@ -485,6 +487,7 @@ async fn retry_unauthenticated_gets_401() {
 async fn cancel_pending_job_returns_true_and_canceled_status() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
     let jid = sakka_db::baitai_jobs::enqueue(
         &state.pool,
@@ -639,5 +642,5 @@ fn baitai_admin_handler_requires_admin() {
     }
 }
 
-mod render;
 mod enrichment;
+mod render;

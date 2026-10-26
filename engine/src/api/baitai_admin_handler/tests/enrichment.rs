@@ -9,6 +9,7 @@ use super::*;
 async fn list_jobs_exposes_video_params_and_output_path() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "studio", "public").await;
 
     let params_json = r#"{"normalize":true,"optimize":true,"crf":28,"av1":true,"max_height":720}"#;
     sakka_db::baitai_jobs::enqueue(
@@ -63,6 +64,7 @@ async fn list_jobs_exposes_video_params_and_output_path() {
 async fn list_jobs_exposes_error_log_for_failed_job() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "studio", "public").await;
 
     // Create an API token owner (claimed_by FK).
     let hash = crate::api::auth::hash_password("pw").expect("hash");
@@ -146,6 +148,7 @@ async fn list_jobs_exposes_error_log_for_failed_job() {
 async fn list_jobs_avif_job_has_null_params_and_avif_output_path() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "blog", "public").await;
 
     sakka_db::baitai_jobs::enqueue(
         &state.pool,
@@ -196,6 +199,7 @@ async fn list_jobs_avif_job_has_null_params_and_avif_output_path() {
 async fn list_jobs_video_with_probe_exposes_source_specs() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "studio", "public").await;
 
     // Insert a media row and then set probe_json (upsert does not write probe_json).
     sakka_db::media::upsert(
@@ -262,6 +266,7 @@ async fn list_jobs_video_with_probe_exposes_source_specs() {
 async fn list_jobs_video_without_probe_has_null_source_specs() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "blog", "public").await;
 
     // Insert a media row WITHOUT probe_json (the default).
     sakka_db::media::upsert(
@@ -321,6 +326,7 @@ async fn list_jobs_video_without_probe_has_null_source_specs() {
 async fn list_jobs_non_video_has_null_source_specs() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "blog", "public").await;
 
     sakka_db::baitai_jobs::enqueue(
         &state.pool,

@@ -2,6 +2,34 @@
 //! Access decisions are enforced before job details are returned.
 use super::*;
 
+/// Cache the source gate per space and privacy class while walking a bounded
+/// queue page. A private unscoped upload remains file-specific.
+async fn source_visible(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+    scoped: &mut std::collections::HashMap<(String, bool), bool>,
+) -> Result<bool, ApiError> {
+    let key = sakka_media::scoped_prefix(filename)
+        .map(|space| (space.to_owned(), row.is_some_and(|row| row.is_private)));
+    if let Some(key) = &key
+        && let Some(visible) = scoped.get(key)
+    {
+        return Ok(*visible);
+    }
+    let visible =
+        match crate::api::access::require_media_filename_read(state, user, filename, row).await {
+            Ok(()) => true,
+            Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => false,
+            Err(error) => return Err(error),
+        };
+    if let Some(key) = key {
+        scoped.insert(key, visible);
+    }
+    Ok(visible)
+}
+
 /// `GET /api/admin/baitai/jobs[?limit=N]`
 ///
 /// Returns the most-recent jobs (default 100, capped at 500) and a heuristic
@@ -9,6 +37,7 @@ use super::*;
 /// `baitai`-scoped API tokens.
 pub async fn list_jobs(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<BaitaiJobsResponse>, ApiError> {
     let limit = clamp_limit(query.limit, 100, 500);
@@ -21,26 +50,40 @@ pub async fn list_jobs(
         state.baitai_hub_url.as_deref(),
         state.baitai_admin_key.as_deref(),
     ) {
-        return list_jobs_proxied(&state, hub_url, admin_key, limit).await;
+        return list_jobs_proxied(&state, &auth_user, hub_url, admin_key, limit).await;
     }
 
     // In-tree queue (default).
-    let rows = sakka_db::baitai_jobs::list_recent(&state.pool, limit).await?;
+    let rows = sakka_db::baitai_jobs::list_recent(&state.pool, 500).await?;
 
-    // Batch-fetch probe_json for video jobs. Collect video filenames, look up
-    // in one query, build a filename->probe_json map for use in the mapping below.
-    let video_filenames: Vec<String> = rows
-        .iter()
-        .filter(|r| r.kind == "video")
-        .map(|r| r.media_filename.clone())
-        .collect();
-    let media_map = if video_filenames.is_empty() {
+    // The same batched media rows drive source authorization and video specs.
+    let filenames: Vec<String> = rows.iter().map(|r| r.media_filename.clone()).collect();
+    let media_map = if filenames.is_empty() {
         std::collections::HashMap::new()
     } else {
-        sakka_db::media::find_many(&state.pool, &video_filenames).await?
+        sakka_db::media::find_many(&state.pool, &filenames).await?
     };
 
-    let jobs = rows
+    let mut scoped = std::collections::HashMap::new();
+    let mut visible_rows = Vec::new();
+    for row in rows {
+        if source_visible(
+            &state,
+            &auth_user,
+            &row.media_filename,
+            media_map.get(&row.media_filename),
+            &mut scoped,
+        )
+        .await?
+        {
+            visible_rows.push(row);
+            if visible_rows.len() == limit as usize {
+                break;
+            }
+        }
+    }
+
+    let jobs = visible_rows
         .into_iter()
         .map(|r| {
             // Parse params_json into a generic JSON Value for any kind.
@@ -125,11 +168,12 @@ pub async fn list_jobs(
 #[cfg(feature = "serve")]
 async fn list_jobs_proxied(
     state: &Arc<AppState>,
+    user: &AuthUser,
     hub_url: &str,
     admin_key: &str,
     limit: i64,
 ) -> Result<Json<BaitaiJobsResponse>, ApiError> {
-    let mut hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
+    let hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
         .await
         .map_err(|e| {
             // Log the detail server-side; a remote service's error text must not
@@ -137,23 +181,34 @@ async fn list_jobs_proxied(
             tracing::error!("baitai-hub list failed: {e:#}");
             ApiError::internal("baitai-hub request failed")
         })?;
-    hub.jobs.truncate(limit.max(0) as usize);
-
-    // source_specs come from Sakka's own media DB (the byte plane stays here).
-    let video_filenames: Vec<String> = hub
-        .jobs
-        .iter()
-        .filter(|j| j.kind == "video")
-        .map(|j| j.media_filename.clone())
-        .collect();
-    let media_map = if video_filenames.is_empty() {
+    // Media rows are Sakka-owned even when the queue lives in the hub.
+    let filenames: Vec<String> = hub.jobs.iter().map(|j| j.media_filename.clone()).collect();
+    let media_map = if filenames.is_empty() {
         std::collections::HashMap::new()
     } else {
-        sakka_db::media::find_many(&state.pool, &video_filenames).await?
+        sakka_db::media::find_many(&state.pool, &filenames).await?
     };
 
-    let jobs = hub
-        .jobs
+    let mut scoped = std::collections::HashMap::new();
+    let mut visible_jobs = Vec::new();
+    for job in hub.jobs {
+        if source_visible(
+            state,
+            user,
+            &job.media_filename,
+            media_map.get(&job.media_filename),
+            &mut scoped,
+        )
+        .await?
+        {
+            visible_jobs.push(job);
+            if visible_jobs.len() == limit as usize {
+                break;
+            }
+        }
+    }
+
+    let jobs = visible_jobs
         .into_iter()
         .map(|j| {
             let output_path = derive_output_path(&j.kind, j.params.as_ref(), &j.media_filename);
