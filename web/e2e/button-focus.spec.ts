@@ -71,19 +71,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto('/_kanri/admin/users')
     const ring = `solid 2px ${await tokenColour(page, '--admin-accent')}`
 
-    // An IconButton in the admin's row.
-    const reset = page.getByRole('button', { name: 'Reset password', exact: true }).first()
-    await tabTo(page, reset)
-    expect((await focusStyle(reset)).outline, 'Reset password icon').toBe(ring)
+    // An IconButton in a user's row.
+    const remove = page.getByRole('button', { name: 'Delete user', exact: true }).first()
+    await tabTo(page, remove)
+    expect((await focusStyle(remove)).outline, 'Delete user icon').toBe(ring)
 
-    // Its dialog has a btn-secondary and a btn-primary.
+    // Its dialog has a btn-secondary and a btn-danger.
     await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog')
-    for (const name of ['Cancel', 'Reset password']) {
+    for (const name of ['Cancel', 'Delete']) {
       const button = dialog.getByRole('button', { name, exact: true })
       await tabTo(page, button)
       expect((await focusStyle(button)).outline, `dialog ${name}`).toBe(ring)
     }
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   })
 }
 
