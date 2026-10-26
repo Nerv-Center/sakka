@@ -38,6 +38,7 @@ pub(crate) struct RoutePolicy {
 // the router without a matching policy entry will fail the
 // `all_routes_covered` test.
 
+mod administration_routes;
 mod protected_routes;
 mod public_routes;
 
@@ -45,6 +46,7 @@ pub(crate) static ROUTE_POLICIES: LazyLock<Vec<RoutePolicy>> = LazyLock::new(|| 
     public_routes::ROUTES
         .iter()
         .chain(protected_routes::ROUTES.iter())
+        .chain(administration_routes::ROUTES.iter())
         .cloned()
         .collect()
 });
