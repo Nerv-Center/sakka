@@ -2,6 +2,224 @@
 
 use super::*;
 
+#[tokio::test]
+async fn outsider_admin_cannot_move_private_source_into_own_space() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    for bulk in [false, true] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "move-private", "private")
+            .await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "move-public", "public")
+            .await;
+        let (owner_id, owner_session) = crate::api::rbac_http_test::create_test_user(
+            &state.pool,
+            "move-owner",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let (outsider_id, outsider_session) = crate::api::rbac_http_test::create_test_user(
+            &state.pool,
+            "move-outsider",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        crate::api::rbac_http_test::grant_space_role(
+            &state.pool,
+            owner_id,
+            "move-private",
+            "author",
+        )
+        .await;
+        crate::api::rbac_http_test::grant_space_role(
+            &state.pool,
+            outsider_id,
+            "move-public",
+            "author",
+        )
+        .await;
+        let source = "move-private/canary.png";
+        let destination = "move-public/canary.png";
+        let backend = state.backend("local").unwrap();
+        backend
+            .upload(source, b"private canary", "image/png")
+            .await
+            .unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: source.into(),
+                content_type: "image/png".into(),
+                size: 14,
+                sha256: "private-canary".into(),
+                uploaded_at: 1,
+                uploaded_by: Some(owner_id),
+                backend: "local".into(),
+                is_private: true,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let app = crate::api::router(state.clone());
+        let (path, payload) = if bulk {
+            (
+                "/admin/media/bulk-move",
+                serde_json::json!({"filenames":[source],"target_space":"move-public"}),
+            )
+        } else {
+            (
+                "/admin/media/move",
+                serde_json::json!({"from":source,"to":destination}),
+            )
+        };
+        let send = |session: &str| {
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("cookie", format!("sakka_session={session}"))
+                .header("content-type", "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        };
+        let denied = app.clone().oneshot(send(&outsider_session)).await.unwrap();
+        if bulk {
+            assert_eq!(denied.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(denied.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
+            assert_eq!(result["failed"].as_array().unwrap().len(), 1);
+        } else {
+            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(backend.get(source).await.unwrap(), b"private canary");
+        assert!(backend.get(destination).await.is_err());
+
+        let allowed = app.clone().oneshot(send(&owner_session)).await.unwrap();
+        assert_eq!(allowed.status(), StatusCode::OK, "bulk={bulk}");
+        assert_eq!(backend.get(destination).await.unwrap(), b"private canary");
+    }
+}
+
+#[tokio::test]
+async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "migration-private", "private").await;
+    let owner_id =
+        sakka_db::users::create(&pool, "migration-owner", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+    let outsider_id = sakka_db::users::create(
+        &pool,
+        "migration-outsider",
+        "*",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&pool, owner_id, "migration-private", "author")
+        .await
+        .unwrap();
+    let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    state.media_backends.insert(
+        "other".into(),
+        Arc::new(sakka_media::local::LocalBackend::new(
+            &tmp.path().join("other"),
+        )),
+    );
+    let state = Arc::new(state);
+    let source = "migration-private/canary.png";
+    let bytes = b"private migration canary";
+    state
+        .backend("local")
+        .unwrap()
+        .upload(source, bytes, "image/png")
+        .await
+        .unwrap();
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: source.into(),
+            content_type: "image/png".into(),
+            size: bytes.len() as i64,
+            sha256: Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            uploaded_at: 1,
+            uploaded_by: Some(owner_id),
+            backend: "local".into(),
+            is_private: true,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let outsider = AuthUser {
+        id: outsider_id,
+        username: "migration-outsider".into(),
+        role: "admin".into(),
+    };
+    let request = |dry_run| MigrateRequest {
+        source: "local".into(),
+        destination: "other".into(),
+        filenames: vec![source.into()],
+        delete_source: false,
+        dry_run,
+    };
+    let Json(preview) = migrate(
+        State(state.clone()),
+        Extension(outsider.clone()),
+        Json(request(true)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.migrated, 0);
+    assert_eq!(preview.total_bytes, Some(0));
+    let Json(result) = migrate(
+        State(state.clone()),
+        Extension(outsider),
+        Json(request(false)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.migrated, 0);
+    assert!(state.backend("other").unwrap().get(source).await.is_err());
+    assert_eq!(
+        state.backend("local").unwrap().get(source).await.unwrap(),
+        bytes.to_vec()
+    );
+
+    let owner = AuthUser {
+        id: owner_id,
+        username: "migration-owner".into(),
+        role: "admin".into(),
+    };
+    let Json(result) = migrate(State(state.clone()), Extension(owner), Json(request(false)))
+        .await
+        .unwrap();
+    assert_eq!(
+        result.migrated,
+        1,
+        "{}",
+        result
+            .failed
+            .first()
+            .map(|item| item.error.as_str())
+            .unwrap_or("")
+    );
+    assert_eq!(
+        state.backend("other").unwrap().get(source).await.unwrap(),
+        bytes.to_vec()
+    );
+}
+
 struct UncertainDerivativeBackend;
 
 #[async_trait::async_trait]
