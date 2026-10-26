@@ -531,6 +531,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/investigations/{id}", get(investigations::get))
         .route("/admin/investigations/{id}/end", post(investigations::end))
         .route(
+            "/spaces/{space}/investigations",
+            get(investigations::space_activity),
+        )
+        .route(
             "/admin/investigations/{id}/content",
             get(investigations::read_content),
         )

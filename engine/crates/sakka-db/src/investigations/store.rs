@@ -114,6 +114,26 @@ pub async fn view_counts(
     Ok(counts)
 }
 
+/// Ended activity for the current administrator of a stable space incarnation.
+/// The membership join fences replacement spaces and concurrent role changes;
+/// filtering precedes pagination and never exposes an active-record total.
+pub async fn list_ended_for_space_admin(
+    pool: &Pool,
+    actor: i64,
+    space: &str,
+    now: i64,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<InvestigationGrant>> {
+    Ok(sqlx::query_as(sq("SELECT g.* FROM investigation_grants g
+        JOIN content_references r ON r.key=g.owner_space_key AND r.kind='space' AND r.state=0
+        JOIN spaces s ON s.slug=r.slug
+        JOIN space_permissions p ON p.space_slug=s.slug AND p.user_id=$1 AND p.role IN ('space-admin','admin')
+        WHERE s.slug=$2 AND (g.ended_at IS NOT NULL OR g.expires_at <= $3)
+        ORDER BY g.created_at DESC,g.id DESC LIMIT $4 OFFSET $5"))
+        .bind(actor).bind(space).bind(now).bind(limit.clamp(1,100)).bind(offset.max(0)).fetch_all(pool).await?)
+}
+
 /// Append an event; an error must abort its surrounding transaction.
 async fn event_in(
     conn: &mut Connection,

@@ -236,5 +236,34 @@ pub async fn end(
         .into_response())
 }
 
+pub async fn space_activity(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Query(page): Query<Page>,
+) -> Result<Response, ApiError> {
+    // The shared SpaceAdmin policy retains instance administration of public
+    // spaces. Investigation activity always requires the explicit space role.
+    if !sakka_db::permissions::has_space_admin_role(&state.pool, user.id, &space).await? {
+        return Err(ApiError::forbidden(
+            "Space administrator permission required",
+        ));
+    }
+    let now = chrono::Utc::now().timestamp();
+    let grants = store::list_ended_for_space_admin(
+        &state.pool,
+        user.id,
+        &space,
+        now,
+        page.limit.unwrap_or(20),
+        page.offset.unwrap_or(0),
+    )
+    .await?;
+    Ok(no_store_json(InvestigationList {
+        grants: records(&state, grants, now).await?,
+        server_now: now,
+    }))
+}
+
 #[cfg(test)]
 mod tests;

@@ -33,6 +33,20 @@ export async function request(
   options: RequestInit = {},
   schema: TSchema | NoContent | Unvalidated,
 ): Promise<unknown> {
+  const res = await requestResponse(path, options)
+
+  // Declared no-body contract: never parse (robust to empty 200 bodies,
+  // which res.json() rejects).
+  if (schema === noContent) return undefined
+  if (res.status === 204) return undefined
+
+  const json = await res.json()
+  if (isUnvalidated(schema)) return json
+  return validateResponse(schema, json, path)
+}
+
+/** Shared authenticated transport for typed JSON and original-file responses. */
+export async function requestResponse(path: string, options: RequestInit = {}): Promise<Response> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: 'include',
@@ -55,13 +69,6 @@ export async function request(
     throw new HttpError(body.error, res.status)
   }
 
-  // Declared no-body contract: never parse (robust to empty 200 bodies,
-  // which res.json() rejects).
-  if (schema === noContent) return undefined
-  if (res.status === 204) return undefined
-
-  const json = await res.json()
-  if (isUnvalidated(schema)) return json
-  return validateResponse(schema, json, path)
+  return res
 }
 

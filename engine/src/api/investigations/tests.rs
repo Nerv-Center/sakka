@@ -8,6 +8,7 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod activity;
 mod concurrency;
 mod media;
 

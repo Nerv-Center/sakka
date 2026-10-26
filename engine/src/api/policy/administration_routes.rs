@@ -4,6 +4,11 @@ use axum::http::Method;
 
 pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/investigations",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
         method: Method::POST,
         path: "/admin/investigations/prepare",
         auth: Admin,
