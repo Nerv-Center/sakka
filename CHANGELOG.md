@@ -11,6 +11,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.24 - 2026-10-26
+#### Bug Fixes
+- check builds without server features before tagging - (f22385c) - 0xdev
+#### Tests
+- (**web**) assign operator authority to browser fixtures - (26e91ca) - 0xdev
+
+- - -
 ## 1.0.0-rc.23 - 2026-10-26
 #### Features
 - (**engine**) serve exact-item investigation access - (75af82b) - 0xdev
