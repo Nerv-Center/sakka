@@ -3,6 +3,111 @@
 use super::*;
 
 #[tokio::test]
+async fn outsider_admin_cannot_move_public_media_into_another_space() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    for bulk in [false, true] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "move-source", "public")
+            .await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "move-victim", "private")
+            .await;
+        let (owner_id, owner_session) = crate::api::rbac_http_test::create_test_user(
+            &state.pool,
+            "destination-owner",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let (outsider_id, outsider_session) = crate::api::rbac_http_test::create_test_user(
+            &state.pool,
+            "destination-outsider",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        crate::api::rbac_http_test::grant_space_role(
+            &state.pool,
+            owner_id,
+            "move-victim",
+            "author",
+        )
+        .await;
+        crate::api::rbac_http_test::grant_space_role(
+            &state.pool,
+            outsider_id,
+            "move-source",
+            "author",
+        )
+        .await;
+        let source = "move-source/canary.png";
+        let destination = "move-victim/canary.png";
+        let bytes = b"outsider-controlled bytes";
+        let backend = state.backend("local").unwrap();
+        backend.upload(source, bytes, "image/png").await.unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: source.into(),
+                content_type: "image/png".into(),
+                size: bytes.len() as i64,
+                sha256: Sha256::digest(bytes)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect(),
+                uploaded_at: 1,
+                uploaded_by: Some(outsider_id),
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let app = crate::api::router(state.clone());
+        let (path, payload) = if bulk {
+            (
+                "/admin/media/bulk-move",
+                serde_json::json!({"filenames":[source],"target_space":"move-victim"}),
+            )
+        } else {
+            (
+                "/admin/media/move",
+                serde_json::json!({"from":source,"to":destination}),
+            )
+        };
+        let send = |session: &str| {
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("cookie", format!("sakka_session={session}"))
+                .header("content-type", "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        };
+        let denied = app.clone().oneshot(send(&outsider_session)).await.unwrap();
+        if bulk {
+            assert_eq!(denied.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(denied.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
+            assert_eq!(result["failed"].as_array().unwrap().len(), 1);
+        } else {
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(backend.get(source).await.unwrap(), bytes);
+        assert!(backend.get(destination).await.is_err());
+
+        let allowed = app.clone().oneshot(send(&owner_session)).await.unwrap();
+        assert_eq!(allowed.status(), StatusCode::OK);
+        assert_eq!(backend.get(destination).await.unwrap(), bytes);
+    }
+}
+
+#[tokio::test]
 async fn outsider_admin_cannot_move_private_source_into_own_space() {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
@@ -31,6 +136,13 @@ async fn outsider_admin_cannot_move_private_source_into_own_space() {
             &state.pool,
             owner_id,
             "move-private",
+            "author",
+        )
+        .await;
+        crate::api::rbac_http_test::grant_space_role(
+            &state.pool,
+            owner_id,
+            "move-public",
             "author",
         )
         .await;
@@ -345,6 +457,10 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
         let tmp = tempfile::TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
         let admin = sakka_db::users::create(&pool, "admin", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "destination", "public").await;
+        sakka_db::permissions::set(&pool, admin, "destination", "author")
             .await
             .unwrap();
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);

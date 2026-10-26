@@ -43,6 +43,19 @@ async fn require_source_read(
     }
 }
 
+/// Scoped destinations are writes to their space, regardless of the caller's
+/// instance-wide admin role. Root media remains an instance-admin operation.
+async fn require_destination_write(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    filename: &str,
+) -> Result<(), ApiError> {
+    if let Some(space) = sakka_media::scoped_prefix(filename) {
+        crate::api::require_space_write(&state.pool, user, space).await?;
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Clone, schemars::JsonSchema)]
 pub struct BulkMoveEntry {
     pub from: String,
@@ -205,20 +218,23 @@ pub async fn move_file(
         false,
     )
     .await?;
-    if sakka_db::media::find(&state.pool, &body.to)
-        .await?
-        .is_some()
-    {
-        claim.finish().await?;
-        return Err(ApiError::conflict("destination media already exists"));
-    }
-
     // Check the current source under the held filename claim. Admin status
     // alone must not move private bytes into a space the caller can read.
     let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
     if let Err(error) = require_source_read(&state, &auth_user, &body.from, db_row.as_ref()).await {
         claim.finish().await?;
         return Err(error);
+    }
+    if let Err(error) = require_destination_write(&state, &auth_user, &body.to).await {
+        claim.finish().await?;
+        return Err(error);
+    }
+    if sakka_db::media::find(&state.pool, &body.to)
+        .await?
+        .is_some()
+    {
+        claim.finish().await?;
+        return Err(ApiError::conflict("destination media already exists"));
     }
     // Look up which backend holds this file
     let backend_name = db_row
@@ -363,18 +379,6 @@ pub async fn bulk_move(
                 continue;
             }
         };
-        if sakka_db::media::find(&state.pool, &new_name)
-            .await?
-            .is_some()
-        {
-            claim.finish().await?;
-            failed.push(BulkDeleteFailure {
-                filename: filename.clone(),
-                error: "destination media already exists".into(),
-            });
-            continue;
-        }
-
         // Look up which backend holds this file
         let db_row = sakka_db::media::find(&state.pool, filename).await?;
         if let Err(error) = require_source_read(&state, &auth_user, filename, db_row.as_ref()).await
@@ -383,6 +387,25 @@ pub async fn bulk_move(
             failed.push(BulkDeleteFailure {
                 filename: filename.clone(),
                 error: error.1,
+            });
+            continue;
+        }
+        if let Err(error) = require_destination_write(&state, &auth_user, &new_name).await {
+            claim.finish().await?;
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: error.1,
+            });
+            continue;
+        }
+        if sakka_db::media::find(&state.pool, &new_name)
+            .await?
+            .is_some()
+        {
+            claim.finish().await?;
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: "destination media already exists".into(),
             });
             continue;
         }
