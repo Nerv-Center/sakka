@@ -235,6 +235,22 @@ pub(crate) async fn require_media_source_read(
     Ok(())
 }
 
+/// Apply the direct-media read gate to indexed and legacy storage names.
+pub(crate) async fn require_media_filename_read(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> Result<(), ApiError> {
+    if let Some(row) = row {
+        require_media_source_read(state, auth_user, row).await
+    } else if let Some(space) = sakka_media::scoped_prefix(filename) {
+        require_space_read(state, Some(auth_user), space).await
+    } else {
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Post-level helpers
 // ---------------------------------------------------------------------------

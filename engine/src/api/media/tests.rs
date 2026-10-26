@@ -1,5 +1,7 @@
 use super::*;
 
+mod zip_access;
+
 // --- Path traversal (validate_slug from parent mod) ---
 
 #[test]

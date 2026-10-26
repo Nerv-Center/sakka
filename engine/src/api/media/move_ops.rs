@@ -26,23 +26,6 @@ pub struct MoveMediaResponse {
     pub entry: MediaEntry,
 }
 
-/// A storage move can expose source bytes under another space or backend.
-/// Match the media-serving read gate even for legacy files without an index row.
-async fn require_source_read(
-    state: &Arc<AppState>,
-    user: &AuthUser,
-    filename: &str,
-    row: Option<&sakka_db::media::MediaRow>,
-) -> Result<(), ApiError> {
-    if let Some(row) = row {
-        crate::api::access::require_media_source_read(state, user, row).await
-    } else if let Some(space) = sakka_media::scoped_prefix(filename) {
-        crate::api::access::require_space_read(state, Some(user), space).await
-    } else {
-        Ok(())
-    }
-}
-
 /// Scoped destinations are writes to their space, regardless of the caller's
 /// instance-wide admin role. Root media remains an instance-admin operation.
 async fn require_destination_write(
@@ -221,7 +204,14 @@ pub async fn move_file(
     // Check the current source under the held filename claim. Admin status
     // alone must not move private bytes into a space the caller can read.
     let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
-    if let Err(error) = require_source_read(&state, &auth_user, &body.from, db_row.as_ref()).await {
+    if let Err(error) = crate::api::access::require_media_filename_read(
+        &state,
+        &auth_user,
+        &body.from,
+        db_row.as_ref(),
+    )
+    .await
+    {
         claim.finish().await?;
         return Err(error);
     }
@@ -381,7 +371,13 @@ pub async fn bulk_move(
         };
         // Look up which backend holds this file
         let db_row = sakka_db::media::find(&state.pool, filename).await?;
-        if let Err(error) = require_source_read(&state, &auth_user, filename, db_row.as_ref()).await
+        if let Err(error) = crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            filename,
+            db_row.as_ref(),
+        )
+        .await
         {
             claim.finish().await?;
             failed.push(BulkDeleteFailure {
@@ -616,7 +612,14 @@ pub async fn migrate(
     // names or sizes to an admin who lacks read access to their spaces.
     let mut files = Vec::with_capacity(candidates.len());
     for row in candidates {
-        match require_source_read(&state, &auth_user, &row.filename, Some(&row)).await {
+        match crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            &row.filename,
+            Some(&row),
+        )
+        .await
+        {
             Ok(()) => files.push(row),
             Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {}
             Err(error) => return Err(error),
@@ -675,7 +678,13 @@ pub async fn migrate(
             continue;
         }
         let row = &current;
-        if let Err(error) = require_source_read(&state, &auth_user, &row.filename, Some(row)).await
+        if let Err(error) = crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            &row.filename,
+            Some(row),
+        )
+        .await
         {
             claim.finish().await?;
             failed.push(BulkDeleteFailure {

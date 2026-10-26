@@ -535,6 +535,7 @@ pub async fn bulk_delete(
 /// Requires admin role. Maximum 100 files per request.
 pub async fn download_zip(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkDownloadRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     if body.filenames.is_empty() {
@@ -553,9 +554,19 @@ pub async fn download_zip(
         .compression_method(zip::CompressionMethod::Deflated);
 
     // Resolve every file's backend in one query instead of a `find` per file.
-    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
-        .await
-        .unwrap_or_default();
+    let rows = sakka_db::media::find_many(&state.pool, &body.filenames).await?;
+
+    // A ZIP must not become an alternate read path around /media. Check the
+    // whole request before fetching any bytes, including legacy scoped files.
+    for filename in &body.filenames {
+        crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            filename,
+            rows.get(filename),
+        )
+        .await?;
+    }
 
     for filename in &body.filenames {
         let backend_name = rows
