@@ -10,7 +10,8 @@ import { buildBundleRoutes } from '@/router/build-bundle-routes'
 import { settingsSections } from '@/pages/settings/sections'
 
 // Read the JSON source: imported locale files are compiled to message ASTs.
-const en = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../i18n/locales/en.json'), 'utf8')) as unknown
+const localeRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../i18n/locales')
+const en: unknown = { ...JSON.parse(readFileSync(resolve(localeRoot, 'en.json'), 'utf8')), investigations: JSON.parse(readFileSync(resolve(localeRoot, 'investigations.en.json'), 'utf8')) }
 
 /** The English text for a locale key, or undefined when the key does not resolve to text. */
 function english(key: unknown): string | undefined {

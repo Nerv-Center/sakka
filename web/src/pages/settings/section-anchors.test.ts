@@ -1,3 +1,4 @@
+vi.mock('@/composables/useOperator', () => ({ useOperator: () => ({ isOperator: { value: true }, refreshOperator: async () => {} }) }))
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, config, RouterLinkStub, type Stubs } from '@vue/test-utils'
 import { type Component } from 'vue'
