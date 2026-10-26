@@ -2,6 +2,12 @@
 
 use super::*;
 
+mod reference_access;
+
+fn writable_test_spaces() -> std::collections::HashSet<String> {
+    ["blog", "wiki"].into_iter().map(str::to_string).collect()
+}
+
 #[tokio::test]
 async fn outsider_admin_cannot_move_public_media_into_another_space() {
     use axum::body::Body;
@@ -570,7 +576,12 @@ fn move_updates_space_cover() {
         "name = \"Wiki\"\ncover = \"banner.jpg\"\n",
     );
 
-    update_media_references(tmp.path(), "banner.jpg", "wiki/banner.jpg");
+    update_media_references(
+        tmp.path(),
+        "banner.jpg",
+        "wiki/banner.jpg",
+        &writable_test_spaces(),
+    );
 
     let result = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
     assert!(
@@ -598,6 +609,7 @@ fn move_updates_category_icon() {
         tmp.path(),
         "_meta/categories/general.svg",
         "_meta/categories/general.png",
+        &writable_test_spaces(),
     );
 
     let result =
@@ -616,7 +628,12 @@ fn move_updates_typ_frontmatter_cover() {
         "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ncover = \"hero.jpg\"\n---\n\nContent here.",
     );
 
-    update_media_references(tmp.path(), "hero.jpg", "blog/hero.jpg");
+    update_media_references(
+        tmp.path(),
+        "hero.jpg",
+        "blog/hero.jpg",
+        &writable_test_spaces(),
+    );
 
     let result = std::fs::read_to_string(tmp.path().join("content/blog/posts/hello.typ")).unwrap();
     assert!(result.contains("cover = \"blog/hero.jpg\""));
@@ -633,7 +650,12 @@ fn move_updates_inline_typst_helpers() {
         "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.jpg\")\n#web-img(\"photo.jpg\")",
     );
 
-    update_media_references(tmp.path(), "photo.jpg", "blog/photo.jpg");
+    update_media_references(
+        tmp.path(),
+        "photo.jpg",
+        "blog/photo.jpg",
+        &writable_test_spaces(),
+    );
 
     let result =
         std::fs::read_to_string(tmp.path().join("content/blog/posts/gallery.typ")).unwrap();
@@ -658,7 +680,12 @@ fn move_leaves_unrelated_files_unchanged() {
         "---\ntitle = \"Intro\"\ndate = \"2026-01-01\"\n---\n\nNo reference here.",
     );
 
-    update_media_references(tmp.path(), "banner.jpg", "wiki/banner.jpg");
+    update_media_references(
+        tmp.path(),
+        "banner.jpg",
+        "wiki/banner.jpg",
+        &writable_test_spaces(),
+    );
 
     let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
     assert!(space.contains("cover = \"other.jpg\""));
@@ -693,7 +720,7 @@ fn bulk_move_updates_multiple_references() {
             to: "blog/photo.png".into(),
         },
     ];
-    bulk_update_media_references(tmp.path(), &renames);
+    bulk_update_media_references(tmp.path(), &renames, &writable_test_spaces());
 
     let space = std::fs::read_to_string(tmp.path().join("content/blog/_space.toml")).unwrap();
     assert!(space.contains("cover = \"blog/hero.jpg\""));
@@ -717,7 +744,7 @@ fn bulk_move_skips_no_ops() {
             to: "banner.jpg".into(),
         }, // no-op
     ];
-    bulk_update_media_references(tmp.path(), &renames);
+    bulk_update_media_references(tmp.path(), &renames, &writable_test_spaces());
 
     let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
     assert!(

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path as StdPath;
 use std::sync::Arc;
 
@@ -39,6 +40,30 @@ async fn require_destination_write(
     Ok(())
 }
 
+async fn writable_reference_spaces(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+) -> Result<HashSet<String>, ApiError> {
+    Ok(sakka_db::permissions::list_for_user(&state.pool, user.id)
+        .await?
+        .into_iter()
+        .filter(|permission| sakka_db::permissions::is_write_role(&permission.role))
+        .map(|permission| permission.space_slug)
+        .collect())
+}
+
+fn may_rewrite_reference(
+    content_dir: &StdPath,
+    path: &StdPath,
+    writable_spaces: &HashSet<String>,
+) -> bool {
+    path.strip_prefix(content_dir)
+        .ok()
+        .and_then(|relative| relative.components().next())
+        .and_then(|component| component.as_os_str().to_str())
+        .is_some_and(|space| writable_spaces.contains(space))
+}
+
 #[derive(Serialize, Clone, schemars::JsonSchema)]
 pub struct BulkMoveEntry {
     pub from: String,
@@ -73,7 +98,12 @@ pub struct BulkMoveResponse {
 ///
 /// This is best-effort: failures on individual files are logged but don't
 /// prevent the move from succeeding.
-fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str) {
+fn update_media_references(
+    project_dir: &StdPath,
+    old_name: &str,
+    new_name: &str,
+    writable_spaces: &HashSet<String>,
+) {
     let content_dir = project_dir.join("content");
     if !content_dir.exists() {
         return;
@@ -87,7 +117,7 @@ fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str
         .filter_map(|e| e.ok())
     {
         let path = entry.path();
-        if !path.is_file() {
+        if !path.is_file() || !may_rewrite_reference(&content_dir, path, writable_spaces) {
             continue;
         }
 
@@ -124,7 +154,11 @@ fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str
 
 /// Batch version of [`update_media_references`] — applies multiple renames in a
 /// single walk of the content directory.
-fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]) {
+fn bulk_update_media_references(
+    project_dir: &StdPath,
+    renames: &[BulkMoveEntry],
+    writable_spaces: &HashSet<String>,
+) {
     let content_dir = project_dir.join("content");
     if !content_dir.exists() {
         return;
@@ -145,7 +179,7 @@ fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]
         .filter_map(|e| e.ok())
     {
         let path = entry.path();
-        if !path.is_file() {
+        if !path.is_file() || !may_rewrite_reference(&content_dir, path, writable_spaces) {
             continue;
         }
 
@@ -193,6 +227,8 @@ pub async fn move_file(
             "Source and destination are the same".to_string(),
         ));
     }
+
+    let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
 
     let mut claim = super::operations::claim(
         &state,
@@ -274,9 +310,11 @@ pub async fn move_file(
     let proj = state.project_dir.clone();
     let from = body.from.clone();
     let to = body.to.clone();
-    tokio::task::spawn_blocking(move || update_media_references(&proj, &from, &to))
-        .await
-        .ok();
+    tokio::task::spawn_blocking(move || {
+        update_media_references(&proj, &from, &to, &writable_spaces)
+    })
+    .await
+    .ok();
 
     let _ = sakka_db::audit::log(
         &state.pool,
@@ -322,6 +360,8 @@ pub async fn bulk_move(
             body.target_space
         )));
     }
+
+    let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
 
     let mut moved = Vec::new();
     let mut failed = Vec::new();
@@ -518,9 +558,11 @@ pub async fn bulk_move(
     if !moved.iter().all(|m| m.from == m.to) {
         let proj = state.project_dir.clone();
         let moved_clone = moved.clone();
-        tokio::task::spawn_blocking(move || bulk_update_media_references(&proj, &moved_clone))
-            .await
-            .ok();
+        tokio::task::spawn_blocking(move || {
+            bulk_update_media_references(&proj, &moved_clone, &writable_spaces)
+        })
+        .await
+        .ok();
     }
 
     Ok(Json(BulkMoveResponse {
