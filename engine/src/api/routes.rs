@@ -5,8 +5,8 @@ use crate::api::{
     auth, auth_middleware, baitai_admin_handler, baitai_control_handler, baitai_handler,
     build_handler, bundles, categories, components, crawlers_handler, effective_burst,
     encoding_handler, enforce_policy, firewall_handler, git_handler, git_remotes_handler,
-    home_sections, honeypot_handler, invitations_handler, layout, lib_handler, lsp, media,
-    media_cap_handler, media_config, oidc, operator_access, packages, pages_handler,
+    home_sections, honeypot_handler, investigations, invitations_handler, layout, lib_handler, lsp,
+    media, media_cap_handler, media_config, oidc, operator_access, packages, pages_handler,
     password_handler, permissions_handler, post_access_handler, post_contributors_handler,
     post_shares_handler, posts, preview_handler, profile_handler, remix_handler, settings,
     settings_scoped, snippets, space_customization_policy_handler, space_invite_policy_handler,
@@ -520,6 +520,20 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/admin/baitai/events", get(baitai_admin_handler::events))
         .route("/admin/media", get(media::list_admin))
+        .route(
+            "/admin/investigations/prepare",
+            post(investigations::prepare),
+        )
+        .route(
+            "/admin/investigations",
+            get(investigations::list).post(investigations::create),
+        )
+        .route("/admin/investigations/{id}", get(investigations::get))
+        .route("/admin/investigations/{id}/end", post(investigations::end))
+        .route(
+            "/admin/investigations/{id}/content",
+            get(investigations::read_content),
+        )
         .route("/admin/media/bulk-delete", post(media::bulk_delete))
         .route("/admin/media/bulk-move", post(media::bulk_move))
         .route("/admin/media/move", post(media::move_file))

@@ -103,6 +103,7 @@ pub mod git_remotes_handler;
 pub mod home_sections;
 pub mod honeypot_handler;
 pub mod invitations_handler;
+pub mod investigations;
 pub mod layout;
 pub mod lib_handler;
 mod limiter;

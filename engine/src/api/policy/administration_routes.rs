@@ -3,6 +3,36 @@ use super::{AuthLevel::*, RoutePolicy};
 use axum::http::Method;
 
 pub(super) const ROUTES: &[RoutePolicy] = &[
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/investigations/prepare",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/investigations",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/investigations",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/investigations/{id}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/investigations/{id}/end",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/investigations/{id}/content",
+        auth: Admin,
+    },
     // ── Admin: settings export/import ────────────────────────────────
     RoutePolicy {
         method: Method::GET,

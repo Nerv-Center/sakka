@@ -93,6 +93,27 @@ pub async fn list_for_actor(
         .bind(actor).bind(limit.clamp(1,100)).bind(offset.max(0)).fetch_all(pool).await?)
 }
 
+/// Successful content admissions for a bounded set of grant IDs.
+pub async fn view_counts(
+    pool: &Pool,
+    ids: &[String],
+) -> Result<std::collections::HashMap<String, i64>> {
+    let mut counts = std::collections::HashMap::new();
+    for chunk in ids.chunks(500) {
+        let placeholders: Vec<_> = (1..=chunk.len()).map(|index| format!("${index}")).collect();
+        let query = format!(
+            "SELECT grant_id,COUNT(*) FROM investigation_events WHERE action='viewed' AND grant_id IN ({}) GROUP BY grant_id",
+            placeholders.join(",")
+        );
+        let mut query = sqlx::query_as::<_, (String, i64)>(sq(&query));
+        for id in chunk {
+            query = query.bind(id);
+        }
+        counts.extend(query.fetch_all(pool).await?);
+    }
+    Ok(counts)
+}
+
 /// Append an event; an error must abort its surrounding transaction.
 async fn event_in(
     conn: &mut Connection,

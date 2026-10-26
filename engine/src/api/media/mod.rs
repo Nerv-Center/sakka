@@ -367,7 +367,8 @@ async fn insert_uploaded_media_row(
 }
 
 pub use move_ops::{bulk_move, migrate, move_file};
-use validation::{MAX_FILE_SIZE, has_allowed_extension, sanitize_filename};
+use validation::has_allowed_extension;
+pub(crate) use validation::{MAX_FILE_SIZE, sanitize_filename};
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,

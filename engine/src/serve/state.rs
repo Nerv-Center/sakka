@@ -295,6 +295,8 @@ pub struct AppState {
     pub conversion_semaphore: Arc<tokio::sync::Semaphore>,
     /// Bounds multipart requests before the parser can prefetch their bodies.
     pub upload_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Retained by investigation response buffers until their bytes are released.
+    pub investigation_semaphore: Arc<tokio::sync::Semaphore>,
     /// Bounds concurrent Typst preview compilations (the 30s timeout caps each
     /// one; this caps how many run at once so a burst can't exhaust the pool).
     pub preview_semaphore: Arc<tokio::sync::Semaphore>,
@@ -543,6 +545,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
         compiler: crate::compiler_process::supervisor::CompilerService::standalone(),

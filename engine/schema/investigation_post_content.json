@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InvestigationPostContent",
+  "type": "object",
+  "properties": {
+    "body": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string"
+    },
+    "reference": {
+      "$ref": "#/$defs/ContentReference"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "date",
+    "body",
+    "reference"
+  ],
+  "$defs": {
+    "ContentReference": {
+      "description": "A single canonical post or original media file.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "slug": {
+              "type": "string"
+            },
+            "space": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "space",
+            "category",
+            "slug"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "filename": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "media"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "filename"
+          ]
+        }
+      ]
+    }
+  }
+}

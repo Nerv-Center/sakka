@@ -44,6 +44,9 @@ mod export {
         HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef,
     };
     use crate::api::honeypot_handler::HoneypotListResponse;
+    use crate::api::investigations::{
+        InvestigationList, InvestigationPostContent, InvestigationRecord, PreparedInvestigation,
+    };
     use crate::api::invitations_handler::{
         CreateInvitationResponse, InvitationEntry, InvitationListResponse,
         PublicInvitationResponse, ThemeResponse,
@@ -210,9 +213,25 @@ mod export {
                 "totp_setup_response",
                 schema_for_root::<TotpSetupResponse>(),
             ),
+            (
+                "prepared_investigation",
+                schema_for_root::<PreparedInvestigation>(),
+            ),
+            (
+                "investigation_record",
+                schema_for_root::<InvestigationRecord>(),
+            ),
+            ("investigation_list", schema_for_root::<InvestigationList>()),
+            (
+                "investigation_post_content",
+                schema_for_root::<InvestigationPostContent>(),
+            ),
             ("auth_theme", schema_for_root::<AuthTheme>()),
             ("oidc_provider", schema_for_root::<OidcProviderInfo>()),
-            ("operator_capabilities", schema_for_root::<OperatorCapabilities>()),
+            (
+                "operator_capabilities",
+                schema_for_root::<OperatorCapabilities>(),
+            ),
             ("post_light", schema_for_root::<PostLight>()),
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),

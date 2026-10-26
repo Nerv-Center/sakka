@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PreparedInvestigation",
+  "type": "object",
+  "properties": {
+    "canonical_reference": {
+      "type": "string"
+    },
+    "expires_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "reference": {
+      "$ref": "#/$defs/ContentReference"
+    },
+    "server_now": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "reference",
+    "canonical_reference",
+    "expires_at",
+    "server_now"
+  ],
+  "$defs": {
+    "ContentReference": {
+      "description": "A single canonical post or original media file.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "slug": {
+              "type": "string"
+            },
+            "space": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "space",
+            "category",
+            "slug"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "filename": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "media"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "filename"
+          ]
+        }
+      ]
+    }
+  }
+}

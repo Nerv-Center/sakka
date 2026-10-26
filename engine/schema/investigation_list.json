@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InvestigationList",
+  "type": "object",
+  "properties": {
+    "grants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InvestigationRecord"
+      }
+    },
+    "server_now": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "grants",
+    "server_now"
+  ],
+  "$defs": {
+    "ContentReference": {
+      "description": "A single canonical post or original media file.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "slug": {
+              "type": "string"
+            },
+            "space": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "space",
+            "category",
+            "slug"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "filename": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "media"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "filename"
+          ]
+        }
+      ]
+    },
+    "InvestigationRecord": {
+      "type": "object",
+      "properties": {
+        "actor_name": {
+          "type": "string"
+        },
+        "actor_user_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "canonical_reference": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "ended_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "expires_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "reference": {
+          "$ref": "#/$defs/ContentReference"
+        },
+        "server_now": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "status": {
+          "$ref": "#/$defs/InvestigationStatus"
+        },
+        "views": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "actor_name",
+        "reference",
+        "canonical_reference",
+        "reason",
+        "created_at",
+        "expires_at",
+        "status",
+        "views",
+        "server_now"
+      ]
+    },
+    "InvestigationStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "expired",
+        "revoked",
+        "changed"
+      ]
+    }
+  }
+}
