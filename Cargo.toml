@@ -18,7 +18,7 @@ members = [
 exclude = ["spikes/dioxus-editor", "engine/fuzz"]
 
 [workspace.package]
-version = "1.0.0-rc.24"
+version = "1.0.0-rc.25"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
