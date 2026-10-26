@@ -643,6 +643,7 @@ pub struct MediaUsage {
 /// catches all Typst helpers (`#media`, `#web-img`, `#carousel`, `#compare`).
 pub async fn usage(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<Vec<MediaUsage>>, ApiError> {
     let content_dir = state.project_dir.join("content");
@@ -706,7 +707,61 @@ pub async fn usage(
     .await
     .map_err(|e| ApiError::internal(format!("usage scan failed: {}", e)))?;
 
-    Ok(Json(results))
+    // The raw content scan sees private spaces and drafts. Match the post
+    // listing's discovery policy before returning filenames or titles.
+    let keys: Vec<_> = results
+        .iter()
+        .map(|item| (item.space.clone(), item.category.clone(), item.slug.clone()))
+        .collect();
+    let metadata = sakka_db::posts::find_post_metadata_many(&state.pool, &keys).await?;
+    let mut space_access = std::collections::HashMap::new();
+    let mut candidates: std::collections::HashMap<String, Vec<_>> =
+        std::collections::HashMap::new();
+    for item in &results {
+        let key = (item.space.clone(), item.category.clone(), item.slug.clone());
+        let Some(meta) = metadata.get(&key) else {
+            continue;
+        };
+        let allowed = match space_access.get(&item.space) {
+            Some(allowed) => *allowed,
+            None => {
+                let allowed =
+                    crate::api::access::can_read_space(&state, Some(&auth_user), &item.space)
+                        .await?;
+                space_access.insert(item.space.clone(), allowed);
+                allowed
+            }
+        };
+        if allowed {
+            candidates.entry(item.space.clone()).or_default().push((
+                item.category.clone(),
+                item.slug.clone(),
+                meta.visibility,
+                meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()),
+            ));
+        }
+    }
+    let mut visible = std::collections::HashSet::new();
+    for (space, posts) in candidates {
+        for (category, slug) in crate::api::access::discoverable_post_keys_in_space(
+            &state,
+            Some(&auth_user),
+            &space,
+            &posts,
+        )
+        .await?
+        {
+            visible.insert((space.clone(), category, slug));
+        }
+    }
+    Ok(Json(
+        results
+            .into_iter()
+            .filter(|item| {
+                visible.contains(&(item.space.clone(), item.category.clone(), item.slug.clone()))
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
