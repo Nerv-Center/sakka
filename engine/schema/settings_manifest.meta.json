@@ -46,7 +46,8 @@
   {
     "flags": [
       "restart_required",
-      "rebuild_required"
+      "rebuild_required",
+      "operator_only"
     ],
     "key": "base_url",
     "legacy_field": "base_url",
@@ -57,7 +58,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "operator_only"
+    ],
     "key": "editor.tinymist_lsp",
     "legacy_field": "editor_tinymist_lsp",
     "scope": "instance",
@@ -197,7 +200,8 @@
   },
   {
     "flags": [
-      "rebuild_required"
+      "rebuild_required",
+      "operator_only"
     ],
     "key": "site.custom_snippets",
     "legacy_field": "custom_snippets",
@@ -475,7 +479,8 @@
   },
   {
     "flags": [
-      "secret"
+      "secret",
+      "operator_only"
     ],
     "key": "security.abuseipdb_key",
     "legacy_field": "abuseipdb_key",
@@ -486,7 +491,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "operator_only"
+    ],
     "key": "security.crowdsec_url",
     "legacy_field": "crowdsec_url",
     "scope": "instance",
@@ -497,7 +504,8 @@
   },
   {
     "flags": [
-      "secret"
+      "secret",
+      "operator_only"
     ],
     "key": "security.crowdsec_key",
     "legacy_field": "crowdsec_key",
@@ -529,7 +537,8 @@
   },
   {
     "flags": [
-      "secret"
+      "secret",
+      "operator_only"
     ],
     "key": "security.getipintel_email",
     "legacy_field": "getipintel_email",
@@ -564,7 +573,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "operator_only"
+    ],
     "key": "geoip.mmdb_path",
     "legacy_field": "geoip_path",
     "scope": "instance",
@@ -595,7 +606,8 @@
   },
   {
     "flags": [
-      "admin_private"
+      "admin_private",
+      "operator_only"
     ],
     "key": "security.mac_config",
     "legacy_field": "mac_config",

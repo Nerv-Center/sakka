@@ -42,10 +42,12 @@ async fn operator_checks_current_role_and_does_not_transfer_on_account_deletion(
     operators::grant(&pool, admin).await.unwrap();
     users::update_role(&pool, admin, Role::User).await.unwrap();
     assert!(!operators::has(&pool, admin).await.unwrap());
+    assert!(operators::assigned(&pool, admin).await.unwrap());
     users::delete(&pool, admin).await.unwrap();
     let replacement = users::create(&pool, "owner", "test-hash", Role::Admin)
         .await
         .unwrap();
     assert!(!operators::has(&pool, replacement).await.unwrap());
+    assert!(!operators::assigned(&pool, replacement).await.unwrap());
     assert!(operators::list(&pool).await.unwrap().is_empty());
 }

@@ -207,7 +207,10 @@ async fn admin_routes_reject_viewer() {
 
     let mut failures = Vec::new();
 
-    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+    for p in ROUTE_POLICIES
+        .iter()
+        .filter(|p| matches!(p.auth, AuthLevel::Admin | AuthLevel::Operator))
+    {
         let req = build_request(&p.method, p.path, Some(&token));
         let resp = app.clone().oneshot(req).await.unwrap();
 
@@ -238,7 +241,10 @@ async fn admin_routes_reject_author() {
 
     let mut failures = Vec::new();
 
-    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+    for p in ROUTE_POLICIES
+        .iter()
+        .filter(|p| matches!(p.auth, AuthLevel::Admin | AuthLevel::Operator))
+    {
         let req = build_request(&p.method, p.path, Some(&token));
         let resp = app.clone().oneshot(req).await.unwrap();
 

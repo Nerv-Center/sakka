@@ -96,6 +96,8 @@ pub async fn update_role(
         }
     };
 
+    crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
+
     // Prevent demoting the last admin
     if role != sakka_db::users::Role::Admin {
         let target = sakka_db::users::find_by_id(&state.pool, id)
@@ -154,6 +156,8 @@ pub async fn delete(
     let target = sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+
+    crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
 
     // Prevent deleting the last admin
     if target.role == "admin" {

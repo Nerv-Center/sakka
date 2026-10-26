@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OperatorCapabilities",
+  "description": "Capability of the current account, separate from its site role.",
+  "type": "object",
+  "properties": {
+    "operator": {
+      "description": "Whether this account currently holds an explicit operator assignment.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "operator"
+  ]
+}

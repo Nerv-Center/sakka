@@ -13,6 +13,8 @@ pub(crate) enum AuthLevel {
     Auth,
     /// System admin — enforced by the `enforce_policy` middleware via `require_admin()`.
     Admin,
+    /// Explicitly assigned operator, checked against current database state.
+    Operator,
     /// Space-admin of the `{space}` path param — enforced by the middleware via `require_space_admin()`.
     SpaceAdmin,
     /// Space-writer of the `{space}` path param — enforced by the middleware via `require_space_write()`.

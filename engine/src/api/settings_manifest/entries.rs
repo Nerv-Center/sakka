@@ -64,7 +64,11 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "base_url",
         section: "infra",
-        flags: &[SettingFlag::RestartRequired, SettingFlag::RebuildRequired],
+        flags: &[
+            SettingFlag::RestartRequired,
+            SettingFlag::RebuildRequired,
+            SettingFlag::OperatorOnly,
+        ],
         store: Store::Toml,
         validate: Some(base_url),
         normalize: Some(base_url_without_trailing_slash),
@@ -75,6 +79,7 @@ pub static MANIFEST: &[SettingDef] = &[
     // connection, so a change applies without a restart.
     SettingDef {
         key: "editor.tinymist_lsp",
+        flags: &[SettingFlag::OperatorOnly],
         section: "infra",
         ty: SettingType::Bool,
         store: Store::Toml,
@@ -175,7 +180,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "site.custom_snippets",
         section: "branding",
         ty: SettingType::Json,
-        flags: &[SettingFlag::RebuildRequired],
+        flags: &[SettingFlag::RebuildRequired, SettingFlag::OperatorOnly],
         validate: Some(json_array),
         legacy_field: Some("custom_snippets"),
         ..BASE
@@ -360,12 +365,13 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "security.abuseipdb_key",
         section: "integrations",
-        flags: &[SettingFlag::Secret],
+        flags: &[SettingFlag::Secret, SettingFlag::OperatorOnly],
         legacy_field: Some("abuseipdb_key"),
         ..BASE
     },
     SettingDef {
         key: "security.crowdsec_url",
+        flags: &[SettingFlag::OperatorOnly],
         section: "integrations",
         legacy_field: Some("crowdsec_url"),
         ..BASE
@@ -373,7 +379,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "security.crowdsec_key",
         section: "integrations",
-        flags: &[SettingFlag::Secret],
+        flags: &[SettingFlag::Secret, SettingFlag::OperatorOnly],
         legacy_field: Some("crowdsec_key"),
         ..BASE
     },
@@ -394,7 +400,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "security.getipintel_email",
         section: "integrations",
-        flags: &[SettingFlag::Secret],
+        flags: &[SettingFlag::Secret, SettingFlag::OperatorOnly],
         legacy_field: Some("getipintel_email"),
         ..BASE
     },
@@ -428,6 +434,7 @@ pub static MANIFEST: &[SettingDef] = &[
     },
     SettingDef {
         key: "geoip.mmdb_path",
+        flags: &[SettingFlag::OperatorOnly],
         section: "integrations",
         legacy_field: Some("geoip_path"),
         ..BASE
@@ -471,7 +478,7 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "security.mac_config",
         section: "security",
         ty: SettingType::Json,
-        flags: &[SettingFlag::AdminPrivate],
+        flags: &[SettingFlag::AdminPrivate, SettingFlag::OperatorOnly],
         validate: Some(mac_config),
         legacy_field: Some("mac_config"),
         ..BASE

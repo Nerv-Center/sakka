@@ -310,12 +310,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/files",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/files/{*path}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -375,42 +375,42 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/cards/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/cards/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/themes/{name}/cards/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/themes/{name}/card-preview",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/sections/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/sections/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/themes/{name}/sections/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/themes/{name}/section-preview",
-        auth: Admin,
+        auth: Operator,
     },
     // Auth (NOT Admin, and intentionally NOT escalated in the handler like its
     // section-/card-/home-preview siblings): theme-scoped, sample-data-only render
@@ -422,7 +422,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::POST,
         path: "/themes/{name}/hero-preview",
-        auth: Auth,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,

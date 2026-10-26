@@ -82,6 +82,8 @@ pub enum SettingFlag {
     /// Only visible/settable to an authenticated admin — anonymous callers
     /// never see even a default value (fingerprinting risk).
     AdminPrivate,
+    /// Changing this value requires explicit operator permission.
+    OperatorOnly,
     /// Not exposed through any settings API — server-managed only.
     Internal,
     /// Must always hold a value; clearing it is rejected.
@@ -427,6 +429,7 @@ pub fn manifest_meta_json() -> serde_json::Value {
             SettingFlag::RestartRequired => "restart_required",
             SettingFlag::RebuildRequired => "rebuild_required",
             SettingFlag::AdminPrivate => "admin_private",
+            SettingFlag::OperatorOnly => "operator_only",
             SettingFlag::Internal => "internal",
             SettingFlag::Required => "required",
             SettingFlag::Presentation => "presentation",

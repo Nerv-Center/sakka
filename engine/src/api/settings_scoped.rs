@@ -714,6 +714,12 @@ pub async fn patch_instance_settings(
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
+    if entries
+        .iter()
+        .any(|entry| entry.def.has(SettingFlag::OperatorOnly))
+    {
+        crate::api::operator_access::require(&state.pool, &auth_user).await?;
+    }
     let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
     let rebuilds_site = entries
         .iter()

@@ -57,6 +57,7 @@ mod export {
     };
     use crate::api::media_config::MediaConfigResponse;
     use crate::api::oidc::OidcProviderInfo;
+    use crate::api::operator_access::OperatorCapabilities;
     use crate::api::packages::PackageListResponse;
     use crate::api::pages_handler::editor::catalog::PageEditorCatalog;
     use crate::api::pages_handler::{CreatePageResponse, PageTemplate};
@@ -211,6 +212,7 @@ mod export {
             ),
             ("auth_theme", schema_for_root::<AuthTheme>()),
             ("oidc_provider", schema_for_root::<OidcProviderInfo>()),
+            ("operator_capabilities", schema_for_root::<OperatorCapabilities>()),
             ("post_light", schema_for_root::<PostLight>()),
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),

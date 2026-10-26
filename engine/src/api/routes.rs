@@ -6,12 +6,13 @@ use crate::api::{
     build_handler, bundles, categories, components, crawlers_handler, effective_burst,
     encoding_handler, enforce_policy, firewall_handler, git_handler, git_remotes_handler,
     home_sections, honeypot_handler, invitations_handler, layout, lib_handler, lsp, media,
-    media_cap_handler, media_config, oidc, packages, pages_handler, password_handler,
-    permissions_handler, post_access_handler, post_contributors_handler, post_shares_handler,
-    posts, preview_handler, profile_handler, remix_handler, settings, settings_scoped, snippets,
-    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
-    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
-    unauthorized_response, user_profile_handler, users_handler, webauthn_handler,
+    media_cap_handler, media_config, oidc, operator_access, packages, pages_handler,
+    password_handler, permissions_handler, post_access_handler, post_contributors_handler,
+    post_shares_handler, posts, preview_handler, profile_handler, remix_handler, settings,
+    settings_scoped, snippets, space_customization_policy_handler, space_invite_policy_handler,
+    space_role_handler, spaces, stats, tags, theme_assignments_handler, theme_configs_handler,
+    themes, totp_handler, trash, unauthorized_response, user_profile_handler, users_handler,
+    webauthn_handler,
 };
 use axum::{
     Router,
@@ -179,6 +180,7 @@ pub fn router(state: ApiState) -> Router {
 
     // Write routes require auth
     let protected = Router::new()
+        .route("/auth/capabilities", get(operator_access::capabilities))
         .route("/media/backends", get(media::list_backends))
         .route("/spaces", post(spaces::create))
         .route("/spaces/{space}", axum::routing::put(spaces::update))

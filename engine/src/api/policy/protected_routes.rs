@@ -3,6 +3,11 @@ use super::{AuthLevel::*, RoutePolicy};
 use axum::http::Method;
 
 pub(super) const ROUTES: &[RoutePolicy] = &[
+    RoutePolicy {
+        method: Method::GET,
+        path: "/auth/capabilities",
+        auth: Auth,
+    },
     // ── Protected: content management ────────────────────────────────
     RoutePolicy {
         method: Method::POST,
@@ -93,12 +98,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/settings/instance/secrets/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/settings/instance/secrets/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -123,17 +128,17 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::POST,
         path: "/themes",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/themes/{name}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/files/{*path}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -143,7 +148,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/tokens",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -153,7 +158,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/structure",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -163,7 +168,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/background",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -173,17 +178,17 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/themes/{name}/decoration",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/themes/{name}/fonts",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/themes/{name}/fonts/{filename}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -193,12 +198,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/themes/{name}/export",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/themes/import",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Protected: CSS-extension addon management ────────────────────
     RoutePolicy {
@@ -214,7 +219,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::POST,
         path: "/addon-preview",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -224,12 +229,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/addon-placements",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/addon-placements",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Protected: trash ─────────────────────────────────────────────
     RoutePolicy {
@@ -281,28 +286,28 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::POST,
         path: "/git/sync",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/git/config",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/git/config",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Protected: build & preview ───────────────────────────────────
     RoutePolicy {
         method: Method::POST,
         path: "/build",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/build/{id}",
-        auth: Admin,
+        auth: Operator,
     },
     // POST /preview: HandlerGated (require_any_space_writer — any space writer, not a named Space* gate).
     RoutePolicy {
@@ -314,12 +319,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/lib/{name}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/lib/{name}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
@@ -329,22 +334,22 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/media/config",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/media/config",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/media/config",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/components/{name}/config",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -354,22 +359,22 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/layout",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/home-sections",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/home-sections/preview",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/home-sections/render",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,

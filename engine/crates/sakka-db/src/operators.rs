@@ -15,6 +15,17 @@ pub struct OperatorAccount {
     pub assigned_at: i64,
 }
 
+/// Check stored assignment, including an account whose admin role was removed.
+/// Used to protect operator identities from ordinary account administrators.
+pub async fn assigned(pool: &Pool, user_id: i64) -> Result<bool> {
+    Ok(sqlx::query_scalar(crate::sq(
+        "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id = $1)",
+    ))
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// Check both explicit assignment and the account's current admin role.
 pub async fn has(pool: &Pool, user_id: i64) -> Result<bool> {
     Ok(sqlx::query_scalar(crate::sq(

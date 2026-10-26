@@ -108,6 +108,7 @@ pub mod media;
 pub mod media_cap_handler;
 pub mod media_config;
 pub mod oidc;
+pub mod operator_access;
 pub mod packages;
 pub mod pages_handler;
 pub mod pagination;
@@ -592,15 +593,20 @@ async fn enforce_policy(
         // HandlerGated gates are bespoke — the handler handles them.
         AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => next.run(req).await,
 
-        // Admin: require system-admin role.
-        AuthLevel::Admin => {
+        // Operators additionally need an explicit, current database assignment.
+        level @ (AuthLevel::Admin | AuthLevel::Operator) => {
             let user = match req.extensions().get::<auth::AuthUser>().cloned() {
                 Some(u) => u,
                 None => {
                     return ApiError::forbidden("not authenticated".to_string()).into_response();
                 }
             };
-            match require_admin(&user) {
+            let result = if level == AuthLevel::Operator {
+                operator_access::require(&state.pool, &user).await
+            } else {
+                require_admin(&user)
+            };
+            match result {
                 Ok(()) => next.run(req).await,
                 Err(e) => e.into_response(),
             }

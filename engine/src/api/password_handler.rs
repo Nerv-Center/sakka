@@ -120,14 +120,16 @@ pub async fn change_password_handler(
 
 /// `PUT /api/admin/users/:id/reset_password`
 ///
-/// Admin resets another user's password. No current-password check — admin is
-/// the trust anchor. Invalidates all sessions for the target user.
+/// Admin resets another user's password. An operator assignment on the target
+/// additionally requires operator permission. Invalidates the target's sessions.
 pub async fn reset_password_handler(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
     Json(body): Json<ResetPasswordRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
+
     // Verify target user exists.
     sakka_db::users::find_by_id(&state.pool, id)
         .await?

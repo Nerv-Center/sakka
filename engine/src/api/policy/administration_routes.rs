@@ -7,12 +7,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/admin/settings/export",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/admin/settings/import",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Admin: audit log ─────────────────────────────────────────────
     RoutePolicy {
@@ -65,32 +65,32 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/admin/git-remotes",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/admin/git-remotes",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/admin/git-remotes/status",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/admin/git-remotes/{codename}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/admin/git-remotes/{codename}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/admin/git-remotes/{codename}/sync",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Admin: stats ─────────────────────────────────────────────────
     RoutePolicy {
@@ -444,37 +444,37 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/admin/pages",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/admin/pages",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/admin/pages/templates",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/admin/pages/editor/catalog",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/admin/pages/{slug}/editor",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/admin/pages/{slug}/editor",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::POST,
         path: "/admin/pages/{slug}/publish",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
@@ -484,22 +484,22 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::POST,
         path: "/admin/pages/{slug}/preview",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::GET,
         path: "/admin/pages/{slug}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::PUT,
         path: "/admin/pages/{slug}",
-        auth: Admin,
+        auth: Operator,
     },
     RoutePolicy {
         method: Method::DELETE,
         path: "/admin/pages/{slug}",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Admin: remixes ───────────────────────────────────────────────
     RoutePolicy {

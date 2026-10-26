@@ -278,13 +278,17 @@ fn regression_trash_list_requires_role_check() {
 
 // Regression: git config read must be admin-only (now via the policy table).
 #[test]
-fn regression_git_config_read_requires_admin() {
+fn regression_git_config_read_requires_operator() {
     use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
     let p = ROUTE_POLICIES
         .iter()
         .find(|p| p.path == "/git/config" && p.method == axum::http::Method::GET)
         .expect("GET /git/config must be in ROUTE_POLICIES");
-    assert_eq!(p.auth, AuthLevel::Admin, "GET /git/config must be Admin");
+    assert_eq!(
+        p.auth,
+        AuthLevel::Operator,
+        "GET /git/config must require an operator"
+    );
 }
 
 // Regression: fix(engine) RBAC — post create must reject viewers
