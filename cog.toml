@@ -27,7 +27,8 @@ pre_bump_hooks = [
     "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
     "cargo update --workspace",
     """cd web && pnpm version "{{version}}" --no-git-tag-version""",
-    # Build + test (catches breakage from the version sync if any).
+    # Check feature configurations and compile test targets after version sync.
+    "cargo check -p sakka --locked --no-default-features",
     "cargo test --workspace --no-run",
     "cd web && pnpm run build",
     # Security audits — mirror the CI audit-deps step (deny + audit + vet +

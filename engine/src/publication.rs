@@ -16,7 +16,6 @@ const DIRECTORY: &str = ".sakka-public";
 const MANIFEST_LIMIT: u64 = 4096;
 const FORMAT: &[u8] = b"sakka-public-v1\n";
 pub(crate) const PUBLISHED_THEMES_MANIFEST: &str = "published-themes.json";
-const THEMES_MANIFEST_LIMIT: u64 = 64 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -555,6 +554,8 @@ pub async fn serve(output: PathBuf, request: axum::extract::Request) -> axum::re
     use tokio_stream::StreamExt;
     use tower::ServiceExt;
     use tower_http::services::{ServeDir, ServeFile};
+
+    const THEMES_MANIFEST_LIMIT: u64 = 64 * 1024;
 
     let snapshot = match tokio::task::spawn_blocking(move || Snapshot::open(&output)).await {
         Ok(Ok(snapshot)) => snapshot,
