@@ -20,7 +20,6 @@ vi.mock('@/api/client', () => ({
   }]),
   updateUserRole: vi.fn(),
   deleteUser: vi.fn(),
-  resetUserPassword: vi.fn(),
 }))
 
 import UsersPage from './UsersPage.vue'
@@ -47,6 +46,11 @@ async function mountOnPhone() {
 }
 
 describe('UsersPage on a phone', () => {
+  it('has no password replacement action', async () => {
+    const wrapper = await mountOnPhone()
+    expect(wrapper.text()).not.toContain('Reset password')
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+  })
   it('ellipsizes a long username and display name inside the user card', async () => {
     const wrapper = await mountOnPhone()
     const card = wrapper.get('.data-card')

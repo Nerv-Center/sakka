@@ -7,6 +7,7 @@ import type { Atom } from './atom-types'
  * automatically by `buildBundleRoutes()`.
  */
 export const atoms: Atom[] = [
+  { id: 'investigations', icon: 'i-carbon-security', category: 'configure', requiredRole: 'admin', ownScroll: true, views: { admin: () => import('@/pages/investigations/InvestigationsPage.vue') } },
   {
     id: 'dashboard',
     icon: 'i-carbon-dashboard',

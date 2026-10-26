@@ -8,6 +8,8 @@ import {
 } from './shell-nav-map'
 import { getMySpacePermission } from '@/api/client'
 import type { MySpacePermission } from '@/api/client'
+import { useOperator } from '@/composables/useOperator'
+import { requiresOperator } from '@/router/operator-routes'
 
 interface UserLike { role?: string }
 
@@ -26,6 +28,7 @@ export function deriveShell(
   atom: string | undefined,
   user: { value: UserLike | null },
   spacePerm: MySpacePermission | null = null,
+  operator = false,
 ) {
   const nav: Nav = resolveNav(path, atom)
     ?? { level: 'global', domain: 'manage', view: 'dashboard', group: 'across spaces' }
@@ -45,8 +48,9 @@ export function deriveShell(
     // paths so that jumpItems (which iterates every tab's views) never sees
     // the sentinel '' path from SPACE_DOMAINS.
     const space = nav.space!
+    const instanceAuthority = isAdmin && spacePerm?.space_visibility !== 'private'
     const rawTabs = SPACE_DOMAINS.filter(d => {
-      if (d.id === 'customize' || d.id === 'admin')  return spacePerm?.role === 'space-admin' || isAdmin
+      if (d.id === 'customize' || d.id === 'admin') return spacePerm?.role === 'space-admin' || instanceAuthority
       // 'manage' — always visible (backend enforces writes; any reader can navigate)
       return true
     })
@@ -56,8 +60,9 @@ export function deriveShell(
       const resolvedGroups = d.groups.map(g => ({
         ...g,
         views: g.views
-          .filter(v => v.id !== 'write' || spacePerm?.can_write || isAdmin)
-          .filter(v => v.id !== 'pages' || spacePerm?.role === 'space-admin' || isAdmin)
+          .filter(v => v.id !== 'activity' || spacePerm?.role === 'space-admin')
+          .filter(v => v.id !== 'write' || spacePerm?.can_write || instanceAuthority)
+          .filter(v => v.id !== 'pages' || spacePerm?.role === 'space-admin' || instanceAuthority)
           .map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
       }))
       const firstPath = resolvedGroups[0]!.views[0]!.path
@@ -73,7 +78,7 @@ export function deriveShell(
     // House level (global): every house domain's views live under /admin/*,
     // which is admin-only. So a non-admin has NO house tabs — their house is
     // the /home surface + the rail (rooms + account). Admins get the console.
-    const rawTabs = isAdmin ? HOUSE_DOMAINS : []
+    const rawTabs = isAdmin ? HOUSE_DOMAINS.map(d => ({ ...d, groups: d.groups.map(g => ({ ...g, views: g.views.filter(v => operator || !requiresOperator(v.path)) })).filter(g => g.views.length) })).filter(d => d.groups.length) : []
     if (!rawTabs.length) {
       return { ...nav, tabs: [] as TabDef[], subnav: [] as ResolvedGroupDef[] }
     }
@@ -91,6 +96,7 @@ export function deriveShell(
 export function useShellNav(user: Ref<UserLike | null>) {
   const route = useRoute()
   const router = useRouter()
+  const { isOperator } = useOperator()
 
   const spacePerm = ref<MySpacePermission | null>(null)
 
@@ -109,7 +115,7 @@ export function useShellNav(user: Ref<UserLike | null>) {
   )
 
   const shell = computed(() =>
-    deriveShell(route.path, route.meta.atom as string | undefined, user, spacePerm.value),
+    deriveShell(route.path, route.meta.atom as string | undefined, user, spacePerm.value, isOperator.value),
   )
 
   function goView(path: string) { router.push(path) }

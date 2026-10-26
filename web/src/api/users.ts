@@ -29,11 +29,3 @@ export function changePassword(current: string, newPassword: string): Promise<vo
     body: JSON.stringify({ current, new: newPassword }),
   }, noContent)
 }
-
-export function resetUserPassword(userId: number, newPassword: string): Promise<void> {
-  return request(`/admin/users/${userId}/reset_password`, {
-    method: 'PUT',
-    body: JSON.stringify({ new: newPassword }),
-  }, noContent)
-}
-

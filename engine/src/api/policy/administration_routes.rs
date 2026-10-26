@@ -320,11 +320,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Admin,
     },
     RoutePolicy {
-        method: Method::PUT,
-        path: "/admin/users/{id}/reset_password",
-        auth: Admin,
-    },
-    RoutePolicy {
         method: Method::DELETE,
         path: "/admin/users/{id}",
         auth: Admin,

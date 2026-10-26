@@ -1238,7 +1238,7 @@ export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
 }
 
 // User account API compatibility exports.
-export { listUsers, updateUserRole, deleteUser, changePassword, resetUserPassword } from './users'
+export { listUsers, updateUserRole, deleteUser, changePassword } from './users'
 
 // --- Audit ---
 

@@ -1,4 +1,11 @@
 # Changelog
+
+## Unreleased
+
+- Private-content investigations require an exact item URL and a recorded reason. Access is read-only, expires within one hour, and is visible to the space's administrators after it ends.
+- Operator permissions are assigned locally with `sakka operator grant USERNAME`. Existing administrators are not automatically operators. Code, login-provider and storage configuration require operator permission.
+- Web administrators can no longer reset another user's password. Users can change their own password; password-only accounts that lose access require local recovery with `sakka reset-password USERNAME`.
+
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -

@@ -4,6 +4,28 @@ import { deriveShell } from './useShellNav'
 const ADMIN  = { value: { role: 'admin' } }
 const READER = { value: { role: 'user' } }
 
+it('exposes investigations to admins and reserves executable configuration for operators', () => {
+  const views = (operator: boolean) => deriveShell('/admin/investigations', undefined, ADMIN, null, operator).tabs.flatMap(d => d.groups.flatMap(g => g.views))
+  expect(views(false).some(v => v.id === 'investigations')).toBe(true)
+  for (const id of ['themes', 'portal', 'layout', 'snippets', 'addons', 'git', 'media-settings', 'security', 'pages', 'library']) {
+    expect(views(false).some(v => v.id === id), id).toBe(false)
+    expect(views(true).some(v => v.id === id), id).toBe(true)
+  }
+})
+
+it('shows owner activity only for an explicit space administrator', () => {
+  const views = (role: 'reader' | 'space-admin' | null) => deriveShell('/s/a/settings', undefined, ADMIN, { role, can_read: true, can_write: true, can_customize: true, space_visibility: 'private' }).tabs.flatMap(d => d.groups.flatMap(g => g.views))
+  expect(views(null).some(v => v.id === 'activity')).toBe(false)
+  expect(views('reader').some(v => v.id === 'activity')).toBe(false)
+  expect(views('space-admin').some(v => v.id === 'activity')).toBe(true)
+})
+
+it('does not offer private-space writes or administration to an instance admin with reader membership', () => {
+  const result = deriveShell('/s/a/posts', undefined, ADMIN, { role: 'reader', can_read: true, can_write: false, can_customize: false, space_visibility: 'private' })
+  expect(result.tabs.map(tab => tab.id)).toEqual(['manage'])
+  expect(result.subnav.flatMap(group => group.views).some(view => view.id === 'write')).toBe(false)
+})
+
 it('keeps supporting Pages under Manage and Navigation under Customize with owner permissions', () => {
   const pages = deriveShell('/s/game/pages/stable-key', undefined, ADMIN)
   expect(pages).toMatchObject({ level: 'space', domain: 'manage', view: 'pages', space: 'game' })
@@ -16,11 +38,11 @@ it('keeps supporting Pages under Manage and Navigation under Customize with owne
 
 describe('deriveShell', () => {
   it('derives domain/view from an admin route', () => {
-    const r = deriveShell('/admin/themes', undefined, ADMIN)
+    const r = deriveShell('/admin/themes', undefined, ADMIN, null, true)
     expect(r.domain).toBe('customize'); expect(r.view).toBe('themes'); expect(r.level).toBe('global')
   })
   it('exposes the active domain group sub-nav', () => {
-    const r = deriveShell('/admin/themes', undefined, ADMIN)
+    const r = deriveShell('/admin/themes', undefined, ADMIN, null, true)
     expect(r.subnav.map(g => g.id)).toContain('appearance')
   })
   it('gives a non-admin no house tabs (the house console is admin-only)', () => {
@@ -58,7 +80,7 @@ describe('deriveShell', () => {
     expect(r.tabs.map(t => t.id)).toEqual(['manage', 'customize', 'admin'])
   })
   it('historical themes URL now selects Customize', () => {
-    const r = deriveShell('/admin/themes', undefined, ADMIN)
+    const r = deriveShell('/admin/themes', undefined, ADMIN, null, true)
     expect(r.domain).toBe('customize'); expect(r.view).toBe('themes')
     const themes = r.subnav.flatMap(g => g.views).find(v => v.id === 'themes')
     expect(themes!.path).toBe('/admin/themes')   // house path stays absolute

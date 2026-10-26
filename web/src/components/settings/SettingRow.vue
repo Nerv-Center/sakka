@@ -8,6 +8,7 @@
  */
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useOperator } from '@/composables/useOperator'
 import { manifestEntry, controlFor, enumOptions } from '@/settings/manifest'
 import type { SettingScopeRef } from '@/settings/scope'
 import { useSettingCommit, type CommitMode, type ConfirmRequest } from '@/composables/useSettingCommit'
@@ -50,6 +51,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ committed: [next: unknown]; failed: [cause: unknown] }>()
 const { t, te } = useI18n()
+const { isOperator } = useOperator()
 
 // A non-manifest row (profile display name) names its control directly and
 // gets no manifest-derived badges or bounds.
@@ -115,7 +117,8 @@ const segmentOptions = computed(() => allowed.value.map(v => ({ value: v, label:
 const selectOptions = computed(() => allowed.value.map(v => ({ name: optionLabel(v), slug: v })))
 
 const inherited = computed(() => inheritable.value && (c.value.value === null || c.value.value === undefined))
-const disabled = computed(() => props.disabled || !!props.disabledReason)
+const operatorLocked = computed(() => flags.value.includes('operator_only') && !isOperator.value)
+const disabled = computed(() => props.disabled || !!props.disabledReason || operatorLocked.value)
 watch(disabled, (locked) => {
   if (!locked) return
   if (c.pendingConfirm.value) c.confirmCancel()
@@ -148,6 +151,7 @@ const commitError = computed(() => {
 /** What the description line says right now, by state. */
 const descriptionText = computed(() => {
   if (props.disabledReason) return props.disabledReason
+  if (operatorLocked.value) return t('investigations.operatorRequired')
   if (inputError.value) return t('settings.row.notSaved', { message: inputError.value })
   if (c.state.value === 'error') return t('settings.row.notSaved', { message: commitError.value })
   if (c.state.value === 'saved') return t('settings.row.saved')

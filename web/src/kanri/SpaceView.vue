@@ -6,6 +6,7 @@ import type { SpaceInfo } from '@/api/types'
 import { listSpaces, getMySpacePermission, type MySpacePermission } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
 import { spaceViewPath } from './shell-nav-map'
+import SpaceInvestigationActivity from '@/pages/investigations/SpaceInvestigationActivity.vue'
 import OverviewPanel from './panels/OverviewPanel.vue'
 import PostsPanel from './panels/PostsPanel.vue'
 import MediaPanel from './panels/MediaPanel.vue'
@@ -51,9 +52,10 @@ async function load() {
 onMounted(load)
 watch(slug, load)
 
-const canWrite = computed(() => !!perm.value?.can_write || isAdmin.value)
+const instanceAuthority = computed(() => isAdmin.value && space.value?.visibility !== 'private')
+const canWrite = computed(() => !!perm.value?.can_write || instanceAuthority.value)
 const canCustomize = computed(() => perm.value?.can_customize === true)
-const canManage = computed(() => perm.value?.role === 'space-admin' || isAdmin.value)
+const canManage = computed(() => perm.value?.role === 'space-admin' || instanceAuthority.value)
 
 async function _handlePermissionDenied() {
   const currentSlug = slug.value
@@ -78,7 +80,9 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
          panel's mount-time fetch is correct by construction. This is the single
          place the space-reuse refetch lives; panels don't each need to watch
          their space prop (and a newly-added panel can't forget to). -->
-    <OverviewPanel v-if="view === 'overview'" :key="space.slug" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
+    <SpaceInvestigationActivity v-if="view === 'activity' && perm?.role === 'space-admin'" :key="space.slug" :space="space.slug" />
+    <div v-else-if="view === 'activity'" class="sv-state">Access denied</div>
+    <OverviewPanel v-else-if="view === 'overview'" :key="space.slug" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
     <PostsPanel    v-else-if="view === 'posts'"    :key="space.slug" :scope="space" :can-write="canWrite" />
     <SpacePageSurface v-else-if="view === 'pages' && route.params.key && canManage" :key="`${space.slug}:${route.params.key}`" :scope="space" :page-key="String(route.params.key)" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
     <SpacePagesSurface v-else-if="view === 'pages' && canManage" :key="space.slug" :scope="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />

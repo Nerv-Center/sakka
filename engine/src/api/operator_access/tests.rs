@@ -262,7 +262,7 @@ async fn ordinary_admin_cannot_reset_an_operator_password() {
         ))
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(response.status().is_client_error());
     assert_eq!(
         sakka_db::users::find_by_id(&state.pool, operator)
             .await
@@ -271,6 +271,42 @@ async fn ordinary_admin_cannot_reset_an_operator_password() {
             .password_hash,
         "test-hash"
     );
+}
+
+#[tokio::test]
+async fn web_password_reset_is_unavailable_even_to_operators() {
+    let (_project, state) = fixture().await;
+    let (admin, token) = session(&state, "reset-admin", sakka_db::users::Role::Admin).await;
+    let (target, _) = session(&state, "reset-target", sakka_db::users::Role::User).await;
+    for operator in [false, true] {
+        if operator {
+            sakka_db::operators::grant(&state.pool, admin)
+                .await
+                .unwrap();
+        }
+        let response = router(state.clone())
+            .oneshot(request(
+                Method::PUT,
+                &format!("/admin/users/{target}/reset_password"),
+                &token,
+                r#"{"new":"Fixture-password-12345"}"#,
+            ))
+            .await
+            .unwrap();
+        assert!(
+            response.status().is_client_error(),
+            "retired password reset returned {}",
+            response.status()
+        );
+        assert_eq!(
+            sakka_db::users::find_by_id(&state.pool, target)
+                .await
+                .unwrap()
+                .unwrap()
+                .password_hash,
+            "test-hash"
+        );
+    }
 }
 
 #[tokio::test]

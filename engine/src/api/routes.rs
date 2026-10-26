@@ -616,10 +616,6 @@ pub fn router(state: ApiState) -> Router {
             get(permissions_handler::list_for_user),
         )
         .route(
-            "/admin/users/{id}/reset_password",
-            axum::routing::put(password_handler::reset_password_handler),
-        )
-        .route(
             "/admin/users/{id}",
             axum::routing::delete(users_handler::delete),
         )
