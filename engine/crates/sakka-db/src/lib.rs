@@ -65,6 +65,7 @@ pub mod firewall;
 pub mod git_remotes;
 pub mod honeypot;
 pub mod invitations;
+pub mod investigations;
 pub mod mac;
 pub mod media;
 pub mod media_cap_revocations;

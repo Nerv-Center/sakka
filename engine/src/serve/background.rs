@@ -85,6 +85,11 @@ pub(super) fn start(
                 if let Err(e) = db::sessions::delete_expired(&cleanup_pool).await {
                     tracing::warn!("Session cleanup error: {e}");
                 }
+                if let Err(e) =
+                    db::investigations::cleanup(&cleanup_pool, chrono::Utc::now().timestamp()).await
+                {
+                    tracing::warn!("Investigation cleanup error: {e}");
+                }
                 if let Err(e) = db::invitations::delete_expired(&cleanup_pool).await {
                     tracing::warn!("Invitation cleanup error: {e}");
                 }

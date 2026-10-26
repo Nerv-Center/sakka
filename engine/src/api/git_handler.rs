@@ -1,5 +1,10 @@
 use std::sync::Arc;
 
+mod restore_source;
+
+#[cfg(test)]
+mod restore_tests;
+
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -35,7 +40,7 @@ pub struct VersionContent {
     pub body: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct RestoreRequest {
     pub space: String,
     pub category: String,
@@ -378,36 +383,7 @@ pub async fn restore(
         require_history_version(&auth_user, &entries, &payload.version_id)?;
     }
 
-    if let Some(ref cn) = codename {
-        git::codename_restore_file(&state.project_dir, cn, &payload.version_id, &rel_path)?;
-    } else {
-        git::restore_file(&state.project_dir, &payload.version_id, &rel_path)?;
-    }
-
-    // Sync restored file into the DB index so metadata (title, tags, etc.)
-    // reflects the restored version immediately — not only after server restart.
-    let abs_path = state.project_dir.join(&rel_path);
-    if let Ok(raw) = std::fs::read_to_string(&abs_path)
-        && let Ok((fm, _)) = parse_frontmatter(&raw)
-    {
-        let row = sakka_db::posts::row_from_fm(
-            &payload.space,
-            &payload.category,
-            &payload.slug,
-            &fm,
-            &abs_path,
-            None, // preserve original author via ON CONFLICT
-        );
-        if let Err(e) = sakka_db::posts::upsert(&state.pool, &row).await {
-            eprintln!("DB upsert after restore failed: {}", e);
-        }
-    }
-
-    // Commit the restore to the correct repo
-    let msg = format!("Restore {} to earlier version", payload.slug);
-    super::commit_for_space(&state, &payload.space, vec![rel_path], msg).await;
-
-    state.build_queue.build_background();
+    restore_source::restore_snapshot(state, payload.clone(), codename, rel_path).await?;
 
     Ok(Json(RestoreResponse {
         restored: true,
