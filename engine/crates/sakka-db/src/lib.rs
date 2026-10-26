@@ -71,6 +71,7 @@ pub mod media_cap_revocations;
 pub mod media_remixes;
 pub mod notify;
 pub mod oidc;
+pub mod operators;
 pub mod page_drafts;
 pub mod pages;
 pub mod passkeys;

@@ -293,6 +293,7 @@ pub fn setup(project_dir: &Path) -> Result<()> {
             println!("Enroll later via the admin UI at /_kanri/settings.");
         }
 
+        println!("\nTo assign operator permission: sakka operator grant {username}");
         println!("\nSetup complete. Start the server with: sakka serve");
         Ok(())
     })
