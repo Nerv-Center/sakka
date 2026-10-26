@@ -2,6 +2,20 @@
 
 use crate::serve::*;
 
+/// The compiled admin document previews inert original files through local blobs.
+/// Script and frame sources remain independent of those image/media permissions.
+pub(super) fn apply_cms_headers(res: &mut axum::response::Response) {
+    let html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| value.as_bytes().starts_with(b"text/html"));
+    if html {
+        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+        ));
+    }
+}
+
 /// Mutable theme CSS and JavaScript revalidate after publication. Only hashed
 /// build assets, fonts and media keep the immutable cache policy.
 pub(super) fn static_cache_control(path: &str) -> &'static str {

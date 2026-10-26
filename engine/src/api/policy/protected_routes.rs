@@ -394,7 +394,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PUT,
         path: "/theme-configs/{scope}/{key}",
-        auth: Admin,
+        auth: Operator,
     },
     // ── Protected: session ─────────────────────────────────────────────
     RoutePolicy {

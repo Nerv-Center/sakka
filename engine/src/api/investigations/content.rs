@@ -1,9 +1,9 @@
 //! Capture exact, bounded snapshots. Media storage reads retain a filename
 //! claim, while the grant and durable view share the content transaction lock.
-use crate::api::{ApiError, investigations::model::InvestigationPostContent};
+use crate::api::{ApiError, investigations::InvestigationPostContent};
 use crate::serve::AppState;
 use sakka_db::content_references::Connection;
-use sakka_db::investigations::{ContentReference, revision_in};
+use sakka_db::investigations::{self as store, ContentReference, revision_in};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -45,12 +45,7 @@ async fn space_info(
     conn: &mut Connection,
     space: &str,
 ) -> Result<(String, String, String), ApiError> {
-    let row: Option<(String, String)> = sqlx::query_as(sakka_db::sq(
-        "SELECT visibility,space_type FROM spaces WHERE slug=$1",
-    ))
-    .bind(space)
-    .fetch_optional(&mut *conn)
-    .await?;
+    let row = store::space_state_in(conn, space).await?;
     let (visibility, kind) = row.ok_or_else(missing)?;
     let owner = sakka_db::content_references::at_address(&mut *conn, "space", "", "", space)
         .await?
@@ -81,14 +76,7 @@ pub(super) async fn post_snapshot(
         return Err(missing());
     };
     let (space_visibility, kind, owner) = space_info(conn, space).await?;
-    let row: Option<(String, bool, Option<String>)> = sqlx::query_as(sakka_db::sq(
-        "SELECT visibility,draft,publish_at FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
-    ))
-    .bind(space)
-    .bind(category)
-    .bind(slug)
-    .fetch_optional(&mut *conn)
-    .await?;
+    let row = store::post_state_in(conn, space, category, slug).await?;
     let (visibility, draft, publish_at) = row.ok_or_else(missing)?;
     let path = state
         .project_dir
@@ -157,12 +145,9 @@ pub(super) async fn media_snapshot(
     let ContentReference::Media { filename } = reference else {
         return Err(missing());
     };
-    let row: sakka_db::media::MediaRow =
-        sqlx::query_as(sakka_db::sq("SELECT * FROM media WHERE filename=$1"))
-            .bind(filename)
-            .fetch_optional(&mut *conn)
-            .await?
-            .ok_or_else(missing)?;
+    let row = store::media_state_in(conn, filename)
+        .await?
+        .ok_or_else(missing)?;
     let mut private = row.is_private;
     let (space_revision, owner_key) = if let Some(space) = reference.space() {
         let (visibility, _, key) = space_info(conn, space).await?;
@@ -180,13 +165,9 @@ pub(super) async fn media_snapshot(
     if row.size < 0 || row.size > crate::api::media::MAX_FILE_SIZE as i64 {
         return Err(ApiError::payload_too_large("Original file exceeds 50 MB"));
     }
-    let version: String = sqlx::query_scalar(sakka_db::sq(
-        "SELECT version FROM media_versions WHERE filename=$1",
-    ))
-    .bind(filename)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or_else(missing)?;
+    let version = store::media_version_in(conn, filename)
+        .await?
+        .ok_or_else(missing)?;
     Ok(MediaSnapshot {
         identity: Identity {
             subject_revision: revision_in(conn, &reference.subject_key()).await?,

@@ -1,4 +1,5 @@
 //! Ordinary administration never confers authority over a private space.
+mod administration;
 use crate::api::rbac_http_test::{create_test_user, make_state, seed_space};
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};

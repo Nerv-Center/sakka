@@ -144,6 +144,7 @@ function formatDate(ts: number): string {
   <PageHeader title="Users" :count="`${users.length} users`" />
 
   <div class="flex-1 overflow-y-auto p-8">
+    <p class="text-sm text-admin-muted mb-5">Password recovery for password-only accounts requires a local operator.</p>
     <LoadingPlaceholder v-if="loading" text="Loading users..." />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 

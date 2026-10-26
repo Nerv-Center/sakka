@@ -1,4 +1,4 @@
-use super::tests_support::{admin_auth, bearer_for};
+use super::tests_support::bearer_for;
 use super::*;
 use crate::api::settings_scoped::{SecretBody, patch_instance_settings, put_instance_secret};
 use axum::extract::Path;
@@ -25,14 +25,14 @@ base_url = "http://localhost"
     patch.insert("registration_open".to_string(), serde_json::json!(false));
     let _ = patch_instance_settings(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
     .unwrap();
     let _ = put_instance_secret(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
         Json(SecretBody {
             value: "s3cret".to_string(),
@@ -121,7 +121,7 @@ base_url = "http://localhost"
     );
     let _ = patch_instance_settings(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
@@ -200,7 +200,7 @@ base_url = "http://localhost"
     );
     let _ = patch_instance_settings(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
@@ -341,14 +341,14 @@ base_url = "http://localhost"
     patch.insert("registration_open".to_string(), serde_json::json!(true));
     let _ = patch_instance_settings(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
     .unwrap();
     let _ = put_instance_secret(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
         Json(SecretBody {
             value: "s3cret".to_string(),
@@ -410,14 +410,14 @@ base_url = "http://localhost"
     );
     let _ = patch_instance_settings(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
     .unwrap();
     let _ = put_instance_secret(
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
         Json(SecretBody {
             value: "s3cret".to_string(),
@@ -460,4 +460,27 @@ base_url = "http://localhost"
             .contains_key("security.abuseipdb_key"),
         "secrets stay write-only even for admins"
     );
+}
+
+async fn operator_auth(state: &Arc<AppState>) -> crate::api::auth::AuthUser {
+    let id = match sakka_db::users::find_by_username(&state.pool, "fixture-operator")
+        .await
+        .unwrap()
+    {
+        Some(user) => user.id,
+        None => sakka_db::users::create(
+            &state.pool,
+            "fixture-operator",
+            "test-hash",
+            sakka_db::users::Role::Admin,
+        )
+        .await
+        .unwrap(),
+    };
+    sakka_db::operators::grant(&state.pool, id).await.unwrap();
+    crate::api::auth::AuthUser {
+        id,
+        username: "fixture-operator".into(),
+        role: "admin".into(),
+    }
 }

@@ -259,3 +259,13 @@ pub async fn cleanup(pool: &Pool, now: i64) -> Result<()> {
     }
     Ok(())
 }
+
+/// Count committed deliveries for a single access record.
+pub async fn view_count(pool: &Pool, id: &str) -> Result<i64> {
+    Ok(sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM investigation_events WHERE grant_id=$1 AND action='viewed'",
+    ))
+    .bind(id)
+    .fetch_one(pool)
+    .await?)
+}

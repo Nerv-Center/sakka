@@ -595,4 +595,3 @@ async fn media_list_non_member_omits_private_space_files() {
         "private-space file must be filtered out for non-member; got: {names:?}"
     );
 }
-

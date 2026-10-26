@@ -136,4 +136,3 @@ async fn space_invitations_create_space_admin_reaches_handler() {
         resp.status()
     );
 }
-

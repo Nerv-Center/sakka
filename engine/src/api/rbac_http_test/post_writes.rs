@@ -237,4 +237,3 @@ async fn move_post_non_owner_non_editor_denied() {
         resp.status()
     );
 }
-

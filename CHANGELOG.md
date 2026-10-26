@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Historical content audit records without recorded ownership remain available through local database access; web audit lists show only records with verified scope.
+
 - Private-content investigations require an exact item URL and a recorded reason. Access is read-only, expires within one hour, and is visible to the space's administrators after it ends.
 - Operator permissions are assigned locally with `sakka operator grant USERNAME`. Existing administrators are not automatically operators. Code, login-provider and storage configuration require operator permission.
 - Web administrators can no longer reset another user's password. Users can change their own password; password-only accounts that lose access require local recovery with `sakka reset-password USERNAME`.

@@ -421,7 +421,7 @@ pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
         "no-cache"
     };
 
-    match CmsAssets::get(path) {
+    let mut response = match CmsAssets::get(path) {
         Some(content) => {
             let mime = mime_guess::from_path(path).first_or_octet_stream();
             (
@@ -449,5 +449,7 @@ pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
                 None => StatusCode::NOT_FOUND.into_response(),
             }
         }
-    }
+    };
+    crate::serve::policy::apply_cms_headers(&mut response);
+    response
 }

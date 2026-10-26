@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use axum::Json;
+use crate::api::auth::AuthUser;
 use axum::extract::{Path, State};
+use axum::{Extension, Json};
 use serde::Deserialize;
 
 use super::ApiError;
@@ -32,14 +33,16 @@ pub(crate) async fn require_theme(
 /// `GET /api/theme-assignments` — list all scope→theme assignments.
 pub async fn list_assignments(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
 ) -> Result<Json<Vec<(String, String)>>, ApiError> {
-    let all = sakka_db::theme_assignments::get_all(&state.pool).await?;
+    let all = sakka_db::theme_assignments::get_all_visible(&state.pool, actor.id).await?;
     Ok(Json(all))
 }
 
 /// `PUT /api/theme-assignments` — set a scope→theme assignment.
 pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
     // The site default and the homepage read their themes from the
@@ -48,25 +51,8 @@ pub async fn set_assignment(
     if let Some(error) = settings_scope_error(&body.scope) {
         return Err(error);
     }
-    // Validate scope format. The login and invitation pages read their own
-    // assignment (`auth::auth_theme`).
-    if !matches!(body.scope.as_str(), "login" | "invitation") && !body.scope.starts_with("space.") {
-        return Err(ApiError::bad_request(
-            "Invalid scope. Must be 'login', 'invitation' or 'space.<slug>'",
-        ));
-    }
-
-    // Validate the theme slug (rejects empty, path traversal, slashes, null
-    // bytes), then require the theme and, for a space scope, the space.
+    require_scope(&state.pool, &actor, &body.scope).await?;
     require_theme(&state.project_dir, &body.theme_slug).await?;
-    if let Some(space) = body.scope.strip_prefix("space.") {
-        crate::api::validate_slug(space)?;
-        if sakka_db::spaces::get(&state.pool, space).await?.is_none() {
-            return Err(ApiError::bad_request(format!(
-                "Space '{space}' does not exist"
-            )));
-        }
-    }
 
     sakka_db::theme_assignments::set(&state.pool, &body.scope, &body.theme_slug).await?;
     state.build_queue.build_background();
@@ -90,11 +76,13 @@ fn settings_scope_error(scope: &str) -> Option<ApiError> {
 /// `DELETE /api/theme-assignments/:scope` — remove a scope assignment (reverts to default).
 pub async fn delete_assignment(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
     Path(scope): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
     if let Some(error) = settings_scope_error(&scope) {
         return Err(error);
     }
+    require_scope(&state.pool, &actor, &scope).await?;
 
     sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
     state.build_queue.build_background();
@@ -102,9 +90,33 @@ pub async fn delete_assignment(
     Ok(Json(OkResponse { ok: true }))
 }
 
+async fn require_scope(
+    pool: &sakka_db::Pool,
+    actor: &AuthUser,
+    scope: &str,
+) -> Result<(), ApiError> {
+    if let Some(space) = scope.strip_prefix("space.") {
+        super::validate_slug(space)?;
+        if sakka_db::spaces::get(pool, space).await?.is_none() {
+            return Err(ApiError::not_found("Space not found"));
+        }
+        super::require_space_admin(pool, actor, space).await?;
+    } else if !matches!(scope, "login" | "invitation") {
+        return Err(ApiError::bad_request("Invalid theme assignment scope"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn actor() -> Extension<AuthUser> {
+        Extension(AuthUser {
+            id: 0,
+            username: "fixture-admin".into(),
+            role: "admin".into(),
+        })
+    }
 
     /// The homepage reads its theme from the `site.homepage_theme` setting, so
     /// a homepage assignment would be stored and never used.
@@ -116,6 +128,7 @@ mod tests {
 
         let error = set_assignment(
             State(state.clone()),
+            actor(),
             Json(AssignBody {
                 scope: "homepage".into(),
                 theme_slug: "vanilla-base".into(),
@@ -167,6 +180,7 @@ mod tests {
             };
             let _ = set_assignment(
                 State(state.clone()),
+                actor(),
                 Json(AssignBody {
                     scope: scope.into(),
                     theme_slug: "harbour".into(),
@@ -176,7 +190,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{scope}: {error:?}"));
             assert_eq!(read().await, "harbour", "{scope}");
 
-            let _ = delete_assignment(State(state.clone()), Path(scope.to_string()))
+            let _ = delete_assignment(State(state.clone()), actor(), Path(scope.to_string()))
                 .await
                 .unwrap();
             assert_eq!(read().await, fallback, "{scope}");
@@ -185,6 +199,7 @@ mod tests {
         // The theme name is checked as for every other scope.
         let error = set_assignment(
             State(state.clone()),
+            actor(),
             Json(AssignBody {
                 scope: "login".into(),
                 theme_slug: "../evil".into(),
@@ -236,6 +251,7 @@ mod tests {
 
         let set = set_assignment(
             State(state.clone()),
+            actor(),
             Json(AssignBody {
                 scope: "default".into(),
                 theme_slug: "harbour".into(),
@@ -244,7 +260,7 @@ mod tests {
         .await
         .err()
         .expect("a default assignment is refused");
-        let clear = delete_assignment(State(state.clone()), Path("default".into()))
+        let clear = delete_assignment(State(state.clone()), actor(), Path("default".into()))
             .await
             .err()
             .expect("clearing the default is refused");
@@ -303,6 +319,7 @@ mod tests {
         let assign = |scope: &str, theme: &str| {
             set_assignment(
                 State(state.clone()),
+                actor(),
                 Json(AssignBody {
                     scope: scope.into(),
                     theme_slug: theme.into(),
@@ -322,7 +339,11 @@ mod tests {
                 .unwrap_or_else(|| panic!("{scope} {theme}"));
             assert_eq!(
                 error.status(),
-                axum::http::StatusCode::BAD_REQUEST,
+                if matches!(scope, "space.nope" | "space.Bad Slug") {
+                    axum::http::StatusCode::NOT_FOUND
+                } else {
+                    axum::http::StatusCode::BAD_REQUEST
+                },
                 "{scope} {theme}"
             );
         }

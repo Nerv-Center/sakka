@@ -53,12 +53,7 @@ async fn record(
     grant: store::InvestigationGrant,
     now: i64,
 ) -> Result<InvestigationRecord, ApiError> {
-    let views: i64 = sqlx::query_scalar(sakka_db::sq(
-        "SELECT COUNT(*) FROM investigation_events WHERE grant_id=$1 AND action='viewed'",
-    ))
-    .bind(&grant.id)
-    .fetch_one(&state.pool)
-    .await?;
+    let views = store::view_count(&state.pool, &grant.id).await?;
     InvestigationRecord::from_grant(grant, views, now)
 }
 

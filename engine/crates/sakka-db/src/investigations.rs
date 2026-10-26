@@ -2,8 +2,10 @@
 //! records never grant ordinary space roles, post shares or bearer capabilities.
 
 mod model;
+mod read_state;
 mod store;
 pub use model::*;
+pub use read_state::*;
 pub use store::*;
 
 /// Minimum retention after access ends, independent of the general audit log.

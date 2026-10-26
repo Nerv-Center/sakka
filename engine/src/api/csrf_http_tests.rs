@@ -21,6 +21,7 @@ async fn fixture_with_config(
     )
     .await
     .unwrap();
+    sakka_db::operators::grant(&pool, user_id).await.unwrap();
     let token = sakka_auth::generate_token();
     sakka_db::sessions::create(&pool, &token, user_id, 604800)
         .await
@@ -149,14 +150,11 @@ async fn vite_origin_remains_allowed_only_in_local_dev_mode() {
 async fn bearer_client_without_cookie_keeps_cross_origin_access() {
     let (app, _, _tmp) = fixture().await;
     let request = Request::builder()
-        .method(Method::POST)
-        .uri("/build")
+        .method(Method::DELETE)
+        .uri("/admin/honeypot/192.0.2.1")
         .header("authorization", "Bearer test-global-token")
         .header("origin", "http://localhost:48612")
         .body(Body::empty())
         .unwrap();
-    assert_eq!(
-        app.oneshot(request).await.unwrap().status(),
-        StatusCode::ACCEPTED,
-    );
+    assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::OK,);
 }

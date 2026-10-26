@@ -51,6 +51,7 @@
   "end": "End access",
   "ending": "Ending…",
   "endFailed": "Could not end access. Try again.",
+  "recordFailed": "Access ended. Refresh My access grants to reload the record.",
   "active": "Active",
   "expired": "Access expired",
   "revoked": "Access ended",

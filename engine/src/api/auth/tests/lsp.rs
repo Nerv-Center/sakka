@@ -7,16 +7,20 @@ use super::*;
 async fn test_lsp_ticket_issued_and_single_use() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
-    // First-registered user becomes bootstrap admin — admin passes the gate.
+    // Ticket issuance still requires a real space and explicit writer membership.
     let auth = register_user(state.clone(), "tick-user", "password12345").await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
 
+    sakka_db::permissions::set(&state.pool, auth.user.id, "alpha", "author")
+        .await
+        .unwrap();
     let auth_user = AuthUser {
         id: auth.user.id,
         username: auth.user.username.clone(),
         role: auth.user.role.clone(),
     };
 
-    // Issue a ticket (admin gate; space slug must be valid but need not exist in DB for admin)
+    // Issue a ticket for that exact space.
     let resp = lsp_ticket(
         State(state.clone()),
         Extension(auth_user),
@@ -86,6 +90,7 @@ async fn make_user_with_space_role(
 async fn lsp_ticket_requires_write_role_in_the_named_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "public").await;
     // A reader-only user in space "alpha".
     let reader = make_user_with_space_role(&state.pool, "rita", "alpha", "reader").await;
     let resp = lsp_ticket(
@@ -183,8 +188,12 @@ async fn test_lsp_auth_accepts_ticket_and_consumes_it() {
     let tmp = TempDir::new().unwrap();
     let state = make_state_with_auth(tmp.path()).await;
 
-    // Issue a ticket as an admin (first-registered user is bootstrap admin).
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
+    // Issue a ticket as a real administrator with writer membership.
     let auth = register_user(state.clone(), "admin", "password12345").await;
+    sakka_db::permissions::set(&state.pool, auth.user.id, "alpha", "author")
+        .await
+        .unwrap();
     let auth_user = AuthUser {
         id: auth.user.id,
         username: auth.user.username.clone(),
@@ -234,4 +243,3 @@ async fn test_lsp_auth_rejects_garbage_token() {
             .is_none()
     );
 }
-

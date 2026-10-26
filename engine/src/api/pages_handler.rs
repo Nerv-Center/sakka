@@ -331,6 +331,7 @@ mod tests {
         let id = sakka_db::users::create(pool, "admin1", &hash, sakka_db::users::Role::Admin)
             .await
             .expect("create user");
+        sakka_db::operators::grant(pool, id).await.unwrap();
         let token = sakka_auth::generate_token();
         sakka_db::sessions::create(pool, &token, id, 604800)
             .await

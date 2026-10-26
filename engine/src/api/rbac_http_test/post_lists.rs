@@ -656,4 +656,3 @@ async fn global_feed_excludes_unlisted_posts() {
         "global feed must include public posts"
     );
 }
-

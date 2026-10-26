@@ -6,6 +6,7 @@ use super::*;
 async fn canceled_job_cannot_store_variant_through_its_capability() {
     let tmp = TempDir::new().unwrap();
     let state = test_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "blog", "public").await;
     let backend = state.default_backend.clone();
     let variant = "blog/.variants/cat.png.avif";
     let cap = bound_cap(&state, &backend, variant, CapOp::Write, now() + 3600).await;

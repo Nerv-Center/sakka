@@ -539,4 +539,3 @@ async fn tags_exclude_private_space_tags() {
         "tags from private-space posts must not appear in /tags; got: {tag_names:?}"
     );
 }
-

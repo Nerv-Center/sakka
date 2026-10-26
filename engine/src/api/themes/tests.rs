@@ -159,6 +159,7 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
         .unwrap();
     let _ = set_assignment(
         State(state.clone()),
+        Extension(admin_auth()),
         Json(AssignBody {
             scope: "space.example".into(),
             theme_slug: "harbour".into(),

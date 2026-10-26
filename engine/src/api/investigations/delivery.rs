@@ -31,7 +31,7 @@ fn response(
     content_type: &str,
     filename: Option<&str>,
 ) -> Response {
-    let bytes = bytes::Bytes::from_owner(content::AdmittedBytes { bytes, permit });
+    let bytes = axum::body::Bytes::from_owner(content::AdmittedBytes { bytes, permit });
     let mut result = bytes.into_response();
     let headers = result.headers_mut();
     headers.insert(

@@ -46,6 +46,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
 async fn redeeming_a_ticket_returns_its_bound_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
     let user_id = sakka_db::users::create(
         &state.pool,
         "ticket-admin",
@@ -54,6 +55,9 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
     )
     .await
     .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
     let raw = "rawtoken123";
     let hash = crate::api::auth::sha256_hex(raw);
     state.lsp_tickets.lock().await.insert(
@@ -76,6 +80,7 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
 async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
     let user_id = sakka_db::users::create(
         &state.pool,
         "revoked-writer",

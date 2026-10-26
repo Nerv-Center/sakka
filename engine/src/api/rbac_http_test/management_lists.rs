@@ -460,4 +460,3 @@ async fn readable_includes_joined_private_space() {
         "member of a private space must see its published content in the cross-space list"
     );
 }
-

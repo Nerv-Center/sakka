@@ -243,4 +243,3 @@ async fn git_restore_no_space_role_denied() {
         resp.status()
     );
 }
-

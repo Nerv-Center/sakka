@@ -20,13 +20,16 @@ const grant = {
 const prepared = { reference: grant.reference, canonical_reference: grant.canonical_reference, expires_at: now + 3600, server_now: now }
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  vi.resetAllMocks()
   vi.useFakeTimers()
   vi.mocked(api.listInvestigations).mockResolvedValue({ grants: [], server_now: now })
   vi.mocked(api.prepareInvestigation).mockResolvedValue(prepared)
   vi.mocked(api.createInvestigation).mockResolvedValue(grant)
   vi.mocked(api.getInvestigation).mockResolvedValue(grant)
   vi.mocked(api.getInvestigationPost).mockResolvedValue({ title: 'Reported text', date: '2026-10-26', body: '<script>private fixture</script>', reference: grant.reference })
-  vi.mocked(api.endInvestigation).mockResolvedValue()
+  vi.mocked(api.endInvestigation).mockImplementation(async () => {
+    vi.mocked(api.getInvestigation).mockResolvedValue({ ...grant, status: 'revoked', ended_at: now + 1, server_now: now + 1 })
+  })
 })
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); document.body.innerHTML = '' })
 async function page() {
@@ -91,6 +94,14 @@ describe('investigation access flow', () => {
     expect(wrapper.find('[data-private-content]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Access ended')
   })
+  it('shows the recorded end time rather than the previous metadata clock', async () => {
+    const wrapper = await page()
+    await prepare(wrapper); await confirm()
+    vi.mocked(api.getInvestigation).mockResolvedValueOnce({ ...grant, status: 'revoked', ended_at: now + 125, server_now: now + 125 })
+    await wrapper.get('[data-end-access]').trigger('click'); await flushPromises()
+    expect(api.getInvestigation).toHaveBeenCalledWith(grant.id, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain(new Date((now + 125) * 1000).toLocaleString())
+  })
   it('clears content at the server deadline', async () => {
     vi.mocked(api.createInvestigation).mockResolvedValueOnce({ ...grant, expires_at: now + 2 })
     const wrapper = await page()
@@ -99,12 +110,21 @@ describe('investigation access flow', () => {
     expect(wrapper.find('[data-private-content]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Access expired')
   })
+  it('reserves the precision interval of the whole-second server clock', async () => {
+    vi.mocked(api.createInvestigation).mockResolvedValueOnce({ ...grant, expires_at: now + 2 })
+    const wrapper = await page()
+    await prepare(wrapper); await confirm()
+    expect(wrapper.find('[data-private-content]').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(wrapper.find('[data-private-content]').exists()).toBe(false)
+  })
   it('never mounts a late content response after expiry', async () => {
     let resolve!: (value: Awaited<ReturnType<typeof api.getInvestigationPost>>) => void
-    vi.mocked(api.createInvestigation).mockResolvedValueOnce({ ...grant, expires_at: now + 1 })
+    vi.mocked(api.createInvestigation).mockResolvedValueOnce({ ...grant, expires_at: now + 2 })
     vi.mocked(api.getInvestigationPost).mockReturnValueOnce(new Promise(r => { resolve = r }))
     const wrapper = await page()
     await prepare(wrapper); await confirm()
+    expect(api.getInvestigationPost).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1100)
     resolve({ title: 'Late secret', date: '', body: 'must stay absent', reference: grant.reference })
     await flushPromises()
@@ -119,6 +139,14 @@ describe('investigation access flow', () => {
     await flushPromises()
     expect(wrapper.find('[data-private-content]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Access denied')
+  })
+  it.each([['changed', 'Content changed'], ['revoked', 'Access ended']] as const)('shows the current %s record when content delivery is refused', async (status, label) => {
+    vi.mocked(api.getInvestigationPost).mockRejectedValueOnce(new HttpError('Grant unavailable', 410))
+    vi.mocked(api.getInvestigation).mockResolvedValueOnce({ ...grant, status, ended_at: now + 1 })
+    const wrapper = await page()
+    await prepare(wrapper); await confirm()
+    expect(wrapper.find('[data-private-content]').exists()).toBe(false)
+    expect(wrapper.get('.inv-closed h2').text()).toBe(label)
   })
   it('blocks double confirmation while creation is pending', async () => {
     vi.mocked(api.createInvestigation).mockReturnValueOnce(new Promise(() => {}))

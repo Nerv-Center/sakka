@@ -19,6 +19,11 @@ export function useInvestigation(text: (key: string) => string) {
   let polling = false
   let lastCheck = 0
 
+  function deadlineFor(record: api.InvestigationRecord, started: number) {
+    // A whole-second server timestamp can understate the current time by one second.
+    return started + Math.max(0, record.expires_at - record.server_now - 1) * 1000
+  }
+
   function clearBytes() { post.value = null; file.value = null }
   function invalidate() { ++generation; controller.abort(); controller = new AbortController(); clearBytes(); loading.value = false }
   function tick() {
@@ -34,6 +39,13 @@ export function useInvestigation(text: (key: string) => string) {
     error.value = cause instanceof HttpError && (cause.status === 403 || cause.status === 401)
       ? text('denied') : cause instanceof Error ? cause.message : text('readFailed')
   }
+  async function refreshClosed(seq: number, id: string) {
+    const current = await api.getInvestigation(id, controller.signal)
+    if (seq !== generation || current.status === 'active') return false
+    grant.value = current
+    error.value = ''
+    return true
+  }
   async function check() {
     if (polling || !isOpen.value || !grant.value) return
     polling = true
@@ -44,7 +56,7 @@ export function useInvestigation(text: (key: string) => string) {
       const current = await api.getInvestigation(id, controller.signal)
       if (seq !== generation) return
       grant.value = current
-      deadline = Math.min(deadline, started + Math.max(0, current.expires_at - current.server_now) * 1000)
+      deadline = Math.min(deadline, deadlineFor(current, started))
       if (current.status !== 'active') invalidate()
       else tick()
     } catch (cause) { if (seq === generation) fail(cause) }
@@ -61,7 +73,7 @@ export function useInvestigation(text: (key: string) => string) {
       const current = fresh ? await api.getInvestigation(record.id, controller.signal) : record
       if (seq !== generation) return
       grant.value = current
-      deadline = started + Math.max(0, current.expires_at - current.server_now) * 1000
+      deadline = deadlineFor(current, started)
       tick()
       if (current.status !== 'active' || seq !== generation) return
       const content = current.reference.kind === 'post'
@@ -72,7 +84,14 @@ export function useInvestigation(text: (key: string) => string) {
       if ('blob' in content) file.value = content
       else post.value = content
       grant.value = { ...current, views: current.views + 1 }
-    } catch (cause) { if (seq === generation) fail(cause) }
+    } catch (cause) {
+      if (seq === generation) {
+        fail(cause)
+        if (cause instanceof HttpError && cause.status === 410) {
+          try { await refreshClosed(generation, record.id) } catch { /* Keep the delivery error and cleared content. */ }
+        }
+      }
+    }
     finally { if (seq === generation) loading.value = false }
   }
   async function end() {
@@ -84,7 +103,12 @@ export function useInvestigation(text: (key: string) => string) {
     error.value = ''
     try {
       await api.endInvestigation(id, controller.signal)
-      if (seq === generation && grant.value) grant.value = { ...grant.value, status: 'revoked', ended_at: grant.value.server_now }
+      if (seq === generation && grant.value) {
+        grant.value = { ...grant.value, status: 'revoked', ended_at: null }
+        try {
+          if (!await refreshClosed(seq, id) && seq === generation) error.value = text('recordFailed')
+        } catch { if (seq === generation) error.value = text('recordFailed') }
+      }
     } catch { if (seq === generation) error.value = text('endFailed') }
     finally { ending.value = false }
   }

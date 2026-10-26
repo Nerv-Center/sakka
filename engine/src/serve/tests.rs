@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn cms_policy_allows_blob_previews_without_allowing_blob_scripts_or_frames() {
+    let mut response = axum::response::Html("<main>Admin</main>").into_response();
+    crate::serve::policy::apply_cms_headers(&mut response);
+    apply_security_headers(&mut response, &site_default_headers());
+    let policy = response.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    let directive = |name: &str| {
+        policy
+            .split(';')
+            .map(str::trim)
+            .find(|value| value.starts_with(name))
+            .unwrap()
+    };
+    assert!(directive("img-src ").contains("blob:"));
+    assert!(directive("media-src ").contains("blob:"));
+    assert_eq!(directive("script-src "), "script-src 'self'");
+    assert!(!directive("frame-src ").contains("blob:"));
+    let mut asset = (
+        [(header::CONTENT_TYPE, "application/javascript")],
+        "// asset",
+    )
+        .into_response();
+    crate::serve::policy::apply_cms_headers(&mut asset);
+    assert!(
+        !asset
+            .headers()
+            .contains_key(header::CONTENT_SECURITY_POLICY)
+    );
+}
+
+#[test]
 fn published_html_must_revalidate_before_browser_reuse() {
     for path in [
         "/",

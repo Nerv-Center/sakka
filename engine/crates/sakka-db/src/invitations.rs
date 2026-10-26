@@ -221,10 +221,18 @@ pub async fn claim_and_create_user(
         "role": invitation.role,
     })
     .to_string();
+    let audit_scope = crate::audit::visibility::scope_key(
+        &mut tx,
+        "invite.redeem",
+        Some("invitation"),
+        Some(token_hash),
+        Some(&detail),
+    )
+    .await?;
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     ))
     .bind(Some(user_id))
     .bind("invite.redeem")
@@ -233,6 +241,7 @@ pub async fn claim_and_create_user(
     .bind(detail)
     .bind(ip_addr)
     .bind(now)
+    .bind(audit_scope)
     .execute(&mut *tx)
     .await?;
 

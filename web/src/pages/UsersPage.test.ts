@@ -49,6 +49,7 @@ describe('UsersPage on a phone', () => {
   it('has no password replacement action', async () => {
     const wrapper = await mountOnPhone()
     expect(wrapper.text()).not.toContain('Reset password')
+    expect(wrapper.text()).toContain('Password recovery for password-only accounts requires a local operator.')
     expect(wrapper.find('input[type="password"]').exists()).toBe(false)
   })
   it('ellipsizes a long username and display name inside the user card', async () => {

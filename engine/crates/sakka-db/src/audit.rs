@@ -1,5 +1,6 @@
 use super::Pool;
 use anyhow::Result;
+pub mod visibility;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuditRow {
@@ -65,10 +66,12 @@ pub async fn log(
     ip_addr: Option<&str>,
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
+    let mut tx = pool.begin().await?;
+    let scope = visibility::scope_key(&mut tx, action, resource_type, resource_id, detail).await?;
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     ))
     .bind(user_id)
     .bind(action)
@@ -77,8 +80,10 @@ pub async fn log(
     .bind(detail)
     .bind(ip_addr)
     .bind(now)
-    .execute(pool)
+    .bind(scope)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
