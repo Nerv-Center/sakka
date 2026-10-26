@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Upgrade notes
 
 - Historical content audit records without recorded ownership remain available through local database access; web audit lists show only records with verified scope.
 
@@ -9,6 +9,70 @@
 - Web administrators can no longer reset another user's password. Users can change their own password; password-only accounts that lose access require local recovery with `sakka reset-password USERNAME`.
 
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
+
+- - -
+## 1.0.0-rc.23 - 2026-10-26
+#### Features
+- (**engine**) serve exact-item investigation access - (75af82b) - 0xdev
+- (**engine**) persist audited investigation grants - (603e80f) - 0xdev
+- (**engine**) enforce explicit operator authority - (5616f3e) - 0xdev
+- (**engine**) add locally assigned operator permissions - (52869e7) - 0xdev
+- add audited private-content investigation interface - (834605a) - 0xdev
+- disclose ended investigations to space administrators - (5d53f30) - 0xdev
+- test Sakka access boundaries across personas - (ca80e9c) - 0xdev
+- add loopback confidentiality probe - (7bd2721) - 0xdev
+#### Bug Fixes
+- (**api**) hide private Git contributor profiles - (e228129) - 0xdev
+- (**api**) scope backlinks to their source space - (b1ff3db) - 0xdev
+- (**db**) hide foreign unlisted destination posts - (9dc050c) - 0xdev
+- (**engine**) require explicit authority over private spaces - (7247cbf) - 0xdev
+- (**engine**) gate encoding queue by source access - (ea40ca0) - 0xdev
+- (**engine**) limit media reference updates to writable spaces - (8f7c015) - 0xdev
+- (**engine**) hide restricted posts from media usage - (b4a4820) - 0xdev
+- (**engine**) gate private media in ZIP downloads - (1018e78) - 0xdev
+- (**engine**) require destination access for media moves - (0b583d0) - 0xdev
+- (**engine**) require source access for media moves - (d25e8d8) - 0xdev
+- (**engine**) filter admin media listings by read access - (48b084d) - 0xdev
+- (**engine**) gate private media before encoding and output reads - (1e97ad9) - 0xdev
+- (**engine**) revoke worker access after owner demotion - (ddd36a7) - 0xdev
+- (**engine**) require space access to delete scoped media - (324093c) - 0xdev
+- (**engine**) scope theme previews to assigned spaces - (f63e2b2) - 0xdev
+- (**engine**) close LSP sessions when space access is revoked - (6e8de90) - 0xdev
+- (**engine**) recheck LSP ticket access on redemption - (7f87717) - 0xdev
+- (**engine**) deny media reads when a space is missing - (603bb0a) - 0xdev
+- (**engine**) require admin for home spaces preview - (876835f) - 0xdev
+- (**engine**) restrict theme editor catalogs to admins - (7bcb3ca) - 0xdev
+- (**engine**) protect layout and theme editor reads - (4df75fa) - 0xdev
+- (**engine**) protect live component editor reads - (f408082) - 0xdev
+- (**engine**) reject cross-origin session writes - (5e0152d) - 0xdev
+- (**engine**) protect unpublished theme style source - (90a4f2f) - 0xdev
+- (**engine**) protect admin editor and inventory reads - (565b9c5) - 0xdev
+- (**engine**) protect editor configuration reads - (6b9a077) - 0xdev
+- (**engine**) protect library module source - (198a98d) - 0xdev
+- (**engine**) require admin for theme source reads - (cdae1b3) - 0xdev
+- (**git**) bind owner history to post creation revision - (646e10d) - 0xdev
+- (**git**) isolate post history by file incarnation - (ef1663c) - 0xdev
+- close private audit and preview integration gaps - (242b11d) - 0xdev
+- revoke canceled encoding job capabilities - (822d419) - 0xdev
+- restrict Git history reads to post owners - (00ad633) - 0xdev
+- close confidential reader disclosures - (7f18a13) - 0xdev
+#### Tests
+- (**engine**) count Windows journal records in a per-test folder - (5deb773) - 0xdev
+- (**web**) distinguish operator fixtures from administrators - (1166f87) - 0xdev
+#### Refactoring
+- (**engine**) extract LSP authentication tests - (a325697) - 0xdev
+- (**engine**) split HTTP permission tests by topic - (56f6cef) - 0xdev
+- (**engine**) separate administration route policies - (cac54c9) - 0xdev
+- (**engine**) separate encoding queue enrichment tests - (62c0ee1) - 0xdev
+- (**engine**) extract encoding queue listing - (3f1a3c5) - 0xdev
+- (**engine**) split media listing tests by topic - (f06bfe4) - 0xdev
+- (**engine**) split Baitai render tests by topic - (727680b) - 0xdev
+- (**engine**) split route policy manifest - (34f2bdd) - 0xdev
+- (**engine**) split theme style RBAC tests - (316641c) - 0xdev
+- (**git**) split history reads and tests into modules - (6b1a5fc) - 0xdev
+- (**web**) extract user account API - (14fe5ae) - 0xdev
+#### Miscellaneous Chores
+- merge the per-test Windows journal folder - (7bd94b0) - 0xdev
 
 - - -
 ## 1.0.0-rc.22 - 2026-10-24
