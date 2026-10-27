@@ -54,7 +54,7 @@ test scope="all":
 # `just bench -- --save-baseline before`, then `just bench -- --baseline before`.
 # For HTTP capacity against an already-running server, use `loadtest` instead.
 bench *args:
-    cargo bench -p sakka -p sakka-content -p sakka-security -p sakka-media {{args}}
+    cargo bench -p sakka -p sakka-content -p sakka-security -p sakka-media -p sakka-editor-syntax {{args}}
 
 # Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
 

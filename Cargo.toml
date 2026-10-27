@@ -6,6 +6,7 @@ members = [
     "engine/crates/sakka-css",
     "engine/crates/sakka-db",
     "engine/crates/sakka-content",
+    "engine/crates/sakka-editor-syntax",
     "engine/crates/sakka-git",
     "engine/crates/sakka-media",
     "engine/crates/baitai-types",

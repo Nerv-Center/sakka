@@ -5466,6 +5466,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakka-editor-syntax"
+version = "1.0.0-rc.25"
+dependencies = [
+ "criterion",
+ "serde",
+ "serde_json",
+ "typst-syntax",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "sakka-git"
 version = "1.0.0-rc.25"
 dependencies = [
