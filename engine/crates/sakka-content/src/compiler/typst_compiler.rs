@@ -1,9 +1,15 @@
+//! Compiles captured Typst source through explicit virtual resolvers and sanitizes HTML.
+//! No resolver grants disk, package-registry or network access.
+
 use std::path::Path;
 
 use anyhow::{Result, anyhow};
 use typst_as_lib::{TypstAsLibError, TypstEngine};
 
-use super::sanitize::sanitize_html;
+use crate::compiler::sanitize::sanitize_html;
+use crate::compiler::virtual_inputs::{
+    DocumentCompileInput, VirtualDataFile, validate_compile_parts,
+};
 
 /// Sakka's built-in Typst helper library, injected as a virtual file.
 /// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table, wikilink
@@ -115,6 +121,41 @@ pub fn compile_typst(
     spoiler_labels_json: &str,
     media_base: &str,
 ) -> Result<String> {
+    compile_parts(
+        typst_body,
+        lib_sources,
+        &[],
+        spoiler_labels_json,
+        media_base,
+    )
+}
+
+/// Compile one captured document after validating all virtual input budgets.
+/// Only supplied helper modules and CSV snapshots can resolve inside Typst.
+pub fn compile_document(input: &DocumentCompileInput) -> Result<String> {
+    compile_parts(
+        &input.body,
+        &input.modules,
+        &input.data,
+        &input.spoiler_labels_json,
+        &input.media_base,
+    )
+}
+
+fn compile_parts(
+    typst_body: &str,
+    lib_sources: &[(String, String)],
+    data: &[VirtualDataFile],
+    spoiler_labels_json: &str,
+    media_base: &str,
+) -> Result<String> {
+    validate_compile_parts(
+        typst_body,
+        lib_sources,
+        data,
+        spoiler_labels_json,
+        media_base,
+    )?;
     let preprocessed = preprocess_wikilinks(typst_body);
 
     // Escape the JSON for embedding inside a Typst string literal.
@@ -133,12 +174,20 @@ pub fn compile_typst(
     }
 
     // External package imports (@preview/...) are intentionally disabled.
-    // Only virtual files (sakka.typ, lib/*.typ) are available to documents.
+    // Only virtual helper modules and supplied CSV snapshots are available.
     // This prevents untrusted code execution via the Typst package registry.
-    let engine = TypstEngine::builder()
+    let builder = TypstEngine::builder()
         .main_file(preprocessed.as_str())
-        .with_static_source_file_resolver(sources)
-        .build();
+        .with_static_source_file_resolver(sources);
+    let builder = if data.is_empty() {
+        builder
+    } else {
+        builder.with_static_file_resolver(
+            data.iter()
+                .map(|file| (file.path.as_str(), file.bytes.as_slice())),
+        )
+    };
+    let engine = builder.build();
 
     let result = engine.compile();
 

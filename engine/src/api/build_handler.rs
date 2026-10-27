@@ -95,6 +95,7 @@ pub async fn preview(
     run_preview_compile(state.compiler.clone(), permit, move || {
         let modules = load_modules(&project, payload.body.len())?;
         Ok(CompileRequest {
+            data: vec![],
             body: payload.body,
             modules,
             spoiler_labels_json,
@@ -156,6 +157,7 @@ mod tests {
         );
         let result = run_preview_compile(service.clone(), service.try_reserve().unwrap(), || {
             Ok(CompileRequest {
+                data: vec![],
                 body: "x".repeat(4 * 1024 * 1024),
                 modules: vec![],
                 spoiler_labels_json: "{}".into(),

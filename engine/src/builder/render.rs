@@ -241,6 +241,7 @@ pub(super) fn render_with_portals(
                         .name("build-compiler".into())
                         .spawn_scoped(scope, move || {
                             let request = CompileRequest {
+                                data: vec![],
                                 body: body.clone(),
                                 modules: modules.clone(),
                                 spoiler_labels_json: spoiler_labels_json.to_owned(),
