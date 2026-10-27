@@ -156,6 +156,10 @@ def prepare_results(source: Path, evidence: Path) -> Path:
         raise RuntimeError('Unowned local CI results directory; refusing to replace it')
     results.mkdir(exist_ok=True)
     owner.write_text('sakka-local-ci\n')
+    archive = results/'container.tar'
+    if archive.is_symlink():
+        raise RuntimeError('Local container archive is a symlink')
+    archive.unlink(missing_ok=True)
     for name in [*(step + '.ok' for step in CHECKS), 'browser.json']:
         path = results / name
         if path.is_symlink():
@@ -217,9 +221,12 @@ def run(repo: Path, config: dict) -> int:
             if code:
                 raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
             record['browser'] = verify_results(results)
+            from _ci_image import verify_container
+            record['container'] = verify_container(source, commit, evidence,
+                lambda command, log: run_pipeline(command, source, log, 600, env), env)
             check_candidate(repo, tree, evidence / 'verify.tar')
             record['status'] = 'passed'
-            print('All release checks and Chromium tests passed', flush=True)
+            print('All release checks, Chromium tests and container runtime checks passed', flush=True)
         except Exception as error:
             record.update(status='failed', error=str(error))
             print(str(error), file=sys.stderr)

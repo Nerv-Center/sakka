@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ContainerPackagingTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("SAKKA_CONTAINER_TEST_IMAGE"), "set SAKKA_CONTAINER_TEST_IMAGE for layer checks")
-    def test_runtime_layers_contain_only_one_matching_application_binary(self):
+    def test_runtime_layers_contain_only_matching_prebuilt_executables(self):
         # Inspect every immutable layer, including files hidden by later deletions.
         # Build the image with both release binaries in dist/ to catch unused-arch copies.
         engine = os.environ.get("SAKKA_CONTAINER_ENGINE", "podman")
@@ -48,7 +48,7 @@ class ContainerPackagingTests(unittest.TestCase):
                     with layer_stream, tarfile.open(fileobj=layer_stream, mode="r|*") as contents:
                         for member in contents:
                             name = member.name.removeprefix("./").lstrip("/")
-                            if Path(name).name == "sakka" or Path(name).name.startswith("sakka-linux-"):
+                            if Path(name).name in ("sakka", "tinymist-sakka") or Path(name).name.startswith(("sakka-linux-", "tinymist-sakka-linux-")):
                                 self.assertTrue(member.isfile(), f"Unexpected binary entry: {name}")
                                 binary_stream = contents.extractfile(member)
                                 if binary_stream is None:
@@ -56,10 +56,11 @@ class ContainerPackagingTests(unittest.TestCase):
                                 with binary_stream:
                                     header = binary_stream.read(20)
                                 binaries.append((name, header))
-            self.assertEqual([name for name, _ in binaries], ["usr/local/bin/sakka"])
-            header = binaries[0][1]
-            self.assertEqual(header[:6], b"\x7fELF\x02\x01", "Expected a 64-bit little-endian ELF")
-            self.assertEqual(int.from_bytes(header[18:20], "little"), expected_machine)
+            self.assertEqual(sorted(name for name, _ in binaries),
+                             ["usr/local/bin/sakka", "usr/local/bin/tinymist-sakka"])
+            for name, header in binaries:
+                self.assertEqual(header[:6], b"\x7fELF\x02\x01", "Expected a 64-bit little-endian ELF: " + name)
+                self.assertEqual(int.from_bytes(header[18:20], "little"), expected_machine, name)
 
     @unittest.skipUnless(os.environ.get("SAKKA_MEDIA_TEST_IMAGE"), "set SAKKA_MEDIA_TEST_IMAGE for encoder checks")
     def test_media_image_can_encode_every_supported_format(self):
@@ -107,21 +108,6 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0
             )
             self.assertNotEqual(result.returncode, 0, "Media installation errors were swallowed")
 
-    def test_tinymist_stage_receives_every_patch_the_installer_applies(self):
-        # The image's tinymist-build stage runs scripts/_tinymist.py, which applies
-        # every patch in PATCHES. Each one must pass the context allow-lists and be
-        # copied into that stage, or the image build fails on a missing file.
-        import _tinymist as installer
-
-        containerfile = (ROOT / "Containerfile").read_text()
-        stage = containerfile.split(" AS tinymist-build", 1)[1].split("\nFROM ", 1)[0]
-        for patch in installer.PATCHES:
-            relative = patch.relative_to(ROOT).as_posix()
-            with self.subTest(patch=relative):
-                self.assertIn(f"COPY {relative} {relative}", stage)
-                for ignore in [".containerignore", ".dockerignore"]:
-                    self.assertIn(f"!{relative}", (ROOT / ignore).read_text().splitlines(), ignore)
-
     @unittest.skipUnless(os.environ.get("SAKKA_CONTAINER_TESTS") == "1", "set SAKKA_CONTAINER_TESTS=1 for Podman")
     def test_build_context_contains_only_runtime_assembly_inputs(self):
         for ignore in [".containerignore", ".dockerignore"]:
@@ -129,14 +115,14 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0
                 context = Path(raw)
                 shutil.copyfile(ROOT / ignore, context / ignore)
                 allowed = {
-                    "Containerfile", "scripts/_tinymist.py", "scripts/tinymist/offline.patch",
-                    "scripts/tinymist/build.patch",
-                    "dist/sakka-linux-x86_64", "dist/sakka-linux-aarch64",
+                    "Containerfile", "dist/sakka-linux-x86_64", "dist/sakka-linux-aarch64",
+                    "dist/tinymist-sakka-linux-x86_64", "dist/tinymist-sakka-linux-aarch64",
                 }
                 excluded = {
                     "_settings.json", "pentest_api_token.txt", ".secrets.toml",
                     ".superpowers/nested/context/local-secret", "engine/source.rs",
                     "scripts/other.py", "scripts/tinymist/local-secret", "dist/local-secret",
+                    "scripts/_tinymist.py", "scripts/tinymist/offline.patch", "scripts/tinymist/build.patch",
                 }
                 for name in allowed | excluded:
                     path = context / name

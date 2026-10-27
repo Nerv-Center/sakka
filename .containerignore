@@ -1,14 +1,7 @@
-# Runtime assembly only needs these inputs. Keep local data, credentials and
-# build caches out of the context even when new directories are added.
+# Assembly context contains only the recipe and prebuilt Linux executables.
 *
 !Containerfile
-!scripts
-scripts/*
-!scripts/_tinymist.py
-!scripts/tinymist
-scripts/tinymist/*
-!scripts/tinymist/offline.patch
-!scripts/tinymist/build.patch
 !dist
 dist/*
 !dist/sakka-linux-*
+!dist/tinymist-sakka-linux-*

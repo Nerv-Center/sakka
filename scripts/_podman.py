@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +30,35 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 IMAGE_TAG = os.environ.get("SAKKA_IMAGE", "sakka:dev")
 
 
+def prepare_tinymist(arch: str) -> Path:
+    """Prepare a native offline executable before container assembly."""
+    suffix = {'amd64': 'x86_64', 'arm64': 'aarch64'}[arch]
+    output = REPO_ROOT / 'dist' / ('tinymist-sakka-linux-' + suffix)
+    machine = platform.machine().lower()
+    native = 'amd64' if machine in ('x86_64', 'amd64') else 'arm64' if machine in ('aarch64', 'arm64') else None
+    if output.is_file():
+        if sys.platform != 'linux' or arch != native:
+            return output
+        from _tinymist import is_compatible
+        if is_compatible(output):
+            return output
+    if sys.platform != 'linux' or arch != native:
+        raise SystemExit(f'Prepare the pinned Linux/{arch} Tinymist executable at {output} before assembly')
+    subprocess.run([sys.executable, str(REPO_ROOT/'scripts/_tinymist.py'), '--output', str(output)], check=True)
+    return output
+
+
 def build() -> None:
+    if shutil.which('podman') is None:
+        raise SystemExit('podman not found on PATH; install it before building the image')
+    machine = subprocess.check_output(['podman', 'info', '--format', '{{.Host.Arch}}'], text=True).strip().lower()
+    arch = 'amd64' if machine in ('x86_64', 'amd64') else 'arm64' if machine in ('aarch64', 'arm64') else None
+    if arch is None:
+        raise SystemExit('Unsupported container architecture: ' + machine)
+    suffix = {'amd64': 'x86_64', 'arm64': 'aarch64'}[arch]
+    if not (REPO_ROOT/'dist'/('sakka-linux-'+suffix)).is_file():
+        raise SystemExit('Prepare the prebuilt Linux/'+arch+' Sakka executable in dist/ before assembly')
+    prepare_tinymist(arch)
     print(f"Building podman image {IMAGE_TAG} from {REPO_ROOT}/Containerfile...")
     try:
         result = subprocess.run(

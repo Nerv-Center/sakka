@@ -4,10 +4,33 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 from pathlib import Path
+import shlex
 
 CHECKS = ('audit-deps', 'test-engine', 'test-web', 'build-amd64',
-          'build-tinymist', 'build-arm64', 'test-browser')
+          'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-image'}
+REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
+
+
+def assembly_step(publisher: dict) -> dict:
+    """Exercise the configured image builder with publication disabled."""
+    settings = publisher['settings']
+    allowed = {'registry', 'repo', 'tags', 'dockerfile', 'build_args', 'username', 'password'}
+    image = publisher['image']
+    if set(settings) - allowed or image.removeprefix('docker.io/').split(':')[0] != 'woodpeckerci/plugin-kaniko':
+        raise ValueError('Unclassified image builder or settings')
+    dockerfile = settings['dockerfile']
+    if not isinstance(dockerfile, str) or Path(dockerfile).is_absolute() or '..' in Path(dockerfile).parts:
+        raise ValueError('Image recipe must stay inside the candidate context')
+    arguments = settings.get('build_args', [])
+    if not isinstance(arguments, list) or any(not isinstance(arg, str) for arg in arguments):
+        raise ValueError('Image build arguments must be strings')
+    command = ('/kaniko/executor --context dir://"$CI_WORKSPACE" --dockerfile ' + shlex.quote(dockerfile)
+        + ' --no-push --no-push-cache --cache=false'
+        + ' --destination "localhost/sakka-assembly-check:$CI_COMMIT_SHA"'
+        + ' --tar-path "$CI_WORKSPACE/.local-ci-results/container.tar"'
+        + ''.join(' --build-arg ' + shlex.quote(arg) for arg in arguments))
+    return {'image': image, 'commands': [command], 'depends_on': ['test-browser']}
 
 
 def _has_secret(value) -> bool:
@@ -18,8 +41,10 @@ def _has_secret(value) -> bool:
 
 def local_pipeline(config: dict) -> dict:
     steps = config['steps']
-    unknown = set(steps) - set(CHECKS) - PUBLICATION
-    missing = set(CHECKS) - set(steps)
+    unknown = set(steps) - set(CHECKS[:-1]) - PUBLICATION - REPAIR
+    missing = set(CHECKS[:-1]) - set(steps)
+    if 'publish-image' not in steps:
+        missing.add('publish-image')
     if unknown or missing:
         raise ValueError(f'Unclassified or missing CI steps: unknown={sorted(unknown)}, missing={sorted(missing)}')
     if set(config) - {'steps', 'when', 'variables'}:
@@ -27,7 +52,7 @@ def local_pipeline(config: dict) -> dict:
     selected = {}
     previous = None
     for name in CHECKS:
-        step = deepcopy(steps[name])
+        step = assembly_step(steps['publish-image']) if name == 'assemble-image' else deepcopy(steps[name])
         if _has_secret(step) or 'settings' in step:
             raise ValueError('Local checks cannot use secrets or publishing plugins: ' + name)
         if any(dep not in selected for dep in step.get('depends_on', [])):
@@ -35,8 +60,8 @@ def local_pipeline(config: dict) -> dict:
         step.pop('when', None)
         step['depends_on'] = [previous] if previous else []
         step['commands'].append(
-            'mkdir -p "$(git rev-parse --show-toplevel)/.local-ci-results" && '
-            f'printf "complete\\n" > "$(git rev-parse --show-toplevel)/.local-ci-results/{name}.ok"')
+            'test -n "$CI_WORKSPACE" && mkdir -p "$CI_WORKSPACE/.local-ci-results" && '
+            f'printf "complete\\n" > "$CI_WORKSPACE/.local-ci-results/{name}.ok"')
         selected[name] = step
         previous = name
     return {'steps': selected}

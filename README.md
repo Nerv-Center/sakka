@@ -137,11 +137,17 @@ Requires: Rust 1.89+, Node.js ^22.22.2, ^24.15.0, or >=26, [`just`](https://just
 ### Local release checks
 
 `just check release` runs the current Woodpecker validation steps, both Linux
-binary builds, offline Tinymist and the full Chromium suite. Cocogitto requires
+binary builds, offline Tinymist, the full Chromium suite and container assembly.
+Cocogitto requires
 this check after updating version metadata and before creating its commit/tag.
 Signing and publication run only in hosted CI. Build and test warnings fail;
 tests that deliberately produce a warning must intercept and assert it.
 The existing dependency-advisory exceptions and browser-console policy apply.
+
+Local assembly uses the configured Kaniko image and build arguments with all
+pushes disabled. It then runs the image without network access and checks the
+non-root user, executable hashes, offline Tinymist and media encoders. The
+temporary image tag and archive are removed after verification.
 
 The runner requires Python 3.11+, `scripts/requirements-ci.txt`, Woodpecker CLI
 3.19 and an existing Linux Podman installation. Configure the checkout's Git
@@ -170,6 +176,23 @@ untracked files, and rejects inputs changed during validation. Logs and a result
 record are retained under `.superpowers/local-release-checks/`. A missing,
 skipped or empty required check fails validation. Use `just bump` to create the
 release, then `just push` when ready to publish.
+
+### Repair an existing release image
+
+CI-only packaging fixes do not require a version bump. After checking and
+pushing the fix to `main`, start a manual Woodpecker pipeline on `main` with
+`RELEASE_TAG` set to the current published version, for example `1.0.0-rc.26`.
+The repair verifies the original signed Sakka binary and the release's Tinymist
+recipe, builds offline Tinymist once, then publishes the container image.
+It does not move the version tag or replace signed binary release assets.
+
+The registry username and token must permit manual runs for the publishing
+plugins. Signing keys are not needed for image repair.
+
+Container builds require matching `dist/sakka-linux-x86_64` and
+`dist/tinymist-sakka-linux-x86_64` inputs for amd64, or their `-aarch64` equivalents
+for arm64. `just podman-build` prepares missing native Linux Tinymist before
+assembly. Cross builds need the matching prebuilt Linux Tinymist artifact.
 
 CI installs cargo-vet from pinned official source with a dependency-only patch
 and a reviewed lockfile. Its own dependency audit and upstream tests must pass
@@ -208,8 +231,10 @@ just test web        # pnpm test
 ## Container
 
 Place the pre-built Linux binary in `dist/sakka-linux-x86_64` (amd64) or
-`dist/sakka-linux-aarch64` (arm64). The image bundles that binary and builds the
-pinned offline Tinymist used by the editor.
+`dist/sakka-linux-aarch64` (arm64), together with the matching pinned offline
+Tinymist executable at `dist/tinymist-sakka-linux-x86_64` or
+`dist/tinymist-sakka-linux-aarch64`. Build native Tinymist with
+`just tinymist --output <path>` before assembling the image.
 
 ```bash
 # Build

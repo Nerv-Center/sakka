@@ -36,6 +36,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from _podman import prepare_tinymist
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -118,12 +119,12 @@ def download(url: str, dest: Path) -> None:
         sys.exit(1)
 
 
-def verify_signature(binary: Path) -> None:
+def verify_signature(binary: Path, pubkey: Path | None = None) -> None:
     """Verify a release binary against the checked-in minisign public key.
 
     minisign auto-discovers <binary>.minisig next to the binary. A failure
     deletes the binary so an unverified artifact can never be run."""
-    pubkey = REPO_ROOT / "minisign.pub"
+    pubkey = pubkey or REPO_ROOT / "minisign.pub"
     if shutil.which("minisign") is None:
         binary.unlink(missing_ok=True)
         print("ERROR: `minisign` not found on PATH, cannot verify the release "
@@ -172,6 +173,7 @@ def provision_arm64(version: str, verify: bool, cross: bool) -> str:
         print("  WARNING: --no-verify, running an unverified binary\n")
 
     print("  building runtime image from Containerfile (TARGETARCH=arm64)\n")
+    prepare_tinymist('arm64')
     cmd = ["podman", "build",
            "--build-arg", "TARGETARCH=arm64",
            "--build-arg", "MEDIA_TOOLS=true",

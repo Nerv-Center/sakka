@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import yaml
 
-from _ci_pipeline import CHECKS, local_pipeline, verify_results
+from _ci_pipeline import CHECKS, local_pipeline, verify_results, assembly_step
 
 
 class PipelineTests(unittest.TestCase):
@@ -18,11 +18,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(list(CHECKS), list(generated['steps']))
         previous = None
         for name, step in generated['steps'].items():
-            self.assertEqual(self.config['steps'][name]['image'], step['image'])
-            self.assertEqual(self.config['steps'][name]['commands'], step['commands'][:-1])
+            original = assembly_step(self.config['steps']['publish-image']) if name == 'assemble-image' else self.config['steps'][name]
+            self.assertEqual(original['image'], step['image'])
+            self.assertEqual(original['commands'], step['commands'][:-1])
             self.assertEqual([previous] if previous else [], step['depends_on'])
             self.assertNotIn('when', step)
             previous = name
+
+    def test_assembly_keeps_builder_arguments_but_never_pushes_or_uses_secrets(self):
+        step = assembly_step(self.config['steps']['publish-image'])
+        command = step['commands'][0]
+        self.assertIn('--no-push ', command)
+        self.assertIn('--no-push-cache', command)
+        self.assertIn('--build-arg TARGETARCH=amd64', command)
+        self.assertIn('--build-arg MEDIA_TOOLS=true', command)
+        self.assertIn('container.tar', command)
+        self.assertNotIn('settings', step)
+        self.assertNotIn('from_secret', repr(step))
+        self.config['steps']['publish-image']['settings']['unsupported_setting'] = True
+        with self.assertRaises(ValueError):
+            assembly_step(self.config['steps']['publish-image'])
 
     def test_unknown_and_missing_checks_fail(self):
         for change in ('extra', 'missing'):

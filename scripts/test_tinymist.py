@@ -35,7 +35,7 @@ class TinymistInstallTests(unittest.TestCase):
 
     def test_shipping_paths_use_the_offline_build_helper(self):
         root = Path(__file__).resolve().parents[1]
-        for name in ["Containerfile", ".woodpecker.yml"]:
+        for name in ["scripts/_podman.py", ".woodpecker.yml"]:
             text = (root / name).read_text()
             with self.subTest(path=name):
                 self.assertNotIn("Myriad-Dreamin/tinymist/releases/download", text)

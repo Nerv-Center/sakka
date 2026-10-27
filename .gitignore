@@ -81,6 +81,7 @@ __pycache__/
 .pnpm-store/
 .superpowers/
 .local-ci-results/
+.tags
 
 .docs-vault.json
 
