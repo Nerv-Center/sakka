@@ -10,7 +10,10 @@ import tempfile
 
 
 def git(repo: Path, *args: str, env=None, input=None) -> bytes:
-    return subprocess.check_output(['git', '-C', str(repo), *args], env=env, input=input)
+    # A configured WSL root runner reads an explicitly selected Windows-owned
+    # checkout. Trust only this command's exact path, never a global wildcard.
+    return subprocess.check_output(['git', '-c', 'safe.directory=' + str(repo.resolve()),
+                                    '-C', str(repo), *args], env=env, input=input)
 
 
 def snapshot(repo: Path, archive: Path) -> str:

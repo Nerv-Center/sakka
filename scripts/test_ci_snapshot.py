@@ -26,6 +26,17 @@ def repository(path):
 
 
 class SnapshotTests(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'Requires a root-owned Linux runner')
+    def test_explicitly_selected_cross_owner_checkout_can_be_snapshotted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = repository(root / 'input')
+            for path in [repo, *repo.rglob('*')]:
+                os.chown(path, 65534, 65534)
+            original = (repo / '.git/index').read_bytes()
+            snapshot(repo, root / 'candidate.tar')
+            self.assertEqual(original, (repo / '.git/index').read_bytes())
+
     def test_replacing_tracked_link_does_not_overwrite_its_retained_target(self):
         for kind in ('hardlink', 'symlink'):
             if kind == 'symlink' and os.name == 'nt':
