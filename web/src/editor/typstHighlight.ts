@@ -31,26 +31,36 @@ const lrLanguage = LRLanguage.define({
   },
 })
 
-// Colors match the oneDark palette used by the existing StreamLanguage tokenizer
-const typstHighlightStyle = HighlightStyle.define([
-  { tag: tags.heading,      color: '#e5c07b', fontWeight: 'bold' },
-  { tag: tags.keyword,      color: '#c678dd' },
-  { tag: tags.variableName, color: '#61afef' },
-  { tag: tags.string,       color: '#98c379' },
-  { tag: tags.lineComment,  color: '#5c6370', fontStyle: 'italic' },
-  { tag: tags.blockComment, color: '#5c6370', fontStyle: 'italic' },
-  { tag: tags.atom,         color: '#d19a66' },  // math
-  { tag: tags.number,       color: '#d19a66' },
-  { tag: tags.strong,       fontWeight: 'bold' },
-  { tag: tags.emphasis,     fontStyle: 'italic' },
-  { tag: tags.labelName,    color: '#56b6c2' },  // labels & refs
-])
+// Syntax palettes follow CodeMirror's active theme, including independent editor themes.
+function highlightStyle(themeType: 'light' | 'dark') {
+  const colours = themeType === 'light'
+    ? { heading: '#704b18', keyword: '#6f2c91', variable: '#22588a', string: '#356324',
+      comment: '#606b77', number: '#925122', label: '#176777' }
+    : { heading: '#e5c07b', keyword: '#c678dd', variable: '#61afef', string: '#98c379',
+      comment: '#abb2bf', number: '#d19a66', label: '#56b6c2' }
+  return HighlightStyle.define([
+    { tag: tags.heading, color: colours.heading, fontWeight: 'bold' },
+    { tag: tags.keyword, color: colours.keyword },
+    { tag: tags.variableName, color: colours.variable },
+    { tag: tags.string, color: colours.string },
+    { tag: tags.lineComment, color: colours.comment, fontStyle: 'italic' },
+    { tag: tags.blockComment, color: colours.comment, fontStyle: 'italic' },
+    { tag: tags.atom, color: colours.number },
+    { tag: tags.number, color: colours.number },
+    { tag: tags.strong, fontWeight: 'bold' },
+    { tag: tags.emphasis, fontStyle: 'italic' },
+    { tag: tags.labelName, color: colours.label },
+  ], { themeType })
+}
+const lightHighlightStyle = highlightStyle('light')
+const darkHighlightStyle = highlightStyle('dark')
 
 // Public API: identical signature to the old StreamLanguage version.
 // EditorPage.vue requires no changes.
 export function typstLanguage() {
   return [
     new LanguageSupport(lrLanguage),
-    syntaxHighlighting(typstHighlightStyle),
+    syntaxHighlighting(lightHighlightStyle),
+    syntaxHighlighting(darkHighlightStyle),
   ]
 }
