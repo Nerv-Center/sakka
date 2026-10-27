@@ -11,6 +11,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.26 - 2026-10-27
+#### Bug Fixes
+- support the release image Python archive API - (db2de99) - 0xdev
+- scope runner Git trust to the selected checkout - (c3b39be) - 0xdev
+- require full local release checks before versioning - (4f7a3e9) - 0xdev
+- align browser checks with hardened access - (1f1d792) - 0xdev
+#### Tests
+- assert the Node 22 SQLite warning in its fixture - (821c72e) - 0xdev
+
+- - -
 ## 1.0.0-rc.25 - 2026-10-26
 #### Tests
 - (**web**) cover focus in the current user dialog - (aa2279f) - 0xdev
