@@ -191,3 +191,62 @@ async fn general_audit_filters_private_references_before_pagination() {
         "replacement space inherited old private audit"
     );
 }
+
+#[tokio::test]
+async fn crawler_observation_audit_is_visible_but_unknown_crawler_events_stay_restricted() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (admin, token) = create_test_user(&state.pool, "crawler-auditor", Role::Admin).await;
+    for (action, resource_id, detail) in [
+        (
+            "crawler.observation",
+            None,
+            r#"{"reason":"requests","counts":{"requests":3,"documents":1,"bytes":128,"concurrent":0}}"#,
+        ),
+        (
+            "crawler.unknown",
+            None,
+            r#"{"document":"vault/general/private-canary"}"#,
+        ),
+        (
+            "crawler.observation",
+            Some("vault/general/private-canary"),
+            r#"{"reason":"requests"}"#,
+        ),
+    ] {
+        sakka_db::audit::log(
+            &state.pool,
+            Some(admin),
+            action,
+            Some("crawler"),
+            resource_id,
+            Some(detail),
+            Some("203.0.113.20"),
+        )
+        .await
+        .unwrap();
+    }
+
+    let app = crate::api::router(state);
+    for path in [
+        "/admin/audit?limit=1".to_string(),
+        format!("/admin/audit/user/{admin}?limit=1"),
+    ] {
+        let (status, body) = request(
+            app.clone(),
+            Some(&token),
+            "GET",
+            &path,
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let entries: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(entries.as_array().unwrap().len(), 1, "{path}: {body}");
+        assert_eq!(entries[0]["action"], "crawler.observation");
+        let detail: serde_json::Value =
+            serde_json::from_str(entries[0]["detail"].as_str().unwrap()).unwrap();
+        assert_eq!(detail["counts"]["requests"], 3);
+        assert!(!body.contains("private-canary"), "{path}: {body}");
+    }
+}

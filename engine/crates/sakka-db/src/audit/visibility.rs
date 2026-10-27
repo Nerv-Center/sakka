@@ -12,6 +12,11 @@ pub(crate) async fn scope_key(
 ) -> anyhow::Result<String> {
     let space = match kind {
         Some("user" | "settings" | "lib" | "theme" | "git_remote") => return Ok(String::new()),
+        // Aggregate observations contain no content addresses. Other crawler
+        // actions and observations naming a resource remain fail-closed.
+        Some("crawler") if action == "crawler.observation" && id.is_none() => {
+            return Ok(String::new());
+        }
         None if action.starts_with("user.") => return Ok(String::new()),
         Some("space") => id.map(str::to_owned),
         Some("post" | "category") => {

@@ -5,10 +5,7 @@ import { test, expect } from './fixtures'
 test.describe('Reader button — all visitors', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  // Static pages need a build to exist — trigger once for the group
-  test.beforeAll(async ({ request }) => {
-    await triggerBuild(request)
-  })
+  // The worker builds the scaffold before serving it. Reader tests stay anonymous.
 
   test('font toggle changes document attribute', async ({ page }) => {
     await page.goto('/blogs/example/general/hello-world/')

@@ -212,6 +212,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn upgrade_restores_only_aggregate_crawler_audit_visibility() {
+        let pool = crate::test_support::pool_at_version(99).await;
+        let uid = make_user(&pool, "crawler-auditor").await;
+        for (action, kind, id, detail) in [
+            (
+                "crawler.observation",
+                "crawler",
+                None,
+                r#"{"reason":"requests","counts":{"requests":3}}"#,
+            ),
+            (
+                "crawler.unknown",
+                "crawler",
+                None,
+                r#"{"document":"vault/general/private-canary"}"#,
+            ),
+            (
+                "crawler.observation",
+                "crawler",
+                Some("vault/general/private-canary"),
+                r#"{"reason":"requests"}"#,
+            ),
+            (
+                "post.update",
+                "post",
+                Some("vault/general/private-canary"),
+                "{}",
+            ),
+        ] {
+            sqlx::query(crate::sq(
+                "INSERT INTO audit_log (action,resource_type,resource_id,detail,created_at)
+                 VALUES ($1,$2,$3,$4,1)",
+            ))
+            .bind(action)
+            .bind(kind)
+            .bind(id)
+            .bind(detail)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        assert!(
+            visibility::list(&pool, uid, None, None, 10, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        crate::test_support::finish_migrations(&pool).await;
+
+        let visible = visibility::list(&pool, uid, None, None, 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].action, "crawler.observation");
+        assert!(visible[0].resource_id.is_none());
+        assert!(
+            !visible[0]
+                .detail
+                .as_ref()
+                .unwrap()
+                .contains("private-canary")
+        );
+    }
+
+    #[tokio::test]
     async fn test_log_and_list() {
         let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
