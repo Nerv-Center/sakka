@@ -143,7 +143,7 @@ Signing and publication run only in hosted CI. Build and test warnings fail;
 tests that deliberately produce a warning must intercept and assert it.
 The existing dependency-advisory exceptions and browser-console policy apply.
 
-The runner requires Python 3.12+, `scripts/requirements-ci.txt`, Woodpecker CLI
+The runner requires Python 3.11+, `scripts/requirements-ci.txt`, Woodpecker CLI
 3.19 and an existing Linux Podman installation. Configure the checkout's Git
 directory (`git rev-parse --git-dir`) with `sakka-local-ci.json`:
 

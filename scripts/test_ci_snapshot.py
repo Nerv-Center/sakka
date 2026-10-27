@@ -1,6 +1,7 @@
 """Exercise release snapshots using real Git repositories."""
 from pathlib import Path
 import os
+import io
 import subprocess
 import tarfile
 import tempfile
@@ -26,6 +27,49 @@ def repository(path):
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_incoming_link_graph_is_rejected_before_removing_tracked_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = repository(root / 'source')
+            archive = root / 'bad.tar'
+            with tarfile.open(archive, 'w') as contents:
+                for name, link in [('a', 'deep/b/../retained'), ('deep/b', '..')]:
+                    member = tarfile.TarInfo(name)
+                    member.type = tarfile.SYMTYPE
+                    member.linkname = link
+                    contents.addfile(member)
+            before = (dest/'edit.txt').read_bytes()
+            with self.assertRaises(RuntimeError):
+                stage_snapshot(dest, archive, 'unused')
+            self.assertEqual(before, (dest/'edit.txt').read_bytes())
+            self.assertFalse((dest/'a').is_symlink())
+
+    def test_escaping_archive_entries_leave_retained_files_untouched(self):
+        for kind in ('path', 'link', 'parent-link', 'hardlink'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                dest = repository(root / 'source')
+                retained = root / 'retained'
+                retained.write_text('unique')
+                archive = root / 'bad.tar'
+                with tarfile.open(archive, 'w') as contents:
+                    member = tarfile.TarInfo('../retained' if kind == 'path' else 'link')
+                    if kind == 'path':
+                        member.size = 4
+                        contents.addfile(member, io.BytesIO(b'lost'))
+                    else:
+                        member.type = tarfile.LNKTYPE if kind == 'hardlink' else tarfile.SYMTYPE
+                        member.linkname = '../retained' if kind != 'parent-link' else 'safe'
+                        contents.addfile(member)
+                        if kind == 'parent-link':
+                            child = tarfile.TarInfo('link/child')
+                            contents.addfile(child, io.BytesIO())
+                before = (dest/'edit.txt').read_bytes()
+                with self.assertRaises(RuntimeError):
+                    stage_snapshot(dest, archive, 'unused')
+                self.assertEqual('unique', retained.read_text())
+                self.assertEqual(before, (dest/'edit.txt').read_bytes())
+
     @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'Requires a root-owned Linux runner')
     def test_explicitly_selected_cross_owner_checkout_can_be_snapshotted(self):
         with tempfile.TemporaryDirectory() as tmp:
