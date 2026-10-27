@@ -8,8 +8,8 @@ test.use({ channel: 'chromium', launchOptions: { args: ['--enable-blink-features
 
 let server: Server
 let baseURL: string
-const output = process.env.SAKKA_EDITOR_SYNTAX_FIXTURE
-if (!output) throw new Error('Set the recorded parser fixture output path.')
+const output = process.env.SAKKA_EDITOR_SYNTAX_FIXTURE ?? ''
+test.skip(!output, 'Build the recorded editor fixture and set SAKKA_EDITOR_SYNTAX_FIXTURE to run this proof.')
 
 test.beforeAll(async () => {
   server = createServer(async (req, res) => {
@@ -219,3 +219,13 @@ for (const rate of [1, 4]) {
     expect(p95).toBeLessThanOrEqual(rate === 1 ? 50 : 100)
   })
 }
+
+test('shipped worker proves table adapters without changing raw Typst', async ({ page }) => {
+  const source = '#table(columns: 2, table.header([Name], [Value]), [Copenhagen], [0012])\r\n'
+  const projection = await page.evaluate(source => (window as any).syntaxProof.open(source), source)
+  const table = projection.nodes.find((node: any) => node.role === 'table')
+  expect(table.table.kind).toBe('literal')
+  expect(table.table.cells).toHaveLength(4)
+  expect(projection.canAppendTable).toBe(true)
+  expect((await page.evaluate(() => (window as any).syntaxProof.snapshot())).body).toBe(source)
+})

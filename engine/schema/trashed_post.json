@@ -15,6 +15,18 @@
     "draft": {
       "type": "boolean"
     },
+    "managedPostId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "revision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "slug": {
       "type": "string"
     },

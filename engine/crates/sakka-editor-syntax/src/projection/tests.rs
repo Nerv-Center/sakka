@@ -103,7 +103,7 @@ fn source_newline_maps_to_one_space_without_normalizing_raw_bytes() {
 }
 
 #[test]
-fn simple_lists_quotes_and_rules_are_adapted_without_claiming_tables() {
+fn simple_lists_quotes_and_rules_keep_unsupported_tables_opaque() {
     for (text, role) in [
         ("- one", "listItem"),
         ("+ two", "listItem"),
@@ -115,7 +115,6 @@ fn simple_lists_quotes_and_rules_are_adapted_without_claiming_tables() {
     }
     for text in [
         "#table(columns: 2, ..rows)",
-        "#table(columns: 2, [a], [b])",
         "#quote(..parts)",
         "#line(length: width)",
         "==== Deep",
@@ -160,6 +159,48 @@ fn empty_proved_content_stays_available_for_typing() {
     for source in ["= ", "- ", "#quote[]", " "] {
         let projection = project(source);
         assert_eq!(projection["nodes"][0]["kind"], "editable", "{source}");
+    }
+}
+
+#[test]
+fn boundary_parbreaks_preserve_empty_writing_carets() {
+    for source in ["a\n\n", "a\r\n\r\n", "\n\na", "\r\n\r\na", "\n\n"] {
+        let document = EditorSource::open(7, source.into()).unwrap();
+        let projection = serde_json::to_value(document.project()).unwrap();
+        let nodes = projection["nodes"].as_array().unwrap();
+        if source.starts_with(['\r', '\n']) {
+            assert_eq!(
+                nodes.first().unwrap(),
+                &json!({
+                    "kind": "editable", "range": {"from": 0, "to": 0}, "text": ""
+                }),
+                "leading caret in {source:?}"
+            );
+        }
+        if source.ends_with(['\r', '\n']) {
+            let end = source.len();
+            assert_eq!(
+                nodes.last().unwrap(),
+                &json!({
+                    "kind": "editable", "range": {"from": end, "to": end}, "text": ""
+                }),
+                "trailing caret in {source:?}"
+            );
+        }
+        assert_eq!(document.text(), source);
+        assert_eq!(projection["byteLength"], source.len());
+    }
+    for source in ["a\n", "\na", "`a\n\nb`", "#custom[\n\n]"] {
+        assert!(
+            !project(source)["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["kind"] == "editable"
+                    && node["text"] == ""
+                    && node["range"]["from"] == node["range"]["to"]),
+            "only a top-level CST paragraph break creates a caret: {source:?}"
+        );
     }
 }
 

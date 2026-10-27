@@ -12,6 +12,8 @@ export interface SourceEditorBridge {
   /** Supply as EditorView's public constructor option. Commits the owner before view.update. */
   dispatchTransactions(transactions: readonly Transaction[], view: EditorView): void
   readonly composing: boolean
+  /** Resolves after the final native buffer has committed, or the bridge is destroyed. */
+  settled(): Promise<void>
   /** Shared history commands remain inert until native composition has settled. */
   undo(): boolean
   redo(): boolean
@@ -32,6 +34,8 @@ export function createSourceEditorBridge(session: SourceSession, onRejected?: (e
   let composition: Composition | undefined, endTimer: ReturnType<typeof setTimeout> | undefined
   let deferredSelection: RawSelection | undefined
   const pendingPastes: string[] = []
+  const settlementWaiters = new Set<() => void>()
+  function releaseWaiters() { for (const resolve of settlementWaiters) resolve(); settlementWaiters.clear() }
   const report = (code: EditRejected['code']) => onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
 
   function synchronize(change?: AppliedTransaction): void {
@@ -104,7 +108,7 @@ export function createSourceEditorBridge(session: SourceSession, onRejected?: (e
     endTimer = undefined
     const pending = composition
     composition = undefined
-    if (!pending || !activeView || destroyed) return
+    if (!pending || !activeView || destroyed) { releaseWaiters(); return }
     const changed = !pending.base.doc.eq(activeView.state.doc)
     let accepted = true
     if (pending.revision !== session.snapshot().revision && (changed || pendingPastes.length > 0)) {
@@ -114,6 +118,7 @@ export function createSourceEditorBridge(session: SourceSession, onRejected?: (e
     synchronize()
     const clipboard = pendingPastes.splice(0)
     if (accepted) for (const text of clipboard) pasteText(activeView, text)
+    releaseWaiters()
   }
   function destroy(): void {
     if (destroyed) return
@@ -124,6 +129,7 @@ export function createSourceEditorBridge(session: SourceSession, onRejected?: (e
     activeView = undefined
     unsubscribe()
     session.closeHistoryGroup()
+    releaseWaiters()
   }
   function dispatchTransactions(transactions: readonly Transaction[], view: EditorView): void {
     if (destroyed || transactions.length === 0) return
@@ -197,6 +203,7 @@ export function createSourceEditorBridge(session: SourceSession, onRejected?: (e
     })),
   ]
   return { doc, extensions, dispatchTransactions, undo, redo, get composing() { return !!composition },
+    settled: () => composition && !destroyed ? new Promise<void>(resolve => settlementWaiters.add(resolve)) : Promise.resolve(),
     attach(view) { if (destroyed) return; activeView = view; synchronize() }, destroy }
 }
 

@@ -63,7 +63,14 @@ pub struct SourceEnvelope {
     raw: String,
     draft: DocumentDraft,
     header: std::ops::Range<usize>,
+    content_type: String,
 }
+impl PartialEq for SourceEnvelope {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+impl Eq for SourceEnvelope {}
 impl SourceEnvelope {
     /// Validate a complete draft, creating a minimal header only for a new blank base.
     pub fn from_draft(document: &DocumentDraft) -> Result<Self, SourceError> {
@@ -128,7 +135,34 @@ impl SourceEnvelope {
             body: raw[body_start..].into(),
             table_sources: sources.table_sources,
         };
-        Ok(Self { raw, draft, header })
+        Ok(Self {
+            raw,
+            draft,
+            header,
+            content_type: metadata.content_type,
+        })
+    }
+    /// Read semantic frontmatter from the validated header range, without
+    /// reparsing delimiters or copying the exact body.
+    pub fn frontmatter(&self) -> Result<crate::content::frontmatter::Frontmatter, SourceError> {
+        toml::from_str(&self.raw[self.header.clone()])
+            .map_err(|_| invalid("Invalid post frontmatter"))
+    }
+    /// Borrow the exact body without copying the surrounding source envelope.
+    pub fn body(&self) -> &str {
+        &self.draft.body
+    }
+    /// Borrow captured bindings validated from this same source envelope.
+    pub fn table_sources(&self) -> &[TableBindingV1] {
+        &self.draft.table_sources
+    }
+    /// Borrow the authored content type, including its established default.
+    pub fn content_type(&self) -> &str {
+        &self.content_type
+    }
+    /// Borrow editable metadata without copying the body or captured table data.
+    pub fn metadata(&self) -> &PostEditableMetadata {
+        &self.draft.metadata
     }
     /// Return an editable snapshot containing the exact expected header base.
     pub fn draft(&self) -> DocumentDraft {

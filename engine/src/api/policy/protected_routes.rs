@@ -5,8 +5,158 @@ use axum::http::Method;
 pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
+        path: "/spaces/{space}/table-sources",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/table-sources",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/spaces/{space}/table-sources/{id}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/spaces/{space}/table-sources/{id}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/table-sources/{id}/snapshot",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
         path: "/auth/capabilities",
         auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/post-documents",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/post-documents/{postId}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/post-documents/preview",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/post-documents",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/history",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/history/{revision}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/post-documents/{postId}/restore",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/post-documents/{postId}/preview",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/post-documents/{postId}/schedule",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/post-documents/{postId}/schedule",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/post-documents/{postId}/location",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/post-documents/{postId}/publish",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/post-documents/{postId}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/proposals",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/proposals/{sourceHash}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/post-documents/{postId}/proposals/{sourceHash}/accept",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/post-documents/preview-context",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/history/{revision}/document",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/export",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/post-documents/import",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/publications/{operationId}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/post-documents/resolve/{category}/{slug}/source",
+        auth: SpaceWrite,
     },
     // ── Protected: content management ────────────────────────────────
     RoutePolicy {

@@ -132,7 +132,7 @@ Do not remove `.sakka-maintenance.lock` while a server or maintenance command ru
 
 ## Development
 
-Requires: Rust 1.89+, Node.js ^22.22.2, ^24.15.0, or >=26, [`just`](https://just.systems/) (task runner)
+Requires: the Rust toolchain in `rust-toolchain.toml`, Python 3.11+, Node.js ^22.22.2, ^24.15.0, or >=26, and [`just`](https://just.systems/) (task runner).
 
 CI installs cargo-vet from pinned official source with a dependency-only patch
 and a reviewed lockfile. Its own dependency audit and upstream tests must pass
@@ -149,6 +149,19 @@ source and checksum; Stylelint's runtime dependencies remain in our lockfile.
 
 Install `just` once: `cargo install just`, or `scoop install just` (Windows),
 `brew install just` (macOS), or your distro's package.
+
+The writing editor uses a parser-only WebAssembly worker. Install its build tools once:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.126 --locked
+```
+
+The bridge version must match the pinned parser dependency. Set `SAKKA_WASM_BINDGEN`
+to an existing matching executable if it is not on PATH. `just` and `just static`
+build the worker automatically. Run `just editor-syntax` before starting or building
+the frontend separately, and rerun it after changing the parser or its dependencies.
+Generated worker files stay in `target/editor-syntax/`.
 
 ```bash
 # Dev mode: build backend + Vite HMR for the CMS

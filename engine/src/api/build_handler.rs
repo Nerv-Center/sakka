@@ -69,24 +69,7 @@ pub async fn preview(
     }
 
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
-    let spoiler_labels_json = {
-        use sakka_db::settings as s;
-        let translations = s::get(&state.pool, s::SP_REVEAL_TRANSLATIONS)
-            .await
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty() && s != "{}");
-        let single_label = s::get(&state.pool, s::SP_REVEAL_LABEL)
-            .await
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty());
-        match (translations, single_label) {
-            (Some(json), _) => json,
-            (None, Some(label)) => serde_json::json!({"en": label}).to_string(),
-            _ => default_spoiler_labels_json(),
-        }
-    };
+    let spoiler_labels_json = preview_spoiler_labels(&state.pool).await;
     let media_base = SiteConfig::load(&state.project_dir)
         .map(|c| c.media.base_url())
         .unwrap_or_else(|_| "/media".to_string());
@@ -104,6 +87,26 @@ pub async fn preview(
     })
     .await
     .map(|html| Json(PreviewResult { html }))
+}
+
+/// Existing reveal labels shared by both article preview routes.
+pub(crate) async fn preview_spoiler_labels(pool: &sakka_db::Pool) -> String {
+    use sakka_db::settings as s;
+    let translations = s::get(pool, s::SP_REVEAL_TRANSLATIONS)
+        .await
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty() && s != "{}");
+    let single_label = s::get(pool, s::SP_REVEAL_LABEL)
+        .await
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty());
+    match (translations, single_label) {
+        (Some(json), _) => json,
+        (None, Some(label)) => serde_json::json!({"en": label}).to_string(),
+        _ => default_spoiler_labels_json(),
+    }
 }
 
 async fn run_preview_compile(

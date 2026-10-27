@@ -3,6 +3,7 @@ use sakka_content::page_document::{PageDocument, PageDraft};
 use sakka_db::publications::Operation;
 
 mod owned;
+mod posts;
 
 async fn request(pool: &sakka_db::Pool) -> Operation {
     let draft = PageDraft {

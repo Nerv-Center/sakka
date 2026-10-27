@@ -12,6 +12,6 @@ export default defineConfig({
   worker: { format: 'es' },
   build: {
     target: 'es2022', outDir: output, emptyOutDir: false,
-    rollupOptions: { input: fileURLToPath(new URL('./fixtures/editor-syntax.html', import.meta.url)) },
+    rollupOptions: { input: ['editor-syntax', 'editor-recovery'].map(name => fileURLToPath(new URL(`./fixtures/${name}.html`, import.meta.url))) },
   },
 })

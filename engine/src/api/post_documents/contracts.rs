@@ -1,0 +1,68 @@
+//! Narrow request and preview contracts; actor and space authority come from the route.
+use sakka_content::content::source_envelope::DocumentDraft;
+use serde::{Deserialize, Serialize};
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct CreateRequest {
+    pub request_id: String,
+    pub draft_session_id: String,
+    pub category: String,
+    pub slug: String,
+    pub document: DocumentDraft,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SaveRequest {
+    pub request_id: String,
+    pub expected_revision: String,
+    pub document: DocumentDraft,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RestoreRequest {
+    pub expected_revision: String,
+    pub revision: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PageQuery {
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PreviewRequest {
+    pub document: DocumentDraft,
+    pub local_revision: u64,
+    pub dependency_key: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct DraftPreviewRequest {
+    pub draft_session_id: String,
+    pub document: DocumentDraft,
+    pub local_revision: u64,
+    pub dependency_key: String,
+}
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PreviewDiagnostic {
+    pub message: String,
+}
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DocumentPreview {
+    pub dependency_fingerprint: String,
+    pub local_revision: u64,
+    pub dependency_key: String,
+    pub html: Option<String>,
+    pub diagnostics: Vec<PreviewDiagnostic>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HistoryQuery {
+    pub after: Option<String>,
+    pub before: Option<String>,
+    pub limit: Option<u32>,
+}

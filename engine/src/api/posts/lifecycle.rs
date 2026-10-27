@@ -16,6 +16,7 @@ pub async fn move_post(
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+    managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
     validate_slug(&payload.target_space)?;
     validate_slug(&payload.target_category)?;
 
@@ -144,6 +145,7 @@ pub async fn delete(
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+    managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_admin(&auth_user, author_id)?;

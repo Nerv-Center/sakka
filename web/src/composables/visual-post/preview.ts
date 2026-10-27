@@ -1,0 +1,58 @@
+/** Whole-document compilation is asynchronous; stale source or dependencies never replace current output. */
+import { computed, shallowRef } from 'vue'
+import { getDocumentPreviewContext, previewPostDocument } from '../../api/post-documents'
+import type { SourceSession } from '../../editor/visual/document-types'
+import type { SourceTarget } from '../../editor/visual/recovery'
+import type { PreviewState } from '../../editor/visual/tiptap-presentation'
+import { toErrorMessage } from '../../utils/error'
+export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget;
+  context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument }) {
+  const state = shallowRef<PreviewState>({ status: 'idle' })
+  const html = computed(() => state.value.status === 'idle' ? '' : state.value.lastGood?.html ?? '')
+  let enabled = false, disposed = false, epoch = 0, fingerprint: string | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined, abort: AbortController | undefined
+  function invalidate() {
+    epoch++; abort?.abort()
+    if (timer !== undefined) clearTimeout(timer)
+    if (state.value.status !== 'idle') state.value = { ...state.value, status: 'stale' }
+    if (enabled) timer = setTimeout(() => { void compile() }, 400)
+  }
+  const unsubscribe = options.session.subscribe(invalidate)
+  async function compile(): Promise<void> {
+    if (disposed) return
+    if (timer !== undefined) clearTimeout(timer)
+    abort?.abort(); abort = new AbortController()
+    const signal = abort.signal, generation = ++epoch, snapshot = options.session.snapshot(), target = structuredClone(options.target())
+    const lastGood = state.value.status === 'idle' ? undefined : state.value.lastGood
+    const current = () => !disposed && generation === epoch && options.session.snapshot().revision === snapshot.revision
+      && JSON.stringify(options.target()) === JSON.stringify(target)
+    let key = ''
+    state.value = { status: 'loading', revision: snapshot.revision, dependencyKey: key, lastGood }
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        fingerprint ??= (await (options.context ?? getDocumentPreviewContext)(options.space, signal)).dependencyFingerprint
+        if (!current()) return
+        const bytes = new TextEncoder().encode(JSON.stringify([fingerprint, snapshot.document]))
+        const digest = await crypto.subtle.digest('SHA-256', bytes)
+        key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+        if (!current()) return
+        state.value = { status: 'loading', revision: snapshot.revision, dependencyKey: key, lastGood }
+        const result = await (options.request ?? previewPostDocument)(options.space, target, { document: snapshot.document, localRevision: snapshot.revision, dependencyKey: key }, signal)
+        if (!current()) return
+        if (result.localRevision !== snapshot.revision || result.dependencyKey !== key) throw new Error('Preview response did not match this article.')
+        if (result.dependencyFingerprint !== fingerprint) { fingerprint = undefined; continue }
+        const diagnostics = result.diagnostics.map(diagnostic => ({ ...diagnostic, range: { from: 0, to: 0 } }))
+        state.value = result.html === null ? { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood, diagnostics }
+          : { status: 'current', revision: snapshot.revision, dependencyKey: key, lastGood: { revision: snapshot.revision, dependencyKey: key, html: result.html }, diagnostics }
+        return
+      }
+      throw new Error('Preview dependencies changed. Try again.')
+    } catch (error) {
+      if (current()) state.value = { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood,
+        diagnostics: [{ range: { from: 0, to: 0 }, message: toErrorMessage(error) }] }
+    }
+  }
+  return { state, html, compile, invalidate,
+    setEnabled(value: boolean) { enabled = value; if (value) invalidate(); else if (timer !== undefined) clearTimeout(timer) },
+    dispose() { disposed = true; epoch++; unsubscribe(); abort?.abort(); if (timer !== undefined) clearTimeout(timer) } }
+}

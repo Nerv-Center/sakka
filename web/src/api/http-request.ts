@@ -63,10 +63,10 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
       throw new Error('Authentication required')
     }
 
-    const body: ApiError = await res.json().catch(() => ({
+    const body: ApiError & { code?: unknown } = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
     }))
-    throw new HttpError(body.error, res.status)
+    throw new HttpError(body.error, res.status, typeof body.code === 'string' && /^[a-z_]{1,64}$/.test(body.code) ? body.code : undefined)
   }
 
   return res

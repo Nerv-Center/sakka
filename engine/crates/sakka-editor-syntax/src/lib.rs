@@ -133,6 +133,8 @@ impl EditorSource {
                 byte_length: self.text().len(),
                 nodes: vec![],
                 diagnostics: vec![],
+                can_append_table: false,
+                table_insertion_end: None,
             }
         }
     }

@@ -1,0 +1,180 @@
+//! CLI builds select frozen database publication inputs when configured. They
+//! never admit operations, export source mirrors, or promote publication heads.
+use anyhow::Result;
+use std::path::Path;
+
+fn database_evidence(project: &Path) -> Result<bool> {
+    let local = match std::fs::symlink_metadata(project.join("sakka.sqlite")) {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    Ok(local || std::env::var_os("DATABASE_URL").is_some())
+}
+pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
+    if database_evidence(project)? {
+        #[cfg(feature = "serve")]
+        {
+            return managed(project, output, drafts);
+        }
+        #[cfg(not(feature = "serve"))]
+        {
+            anyhow::bail!(
+                "This build cannot read the configured publication database. Use a database-enabled Sakka build."
+            );
+        }
+    }
+    super::build(
+        project,
+        output,
+        drafts,
+        &Default::default(),
+        &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
+        r#"[{"type":"spaces"}]"#,
+        &[],
+        None,
+        true,
+        None,
+        &Default::default(),
+    )
+    .map(|_| ())
+}
+#[cfg(feature = "serve")]
+fn managed(project: &Path, output: &Path, drafts: bool) -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let pool = runtime
+        .block_on(sakka_db::existing::connect(project))
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "Cannot open the configured publication database. No site output was changed."
+            )
+        })?;
+    let (revision,preloaded)=runtime.block_on(async {
+        anyhow::ensure!(sakka_db::publications::building(&pool).await?.is_empty() && sakka_db::post_exports::unfinished_generations(&pool).await?.is_empty(),"Publication recovery is pending. Start the server to reconcile it before building.");
+        let revision=sakka_db::build_revision::read(&pool).await?;
+        Ok::<_,anyhow::Error>((revision,preloaded(&pool,project).await?))
+    }).map_err(|_|anyhow::anyhow!("Frozen publication inputs are unavailable or need recovery. Start the server and retry."))?;
+    let generation = crate::publication::BuildGeneration::begin(output)?;
+    super::render::render_into(
+        project,
+        generation.path(),
+        drafts,
+        &Default::default(),
+        &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
+        r#"[{"type":"spaces"}]"#,
+        &[],
+        None,
+        true,
+        Some(&preloaded),
+        &Default::default(),
+        Default::default(),
+    )?;
+    super::pipeline::prepare(project, &generation, true)?;
+    let prepared = generation.prepare_publication()?;
+    let guard = runtime.block_on(sakka_db::build_revision::guard(&pool, revision))?;
+    let published = super::pipeline::activate(prepared)?;
+    runtime.block_on(guard.commit()).map_err(|_|anyhow::anyhow!("Site output was activated but database validation failed. Check server recovery before rebuilding."))?;
+    published.cleanup();
+    runtime.block_on(pool.close());
+    Ok(())
+}
+#[cfg(feature = "serve")]
+async fn preloaded(
+    pool: &sakka_db::Pool,
+    project: &Path,
+) -> Result<sakka_content::content::graph::PreloadedConfig> {
+    use sakka_content::content::{category::CategoryConfig, space::SpaceConfig};
+    let mut spaces = std::collections::HashMap::new();
+    let mut categories = std::collections::HashMap::new();
+    let content = project.join("content");
+    if content.is_dir() {
+        for entry in std::fs::read_dir(&content)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let slug = entry.file_name().to_string_lossy().into_owned();
+            if slug.starts_with(['.', '_']) {
+                continue;
+            }
+            let path = entry.path().join("_space.toml");
+            let config = if path.exists() {
+                SpaceConfig::from_toml_file(&std::fs::read_to_string(&path)?, &path)?
+            } else {
+                let mut config: SpaceConfig = toml::from_str("name=''\n")?;
+                config.name = slug.clone();
+                config
+            };
+            spaces.insert(slug.clone(), config);
+            for category in std::fs::read_dir(entry.path())? {
+                let category = category?;
+                if !category.file_type()?.is_dir() {
+                    continue;
+                }
+                let name = category.file_name().to_string_lossy().into_owned();
+                let path = category.path().join("_category.toml");
+                let config = if path.exists() {
+                    toml::from_str(&std::fs::read_to_string(path)?)?
+                } else {
+                    CategoryConfig {
+                        name: name.clone(),
+                        description: None,
+                        icon: None,
+                        color: None,
+                    }
+                };
+                categories.insert((slug.clone(), name), config);
+            }
+        }
+    }
+    for row in sakka_db::spaces::list(pool).await? {
+        spaces.insert(
+            row.slug.clone(),
+            SpaceConfig {
+                name: row.name,
+                description: row.description,
+                theme: row.theme,
+                space_type: row.space_type,
+                layout: row.layout,
+                sections: row
+                    .sections_json
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?,
+                cover: row.cover,
+                cover_focal: None,
+                cover_video: row.cover_video,
+                theme_card_default: None,
+                card_label: row.card_label,
+                accent_color: row.accent_color,
+                card_source: row.card_source,
+                card_animation: row.card_animation,
+                visibility: row.visibility,
+                default_visibility: row.default_visibility,
+                default_license: row.default_license,
+                backend_name: row.backend_name,
+            },
+        );
+        for category in sakka_db::categories::list(pool, &row.slug).await? {
+            categories.insert(
+                (row.slug.clone(), category.slug),
+                CategoryConfig {
+                    name: category.name,
+                    description: category.description,
+                    icon: category.icon,
+                    color: category.color,
+                },
+            );
+        }
+    }
+    Ok(sakka_content::content::graph::PreloadedConfig {
+        post_inputs: Some(std::sync::Arc::new(
+            sakka_db::publications::posts::list_published_inputs(pool, None).await?,
+        )),
+        spaces,
+        categories,
+        structure_by_theme: Default::default(),
+    })
+}
+#[cfg(all(test, not(feature = "postgres")))]
+mod tests;

@@ -73,6 +73,10 @@ clean:
 tinymist *args:
     {{python}} scripts/_tinymist.py {{args}}
 
+# Build the pinned parser-only editor worker (requires matching wasm-bindgen-cli).
+editor-syntax:
+    {{python}} scripts/_editor_syntax.py
+
 # Regenerate API contracts (Rust structs -> JSON Schema -> TypeBox).
 # `just gen-api-schema --check` = CI staleness gate (fails if outputs are stale).
 gen-api-schema *args:

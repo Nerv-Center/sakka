@@ -1,3 +1,5 @@
+import { paragraphEdit } from './paragraph-edit'
+import { editMapper, flattenTables, isTable } from './table-projection'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, NeedsParse, Projection, ProjectionCapability, RawEdit, VisualIntent } from './types'
 import { createCoordinates } from './source-coordinates'
@@ -11,10 +13,26 @@ const caret = (at: number): RawSelection => ({ anchor: at, head: at, affinity: '
 
 /** Expand compact parser runs only when an adapter needs their explicit maps. */
 export function inlineNodes(node: EditableNode): InlineNode[] {
-  if (node.children?.length) return node.children
+  if (node.children?.length) return breakCarets(node)
   if (node.role === 'rule') return []
   const range = node.contentRange ?? node.range
   return [{ kind: 'text', range, text: node.text, maps: [{ kind: 'identity', range, display: { from: 0, to: node.text.length } }], marks: [] }]
+}
+/** Content boundaries are outside inline wrappers; consecutive bare breaks also prove a caret. */
+function breakCarets(node: EditableNode): InlineNode[] {
+  const children = node.children!, content = node.contentRange ?? node.range
+  if (!children.some(child => child.kind === 'break')) return children
+  const empty = (at: number): LiteralRun => ({ kind: 'text', text: '', range: point(at), maps: [{ kind: 'identity', range: point(at), display: point(0) }], marks: [] })
+  const contiguous = children[0]!.range.from === content.from && children.at(-1)!.range.to === content.to
+    && children.every((child, index) => index === 0 || children[index-1]!.range.to === child.range.from)
+  const result: InlineNode[] = []
+  if (children[0]?.kind === 'break') result.push(empty(content.from))
+  for (const [index, child] of children.entries()) {
+    result.push(child)
+    if (contiguous && child.kind === 'break' && children[index+1]?.kind === 'break') result.push(empty(child.range.to))
+  }
+  if (children.at(-1)?.kind === 'break') result.push(empty(content.to))
+  return result
 }
 /** Capabilities concern proved source boundaries, never arbitrary rendered HTML. */
 export function capabilities(node: EditableNode): readonly ProjectionCapability[] {
@@ -52,9 +70,10 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
   const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: session.revision, code })
   if (projection.revision !== session.revision) return reject('stale_revision')
   if (projection.mode !== 'visual') return reject('unsupported_edit')
+  if (projection.nodes.some(isTable)) return planVisualEdit(flattenTables(projection).projection, intent, session)
   const node = projection.nodes.find((node): node is EditableNode => node.kind === 'editable' && same(node.range, intent.nodeRange))
   if (!node) return reject('unsupported_edit')
-  if (intent.kind !== 'replace' && node.structuralRevision !== undefined && node.structuralRevision !== projection.revision) return reject('stale_revision')
+  if (intent.kind !== 'replace' && intent.kind !== 'paragraph' && node.structuralRevision !== undefined && node.structuralRevision !== projection.revision) return reject('stale_revision')
   if (!capabilities(node).includes(intent.kind as ProjectionCapability)) return reject('unsupported_edit')
   const run = inlineNodes(node).find((run): run is LiteralRun => run.kind === 'text' && same(run.range, intent.selection.runRange))
   if (!run) return reject('unsupported_edit')
@@ -89,11 +108,15 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     if (!encoded) return reject('unsupported_edit')
     return transaction([edit({ from: rawFrom, to }, encoded.raw)], caret(rawFrom + size(encoded.raw)))
   }
-  if (intent.kind === 'paragraph' || intent.kind === 'break') {
-    if (run.marks.some(mark => mark.kind === 'code') || (intent.kind === 'paragraph' && (node.role !== undefined || run.marks.length))) return reject('unsupported_edit')
+  if (intent.kind === 'paragraph') {
+    const split = paragraphEdit(node, intent, session.document.body)
+    return split ? transaction([split.edit], caret(split.caret)) : reject('unsupported_edit')
+  }
+  if (intent.kind === 'break') {
+    if (run.marks.some(mark => mark.kind === 'code')) return reject('unsupported_edit')
     const separator = createCoordinates(session.document.body).paragraphSeparator(from)
     if (typeof separator !== 'string') return reject('invalid_boundary')
-    const insert = intent.kind === 'paragraph' ? separator + separator : '#linebreak()'
+    const insert = '#linebreak()'
     return transaction([{ range: { from, to }, expected, insert }], caret(from + size(insert)))
   }
   if (intent.kind === 'heading') {
@@ -112,6 +135,11 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       if (!existing || existing.contentRange.from !== from || existing.contentRange.to !== to) return reject('unsupported_edit')
       const opening = edit({ from: existing.range.from, to: from }, ''), closing = edit({ from: to, to: existing.range.to }, '')
       if (opening.expected !== delimiter || closing.expected !== delimiter) return reject('unsupported_edit')
+      if (intent.mark === 'code') {
+        const encoded = encodeLiteral(run.text.slice(displayFrom, displayTo), ' ', ' ', false)
+        if (!encoded) return reject('unsupported_edit')
+        if (encoded.raw !== expected) return transaction([edit(existing.range, encoded.raw)])
+      }
       return transaction([opening, closing])
     }
     if (existing || run.marks.some(mark => mark.kind === 'code')) return reject('unsupported_edit')
@@ -133,6 +161,10 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
 export function advanceLiteralProjection(projection: Projection, change: AppliedTransaction): Projection | NeedsParse {
   const needsParse: NeedsParse = { kind: 'needsParse', revision: change.revision }
   if (projection.mode !== 'visual' || change.beforeRevision !== projection.revision) return needsParse
+  if (projection.nodes.some(isTable)) {
+    const flat = flattenTables(projection), next = advanceLiteralProjection(flat.projection, change)
+    return 'kind' in next ? next : flat.restore(next, change.edits) ?? needsParse
+  }
   if (change.edits.length === 0) return { ...projection, revision: change.revision }
   if (change.origin !== 'visual' || change.edits.length !== 1) return needsParse
   const edit = change.edits[0]!
@@ -195,6 +227,7 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
     return result
   })
   return { ...projection, revision: change.revision, byteLength: raw.length, nodes,
+    tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : editMapper(change.edits).point(projection.tableInsertionEnd, 1),
     diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: shift(diagnostic.range) })) }
 }
 
@@ -235,7 +268,8 @@ function verifyRun(run: LiteralRun, body: Uint8Array): boolean {
   }
   return raw === run.range.to && display === run.text.length
 }
-function encodeLiteral(text: string, left: string, right: string, code: boolean): { raw: string; maps: LiteralMap[] } | undefined {
+/** Encode known display text with exact maps; callers must supply its literal neighbors. */
+export function encodeLiteral(text: string, left: string, right: string, code: boolean): { raw: string; maps: LiteralMap[] } | undefined {
   if (!wellFormed(text) || text.includes('\n') || text.includes('\r') || (code && text.includes('`'))) return undefined
   let raw = '', display = 0, rawBytes = 0
   const maps: LiteralMap[] = []

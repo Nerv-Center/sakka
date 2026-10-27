@@ -220,6 +220,8 @@ export interface UpdatePost {
 // --- Trash ---
 
 export interface TrashedPost {
+  managedPostId?: string | null
+  revision?: string | null
   slug: string
   title: string
   date: string

@@ -1,3 +1,4 @@
+//! Content topology and queries, selecting frozen managed inputs before reading exports.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -107,6 +108,8 @@ pub enum EdgeKind {
 
 #[derive(Debug)]
 pub struct ContentGraph {
+    post_inputs: Option<Arc<crate::content::published_inputs::PublishedInputOverlay>>,
+    captured_sources: HashMap<ContentId, usize>,
     owned: owned_pages::OwnedContent,
     portals: HashMap<String, crate::page_document::PageDocument>,
     graph: DiGraph<NodeKind, EdgeKind>,
@@ -127,6 +130,8 @@ pub struct ContentGraph {
 /// When provided to `load()`, TOML files are not read for metadata.
 #[derive(Clone, PartialEq)]
 pub struct PreloadedConfig {
+    /// Frozen managed sources; listed routes never read mutable filesystem exports.
+    pub post_inputs: Option<Arc<crate::content::published_inputs::PublishedInputOverlay>>,
     /// space slug → SpaceConfig
     pub spaces: HashMap<String, SpaceConfig>,
     /// (space slug, category slug) → CategoryConfig
@@ -150,6 +155,8 @@ impl ContentGraph {
         include_drafts: bool,
         preloaded: Option<&PreloadedConfig>,
     ) -> Result<Self> {
+        let selection = post_inputs::InputSelection::new(content_dir, preloaded)?;
+        let mut captured_sources = HashMap::new();
         let mut graph = DiGraph::new();
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),
@@ -166,8 +173,10 @@ impl ContentGraph {
         // Series slug → NodeIndex for deduplication
         let mut series_nodes: HashMap<String, NodeIndex> = HashMap::new();
 
-        if !content_dir.exists() {
+        if !content_dir.try_exists()? && !selection.has_posts() {
             return Ok(ContentGraph {
+                post_inputs: selection.overlay,
+                captured_sources,
                 owned: Default::default(),
                 portals: HashMap::new(),
                 graph,
@@ -179,21 +188,8 @@ impl ContentGraph {
         }
 
         // Walk spaces
-        let mut space_entries: Vec<_> = std::fs::read_dir(content_dir)
-            .with_context(|| {
-                format!(
-                    "Failed to read content directory: {}",
-                    content_dir.display()
-                )
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        space_entries.sort_by_key(|e| e.file_name());
-
-        for entry in space_entries {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
+        for entry in selection.spaces(content_dir)? {
+            let path = &entry.path;
 
             let slug = path
                 .file_name()
@@ -272,15 +268,8 @@ impl ContentGraph {
             graph.add_edge(site, space_idx, EdgeKind::Contains);
 
             // Walk categories within space
-            let mut cat_entries: Vec<_> =
-                std::fs::read_dir(&path)?.collect::<std::result::Result<Vec<_>, _>>()?;
-            cat_entries.sort_by_key(|e| e.file_name());
-
-            for cat_entry in cat_entries {
-                let cat_path = cat_entry.path();
-                if !cat_path.is_dir() {
-                    continue;
-                }
+            for cat_entry in selection.categories(&entry, &slug)? {
+                let cat_path = &cat_entry.path;
 
                 let cat_slug = cat_path
                     .file_name()
@@ -324,18 +313,10 @@ impl ContentGraph {
                 graph.add_edge(space_idx, cat_idx, EdgeKind::Contains);
 
                 // Walk posts within category
-                let mut post_entries: Vec<_> =
-                    std::fs::read_dir(&cat_path)?.collect::<std::result::Result<Vec<_>, _>>()?;
-                post_entries.sort_by_key(|e| e.file_name());
-
                 let mut content_indices = Vec::new();
 
-                for post_entry in post_entries {
-                    let post_path = post_entry.path();
-
-                    if post_path.extension().and_then(|e| e.to_str()) != Some("typ") {
-                        continue;
-                    }
+                for post_entry in selection.posts(&cat_entry, &slug, &cat_slug)? {
+                    let post_path = &post_entry.path;
 
                     let post_slug = post_path
                         .file_stem()
@@ -343,13 +324,15 @@ impl ContentGraph {
                         .ok_or_else(|| anyhow!("Invalid post filename"))?
                         .to_string();
 
-                    let raw = std::fs::read_to_string(&post_path)
-                        .with_context(|| format!("Failed to read post: {}", post_path.display()))?;
-
-                    let (frontmatter, typst_body) = parse_frontmatter_file(&raw, &post_path)
-                        .with_context(|| {
+                    let (frontmatter, typst_body) = if let Some(index) = post_entry.captured {
+                        let envelope = &selection.captured(index).envelope;
+                        (envelope.frontmatter()?, envelope.body().to_owned())
+                    } else {
+                        let raw = post_entry.raw(&selection)?;
+                        parse_frontmatter_file(&raw, post_path).with_context(|| {
                             format!("Failed to parse frontmatter: {}", post_path.display())
-                        })?;
+                        })?
+                    };
 
                     if !include_drafts
                         && (frontmatter.draft
@@ -368,6 +351,9 @@ impl ContentGraph {
                         typst_body,
                         compiled_html: None,
                     }));
+                    if let Some(index) = post_entry.captured {
+                        captured_sources.insert(ContentId(content_idx), index);
+                    }
                     graph.add_edge(cat_idx, content_idx, EdgeKind::Contains);
 
                     // Register path for ref resolution
@@ -413,6 +399,8 @@ impl ContentGraph {
         }
 
         let mut cg = ContentGraph {
+            post_inputs: selection.overlay,
+            captured_sources,
             owned: Default::default(),
             portals: HashMap::new(),
             graph,
@@ -945,3 +933,7 @@ pub(crate) use tests::build_visibility_test_graph;
 
 #[cfg(test)]
 mod tests;
+
+mod post_inputs;
+#[cfg(test)]
+mod published_tests;

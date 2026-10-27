@@ -13,6 +13,13 @@ pub(super) async fn restore_snapshot(
     relative: String,
 ) -> Result<(), ApiError> {
     tokio::spawn(async move {
+        crate::api::posts::managed::require_legacy(
+            &state,
+            &request.space,
+            &request.category,
+            &request.slug,
+        )
+        .await?;
         let inner = relative.strip_prefix("content/").unwrap_or(&relative);
         let raw = match &codename {
             Some(name) => sakka_git::codename_file_at_version(

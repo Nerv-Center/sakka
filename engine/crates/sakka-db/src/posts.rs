@@ -53,8 +53,13 @@ impl From<StoredVisibility> for PostVisibility {
 }
 
 mod date_order;
+mod managed;
 mod mutations;
+mod portable;
 pub(crate) use date_order::backfill as backfill_date_order;
+pub(crate) use managed::{guard_category_in, index_published_in};
+pub use managed::{guard_legacy_in, managed_at_in};
+pub(crate) use portable::backfill as backfill_portable_keys;
 #[cfg(test)]
 mod date_order_tests;
 #[cfg(test)]
@@ -102,10 +107,10 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
             LIMIT $1 OFFSET $2"
     );
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(&sql))
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(pool)
-    .await?;
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?;
 
     Ok(rows)
 }
@@ -148,14 +153,14 @@ pub async fn list_readable(
          LIMIT $5 OFFSET $6"
     );
     Ok(sqlx::query_as::<_, PostRow>(crate::sq(&sql))
-    .bind(user_id)
-    .bind(user_id)
-    .bind(user_id)
-    .bind(user_id)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(pool)
-    .await?)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?)
 }
 
 /// Page posts in one readable space after applying per-post discovery. The
@@ -192,14 +197,14 @@ pub async fn list_discoverable_in_space(
          LIMIT $5 OFFSET $6"
     );
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(&sql))
-    .bind(space)
-    .bind(user_id)
-    .bind(user_id)
-    .bind(user_id)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(pool)
-    .await?;
+        .bind(space)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?;
 
     Ok(rows)
 }
@@ -452,13 +457,24 @@ pub async fn find_post_metadata_many(
             clauses.join(" OR "),
         );
         let sql = q(&raw);
-        let mut query = sqlx::query_as::<_, (String, String, String, String, bool, Option<i64>, Option<String>)>(
-            sqlx::AssertSqlSafe(sql),
-        );
+        let mut query = sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                String,
+                String,
+                bool,
+                Option<i64>,
+                Option<String>,
+            ),
+        >(sqlx::AssertSqlSafe(sql));
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
-        for (space, category, slug, visibility, draft, author_id, publish_at) in query.fetch_all(pool).await? {
+        for (space, category, slug, visibility, draft, author_id, publish_at) in
+            query.fetch_all(pool).await?
+        {
             out.insert(
                 (space, category, slug),
                 PostMetaRow {

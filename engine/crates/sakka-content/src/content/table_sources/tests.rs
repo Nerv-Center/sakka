@@ -247,3 +247,9 @@ fn table_sources_first_cell_bom_is_data_when_quoted_and_round_trips() {
     assert!(!table.csv_utf8.starts_with('\u{feff}'));
     assert_eq!(parse_canonical_csv(&table.csv_utf8).unwrap().rows, rows);
 }
+
+#[test]
+fn table_binding_wire_schema_exposes_only_supported_version() {
+    let schema = serde_json::to_value(schemars::schema_for!(TableBindingV1)).unwrap();
+    assert_eq!(schema["properties"]["version"]["const"], 1);
+}

@@ -17,6 +17,22 @@ const binding: TableBindingV1 = { version: 1, id: 'table-a', connectionId: 'conn
 describe('source session', () => {
   afterEach(() => vi.useRealTimers())
 
+  it('restores the authoritative recovery revision without inventing history', () => {
+    const original = document('a\r\n😀')
+    const owner = createSourceSession(original, 7)
+    expect(owner.snapshot()).toEqual({ revision: 7, document: original })
+    expect(owner.undo()).toBeUndefined()
+    expect(owner.transact(tx(7, { edits: [{ range: { from: 0, to: 1 }, expected: 'a', insert: 'A' }] }))).toMatchObject({ revision: 8 })
+    expect(owner.undo()).toMatchObject({ revision: 9, document: original })
+    expect(owner.redo()).toMatchObject({ revision: 10, document: { body: 'A\r\n😀' } })
+    for (const revision of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => createSourceSession(original, revision)).toThrow()
+    }
+    const exhausted = createSourceSession(original, Number.MAX_SAFE_INTEGER)
+    expect(exhausted.transact(tx(Number.MAX_SAFE_INTEGER, { edits: [{ range: { from: 0, to: 1 }, expected: 'a', insert: 'A' }] }))).toMatchObject({ kind: 'rejected', code: 'limit' })
+    expect(exhausted.snapshot().document).toEqual(original)
+  })
+
   it('preserves mixed EOL and Unicode and does not record no-op transactions', () => {
     const original = 'a\r\n😀é\rb\n'
     const session = createSourceSession(document(original))

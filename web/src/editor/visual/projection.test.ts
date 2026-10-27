@@ -178,6 +178,14 @@ describe('literal lexical boundaries', () => {
     expect(change.document.body).toBe('`a#*b`')
     expect((advanceLiteralProjection(projection, change) as Projection).nodes[0]).toMatchObject({ text: 'a#*b', children: [{ marks: [{ range: range(0, 6), contentRange: range(1, 5) }] }] })
   })
+  it('escapes code content when removing its raw delimiter', () => {
+    const body = '`#x`', owner = session(body)
+    const run: LiteralRun = { kind: 'text', range: range(1, 3), text: '#x', maps: [{ kind: 'identity', range: range(1, 3), display: range(0, 2) }], marks: [{ kind: 'code', range: range(0, 4), contentRange: range(1, 3) }] }
+    const node: EditableNode = { kind: 'editable', range: range(0, 4), text: '#x', children: [run] }, projection = { ...plain(body), nodes: [node] }
+    const change = apply(owner, projection, { ...target(node, run, 0, 2), kind: 'inlineMark', mark: 'code', action: 'remove' })
+    expect(change.document.body).toBe('\\#x')
+    expect(owner.undo()?.document.body).toBe(body)
+  })
   it('matches the native parser contract after escaped Unicode typing', () => {
     const owner = session('hello'), projection = plain('hello')
     const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 5), kind: 'replace', text: '#😀*' })

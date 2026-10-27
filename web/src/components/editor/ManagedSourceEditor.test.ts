@@ -1,0 +1,52 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { EditorView } from '@codemirror/view'
+import { createSourceSession } from '../../editor/visual/source-session'
+import { createRecoveryStore } from '../../editor/visual/recovery'
+import { useVisualPostDocument } from '../../composables/useVisualPostDocument'
+import { documentFixture, postFixture, memoryStorage, ids } from '../../composables/visual-post/test-fixtures'
+import ManagedSourceEditor from './ManagedSourceEditor.vue'
+vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
+const wrappers: VueWrapper[] = []
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
+function mountSource(session: ReturnType<typeof createSourceSession>) {
+  const wrapper = mount(ManagedSourceEditor, { props: { session, active: true, space: 'blog', category: 'journal', slug: 'a-story' }, attachTo: document.body })
+  wrappers.push(wrapper)
+  const view = EditorView.findFromDOM(wrapper.element.querySelector('.cm-content')!)!
+  return { wrapper, view }
+}
+function compose(view: EditorView, type: 'compositionstart' | 'compositionend') {
+  view.contentDOM.dispatchEvent(new CompositionEvent(type, { bubbles: true }))
+}
+it('waits for canonical composition after native compositionend before Save and a visual edit', async () => {
+  const transport = vi.fn(async flight => postFixture(flight.requested.document, '2'))
+  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(documentFixture('a')), recovery: createRecoveryStore(memoryStorage()), transport })
+  const { wrapper, view } = mountSource(owner.session)
+  compose(view, 'compositionstart')
+  view.dispatch({ changes: { from: 0, insert: 'に' }, userEvent: 'input.type.compose' })
+  compose(view, 'compositionend')
+  view.dispatch({ changes: { from: 0, to: 1, insert: '日本' }, selection: { anchor: 2 }, userEvent: 'input.type.compose' })
+  const save = wrapper.vm.settled().then(() => owner.save({ category: 'journal', slug: 'a-story' }))
+  await new Promise(resolve => setTimeout(resolve, 5))
+  expect(transport).not.toHaveBeenCalled()
+  await save
+  expect(transport.mock.calls[0]![0].requested.document.body).toBe('日本a')
+  const current = owner.session.snapshot()
+  const visual = owner.session.transact({ baseRevision: current.revision, origin: 'visual', historyGroup: 'visual',
+    edits: [{ range: { from: 6, to: 6 }, expected: '', insert: 'B' }], selection: { anchor: 6, head: 6, affinity: 'after' } })
+  expect(visual.kind).toBe('applied')
+  expect(owner.session.snapshot().document.body).toBe('日本Ba')
+  expect(owner.session.undo()?.document.body).toBe('日本a')
+  expect(owner.session.undo()?.document.body).toBe('a')
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1); await owner.dispose()
+})
+it('releases a pending bridge composition wait when its source view unmounts', async () => {
+  const { wrapper, view } = mountSource(createSourceSession(documentFixture('a')))
+  compose(view, 'compositionstart')
+  let completed = false
+  const waiting = wrapper.vm.settled().then(() => { completed = true })
+  await Promise.resolve(); expect(completed).toBe(false)
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  await Promise.race([waiting, new Promise(resolve => setTimeout(resolve, 20))])
+  expect(completed).toBe(true)
+})

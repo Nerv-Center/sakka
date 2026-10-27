@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 mod inline;
 mod markup;
 #[cfg(test)]
+mod paragraph_tests;
+#[cfg(test)]
+mod table_tests;
+mod tables;
+#[cfg(test)]
 mod tests;
 
 /// A local parser view that never owns the authored document.
@@ -24,6 +29,13 @@ pub struct Projection {
     pub nodes: Vec<ProjectionNode>,
     /// Source diagnostics; malformed bytes remain retained.
     pub diagnostics: Vec<SourceDiagnostic>,
+    /// Supported function names are unshadowed at the end of this complete CST.
+    #[serde(rename = "canAppendTable", default, skip_serializing_if = "is_false")]
+    pub can_append_table: bool,
+    /// Last top-level byte boundary before a supported builtin can be shadowed.
+    /// Insertion additionally requires an independently proved paragraph literal.
+    #[serde(rename = "tableInsertionEnd", skip_serializing_if = "Option::is_none")]
+    pub table_insertion_end: Option<usize>,
 }
 
 /// Large documents retain source access without an unbounded visual parse.
@@ -90,6 +102,9 @@ pub struct NodeDetails {
     /// Missing means the default paragraph literal operations; empty means none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Vec<Capability>>,
+    /// Bounded literal or exact source-backed table metadata.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<tables::TableProjection>,
 }
 
 /// Supported outer block forms; tables require a separate proved adapter.
@@ -104,6 +119,8 @@ pub enum BlockRole {
     Quote,
     /// The supported full-width line form.
     Rule,
+    /// A bounded rectangular literal or exact source-backed table.
+    Table,
 }
 
 /// Commands whose source boundaries have been established by this parse.
@@ -122,6 +139,18 @@ pub enum Capability {
     InlineMark,
     /// Apply a literal safe link.
     Link,
+    /// Paste a rectangle into proved literal cells.
+    TablePaste,
+    /// Insert or remove a row.
+    TableRow,
+    /// Insert or remove a column.
+    TableColumn,
+    /// Add or remove the first-row header wrapper.
+    TableHeader,
+    /// Change supported named presentation arguments.
+    TableStyle,
+    /// Remove the table's exact source range.
+    TableDelete,
 }
 
 /// Inline display with explicit boundaries around any nonliteral output.
@@ -216,4 +245,8 @@ pub struct SourceDiagnostic {
 
 pub(crate) fn project(source: &typst_syntax::Source, revision: u64) -> Projection {
     markup::project(source, revision)
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

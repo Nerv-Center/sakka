@@ -1,7 +1,8 @@
 //! Decode only CST-proved literal runs; unknown expressions remain indivisible.
 use crate::ByteRange;
 use crate::projection::{InlineMark, InlineNode, LiteralMap, MapKind, MarkKind};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use typst_syntax::{
     SyntaxKind as K, SyntaxNode,
     ast::{self, AstNode},
@@ -10,13 +11,34 @@ use typst_syntax::{
 pub(super) struct ProjectionBudget {
     remaining: Cell<usize>,
     pub exhausted: Cell<bool>,
+    table_cells: Cell<usize>,
+    sources: RefCell<BTreeSet<String>>,
 }
 impl ProjectionBudget {
     pub fn new() -> Self {
         Self {
             remaining: Cell::new(16_384),
             exhausted: Cell::new(false),
+            table_cells: Cell::new(20_000),
+            sources: RefCell::new(BTreeSet::new()),
         }
+    }
+    pub fn table_cell(&self) -> bool {
+        if self.exhausted.get() || self.table_cells.get() == 0 {
+            self.exhausted.set(true);
+            return false;
+        }
+        self.table_cells.set(self.table_cells.get() - 1);
+        true
+    }
+    pub fn source_binding(&self, id: &str) -> bool {
+        let mut sources = self.sources.borrow_mut();
+        if !sources.contains(id) && sources.len() >= 32 {
+            self.exhausted.set(true);
+            return false;
+        }
+        sources.insert(id.into());
+        true
     }
     pub fn charge(&self, count: usize) -> bool {
         if self.exhausted.get() || count > self.remaining.get() {
@@ -452,7 +474,23 @@ pub(super) fn supported_rule(node: &SyntaxNode) -> bool {
 }
 
 pub(super) fn shadows_supported_calls(node: &SyntaxNode) -> bool {
-    let supported = |name: &str| matches!(name, "link" | "linebreak" | "quote" | "line");
+    let supported = |name: &str| {
+        matches!(
+            name,
+            "link"
+                | "linebreak"
+                | "quote"
+                | "line"
+                | "table"
+                | "csv"
+                | "calc"
+                | "luma"
+                | "rgb"
+                | "left"
+                | "center"
+                | "right"
+        )
+    };
     if let Some(binding) = node.cast::<ast::LetBinding>() {
         return node.diagnosis().errors
             || binding

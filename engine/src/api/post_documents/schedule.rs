@@ -1,0 +1,62 @@
+//! Schedule actions capture saved revisions; they do not build or mutate files.
+use crate::{
+    api::{
+        auth::AuthUser,
+        post_documents::{PrivateJson, errors::AuthoringError},
+    },
+    serve::AppState,
+};
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use sakka_db::{
+    post_documents::{DocumentActor, DocumentError, PostSchedule},
+    post_schedules::{self, CancelScheduleRequest, ScheduleRequest},
+};
+use std::sync::Arc;
+fn error(e: DocumentError) -> AuthoringError {
+    match e {
+        DocumentError::Conflict => AuthoringError::new(
+            StatusCode::CONFLICT,
+            "conflict",
+            "Schedule changed. Reload the schedule.",
+        ),
+        other => other.into(),
+    }
+}
+pub(crate) async fn schedule_post(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(post): Path<String>,
+    Json(body): Json<ScheduleRequest>,
+) -> Result<PrivateJson<PostSchedule>, AuthoringError> {
+    Ok(PrivateJson(
+        post_schedules::schedule_post(
+            &state.pool,
+            &DocumentActor { user_id: user.id },
+            &post,
+            body,
+        )
+        .await
+        .map_err(error)?,
+    ))
+}
+pub(crate) async fn cancel_schedule(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(post): Path<String>,
+    Json(body): Json<CancelScheduleRequest>,
+) -> Result<PrivateJson<PostSchedule>, AuthoringError> {
+    Ok(PrivateJson(
+        post_schedules::cancel_schedule(
+            &state.pool,
+            &DocumentActor { user_id: user.id },
+            &post,
+            &body.expected_schedule_version,
+        )
+        .await
+        .map_err(error)?,
+    ))
+}

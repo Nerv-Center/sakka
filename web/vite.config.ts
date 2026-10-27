@@ -4,6 +4,7 @@ import http from 'node:http'
 import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import { localeMessages } from './build/locale-messages'
+import { parserAssets } from './build/editor-syntax-assets'
 
 /**
  * Patch codemirror-languageserver's hover tooltip:
@@ -87,8 +88,11 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       // Browser polyfill for Node's EventEmitter, required by codemirror-languageserver
       events: 'events',
+      'sakka-editor-syntax-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/editor-syntax/sakka_editor_syntax.js', import.meta.url))
+        : parserAssets(fileURLToPath(new URL('..', import.meta.url))),
     },
   },
+  worker: { format: 'es' },
   server: {
     fs: {
       // Allow repo-root reads so cross-root CSS imports (e.g. card-animations.css

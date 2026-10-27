@@ -82,6 +82,29 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
 
     // Upsert any file whose mtime differs from the DB.
     for (space, category, slug, path) in &on_disk {
+        if let Some(post) = super::managed::managed_at_in(&mut tx, space, category, slug).await? {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)?
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() > 8 * 1024 * 1024 {
+                anyhow::bail!("External managed source exceeds 8 MiB; source file retained");
+            }
+            let raw = String::from_utf8(bytes)?;
+            crate::post_documents::proposals::observe_in(
+                &mut tx,
+                &post,
+                &crate::post_documents::PostLocation {
+                    space: space.clone(),
+                    category: category.clone(),
+                    slug: slug.clone(),
+                },
+                &raw,
+            )
+            .await?;
+            continue;
+        }
         let mtime = file_mtime_ms(path)?;
         let key = (space.clone(), category.clone(), slug.clone());
 
@@ -144,7 +167,11 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         .collect();
 
     for key in db_mtimes.keys() {
-        if !on_disk_keys.contains(key) {
+        if !on_disk_keys.contains(key)
+            && super::managed::managed_at_in(&mut tx, &key.0, &key.1, &key.2)
+                .await?
+                .is_none()
+        {
             mutations::remove_in(
                 &mut tx,
                 &key.0,
@@ -163,4 +190,3 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     }
     Ok(())
 }
-

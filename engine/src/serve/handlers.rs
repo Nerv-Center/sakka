@@ -451,5 +451,6 @@ pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
         }
     };
     crate::serve::policy::apply_cms_headers(&mut response);
+    crate::serve::policy::apply_parser_worker_headers(path, &mut response);
     response
 }

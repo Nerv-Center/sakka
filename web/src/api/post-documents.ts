@@ -1,0 +1,56 @@
+/** Authenticated managed-document transport. Every save receives a frozen source flight. */
+import { Type } from '@sinclair/typebox'
+import { request, requestResponse } from './http-request'
+import { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentDraft,
+  DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation } from './generated'
+import { validateSaveFlight, type SourceTarget } from '../editor/visual/recovery'
+import type { SaveFlight } from '../editor/visual/save-flight'
+
+export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation }
+const segment = encodeURIComponent
+const postPath = (id: string) => `/post-documents/${segment(id)}`
+const spacePath = (space: string) => `/spaces/${segment(space)}/post-documents`
+const json = (method: string, body: unknown, signal?: AbortSignal): RequestInit => ({ method, body: JSON.stringify(body), signal })
+export const getPostDocument = (id: string) => request(postPath(id), undefined, PostDocumentState)
+export const listPostDocuments = (space: string) => request(spacePath(space), undefined, Type.Array(PostDocumentSummary))
+export const resolvePostDocument = (space: string, category: string, slug: string) =>
+  request(`${spacePath(space)}/resolve/${segment(category)}/${segment(slug)}`, undefined, Type.Union([PostDocumentState, Type.Null()]))
+export const adoptPostDocument = (space: string, category: string, slug: string) =>
+  request(`${spacePath(space)}/resolve/${segment(category)}/${segment(slug)}`, { method: 'POST' }, PostDocumentState)
+export async function saveDocumentFlight(space: string, flight: SaveFlight): Promise<PostDocumentState> {
+  validateSaveFlight(flight)
+  if (flight.target.kind === 'draft') {
+    if (!flight.creation) throw new Error('The pending save has no captured article location.')
+    return request(spacePath(space), json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId,
+      ...flight.creation, document: flight.requested.document }), PostDocumentState)
+  }
+  if (flight.expectedRevision === null) throw new Error('The saved article revision is missing.')
+  return savePostDocument(flight.target.postId, flight.expectedRevision, flight.requested.document, flight.requestId)
+}
+export const savePostDocument = (id: string, expectedRevision: string, document: DocumentDraft, requestId: string) => request(postPath(id), json('PUT', { expectedRevision, document, requestId }), PostDocumentState)
+export const getDocumentHistory = (id: string, before?: string) => request(`${postPath(id)}/history?limit=50${before ? `&before=${segment(before)}` : ''}`, undefined, Type.Array(RevisionSummary))
+export const getDocumentRevision = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}`, undefined, RevisionRecord)
+export const getRevisionDocument = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}/document`, undefined, DocumentDraft)
+export const restorePostDocument = (id: string, expectedRevision: string, revision: string) => request(`${postPath(id)}/restore`, json('POST', { expectedRevision, revision }), PostDocumentState)
+export const publishPostDocument = (id: string, expectedRevision: string, requestId: string) => request(`${postPath(id)}/publish`, json('POST', { expectedRevision, requestId }), PublicationOperation)
+export const schedulePostDocument = (id: string, expectedRevision: string, expectedScheduleVersion: string | null, dueAt: string, requestId: string) =>
+  request(`${postPath(id)}/schedule`, json('PUT', { expectedRevision, expectedScheduleVersion, dueAt, requestId }), PostSchedule)
+export const cancelPostSchedule = (id: string, expectedScheduleVersion: string) => request(`${postPath(id)}/schedule`, json('DELETE', { expectedScheduleVersion }), PostSchedule)
+export const movePostDocument = (id: string, expectedRevision: string, category: string, slug: string) => request(`${postPath(id)}/location`, json('PUT', { expectedRevision, category, slug }), PostDocumentState)
+export const deletePostDocument = (id: string, expectedRevision: string, requestId: string) => request(postPath(id), json('DELETE', { expectedRevision, requestId }), PublicationOperation)
+export const getDocumentPreviewContext = (space: string, signal?: AbortSignal) => request(`${spacePath(space)}/preview-context`, { signal }, DocumentPreviewContext)
+export function previewPostDocument(space: string, target: SourceTarget, body: { document: DocumentDraft; localRevision: number; dependencyKey: string }, signal?: AbortSignal): Promise<DocumentPreview> {
+  return target.kind === 'draft'
+    ? request(`${spacePath(space)}/preview`, json('POST', { ...body, draftSessionId: target.draftSessionId }, signal), DocumentPreview)
+    : request(`${postPath(target.postId)}/preview`, json('POST', body, signal), DocumentPreview)
+}
+export async function downloadDocumentRevision(id: string, revision: string, format: 'source' | 'bundle'): Promise<Blob> {
+  const response = await requestResponse(`${postPath(id)}/export?revision=${segment(revision)}&format=${format}`)
+  return response.blob()
+}
+export const getPostPublication = (id: string, operationId: string) => request(`${postPath(id)}/publications/${segment(operationId)}`, undefined, PublicationOperation)
+
+export async function downloadLegacyPostSource(space: string, category: string, slug: string): Promise<Blob> {
+  const response = await requestResponse(`${spacePath(space)}/resolve/${segment(category)}/${segment(slug)}/source`)
+  return response.blob()
+}

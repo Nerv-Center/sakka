@@ -1,0 +1,186 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Editor, EditorContent } from '@tiptap/vue-3'
+import { attachVisualEditor, type VisualCommand, type VisualEditorAdapter } from '../../editor/visual/tiptap-adapter'
+import { visualExtensions, type PreviewState, type SourceLocator } from '../../editor/visual/tiptap-presentation'
+import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
+import type { TableRefreshState, TableViewAction } from '../../editor/visual/tiptap-table-view'
+import type { ParsedTable } from '../../editor/visual/clipboard'
+import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
+
+const props = defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; refreshStates?: Record<string, TableRefreshState> }>()
+const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
+const editor = shallowRef<Editor>(), composing = ref(false)
+let bridge: VisualEditorAdapter | undefined
+const refreshListeners = new Set<() => void>()
+watch(() => props.refreshStates, () => { for (const listener of refreshListeners) listener() })
+
+async function requestSource(locator: SourceLocator) {
+  const attached = bridge
+  await attached?.settled()
+  if (!attached || attached !== bridge) return
+  const range = attached.requestSource(locator.block, locator.inline)
+  if (range) emit('requestSource', range)
+}
+async function tableAction(block: number, action: TableViewAction) {
+  const attached = bridge
+  await attached?.settled()
+  if (!attached || attached !== bridge) return
+  const selected = attached.tableSelection(block)
+  if (!selected) return
+  const table = selected.node.table
+  if (action === 'editSource') { emit('requestSource', selected.node.range); return }
+  if (action === 'source') { if (table.kind === 'synced') emit('requestTableSource', table.bindingId); return }
+  if (action === 'refresh') { if (table.kind === 'synced') emit('requestRefresh', table.bindingId); return }
+  let command: TableCommand
+  if (action === 'row' || action === 'column') command = { kind: action, action: 'insert', index: (action === 'row' ? selected.row : selected.column) + 1 }
+  else if (action === 'removeRow' || action === 'removeColumn') command = { kind: action === 'removeRow' ? 'row' : 'column', action: 'remove', index: action === 'removeRow' ? selected.row : selected.column }
+  else if (action === 'header') command = { kind: 'header', enabled: !table.header }
+  else if (action === 'delete') command = { kind: 'delete' }
+  else command = { kind: 'style', preset: action }
+  if (attached.table(command, block) && command.kind !== 'style') editor.value?.view.focus()
+}
+function attach() {
+  bridge?.destroy()
+  composing.value = false
+  if (!editor.value) return
+  const session = props.session, projection = props.projection
+  bridge = attachVisualEditor(editor.value, session, () => props.session === session ? props.projection : projection, {
+    onRejected: error => emit('editRejected', error),
+    onCompositionChange: active => { composing.value = active },
+  })
+}
+onMounted(() => {
+  editor.value = new Editor({
+    extensions: visualExtensions({ requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) } }), content: '', injectCSS: false,
+    enableInputRules: false, enablePasteRules: false,
+    editorProps: { attributes: { role: 'textbox', 'aria-label': 'Document body', 'aria-multiline': 'true', spellcheck: 'true' } },
+  })
+  attach()
+})
+watch(() => props.session, async () => {
+  const attached = bridge
+  await attached?.settled()
+  if (attached === bridge) attach()
+})
+watch(() => props.projection, () => bridge?.updateProjection())
+onBeforeUnmount(() => { bridge?.destroy(); bridge = undefined; editor.value?.destroy() })
+
+function run(command: VisualCommand): boolean {
+  const accepted = bridge?.run(command) ?? false
+  if (accepted) editor.value?.view.focus()
+  return accepted
+}
+defineExpose({ composing, run,
+  tableCommand: (command: TableCommand, block?: number) => bridge?.table(command, block) ?? false,
+  importTable: (input: ParsedTable, provenance?: ImportProvenance) => bridge?.importTable(input, provenance) ?? false,
+  pasteTable: (input: ParsedTable) => bridge?.pasteTable(input) ?? false,
+  settled: () => bridge?.settled() ?? Promise.resolve(),
+  selection: () => bridge?.selection(),
+  restoreSelection: (selection: RawSelection) => bridge?.restoreSelection(selection) ?? false,
+  undo: () => bridge?.undo() ?? false,
+  redo: () => bridge?.redo() ?? false,
+  focus: () => editor.value?.view.focus(),
+})
+</script>
+
+<template>
+  <section class="visual-document" :data-preview-status="preview.status">
+    <EditorContent :editor="editor" class="visual-body" />
+  </section>
+</template>
+
+<style scoped>
+.visual-document {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 820px;
+  min-width: 0;
+  margin-inline: auto;
+  padding: 0 56px 70px;
+  background: var(--admin-bg);
+  color: var(--admin-fg);
+}
+.visual-body { min-width: 0; }
+.visual-body :deep(.tiptap) {
+  min-height: 240px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  outline: none;
+}
+.visual-body :deep(.tiptap:focus-visible) { outline: 2px solid var(--admin-accent); outline-offset: 8px; }
+.visual-body :deep(p) { margin: 0 0 21px; }
+.visual-body :deep(h1), .visual-body :deep(h2), .visual-body :deep(h3) {
+  font-family: var(--admin-font-display);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.visual-body :deep(h1) { margin: 32px 0 14px; font-size: 27px; }
+.visual-body :deep(h2) { margin: 32px 0 14px; font-size: 23px; }
+.visual-body :deep(h3) { margin: 26px 0 12px; font-size: 19px; }
+.visual-body :deep(a) { color: var(--admin-accent); text-decoration: underline; text-underline-offset: 3px; }
+.visual-body :deep(code) { padding: 1px 4px; border-radius: 3px; background: var(--admin-accent-soft); font-family: ui-monospace, monospace; font-size: 0.9em; }
+.visual-body :deep(blockquote) { margin: 28px 0; padding-left: 20px; border-left: 3px solid var(--admin-accent); font-family: var(--admin-font-display); font-size: 19px; }
+.visual-body :deep(ul), .visual-body :deep(ol) { margin: 0; padding-left: 26px; }
+.visual-body :deep(li > p) { margin-bottom: 8px; }
+.visual-body :deep(hr) { margin: 30px 0; border: 0; border-top: 1px solid var(--admin-border); }
+.visual-body :deep(.visual-opaque-block), .visual-body :deep(.visual-opaque-inline) {
+  background: var(--admin-accent-soft);
+  border: 1px solid var(--admin-border);
+  border-radius: 5px;
+  color: var(--admin-muted);
+  font: 13px/1.4 ui-sans-serif, system-ui, sans-serif;
+  white-space: normal;
+}
+.visual-body :deep(.visual-opaque-block) { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 20px 0; padding: 8px 12px; }
+.visual-body :deep(.visual-opaque-inline) { display: inline-flex; max-width: 100%; align-items: baseline; gap: 8px; padding: 0 8px; vertical-align: baseline; }
+.visual-body :deep(.visual-opaque-block button), .visual-body :deep(.visual-opaque-inline button) {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--admin-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.visual-body :deep(button:focus-visible) { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+.visual-body :deep(.ProseMirror-selectednode) { outline: 2px solid var(--admin-accent); }
+
+.visual-body :deep(.visual-table) { margin: 28px 0; min-width: 0; font-size: 14px; line-height: 1.5; white-space: normal; }
+.visual-body :deep(.visual-table-head), .visual-body :deep(.visual-table-actions), .visual-body :deep(.visual-table-foot) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.visual-body :deep(.visual-table-head) { margin-bottom: 8px; color: var(--admin-muted); font-size: 12px; }
+.visual-body :deep(.visual-table-actions) { justify-content: flex-end; }
+.visual-body :deep(.visual-table button), .visual-body :deep(.visual-table select) { min-height: 32px; padding: 4px 8px; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
+.visual-body :deep(.visual-table button:disabled), .visual-body :deep(.visual-table select:disabled) { opacity: .55; cursor: default; }
+.visual-body :deep(.visual-table-head button) { border-color: transparent; background: transparent; }
+.visual-body :deep(.visual-table-tools) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 9px; padding: 6px; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-surface); }
+.visual-body :deep(.visual-table-tools[hidden]), .visual-body :deep(.visual-table-menu[hidden]), .visual-body :deep(.visual-table-error[hidden]) { display: none; }
+.visual-body :deep(.visual-table-tools label) { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--admin-muted); font-size: 12px; }
+.visual-body :deep(.visual-table-more) { position: relative; }
+.visual-body :deep(.visual-table-menu) { position: absolute; z-index: 4; top: calc(100% + 4px); left: 0; min-width: 160px; padding: 5px; border: 1px solid var(--admin-border); border-radius: 5px; background: var(--admin-bg); box-shadow: 0 8px 24px #0002; }
+.visual-body :deep(.visual-table-menu button) { display: block; width: 100%; border: 0; text-align: left; }
+.visual-body :deep(.visual-table-scroller) { overflow: auto; max-width: 100%; border-block: 1px solid var(--admin-border); scrollbar-width: thin; }
+.visual-body :deep(.visual-data-table) { width: 100%; table-layout: fixed; border-collapse: collapse; --table-align: left; --table-inset: 11px 12px; --table-fill: transparent; --table-stroke: 1px solid var(--admin-border); }
+.visual-body :deep(.visual-data-table td), .visual-body :deep(.visual-data-table th) { position: relative; min-width: 100px; padding: var(--table-inset); border: var(--table-stroke); text-align: var(--table-align); vertical-align: top; font-weight: 400; background: var(--table-fill); white-space: pre-wrap; overflow-wrap: anywhere; }
+.visual-body :deep(.visual-data-table th) { font-weight: 600; background: var(--admin-accent-soft); }
+.visual-body :deep(.visual-data-table p) { min-height: 22px; margin: 0; }
+.visual-body :deep(.visual-data-table[data-style='striped'] tr:nth-child(even) td) { background: var(--admin-accent-soft); }
+.visual-body :deep(.visual-data-table .selectedCell::after) { position: absolute; inset: 0; pointer-events: none; content: ''; background: var(--admin-accent-soft); outline: 2px solid var(--admin-accent); outline-offset: -2px; }
+.visual-body :deep(.visual-table-foot) { margin-top: 8px; color: var(--admin-muted); font-size: 11px; }
+.visual-body :deep(.visual-table-error) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--admin-danger); font-size: 13px; }
+
+@media (max-width: 700px) {
+  .visual-body :deep(.visual-table-head), .visual-body :deep(.visual-table-foot) { flex-wrap: wrap; }
+  .visual-body :deep(.visual-table button), .visual-body :deep(.visual-table select) { min-height: 44px; }
+  .visual-body :deep(.visual-table-tools label) { margin-left: 0; }
+  .visual-document { padding: 0 20px 55px; }
+  .visual-body :deep(.visual-opaque-block button), .visual-body :deep(.visual-opaque-inline button) { min-height: 44px; }
+}
+</style>

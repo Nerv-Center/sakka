@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { listTrash, restorePost, permanentlyDelete } from '@/api/client'
+import { listTrash } from '@/api/client'
+import { restoreTrashedPost, destroyTrashedPost, trashedPostKey } from '@/api/trash-actions'
 import type { TrashedPost } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -70,7 +71,7 @@ const { filtered: filteredItems, activeCount: activeFilterCount } = useTableFilt
 )
 
 function itemKey(p: TrashedPost) {
-  return `${p.space}/${p.category}/${p.slug}`
+  return trashedPostKey(p)
 }
 
 // ── DataTable ───────────────────────────────────────────────────────────────
@@ -98,7 +99,7 @@ const restoring = ref(false)
 async function restoreOne(post: TrashedPost) {
   restoring.value = true
   try {
-    await restorePost(post.space, post.category, post.slug)
+    await restoreTrashedPost(post)
     items.value = items.value.filter(p => itemKey(p) !== itemKey(post))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Restore failed')
@@ -112,7 +113,7 @@ async function restoreSelected() {
   try {
     const toRestore = items.value.filter(p => table.isSelected(p))
     for (const p of toRestore) {
-      await restorePost(p.space, p.category, p.slug)
+      await restoreTrashedPost(p)
     }
     const restoredKeys = new Set(toRestore.map(itemKey))
     items.value = items.value.filter(p => !restoredKeys.has(itemKey(p)))
@@ -141,7 +142,7 @@ async function executeDestroy() {
   await destroyAction.execute(async (posts) => {
     try {
       for (const p of posts) {
-        await permanentlyDelete(p.space, p.category, p.slug)
+        await destroyTrashedPost(p)
       }
       const destroyedKeys = new Set(posts.map(itemKey))
       items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))

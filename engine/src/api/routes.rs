@@ -203,14 +203,127 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/posts/{slug}/backlinks",
             get(posts::list_backlinks),
         )
+        .route(
+            "/spaces/{space}/table-sources",
+            get(crate::api::table_sources::list)
+                .post(crate::api::table_sources::create)
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/spaces/{space}/table-sources/{id}",
+            axum::routing::put(crate::api::table_sources::update)
+                .delete(crate::api::table_sources::disable)
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/spaces/{space}/table-sources/{id}/snapshot",
+            post(crate::api::table_sources::snapshot).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/spaces/{space}/post-documents/preview-context",
+            get(crate::api::post_documents::preview_context),
+        )
+        .route(
+            "/post-documents/{postId}/history/{revision}/document",
+            get(crate::api::post_documents::revision_document),
+        )
+        .route(
+            "/spaces/{space}/post-documents/preview",
+            post(crate::api::post_documents::preview_new)
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        .route(
+            "/spaces/{space}/post-documents",
+            get(crate::api::post_documents::list)
+                .post(crate::api::post_documents::create)
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        .route(
+            "/post-documents/{postId}/schedule",
+            axum::routing::put(crate::api::post_documents::schedule_post)
+                .delete(crate::api::post_documents::cancel_schedule),
+        )
+        .route(
+            "/spaces/{space}/post-documents/resolve/{category}/{slug}/source",
+            get(crate::api::post_documents::download_source),
+        )
+        .route(
+            "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+            get(crate::api::post_documents::resolve).post(crate::api::post_documents::adopt),
+        )
+        .route(
+            "/post-documents/{postId}/location",
+            axum::routing::put(crate::api::post_documents::move_document),
+        )
+        .route(
+            "/post-documents/{postId}/publications/{operationId}",
+            get(crate::api::post_documents::publication_status),
+        )
+        .route(
+            "/post-documents/{postId}/publish",
+            post(crate::api::post_documents::publish_post),
+        )
+        .route(
+            "/post-documents/{postId}/proposals",
+            get(crate::api::post_documents::proposals),
+        )
+        .route(
+            "/post-documents/{postId}/proposals/{sourceHash}",
+            get(crate::api::post_documents::proposal),
+        )
+        .route(
+            "/post-documents/{postId}/proposals/{sourceHash}/accept",
+            post(crate::api::post_documents::accept_proposal),
+        )
+        .route(
+            "/post-documents/{postId}/export",
+            get(crate::api::post_documents::export_revision),
+        )
+        .route(
+            "/spaces/{space}/post-documents/import",
+            post(crate::api::post_documents::restore_bundle)
+                .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/post-documents/{postId}/history",
+            get(crate::api::post_documents::history),
+        )
+        .route(
+            "/post-documents/{postId}/history/{revision}",
+            get(crate::api::post_documents::revision),
+        )
+        .route(
+            "/post-documents/{postId}/restore",
+            post(crate::api::post_documents::restore),
+        )
+        .route(
+            "/post-documents/{postId}/preview",
+            post(crate::api::post_documents::preview)
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        .route(
+            "/post-documents/{postId}",
+            get(crate::api::post_documents::get)
+                .put(crate::api::post_documents::save)
+                .delete(crate::api::post_documents::tombstone)
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
         .route("/spaces/{space}/posts/light", get(posts::list_lightweight))
         // Per-space management list: full PostEntry rows, RBAC-scoped to what
         // the caller may read (own drafts + private members' content included).
-        .route("/spaces/{space}/posts", get(posts::list_in_space))
+        .route(
+            "/spaces/{space}/posts",
+            get(posts::list_in_space)
+                .layer(middleware::map_response(posts::private_inventory_response)),
+        )
         // Cross-space management list: the house-level counterpart to the
         // per-space list above. Same per-post RBAC, aggregated over every space
         // the caller can read (own drafts + joined private spaces included).
-        .route("/posts/readable", get(posts::list_readable))
+        .route(
+            "/posts/readable",
+            get(posts::list_readable)
+                .layer(middleware::map_response(posts::private_inventory_response)),
+        )
         .route(
             "/media",
             get(media::list)
@@ -353,7 +466,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/trash/{space}/{category}/{slug}",
-            post(trash::restore).delete(trash::destroy),
+            post(trash::restore).delete(trash::destroy_route),
         )
         .route("/trash", get(trash::list))
         .route("/git/status", get(git_handler::get_status))

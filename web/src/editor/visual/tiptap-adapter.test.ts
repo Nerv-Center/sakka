@@ -1,0 +1,439 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Editor } from '@tiptap/core'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import VisualDocument from '../../components/editor/VisualDocument.vue'
+import { TextSelection } from '@tiptap/pm/state'
+import { attachVisualEditor } from './tiptap-adapter'
+import { visualExtensions } from './tiptap-presentation'
+import { createSourceSession } from './source-session'
+import type { DocumentDraft } from './document-types'
+import type { EditableNode, Projection } from './types'
+const wrappers: VueWrapper[] = []
+const live: { editor: Editor; destroy(): void }[] = []
+const bytes = (text: string) => new TextEncoder().encode(text).length
+const range = (from: number, to: number) => ({ from, to })
+function prose(text: string, revision = 0): Projection {
+  return { revision, mode: 'visual', byteLength: bytes(text), nodes: [{ kind: 'editable', range: range(0, bytes(text)), text }], diagnostics: [] }
+}
+function fixture(body = 'Hello', initial = prose(body)) {
+  const doc: DocumentDraft = { body, frontmatter: { raw: 'unknown = 1\r\n', bodySeparator: '\r\n\r\n' }, metadata: { title: 'Title', tags: [], summary: '', byline: '', draft: true, date: '', publishAt: null,
+    visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
+  const session = createSourceSession(doc)
+  let projection = initial
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions(), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
+  const destroy = () => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() }
+  live.push({ editor, destroy })
+  return { editor, session, bridge, rejected, parse(next: Projection) { projection = next; return bridge.updateProjection() } }
+}
+afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); for (const item of live.splice(0)) item.destroy(); vi.useRealTimers() })
+function type(editor: Editor, text: string) { editor.view.dispatch(editor.state.tr.insertText(text)) }
+function select(editor: Editor, from: number, to = from) { editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to))) }
+function key(editor: Editor, name: string, shiftKey = false) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true })) }
+
+describe('canonical-source visual editor bridge', () => {
+  it('types into a new empty document immediately and commits before the view update', () => {
+    const { editor, session } = fixture('')
+    const observed: string[] = []
+    editor.on('update', () => observed.push(session.snapshot().document.body))
+    type(editor, 'Hello')
+    expect(session.snapshot().document.body).toBe('Hello')
+    expect(editor.getText()).toBe('Hello')
+    expect(observed).toEqual(['Hello'])
+  })
+  it('accepts successive literal transactions while parsing lags and rejects an old reply', () => {
+    const { editor, session, bridge, parse } = fixture()
+    select(editor, 6)
+    type(editor, '#'); type(editor, '😀'); type(editor, '*')
+    expect(session.snapshot().document.body).toBe('Hello\\#😀\\*')
+    expect(editor.getText()).toBe('Hello#😀*')
+    expect(editor.state.selection.head).toBe(10)
+    expect(bridge.run({ kind: 'heading', level: 1 })).toBe(false)
+    expect(parse(prose('Hello', 0))).toBe(false)
+    expect(editor.getText()).toBe('Hello#😀*')
+    expect(editor.state.selection.head).toBe(10)
+    expect(bridge.undo()).toBe(true)
+    expect(session.snapshot().document.body).toBe('Hello')
+    expect(editor.getText()).toBe('Hello')
+    expect(bridge.redo()).toBe(true)
+    expect(editor.getText()).toBe('Hello#😀*')
+  })
+  it('retains atomic expressions beside editable words and rejects replacing the atom', () => {
+    const body = 'left #custom(9) right'
+    const node: EditableNode = { kind: 'editable', range: range(0, 21), text: 'left ￼ right', capabilities: ['replace'], children: [
+      { kind: 'text', range: range(0, 5), text: 'left ', marks: [], maps: [{ kind: 'identity', range: range(0, 5), display: range(0, 5) }] },
+      { kind: 'opaque', range: range(5, 15), reason: 'unsupported_syntax' },
+      { kind: 'text', range: range(15, 21), text: ' right', marks: [], maps: [{ kind: 'identity', range: range(15, 21), display: range(0, 6) }] },
+    ] }
+    const { editor, session, rejected } = fixture(body, { ...prose(body), nodes: [node] })
+    select(editor, 1, 5); type(editor, 'changed')
+    expect(session.snapshot().document.body).toBe('changed #custom(9) right')
+    const atom = editor.state.doc.child(0).child(1)
+    expect(atom.isAtom).toBe(true)
+    const before = session.snapshot(), selection = editor.state.selection
+    editor.view.dispatch(editor.state.tr.delete(9, 10))
+    expect(session.snapshot()).toEqual(before)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
+  it('updates opaque source actions after formatting splits a neighboring literal run', () => {
+    const body = 'left #custom(9) right'
+    const node: EditableNode = { kind: 'editable', range: range(0, 21), text: 'left ￼ right', children: [
+      { kind: 'text', range: range(0, 5), text: 'left ', marks: [], maps: [{ kind: 'identity', range: range(0, 5), display: range(0, 5) }] },
+      { kind: 'opaque', range: range(5, 15), reason: 'unsupported_syntax' },
+      { kind: 'text', range: range(15, 21), text: ' right', marks: [], maps: [{ kind: 'identity', range: range(15, 21), display: range(0, 6) }] },
+    ] }
+    const { editor, bridge, session } = fixture(body, { ...prose(body), nodes: [node] })
+    select(editor, 1, 3)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
+    expect(session.snapshot().document.body).toBe('*le*ft #custom(9) right')
+    const atom = editor.state.doc.child(0).child(2)
+    expect(bridge.requestSource(Number(atom.attrs.block), Number(atom.attrs.inline))).toEqual(range(7, 17))
+  })
+  it('rejects a mark command whose editor schema would discard an existing source mark', () => {
+    const body = '*ab*'
+    const node: EditableNode = { kind: 'editable', range: range(0, 4), text: 'ab', children: [{ kind: 'text', range: range(1, 3), text: 'ab',
+      marks: [{ kind: 'strong', range: range(0, 4), contentRange: range(1, 3) }], maps: [{ kind: 'identity', range: range(1, 3), display: range(0, 2) }] }] }
+    const { editor, bridge, session } = fixture(body, { ...prose(body), nodes: [node] })
+    select(editor, 1, 3)
+    const selected = editor.state.selection
+    expect(bridge.run({ kind: 'inlineMark', mark: 'code', action: 'add' })).toBe(false)
+    expect(session.snapshot().document.body).toBe(body)
+    expect(editor.state.selection.eq(selected)).toBe(true)
+    expect(editor.state.doc.child(0).firstChild?.marks.map(mark => mark.type.name)).toEqual(['bold'])
+  })
+  it('uses paragraph and forced-break source syntax for Enter and Shift+Enter', () => {
+    const paragraph = fixture('ab'), line = fixture('ab')
+    select(paragraph.editor, 2); key(paragraph.editor, 'Enter')
+    expect(paragraph.session.snapshot().document.body).toBe('a\n\nb')
+    expect(paragraph.editor.state.doc.childCount).toBe(2)
+    select(line.editor, 2); key(line.editor, 'Enter', true)
+    expect(line.session.snapshot().document.body).toBe('a#linebreak()b')
+    expect(line.editor.state.doc.child(0).child(1).type.name).toBe('hardBreak')
+  })
+  it('keeps typing after a paragraph split or line break while the parser is delayed', () => {
+    const paragraph = fixture('ab'), line = fixture('ab')
+    select(paragraph.editor, 2); key(paragraph.editor, 'Enter'); type(paragraph.editor, '#')
+    expect(paragraph.session.snapshot().document.body).toBe('a\n\n\\#b')
+    expect(paragraph.editor.isEditable).toBe(true)
+    expect(paragraph.editor.state.doc.child(1).textContent).toBe('#b')
+    select(line.editor, 2); key(line.editor, 'Enter', true); type(line.editor, '*')
+    expect(line.session.snapshot().document.body).toBe('a#linebreak()\\*b')
+    expect(line.editor.isEditable).toBe(true)
+  })
+  it('keeps empty paragraphs typable and caches structural edits for shared redo', () => {
+    const { editor, session, bridge } = fixture('a')
+    select(editor, 2); key(editor, 'Enter'); type(editor, 'b')
+    expect(session.snapshot().document.body).toBe('a\n\nb')
+    expect(bridge.undo()).toBe(true)
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.doc.child(1).textContent).toBe('')
+    expect(bridge.undo()).toBe(true)
+    expect(editor.getText()).toBe('a')
+    expect(bridge.redo()).toBe(true)
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(bridge.redo()).toBe(true)
+    expect(editor.state.doc.child(1).textContent).toBe('b')
+  })
+  it('retains a blank paragraph caret when the authoritative CST reply arrives', () => {
+    const { editor, session, bridge, parse } = fixture('a')
+    select(editor, 2); key(editor, 'Enter')
+    const selected = editor.state.selection
+    const parsed: Projection = { revision: 1, mode: 'visual', byteLength: 3, diagnostics: [], nodes: [
+      { kind: 'editable', range: range(0, 1), text: 'a' }, { kind: 'opaque', range: range(1, 3), reason: 'unsupported_syntax' },
+      { kind: 'editable', range: range(3, 3), text: '' },
+    ] }
+    expect(parse(parsed)).toBe(true)
+    expect(editor.state.selection.eq(selected)).toBe(true)
+    expect(bridge.selection()).toEqual({ anchor: 3, head: 3, affinity: 'after' })
+    type(editor, 'b')
+    expect(session.snapshot().document.body).toBe('a\n\nb')
+    expect(editor.state.doc.child(1).textContent).toBe('b')
+  })
+  it('keeps exact maps after heading and partial formatting commands', () => {
+    const heading = fixture('Hello')
+    expect(heading.bridge.run({ kind: 'heading', level: 2 })).toBe(true)
+    select(heading.editor, 6); type(heading.editor, '!')
+    expect(heading.session.snapshot().document.body).toBe('== Hello\\!')
+    const marked = fixture('Hello')
+    select(marked.editor, 2, 5)
+    expect(marked.bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
+    select(marked.editor, 3); type(marked.editor, '#')
+    expect(marked.session.snapshot().document.body).toBe('H*e\\#ll*o')
+    expect(marked.editor.state.doc.child(0).child(1).marks[0]?.type.name).toBe('bold')
+  })
+  it('types outside a literal link at its non-inclusive start and end boundaries', () => {
+    const { editor, session, bridge } = fixture('link')
+    select(editor, 1, 5)
+    expect(bridge.run({ kind: 'link', href: 'https://example.test' })).toBe(true)
+    select(editor, 5); type(editor, '!')
+    expect(session.snapshot().document.body).toBe('#link("https://example.test")[link]\\!')
+    expect(editor.state.doc.child(0).lastChild?.marks.length).toBe(0)
+    select(editor, 1); type(editor, '>')
+    expect(session.snapshot().document.body).toBe('\\>#link("https://example.test")[link]\\!')
+    expect(editor.state.doc.child(0).firstChild?.marks.length).toBe(0)
+  })
+  it('maps a replaced supplementary scalar without splitting its UTF-16 pair', () => {
+    const { editor, session } = fixture('😀😀')
+    select(editor, 1, 3); type(editor, '😁')
+    expect(session.snapshot().document.body).toBe('😁😀')
+    expect(editor.getText()).toBe('😁😀')
+  })
+  it('preserves code as literal text when removing its mark and typing again', () => {
+    const body = '`#x`'
+    const node: EditableNode = { kind: 'editable', range: range(0, 4), text: '#x', children: [{ kind: 'text', range: range(1, 3), text: '#x',
+      marks: [{ kind: 'code', range: range(0, 4), contentRange: range(1, 3) }], maps: [{ kind: 'identity', range: range(1, 3), display: range(0, 2) }] }] }
+    const { editor, session, bridge } = fixture(body, { ...prose(body), nodes: [node] })
+    select(editor, 1, 3)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'code', action: 'remove' })).toBe(true)
+    expect(session.snapshot().document.body).toBe('\\#x')
+    select(editor, 3); type(editor, '*')
+    expect(session.snapshot().document.body).toBe('\\#x\\*')
+    expect(editor.getText()).toBe('#x*')
+  })
+  it('rejects collapsed formatting without leaving uncommitted stored marks', () => {
+    const { editor, session, rejected } = fixture('a')
+    select(editor, 2)
+    editor.commands.toggleBold()
+    expect(editor.state.storedMarks?.map(mark => mark.type.name) ?? []).toEqual([])
+    expect(rejected).toHaveBeenCalled()
+    type(editor, 'b')
+    expect(session.snapshot().document.body).toBe('ab')
+  })
+  it('preserves a formatting scope across an explicit line break and immediate typing', () => {
+    const body = '*ab*'
+    const node: EditableNode = { kind: 'editable', range: range(0, 4), text: 'ab', children: [{ kind: 'text', range: range(1, 3), text: 'ab',
+      marks: [{ kind: 'strong', range: range(0, 4), contentRange: range(1, 3) }], maps: [{ kind: 'identity', range: range(1, 3), display: range(0, 2) }] }] }
+    const { editor, session } = fixture(body, { ...prose(body), nodes: [node] })
+    select(editor, 2); key(editor, 'Enter', true); type(editor, '#')
+    expect(session.snapshot().document.body).toBe('*a#linebreak()\\#b*')
+    expect(editor.state.doc.child(0).lastChild?.marks.map(mark => mark.type.name)).toEqual(['bold'])
+  })
+  it('preserves mixed EOL and comment bytes through the actual editor transaction', () => {
+    const body = 'a\r\nb/*keep*/c\n\nlast'
+    const node: EditableNode = { kind: 'editable', range: range(0, 13), text: 'a bc', capabilities: ['replace'], trivia: [range(4, 12)], children: [
+      { kind: 'text', range: range(0, 4), text: 'a b', marks: [], maps: [
+        { kind: 'identity', range: range(0, 1), display: range(0, 1) }, { kind: 'space', range: range(1, 3), display: range(1, 2) }, { kind: 'identity', range: range(3, 4), display: range(2, 3) }] },
+      { kind: 'text', range: range(12, 13), text: 'c', marks: [], maps: [{ kind: 'identity', range: range(12, 13), display: range(0, 1) }] },
+    ] }
+    const { editor, session } = fixture(body, { ...prose(body), nodes: [node, { kind: 'opaque', range: range(13, 15), reason: 'unsupported_syntax' }, { kind: 'editable', range: range(15, 19), text: 'last' }] })
+    select(editor, 3, 4); type(editor, 'β')
+    expect(session.snapshot().document.body).toBe('a\r\nβ/*keep*/c\n\nlast')
+    select(editor, 3, 5); type(editor, 'lost')
+    expect(session.snapshot().document.body).toBe('a\r\nβ/*keep*/c\n\nlast')
+    expect(session.snapshot().document.frontmatter.raw).toBe('unknown = 1\r\n')
+  })
+  it('uses one chronological source history across visual and source transactions', () => {
+    const { editor, session, bridge, parse } = fixture('a')
+    select(editor, 2); type(editor, 'b')
+    session.transact({ baseRevision: 1, origin: 'source', edits: [{ range: range(2, 2), expected: '', insert: 'c' }],
+      selection: { anchor: 2, head: 2, affinity: 'after' }, historyGroup: 'source-command' })
+    parse(prose('abc', 2)); select(editor, 4); type(editor, 'd')
+    for (const expected of ['abc', 'ab', 'a']) {
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))
+      expect(session.snapshot().document.body).toBe(expected)
+      expect(editor.getText()).toBe(expected)
+    }
+    for (const expected of ['ab', 'abc', 'abcd']) { expect(bridge.redo()).toBe(true); expect(editor.getText()).toBe(expected) }
+    expect(editor.extensionManager.extensions.some(extension => extension.name === 'undoRedo')).toBe(false)
+  })
+  it('restores a raw selection across Unicode and an unchanged parser response', () => {
+    const { editor, bridge, parse } = fixture('a😀b')
+    expect(bridge.restoreSelection({ anchor: 1, head: 5, affinity: 'after' })).toBe(true)
+    expect(editor.state.selection.from).toBe(2)
+    expect(editor.state.selection.to).toBe(4)
+    expect(bridge.selection()).toEqual({ anchor: 1, head: 5, affinity: 'after' })
+    expect(parse(prose('a😀b'))).toBe(true)
+    expect(editor.state.selection.from).toBe(2)
+    expect(editor.state.selection.to).toBe(4)
+  })
+  it('round-trips restored raw carets at non-inclusive link boundaries', () => {
+    const body = '#link("https://example.test")[abc]', start = body.indexOf('[') + 1, end = body.length - 1
+    const node: EditableNode = { kind: 'editable', range: range(0, body.length), text: 'abc', children: [{ kind: 'text', range: range(start, end), text: 'abc',
+      marks: [{ kind: 'link', range: range(0, body.length), contentRange: range(start, end), href: 'https://example.test' }], maps: [{ kind: 'identity', range: range(start, end), display: range(0, 3) }] }] }
+    const projection = { ...prose(body), nodes: [node] }, { editor, session, bridge, parse } = fixture(body, projection)
+    const selected = { anchor: start, head: start, affinity: 'after' as const }
+    expect(bridge.restoreSelection(selected)).toBe(true)
+    expect(bridge.selection()).toEqual(selected)
+    parse(projection)
+    expect(bridge.selection()).toEqual(selected)
+    type(editor, 'X')
+    expect(session.snapshot().document.body).toBe('#link("https://example.test")[Xabc]')
+    const last = { anchor: end + 1, head: end + 1, affinity: 'before' as const }
+    expect(bridge.restoreSelection(last)).toBe(true)
+    expect(bridge.selection()).toEqual(last)
+    type(editor, 'Y')
+    expect(session.snapshot().document.body).toBe('#link("https://example.test")[XabcY]')
+  })
+  it('rejects unsupported structural transactions without source or cursor loss', () => {
+    const { editor, session, rejected } = fixture()
+    select(editor, 3)
+    const before = editor.state.doc, selection = editor.state.selection
+    editor.commands.toggleBulletList()
+    expect(session.snapshot().document.body).toBe('Hello')
+    expect(editor.state.doc.eq(before)).toBe(true)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    expect(rejected).toHaveBeenCalled()
+  })
+  it('routes formatting through guarded source edits instead of serializing the document', () => {
+    const { editor, session, bridge } = fixture('Hello')
+    select(editor, 1, 6)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
+    expect(session.snapshot().document.body).toBe('*Hello*')
+    expect(editor.state.doc.child(0).child(0).marks[0]?.type.name).toBe('bold')
+    expect(session.undo()?.document.body).toBe('Hello')
+  })
+})
+
+describe('native composition boundary', () => {
+  it('retains the native buffer and defers parser replies until one final source commit', async () => {
+    vi.useFakeTimers()
+    const { editor, session, bridge, parse } = fixture('a')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    expect(bridge.composing).toBe(true)
+    type(editor, 'に')
+    expect(session.snapshot().document.body).toBe('a')
+    expect(editor.getText()).toBe('aに')
+    const selection = editor.state.selection
+    parse(prose('a'))
+    expect(editor.getText()).toBe('aに')
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    select(editor, 2, 3); type(editor, '日本')
+    let settled = false; void bridge.settled().then(() => { settled = true })
+    expect(settled).toBe(false)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: '日本', bubbles: true }))
+    expect(session.snapshot().document.body).toBe('a')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(session.snapshot().document.body).toBe('a日本')
+    expect(session.snapshot().revision).toBe(1)
+    expect(settled).toBe(true)
+    expect(bridge.composing).toBe(false)
+    expect(bridge.undo()).toBe(true)
+    expect(session.snapshot().document.body).toBe('a')
+  })
+  it('defers an external source update until composition ends and rejects its stale buffer', async () => {
+    vi.useFakeTimers()
+    const { editor, session, bridge, parse, rejected } = fixture('a')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    type(editor, 'に')
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(0, 1), expected: 'a', insert: 'b' }],
+      selection: { anchor: 0, head: 1, affinity: 'after' }, historyGroup: 'external' })
+    expect(parse(prose('b', 1))).toBe(false)
+    expect(editor.getText()).toBe('aに')
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(editor.getText()).toBe('b')
+    expect(session.snapshot().document.body).toBe('b')
+    expect(bridge.composing).toBe(false)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'stale_revision' }))
+  })
+  it('discards a stale composition buffer while awaiting the new source projection', async () => {
+    vi.useFakeTimers()
+    const { editor, session, parse } = fixture('a')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    type(editor, 'に')
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(0, 1), expected: 'a', insert: 'b' }],
+      selection: { anchor: 0, head: 1, affinity: 'after' }, historyGroup: 'external' })
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(editor.getText()).toBe('a')
+    expect(editor.isEditable).toBe(false)
+    expect(session.snapshot().document.body).toBe('b')
+    expect(parse(prose('b', 1))).toBe(true)
+    expect(editor.getText()).toBe('b')
+    expect(editor.isEditable).toBe(true)
+  })
+  it('keeps a restarted native composition buffered until its final end', async () => {
+    vi.useFakeTimers()
+    const { editor, session, bridge } = fixture('a')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    type(editor, 'に')
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(20)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    type(editor, 'ほ')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(bridge.composing).toBe(true)
+    expect(session.snapshot().document.body).toBe('a')
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'ほ', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(session.snapshot().document.body).toBe('aにほ')
+    expect(session.snapshot().revision).toBe(1)
+  })
+  it('cancels composition without a source edit or undo entry', async () => {
+    vi.useFakeTimers()
+    const { editor, session, bridge } = fixture('a')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    type(editor, 'x'); editor.view.dispatch(editor.state.tr.delete(2, 3))
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: '', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(session.snapshot().document.body).toBe('a')
+    expect(session.snapshot().revision).toBe(0)
+    expect(bridge.undo()).toBe(false)
+  })
+})
+
+describe('isolated visual document surface', () => {
+  it('shows exact projected content and exposes composition settling for save and mode switches', async () => {
+    vi.useFakeTimers()
+    const { session } = fixture('Hello')
+    const wrapper = mount(VisualDocument, { props: { session, projection: prose('Hello'), preview: { status: 'idle' } }, attachTo: document.body })
+    wrappers.push(wrapper); await nextTick(); await nextTick()
+    const textbox = wrapper.get('[role="textbox"]')
+    expect(textbox.attributes('aria-label')).toBe('Document body')
+    expect(textbox.attributes('aria-multiline')).toBe('true')
+    expect(textbox.text()).toBe('Hello')
+    await textbox.trigger('compositionstart')
+    expect(wrapper.vm.composing).toBe(true)
+    let settled = false; void wrapper.vm.settled().then(() => { settled = true })
+    expect(settled).toBe(false)
+    await textbox.trigger('compositionend')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(settled).toBe(true)
+    expect(wrapper.vm.composing).toBe(false)
+  })
+  it('waits for composition before attaching a replacement source session', async () => {
+    vi.useFakeTimers()
+    const first = fixture('first'), second = fixture('second')
+    const wrapper = mount(VisualDocument, { props: { session: first.session, projection: prose('first'), preview: { status: 'idle' } }, attachTo: document.body })
+    wrappers.push(wrapper); await nextTick(); await nextTick()
+    const textbox = wrapper.get('[role="textbox"]')
+    await textbox.trigger('compositionstart')
+    await wrapper.setProps({ session: second.session, projection: prose('second') })
+    expect(textbox.text()).toBe('first')
+    expect(wrapper.vm.composing).toBe(true)
+    await textbox.trigger('compositionend')
+    await vi.advanceTimersByTimeAsync(100); await nextTick()
+    expect(wrapper.get('[role="textbox"]').text()).toBe('second')
+    expect(first.session.snapshot().document.body).toBe('first')
+  })
+  it('keeps a source-only fallback accessible without fabricating editable content', async () => {
+    const body = '#custom(9)', projection: Projection = { ...prose(body), mode: 'source', nodes: [] }
+    const { session } = fixture(body, projection)
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' } }, attachTo: document.body })
+    wrappers.push(wrapper); await nextTick(); await nextTick()
+    expect(wrapper.get('[role="textbox"]').attributes('contenteditable')).toBe('false')
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('requestSource')).toEqual([[range(0, 10)]])
+    expect(session.snapshot().document.body).toBe(body)
+  })
+  it('makes opaque source keyboard-accessible and leaves whole-document preview rendering outside', async () => {
+    const body = '#custom(9)', projection: Projection = { ...prose(body), nodes: [{ kind: 'opaque', range: range(0, 10), reason: 'unsupported_syntax' }] }
+    const { session } = fixture(body, projection)
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'current', revision: 0, dependencyKey: 'preview', lastGood: { revision: 0, dependencyKey: 'preview', html: '<p>Compiler output</p>' } } }, attachTo: document.body })
+    wrappers.push(wrapper); await nextTick(); await nextTick()
+    const button = wrapper.get('button')
+    expect(button.text()).toBe('Edit source')
+    expect(button.attributes('type')).toBe('button')
+    await button.trigger('click')
+    expect(wrapper.emitted('requestSource')).toEqual([[range(0, 10)]])
+    expect(wrapper.text()).not.toContain('Compiler output')
+    expect(session.snapshot().document.body).toBe(body)
+  })
+})

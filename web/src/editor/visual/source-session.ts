@@ -1,6 +1,6 @@
 import type { AppliedTransaction, DocumentDraft, DocumentEnvelope, EditRejected,
   PostEditableMetadata, RawSelection, SourceSession } from './document-types'
-import type { RawEdit } from './types'
+import type { LocalRevision, RawEdit } from './types'
 import { createCoordinates } from './source-coordinates'
 import { SourceHistory, type HistoryGroup, type HistoryStep } from './source-history'
 
@@ -13,11 +13,12 @@ export class SourceSessionError extends Error {
 }
 
 /** Sole exact-source owner; validation precedes every body, envelope and history mutation. */
-export function createSourceSession(initial: DocumentDraft): SourceSession {
+export function createSourceSession(initial: DocumentDraft, initialRevision: LocalRevision = 0): SourceSession {
+  if (!Number.isSafeInteger(initialRevision) || initialRevision < 0) throw new SourceSessionError('stale_revision')
   const invalid = initialError(initial)
   if (invalid) throw new SourceSessionError(invalid)
   let bodyBytes = checkedBytes(initial.body)!
-  let document = structuredClone(initial), revision = 0
+  let document = structuredClone(initial), revision = initialRevision
   let selection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
   const history = new SourceHistory()
   const listeners = new Set<(change: AppliedTransaction) => void>()

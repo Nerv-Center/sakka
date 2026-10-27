@@ -26,6 +26,7 @@ pub enum BindingResolution {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TableBindingV1 {
     /// Binding format version; only 1 is accepted.
+    #[schemars(schema_with = "binding_version_schema")]
     pub version: u8,
     /// Canonical lowercase hyphenated UUID.
     pub id: String,
@@ -37,6 +38,9 @@ pub struct TableBindingV1 {
     pub resolution: BindingResolution,
     /// Immutable data captured with this binding.
     pub snapshot: TableSnapshotV1,
+}
+fn binding_version_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type": "integer", "const": 1})
 }
 /// Explicit CSV source delimiter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -1,0 +1,59 @@
+//! Explicit publication selects a saved revision and only wakes the durable builder.
+use crate::{
+    api::{
+        auth::AuthUser,
+        post_documents::{PrivateJson, errors::AuthoringError},
+    },
+    serve::AppState,
+};
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use sakka_content::publication_operation::PublicationOperation;
+use sakka_db::post_documents::DocumentActor;
+use std::sync::Arc;
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PublishPostRequest {
+    pub expected_revision: String,
+    pub request_id: String,
+}
+pub(crate) async fn publish_post(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(post): Path<String>,
+    Json(request): Json<PublishPostRequest>,
+) -> Result<(StatusCode, PrivateJson<PublicationOperation>), AuthoringError> {
+    // The worker wakeup survives an HTTP requester disconnect after admission.
+    tokio::spawn(async move {
+        let operation = sakka_db::publications::posts::enqueue_post(
+            &state.pool,
+            &DocumentActor { user_id: user.id },
+            &post,
+            &request.expected_revision,
+            &request.request_id,
+        )
+        .await?;
+        if matches!(operation.status.as_str(), "queued" | "building") {
+            state.build_queue.build_background();
+        }
+        let response = operation.response().map_err(|_| {
+            AuthoringError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                "Publication status is unavailable. Try again.",
+            )
+        })?;
+        Ok((StatusCode::ACCEPTED, PrivateJson(response)))
+    })
+    .await
+    .map_err(|_| {
+        AuthoringError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Publication request failed. Try again.",
+        )
+    })?
+}

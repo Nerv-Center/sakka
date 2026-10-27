@@ -543,5 +543,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     editorRef, editorView, cursorPos,
     wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck,
     init, resetBaseline, setBody, destroy,
+    settled: () => sourceBridge?.settled() ?? Promise.resolve(),
+    composing: () => sourceBridge?.composing ?? editorView.value?.composing ?? false,
   }
 }
