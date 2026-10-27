@@ -1,0 +1,2 @@
+# Safe parsing of the hosted Woodpecker workflow for local execution.
+PyYAML>=6.0,<7

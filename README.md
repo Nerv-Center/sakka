@@ -134,6 +134,43 @@ Do not remove `.sakka-maintenance.lock` while a server or maintenance command ru
 
 Requires: Rust 1.89+, Node.js ^22.22.2, ^24.15.0, or >=26, [`just`](https://just.systems/) (task runner)
 
+### Local release checks
+
+`just check release` runs the current Woodpecker validation steps, both Linux
+binary builds, offline Tinymist and the full Chromium suite. Cocogitto requires
+this check after updating version metadata and before creating its commit/tag.
+Signing and publication run only in hosted CI. Build and test warnings fail;
+tests that deliberately produce a warning must intercept and assert it.
+The existing dependency-advisory exceptions and browser-console policy apply.
+
+The runner requires Python 3.12+, `scripts/requirements-ci.txt`, Woodpecker CLI
+3.19 and an existing Linux Podman installation. Configure the checkout's Git
+directory (`git rev-parse --git-dir`) with `sakka-local-ci.json`:
+
+```json
+{
+  "cli": "/usr/local/bin/woodpecker-cli",
+  "cache": "/var/tmp/sakka-ci"
+}
+```
+
+Prepare `cache/source` as a disposable Git repository without remotes, keeping
+its tracked files clean between runs. Its build outputs are reused; do not point
+this at a development checkout. The cache is locked during validation. The runner
+requires 75 GiB free on its backing disk, including a 50 GiB reserve.
+
+On Windows, add `wsl_distribution`, `wsl_user` and `backing_drive` (for example,
+`"C"`) to the configuration. CLI and cache paths are Linux paths inside that
+distribution. WSL must report the actual backing Windows drive, rather than its
+virtual filesystem capacity. No tools are installed automatically.
+
+Stage intended new files before running the check. It snapshots current tracked
+files and staged additions without modifying the real index, excludes other
+untracked files, and rejects inputs changed during validation. Logs and a result
+record are retained under `.superpowers/local-release-checks/`. A missing,
+skipped or empty required check fails validation. Use `just bump` to create the
+release, then `just push` when ready to publish.
+
 CI installs cargo-vet from pinned official source with a dependency-only patch
 and a reviewed lockfile. Its own dependency audit and upstream tests must pass
 before installation. See [the cargo-vet build instructions](scripts/cargo-vet/README.md).

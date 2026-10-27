@@ -5,7 +5,7 @@ import en from '@/i18n/locales/en.json'
 import DestinationField from './DestinationField.vue'
 import { getDestinationSections, searchDestinations } from '@/api/space-navigation'
 vi.mock('@/api/space-navigation', () => ({ getDestinationSections: vi.fn(), searchDestinations: vi.fn() }))
-beforeEach(() => vi.spyOn(console, 'warn'))
+beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
   try {
     expect(vi.mocked(console.warn).mock.calls.filter(([message]) => /Failed to resolve component: router-?link/i.test(String(message)))).toEqual([])

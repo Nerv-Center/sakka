@@ -1,7 +1,6 @@
 import { createI18n } from 'vue-i18n'
 import base from './locales/en.json'
-import investigations from './locales/investigations.en.json'
-const en = { ...base, investigations }
+import en from './messages'
 
 export type MessageSchema = typeof base
 

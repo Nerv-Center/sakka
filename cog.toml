@@ -5,7 +5,7 @@
 # and web/package.json track the same value; both get rewritten by the
 # pre_bump_hooks below.
 #
-# Use: cog bump --auto -A "v{{version}}"
+# Use: just bump auto --pre rc.*
 #
 # Tag format is plain X.Y.Z (cog default for a single-package repo).
 # Old engine-X.Y.Z and web-X.Y.Z tags remain in history for the period
@@ -16,10 +16,8 @@
 # new section with an explicit range while keeping Cocogitto's commit formatter.
 disable_changelog = true
 
-# Global pre-bump: update release notes, sync versions, verify builds, run audits.
-# Mirrors the audit-deps + test-engine + test-web steps in .woodpecker.yml
-# so a broken-CI release tag never gets created. If any hook fails, cog
-# aborts — no broken version tag.
+# Update metadata, then execute the current Woodpecker release checks locally.
+# A failed check aborts the bump before its version commit and tag are created.
 pre_bump_hooks = [
     "python scripts/_changelog.py {{version}}",
     # Sync the workspace + web/package.json versions so the artifacts
@@ -27,18 +25,7 @@ pre_bump_hooks = [
     "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
     "cargo update --workspace",
     """cd web && pnpm version "{{version}}" --no-git-tag-version""",
-    # Check feature configurations and compile test targets after version sync.
-    "cargo check -p sakka --locked --no-default-features",
-    "cargo test --workspace --no-run",
-    "cd web && pnpm run build",
-    # Security audits — mirror the CI audit-deps step (deny + audit + vet +
-    # pnpm). cargo vet catches a newly-added dependency tree that hasn't been
-    # exempted/audited yet — which audit and deny do not — so a bump can't ship
-    # unvetted crates that then fail CI under the tag.
-    "cargo audit",
-    "cargo deny check",
-    "cargo vet --locked",
-    "cd web && pnpm audit --audit-level moderate",
+    "just check release",
 ]
 
 [changelog]

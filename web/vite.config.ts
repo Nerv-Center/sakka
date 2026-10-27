@@ -4,6 +4,7 @@ import http from 'node:http'
 import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import { localeMessages } from './build/locale-messages'
+import { strictBuildLogger } from './build/strict-warnings'
 
 /**
  * Patch codemirror-languageserver's hover tooltip:
@@ -72,7 +73,8 @@ function proxyPublicSite(): Plugin {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  customLogger: command === 'build' ? strictBuildLogger() : undefined,
   base: '/_kanri/',
   plugins: [
     proxyPublicSite(),
@@ -147,6 +149,7 @@ export default defineConfig({
     },
   },
   test: {
+    setupFiles: ['./test/strict-warnings.ts'],
     // Let Happy DOM own per-test browser storage before application imports,
     // rather than Node's process-wide localStorage/sessionStorage globals.
     execArgv: ['--no-experimental-webstorage'],
@@ -157,4 +160,4 @@ export default defineConfig({
     exclude: ['e2e/**', 'node_modules/**'],
     environment: 'happy-dom',
   },
-})
+}))

@@ -1,0 +1,258 @@
+"""Run the current release checks locally, without signing or publishing.
+
+Machine configuration lives in the checkout's Git directory as
+sakka-local-ci.json. The Linux cache must already contain a clean,
+remote-less source repository. No tools or build trees are installed here.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+
+from _ci_pipeline import CHECKS, local_pipeline, verify_results
+from _ci_snapshot import git, snapshot, stage_snapshot
+
+GIB = 1024**3
+LINKER_CONFIG = '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n'
+
+
+def check_space(free: int) -> None:
+    if free < 75 * GIB:
+        raise RuntimeError(f'Local release checks need 75 GiB free (50 reserve + 25 growth); {free/GIB:.1f} GiB available')
+
+
+@contextmanager
+def cache_lock(cache: Path):
+    import fcntl
+    with (cache / 'sakka-local-ci.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError('Local CI cache is already in use') from error
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def stop_process(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == 'nt':
+        process.terminate()
+    else:
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        if os.name == 'nt':
+            process.kill()
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def run_pipeline(command: list[str], cwd: Path, log: Path, timeout: float, env=None) -> int:
+    """Preserve failure exits; bound time and logs, stopping only our process group."""
+    with log.open('wb') as output:
+        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=output,
+                                   stderr=subprocess.STDOUT, start_new_session=os.name != 'nt')
+        deadline = time.monotonic() + timeout
+        try:
+            while process.poll() is None:
+                if time.monotonic() >= deadline:
+                    print('Local pipeline exceeded its deadline', flush=True)
+                    return 124
+                if log.stat().st_size > 64 * 1024**2:
+                    print('Local pipeline exceeded the 64 MiB log limit', flush=True)
+                    return 125
+                time.sleep(0.1)
+            return process.returncode if process.returncode >= 0 else 128 - process.returncode
+        finally:
+            stop_process(process)
+
+
+def check_candidate(repo: Path, tree: str, archive: Path) -> None:
+    try:
+        if snapshot(repo, archive) != tree:
+            raise RuntimeError('Candidate inputs changed while release checks ran; run the checks again')
+    finally:
+        archive.unlink(missing_ok=True)
+
+
+def host_free_space(config: dict, cache: Path) -> int:
+    drive = config.get('backing_drive')
+    if drive:
+        if len(drive) != 1 or not drive.isalpha():
+            raise ValueError('backing_drive must be a Windows drive letter')
+        if os.name == 'nt':
+            return shutil.disk_usage(drive + ':/').free
+        # WSL reports virtual capacity, not the backing host disk's capacity.
+        powershell = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
+        output = subprocess.check_output([powershell, '-NoProfile', '-Command',
+                                          f'(Get-Volume -DriveLetter {drive}).SizeRemaining'])
+        return int(output.strip())
+    if os.name != 'nt' and 'microsoft' in os.uname().release.lower():
+        raise RuntimeError('WSL runner configuration must identify its backing_drive')
+    return shutil.disk_usage(cache).free
+
+
+def preserve_linker_config(source: Path, evidence: Path) -> None:
+    path = source / '.cargo/config.toml'
+    if not (path.exists() or path.is_symlink()):
+        return
+    if b'.cargo/config.toml' in git(source, 'ls-files', '-z').split(b'\0'):
+        return
+    if path.is_symlink() or path.read_text() != LINKER_CONFIG:
+        raise RuntimeError('Unrecognized generated Cargo configuration in the CI cache')
+    shutil.copyfile(path, evidence / 'previous-linker-config.toml')
+    path.unlink()
+
+
+@contextmanager
+def podman_service(cache: Path, evidence: Path, env: dict):
+    with tempfile.TemporaryDirectory(prefix='sakka-ci-socket-', dir=cache) as directory:
+        address = str(Path(directory) / 'podman.sock')
+        with (evidence / 'podman.log').open('wb') as output:
+            process = subprocess.Popen(['podman', 'system', 'service', '--time=0', 'unix://' + address],
+                                       env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                for _ in range(100):
+                    try:
+                        with socket.socket(socket.AF_UNIX) as client:
+                            client.settimeout(0.2)
+                            client.connect(address)
+                            client.sendall(b'GET /_ping HTTP/1.0\r\nHost: localhost\r\n\r\n')
+                            if b'200' in client.recv(128):
+                                break
+                    except OSError:
+                        pass
+                    if process.poll() is not None:
+                        raise RuntimeError('Podman API service exited; see podman.log')
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError('Podman API service did not become ready')
+                yield address
+            finally:
+                stop_process(process)
+
+
+def prepare_results(source: Path, evidence: Path) -> Path:
+    results = source / '.local-ci-results'
+    owner = results / 'owner'
+    if results.is_symlink() or (results.exists() and (not owner.is_file() or owner.read_text() != 'sakka-local-ci\n')):
+        raise RuntimeError('Unowned local CI results directory; refusing to replace it')
+    results.mkdir(exist_ok=True)
+    owner.write_text('sakka-local-ci\n')
+    for name in [*(step + '.ok' for step in CHECKS), 'browser.json']:
+        path = results / name
+        if path.is_symlink():
+            raise RuntimeError('Local CI result is a symlink: ' + name)
+        if path.exists():
+            shutil.copyfile(path, evidence / ('previous-' + name))
+            path.unlink()
+    return results
+
+
+def run(repo: Path, config: dict) -> int:
+    try:
+        import yaml
+    except ImportError as error:
+        raise RuntimeError('Install scripts/requirements-ci.txt in the configured runner Python environment') from error
+    cache = Path(config['cache']).resolve(strict=True)
+    source = cache / 'source'
+    cli = Path(config['cli']).resolve(strict=True)
+    if not (source / '.git').is_dir() or source.is_symlink() or not os.access(cli, os.X_OK):
+        raise RuntimeError('Configure an executable Woodpecker CLI and an existing disposable CI source repository')
+    if '3.19.' not in subprocess.check_output([str(cli), '--version'], text=True):
+        raise RuntimeError('Local release checks require Woodpecker CLI 3.19')
+    check_space(host_free_space(config, cache))
+    with cache_lock(cache):
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+        evidence = repo / '.superpowers/local-release-checks' / stamp
+        evidence.mkdir(parents=True)
+        archive = evidence / 'candidate.tar'
+        env = {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG', 'SSL_CERT_FILE', 'SSL_CERT_DIR') if k in os.environ}
+        record = {'steps': list(CHECKS), 'evidence': str(evidence), 'status': 'running'}
+        result_file = evidence / 'result.json'
+        result_file.write_text(json.dumps(record, indent=2))
+        code = 1
+        try:
+            tree = snapshot(repo, archive)
+            workflow = yaml.safe_load(git(repo, 'show', tree + ':.woodpecker.yml'))
+            version = tomllib.loads(git(repo, 'show', tree + ':Cargo.toml').decode())['workspace']['package']['version']
+            record.update(tree=tree, version=version)
+            pipeline = evidence / 'checks.yml'
+            pipeline.write_text(yaml.safe_dump(local_pipeline(workflow), sort_keys=False))
+            # Refuse unrelated work before touching the known generated config.
+            if git(source, 'remote').strip() or git(source, 'status', '--porcelain', '--untracked-files=no').strip():
+                raise RuntimeError('Local CI source has remotes or tracked edits')
+            preserve_linker_config(source, evidence)
+            commit = stage_snapshot(source, archive, tree)
+            archive.unlink()
+            results = prepare_results(source, evidence)
+            print(f'Checking {version}, source tree {tree}\nEvidence: {evidence}', flush=True)
+            with podman_service(cache, evidence, env) as address:
+                command = [str(cli), '--disable-update-check', 'exec', '--backend-engine', 'docker',
+                    '--backend-docker-host', 'unix://' + address, '--backend-docker-api-version', '1.41',
+                    '--backend-docker-limit-cpu-quota', '800000', '--backend-docker-limit-mem', '21474836480',
+                    '--env', 'CARGO_BUILD_JOBS=4', '--env', 'RUST_TEST_THREADS=8',
+                    '--pipeline-event', 'tag', '--commit-ref', 'refs/tags/' + version,
+                    '--commit-branch', 'main', '--commit-sha', commit,
+                    '--commit-message', 'Local release validation', '--repo', '0xdev/sakka',
+                    '--repo-path', str(source), '--timeout', '2h', str(pipeline)]
+                code = run_pipeline(command, source, evidence / 'pipeline.log', 7230, env)
+            if code:
+                raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
+            record['browser'] = verify_results(results)
+            check_candidate(repo, tree, evidence / 'verify.tar')
+            record['status'] = 'passed'
+            print('All release checks and Chromium tests passed', flush=True)
+        except Exception as error:
+            record.update(status='failed', error=str(error))
+            print(str(error), file=sys.stderr)
+            code = code or 1
+        finally:
+            archive.unlink(missing_ok=True)
+            record['exit_code'] = code
+            result_file.write_text(json.dumps(record, indent=2))
+        return code
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('subject', nargs='?', choices=['release'], default='release')
+    parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parents[1])
+    args = parser.parse_args()
+    repo = args.repo.resolve()
+    config_path = Path(os.fsdecode(git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'sakka-local-ci.json')).strip())
+    if not config_path.is_file():
+        raise RuntimeError('Missing sakka-local-ci.json in the checkout Git directory; see README local release checks')
+    config = json.loads(config_path.read_text(encoding='utf-8'))
+    if os.name == 'nt':
+        check_space(host_free_space(config, repo))
+        distribution = config['wsl_distribution']
+        prefix = ['wsl.exe', '-d', distribution, '-u', config['wsl_user'], '-e']
+        linux_repo = subprocess.check_output([*prefix, 'wslpath', '-a', str(repo)], text=True).strip()
+        return subprocess.call([*prefix, 'python3', linux_repo + '/scripts/_check_release.py', '--repo', linux_repo])
+    return run(repo, config)
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f'Local release checks failed: {error}', file=sys.stderr)
+        raise SystemExit(1)

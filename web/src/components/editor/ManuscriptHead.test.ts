@@ -6,7 +6,7 @@ import ManuscriptHead from './ManuscriptHead.vue'
 import { useLocale } from '@/composables/useLocale'
 import { getSettings } from '@/api/client'
 
-beforeEach(() => vi.spyOn(console, 'warn'))
+beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
   try { expect(console.warn).not.toHaveBeenCalled() }
   finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); useLocale().setLocale(null); useLocale().setDateFormat(null) }

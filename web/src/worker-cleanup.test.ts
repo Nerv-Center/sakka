@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -90,14 +90,17 @@ test('skips a port that an earlier server still listens on', async () => {
   // A killed server that cannot finish exiting can keep its listening socket.
   const held = createServer()
   await listenOn(held, 4700 + 9997)
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     const port = await pickWorkerPort(9997, 4700)
 
     expect(port).not.toBe(4700 + 9997)
+    expect(warning.mock.calls).toEqual([[`worker 9997: port 14697 is in use, using ${port}`]])
     const probe = createServer()
     await listenOn(probe, port)
     await new Promise(resolveClose => probe.close(resolveClose))
   } finally {
+    warning.mockRestore()
     await new Promise(resolveClose => held.close(resolveClose))
   }
 })

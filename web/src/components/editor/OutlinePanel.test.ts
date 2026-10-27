@@ -5,7 +5,7 @@ import en from '../../i18n/locales/en.json'
 import OutlinePanel from './OutlinePanel.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
-beforeEach(() => vi.spyOn(console, 'warn'))
+beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
   try { expect(console.warn).not.toHaveBeenCalled() }
   finally { vi.restoreAllMocks() }
