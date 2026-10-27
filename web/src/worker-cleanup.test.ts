@@ -7,7 +7,6 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { cleanupWorkerServer, pickWorkerPort, startWorkerServer, waitForServer, workerOperatorSql } from '../e2e/fixtures'
 
 let child: ChildProcess | undefined
@@ -18,22 +17,32 @@ test('runs process fixtures without browser networking globals', () => {
   expect(globalThis).not.toHaveProperty('XMLHttpRequest')
 })
 
-test('seeds operator authority only for the worker administrator', () => {
-  const db = new DatabaseSync(':memory:')
+test('seeds operator authority only for the worker administrator', async () => {
+  // Node 22 emits this warning while loading its built-in SQLite test database;
+  // newer supported Node versions load the same API without a warning.
+  const warning = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
   try {
-    db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, role TEXT NOT NULL)')
-    db.exec('CREATE TABLE operator_permissions (user_id INTEGER PRIMARY KEY REFERENCES users(id), assigned_at INTEGER NOT NULL)')
-    db.exec("INSERT INTO users VALUES (1, 'admin'), (2, 'user'), (3, 'admin')")
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(':memory:')
+    try {
+      db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, role TEXT NOT NULL)')
+      db.exec('CREATE TABLE operator_permissions (user_id INTEGER PRIMARY KEY REFERENCES users(id), assigned_at INTEGER NOT NULL)')
+      db.exec("INSERT INTO users VALUES (1, 'admin'), (2, 'user'), (3, 'admin')")
 
-    db.exec(workerOperatorSql(1))
-    db.exec(workerOperatorSql(2))
-    db.exec(workerOperatorSql(99))
-    db.exec(workerOperatorSql(1))
+      db.exec(workerOperatorSql(1))
+      db.exec(workerOperatorSql(2))
+      db.exec(workerOperatorSql(99))
+      db.exec(workerOperatorSql(1))
 
-    expect(db.prepare('SELECT user_id FROM operator_permissions').all().map(row => row.user_id)).toEqual([1])
-    expect(db.prepare('SELECT assigned_at FROM operator_permissions WHERE user_id = 1').get()?.assigned_at).toBeGreaterThan(0)
+      expect(db.prepare('SELECT user_id FROM operator_permissions').all().map(row => row.user_id)).toEqual([1])
+      expect(db.prepare('SELECT assigned_at FROM operator_permissions WHERE user_id = 1').get()?.assigned_at).toBeGreaterThan(0)
+      expect([[], [['SQLite is an experimental feature and might change at any time', 'ExperimentalWarning']]])
+        .toContainEqual(warning.mock.calls.map(call => call.slice(0, 2)))
+    } finally {
+      db.close()
+    }
   } finally {
-    db.close()
+    warning.mockRestore()
   }
 })
 
