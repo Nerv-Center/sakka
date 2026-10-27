@@ -1,3 +1,4 @@
+import { isProjection } from './projection-validation'
 import type { ParseRequest, Projection, RawEdit, SyntaxFailureCode, SyntaxWorkerMessage, SyntaxWorkerReply } from './types'
 
 export interface SyntaxTransport extends EventTarget {
@@ -137,18 +138,5 @@ function textBytes(text: string): number {
   return new TextEncoder().encode(text).byteLength
 }
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
-function isProjection(value: unknown): value is Projection {
-  if (!record(value) || !validRevision(value.revision as number) || !Number.isSafeInteger(value.byteLength)
-    || (value.byteLength as number) < 0 || (value.byteLength as number) > 4 * 1024 * 1024
-    || !['visual', 'source'].includes(value.mode as string) || !Array.isArray(value.nodes) || !Array.isArray(value.diagnostics)) return false
-  const range = (valueRange: unknown): boolean => record(valueRange)
-    && Number.isSafeInteger(valueRange.from) && Number.isSafeInteger(valueRange.to)
-    && (valueRange.from as number) >= 0 && (valueRange.to as number) >= (valueRange.from as number)
-    && (valueRange.to as number) <= (value.byteLength as number)
-  return value.nodes.every(node => record(node) && range(node.range)
-    && ((node.kind === 'editable' && typeof node.text === 'string') || (node.kind === 'opaque' && typeof node.reason === 'string')))
-    && value.diagnostics.every(item => record(item) && range(item.range) && typeof item.message === 'string')
-    && (value.mode !== 'source' || value.nodes.length === 0)
-}
 
 export type { SyntaxWorkerReply }

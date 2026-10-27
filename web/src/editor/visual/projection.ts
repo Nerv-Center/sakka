@@ -1,0 +1,322 @@
+import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
+import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, NeedsParse, Projection, ProjectionCapability, RawEdit, VisualIntent } from './types'
+import { createCoordinates } from './source-coordinates'
+
+const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
+const defaultCapabilities: ProjectionCapability[] = ['replace', 'paragraph', 'break', 'heading', 'inlineMark', 'link']
+const same = (a: ByteRange, b: ByteRange) => a.from === b.from && a.to === b.to
+const size = (text: string) => encoder.encode(text).length
+const point = (from: number): ByteRange => ({ from, to: from })
+const caret = (at: number): RawSelection => ({ anchor: at, head: at, affinity: 'after' })
+
+/** Expand compact parser runs only when an adapter needs their explicit maps. */
+export function inlineNodes(node: EditableNode): InlineNode[] {
+  if (node.children?.length) return node.children
+  if (node.role === 'rule') return []
+  const range = node.contentRange ?? node.range
+  return [{ kind: 'text', range, text: node.text, maps: [{ kind: 'identity', range, display: { from: 0, to: node.text.length } }], marks: [] }]
+}
+/** Capabilities concern proved source boundaries, never arbitrary rendered HTML. */
+export function capabilities(node: EditableNode): readonly ProjectionCapability[] {
+  return node.capabilities ?? defaultCapabilities
+}
+/** Resolve a checked display boundary in one run to its exact raw UTF-8 byte. */
+export function displayToRaw(run: LiteralRun, display: number): number | undefined {
+  if (!scalarBoundary(run.text, display)) return undefined
+  for (const map of run.maps) {
+    if (display === map.display.from) return map.range.from
+    if (display === map.display.to) return map.range.to
+    if (display > map.display.from && display < map.display.to && map.kind === 'identity') {
+      return map.range.from + size(run.text.slice(map.display.from, display))
+    }
+  }
+  return undefined
+}
+/** Resolve only exact raw boundaries; escape and CRLF interiors have no caret. */
+export function rawToDisplay(run: LiteralRun, raw: number): number | undefined {
+  for (const map of run.maps) {
+    if (raw === map.range.from) return map.display.from
+    if (raw === map.range.to) return map.display.to
+    if (raw > map.range.from && raw < map.range.to && map.kind === 'identity') {
+      const content = encoder.encode(run.text.slice(map.display.from, map.display.to))
+      const offset = raw - map.range.from
+      if (!byteBoundary(content, offset)) return undefined
+      return map.display.from + decoder.decode(content.subarray(0, offset)).length
+    }
+  }
+  return undefined
+}
+
+/** Plan the smallest guarded source patches; this never mutates the source owner. */
+export function planVisualEdit(projection: Projection, intent: VisualIntent, session: SourceSnapshot): DocumentTransaction | EditRejected {
+  const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: session.revision, code })
+  if (projection.revision !== session.revision) return reject('stale_revision')
+  if (projection.mode !== 'visual') return reject('unsupported_edit')
+  const node = projection.nodes.find((node): node is EditableNode => node.kind === 'editable' && same(node.range, intent.nodeRange))
+  if (!node) return reject('unsupported_edit')
+  if (intent.kind !== 'replace' && node.structuralRevision !== undefined && node.structuralRevision !== projection.revision) return reject('stale_revision')
+  if (!capabilities(node).includes(intent.kind as ProjectionCapability)) return reject('unsupported_edit')
+  const run = inlineNodes(node).find((run): run is LiteralRun => run.kind === 'text' && same(run.range, intent.selection.runRange))
+  if (!run) return reject('unsupported_edit')
+  const raw = encoder.encode(session.document.body)
+  if (raw.length !== projection.byteLength || !verifyRun(run, raw)) return reject('source_mismatch')
+  const anchor = displayToRaw(run, intent.selection.anchor), head = displayToRaw(run, intent.selection.head)
+  if (anchor === undefined || head === undefined || !byteBoundary(raw, anchor) || !byteBoundary(raw, head)) return reject('invalid_boundary')
+  const from = Math.min(anchor, head), to = Math.max(anchor, head)
+  const displayFrom = Math.min(intent.selection.anchor, intent.selection.head), displayTo = Math.max(intent.selection.anchor, intent.selection.head)
+  const expected = decoder.decode(raw.subarray(from, to))
+  const selection: RawSelection = { anchor, head, affinity: intent.selection.affinity }
+  const transaction = (edits: RawEdit[], selectionAfter?: RawSelection): DocumentTransaction | EditRejected => {
+    if (raw.length + edits.reduce((sum, edit) => sum + size(edit.insert) - edit.range.to + edit.range.from, 0) > 4 * 1024 * 1024) return reject('limit')
+    return { baseRevision: session.revision, origin: 'visual', edits, selection, ...(selectionAfter ? { selectionAfter } : {}),
+      historyGroup: intent.historyGroup ?? `visual:${intent.kind}:${node.range.from}` }
+  }
+  const edit = (range: ByteRange, insert: string): RawEdit => ({ range, expected: decoder.decode(raw.subarray(range.from, range.to)), insert })
+  if (intent.kind === 'replace') {
+    if (!wellFormed(intent.text)) return reject('invalid_boundary')
+    const code = run.marks.some(mark => mark.kind === 'code')
+    let start = displayFrom, rawFrom = from, value = intent.text
+    const left = run.text[displayFrom-1] ?? '', right = run.text[displayTo] ?? ''
+    // Removing a gap can form a shorthand, comment, marker or collapsed space.
+    // Quote one retained neighboring scalar within the same proved run.
+    if (!code && !value && left && right && (asciiPunctuation(left) || left === ' ' && right === ' ')) {
+      start--
+      const boundary = displayToRaw(run, start)
+      if (boundary === undefined) return reject('invalid_boundary')
+      rawFrom = boundary; value = left
+    }
+    const encoded = encodeLiteral(value, run.text.slice(0, start), run.text.slice(displayTo), code)
+    if (!encoded) return reject('unsupported_edit')
+    return transaction([edit({ from: rawFrom, to }, encoded.raw)], caret(rawFrom + size(encoded.raw)))
+  }
+  if (intent.kind === 'paragraph' || intent.kind === 'break') {
+    if (run.marks.some(mark => mark.kind === 'code') || (intent.kind === 'paragraph' && (node.role !== undefined || run.marks.length))) return reject('unsupported_edit')
+    const separator = createCoordinates(session.document.body).paragraphSeparator(from)
+    if (typeof separator !== 'string') return reject('invalid_boundary')
+    const insert = intent.kind === 'paragraph' ? separator + separator : '#linebreak()'
+    return transaction([{ range: { from, to }, expected, insert }], caret(from + size(insert)))
+  }
+  if (intent.kind === 'heading') {
+    if (node.role !== undefined && node.role !== 'heading') return reject('unsupported_edit')
+    const prefix = node.prefixRange ?? point(node.range.from)
+    const original = decoder.decode(raw.subarray(prefix.from, prefix.to))
+    const whitespace = node.role === 'heading' ? original.slice(node.level) : ' '
+    const insert = intent.level === 0 ? '' : '='.repeat(intent.level) + whitespace
+    return transaction([edit(prefix, insert)])
+  }
+  if (intent.kind === 'inlineMark') {
+    if (from === to) return reject('unsupported_edit')
+    const delimiter = { strong: '*', emphasis: '_', code: '`' }[intent.mark]
+    const existing = run.marks.find(mark => mark.kind === intent.mark)
+    if (intent.action === 'remove') {
+      if (!existing || existing.contentRange.from !== from || existing.contentRange.to !== to) return reject('unsupported_edit')
+      const opening = edit({ from: existing.range.from, to: from }, ''), closing = edit({ from: to, to: existing.range.to }, '')
+      if (opening.expected !== delimiter || closing.expected !== delimiter) return reject('unsupported_edit')
+      return transaction([opening, closing])
+    }
+    if (existing || run.marks.some(mark => mark.kind === 'code')) return reject('unsupported_edit')
+    if (intent.mark === 'code') {
+      const value = run.text.slice(displayFrom, displayTo)
+      if (value.includes('`') || value.includes('\n') || value.includes('\r')) return reject('unsupported_edit')
+      if (value !== expected) return transaction([edit({ from, to }, '`' + value + '`')])
+    }
+    return transaction([edit(point(from), delimiter), edit(point(to), delimiter)])
+  }
+  if (intent.kind === 'link') {
+    if (from === to || !safeHref(intent.href) || run.marks.some(mark => mark.kind === 'code' || mark.kind === 'link')) return reject('unsupported_edit')
+    return transaction([edit(point(from), `#link(${JSON.stringify(intent.href)})[`), edit(point(to), ']')])
+  }
+  return reject('unsupported_edit')
+}
+
+/** Advance only a verified, single-run literal edit while the worker validates it. */
+export function advanceLiteralProjection(projection: Projection, change: AppliedTransaction): Projection | NeedsParse {
+  const needsParse: NeedsParse = { kind: 'needsParse', revision: change.revision }
+  if (projection.mode !== 'visual' || change.beforeRevision !== projection.revision) return needsParse
+  if (change.edits.length === 0) return { ...projection, revision: change.revision }
+  if (change.origin !== 'visual' || change.edits.length !== 1) return needsParse
+  const edit = change.edits[0]!
+  const candidates: { node: EditableNode; run: LiteralRun; from: number; to: number }[] = []
+  for (const node of projection.nodes) {
+    if (node.kind !== 'editable' || !capabilities(node).includes('replace')) continue
+    for (const run of inlineNodes(node)) {
+      if (run.kind !== 'text' || edit.range.from < run.range.from || edit.range.to > run.range.to) continue
+      const from = rawToDisplay(run, edit.range.from), to = rawToDisplay(run, edit.range.to)
+      if (from !== undefined && to !== undefined) candidates.push({ node, run, from, to })
+    }
+  }
+  if (candidates.length !== 1) return needsParse
+  const target = candidates[0]!
+  const inCode = target.run.marks.some(mark => mark.kind === 'code')
+  const inserted = decodeEncoded(edit.insert, inCode)
+  if (inserted === undefined) return needsParse
+  const encoded = encodeLiteral(inserted, target.run.text.slice(0, target.from), target.run.text.slice(target.to), inCode)
+  if (!encoded || encoded.raw !== edit.insert) return needsParse
+  const raw = encoder.encode(change.document.body)
+  const delta = size(edit.insert) - (edit.range.to - edit.range.from)
+  if (raw.length !== projection.byteLength + delta || !byteBoundary(raw, edit.range.from) || !byteBoundary(raw, edit.range.from + size(edit.insert))
+    || decoder.decode(raw.subarray(edit.range.from, edit.range.from + size(edit.insert))) !== edit.insert) return needsParse
+  const shift = (range: ByteRange, contains = false): ByteRange => {
+    if (range.to <= edit.range.from && !contains) return { ...range }
+    if (range.from >= edit.range.to && !contains) return { from: range.from + delta, to: range.to + delta }
+    return { from: range.from, to: range.to + delta }
+  }
+  const shiftMark = (mark: InlineMark): InlineMark => {
+    const contains = target.run.marks.some(own => own.kind === mark.kind && same(own.range, mark.range))
+    return { ...mark, range: shift(mark.range, contains), contentRange: shift(mark.contentRange, contains) }
+  }
+  const displayDelta = inserted.length - (target.to - target.from)
+  const replacement: LiteralRun = { ...target.run, range: shift(target.run.range, true),
+    text: target.run.text.slice(0, target.from) + inserted + target.run.text.slice(target.to), marks: target.run.marks.map(shiftMark),
+    maps: compactMaps([
+      ...sliceMaps(target.run, 0, target.from),
+      ...encoded.maps.map(map => ({ ...map, range: { from: map.range.from + edit.range.from, to: map.range.to + edit.range.from },
+        display: { from: map.display.from + target.from, to: map.display.to + target.from } })),
+      ...sliceMaps(target.run, target.to, target.run.text.length).map(map => ({ ...map,
+        range: { from: map.range.from + delta, to: map.range.to + delta }, display: { from: map.display.from + displayDelta, to: map.display.to + displayDelta } })),
+    ]) }
+  if (!replacement.maps.length) replacement.maps.push({ kind: 'identity', range: replacement.range, display: point(0) })
+  const nodes = projection.nodes.map(node => {
+    if (node.kind !== 'editable') return { ...node, range: shift(node.range) }
+    const active = node === target.node
+    const children = inlineNodes(node).map(run => {
+      if (active && run.kind === 'text' && same(run.range, target.run.range)) return replacement
+      if (run.kind !== 'text') return { ...run, range: shift(run.range) }
+      return { ...run, range: shift(run.range), marks: run.marks.map(shiftMark), maps: run.maps.map(map => ({ ...map, range: shift(map.range) })) }
+    })
+    const result: EditableNode = { ...node, range: shift(node.range, active), text: displayText(children) }
+    if (node.contentRange) result.contentRange = shift(node.contentRange, active)
+    if (node.prefixRange) result.prefixRange = shift(node.prefixRange)
+    if (node.trivia) result.trivia = node.trivia.map(range => shift(range))
+    if (active) result.structuralRevision = node.structuralRevision ?? projection.revision
+    if (children.length === 1 && children[0]?.kind === 'text' && children[0].marks.length === 0 && children[0].maps.length === 1
+      && children[0].maps[0]?.kind === 'identity' && same(children[0].range, result.contentRange ?? result.range)) delete result.children
+    else result.children = children
+    return result
+  })
+  return { ...projection, revision: change.revision, byteLength: raw.length, nodes,
+    diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: shift(diagnostic.range) })) }
+}
+
+function displayText(nodes: InlineNode[]): string {
+  return nodes.map(node => node.kind === 'text' ? node.text : node.kind === 'break' ? '\n' : '\ufffc').join('')
+}
+function sliceMaps(run: LiteralRun, from: number, to: number): LiteralMap[] {
+  if (from === to) return []
+  return run.maps.flatMap(map => {
+    const start = Math.max(map.display.from, from), end = Math.min(map.display.to, to)
+    if (start >= end) return []
+    const rawFrom = displayToRaw(run, start), rawTo = displayToRaw(run, end)
+    if (rawFrom === undefined || rawTo === undefined) return []
+    return [{ kind: map.kind, range: { from: rawFrom, to: rawTo }, display: { from: start, to: end } }]
+  })
+}
+function compactMaps(maps: LiteralMap[]): LiteralMap[] {
+  const result: LiteralMap[] = []
+  for (const map of maps) {
+    const prior = result.at(-1)
+    if (prior?.kind === 'identity' && map.kind === 'identity' && prior.range.to === map.range.from && prior.display.to === map.display.from) {
+      prior.range.to = map.range.to; prior.display.to = map.display.to
+    } else result.push(structuredClone(map))
+  }
+  return result
+}
+function verifyRun(run: LiteralRun, body: Uint8Array): boolean {
+  let raw = run.range.from, display = 0
+  if (!wellFormed(run.text) || !byteBoundary(body, raw) || !byteBoundary(body, run.range.to) || !run.maps.length) return false
+  for (const map of run.maps) {
+    if (map.range.from !== raw || map.display.from !== display || map.range.to < raw || map.display.to < display
+      || !byteBoundary(body, map.range.to) || !scalarBoundary(run.text, map.display.to)) return false
+    const source = decoder.decode(body.subarray(map.range.from, map.range.to))
+    const visible = run.text.slice(map.display.from, map.display.to)
+    if (map.kind === 'identity' ? source !== visible : map.kind === 'space' ? visible !== ' ' || !source.length || source.trim() !== ''
+      : decodeEscape(source) !== visible) return false
+    raw = map.range.to; display = map.display.to
+  }
+  return raw === run.range.to && display === run.text.length
+}
+function encodeLiteral(text: string, left: string, right: string, code: boolean): { raw: string; maps: LiteralMap[] } | undefined {
+  if (!wellFormed(text) || text.includes('\n') || text.includes('\r') || (code && text.includes('`'))) return undefined
+  let raw = '', display = 0, rawBytes = 0
+  const maps: LiteralMap[] = []
+  const characters = [...text]
+  for (let index = 0; index < characters.length; index++) {
+    const value = characters[index]!, previous = index ? characters[index-1]! : left.at(-1) ?? '', next = characters[index+1] ?? right[0] ?? ''
+    let source = value
+    if (!code) {
+      const cp = value.codePointAt(0)!
+      if (cp >= 33 && cp <= 126 && !((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122))) source = '\\' + value
+      else if ((value.trim() === '' && (value !== ' ' || previous.trim() === '' && previous !== '' || next === ' ' || '=+-./'.includes(previous) && previous !== ''))
+        || (previous === '-' && cp >= 48 && cp <= 57)) source = `\\u{${cp.toString(16)}}`
+    }
+    const from = rawBytes, kind = source === value ? 'identity' : 'escape'
+    raw += source; rawBytes += size(source)
+    const prior = maps.at(-1)
+    if (kind === 'identity' && prior?.kind === 'identity') { prior.range.to = rawBytes; prior.display.to += value.length }
+    else maps.push({ kind, range: { from, to: rawBytes }, display: { from: display, to: display + value.length } })
+    display += value.length
+  }
+  return { raw, maps }
+}
+function decodeEncoded(raw: string, code: boolean): string | undefined {
+  if (code) return wellFormed(raw) && !raw.includes('`') && !raw.includes('\r') && !raw.includes('\n') ? raw : undefined
+  let text = ''
+  for (let at = 0; at < raw.length;) {
+    if (raw[at] !== '\\') {
+      const codepoint = raw.codePointAt(at)!
+      const value = String.fromCodePoint(codepoint)
+      text += value; at += value.length; continue
+    }
+    let end = at + 2
+    if (raw.slice(at+1, at+3) === 'u{') {
+      const close = raw.indexOf('}', at+3)
+      if (close < 0) return undefined
+      end = close+1
+    }
+    const value = decodeEscape(raw.slice(at, end))
+    if (value === undefined) return undefined
+    text += value; at = end
+  }
+  return text
+}
+function decodeEscape(raw: string): string | undefined {
+  const shorthand: Record<string, string> = { '...': '…', '~': '\u00a0', '-': '−', '--': '–', '---': '—', '-?': '\u00ad' }
+  if (shorthand[raw]) return shorthand[raw]
+  if (raw.startsWith('\\u{') && raw.endsWith('}')) {
+    const digits = raw.slice(3, -1)
+    if (!digits.length || ![...digits].every(value => '0123456789abcdefABCDEF'.includes(value))) return undefined
+    const point = Number.parseInt(digits, 16)
+    return point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : undefined
+  }
+  if (raw.startsWith('\\') && [...raw.slice(1)].length === 1) return raw.slice(1)
+  return undefined
+}
+function safeHref(href: string): boolean {
+  if (!wellFormed(href) || [...href].some(value => value.trim() === '' || value === '\\' || value.charCodeAt(0) < 32 || value.charCodeAt(0) === 127)) return false
+  const lower = href.toLowerCase()
+  if (!(lower.startsWith('https://') || lower.startsWith('http://') || lower.startsWith('mailto:'))) return false
+  try { const url = new URL(href); return url.protocol === 'mailto:' ? url.pathname.length > 0 : url.hostname.length > 0 } catch { return false }
+}
+function wellFormed(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(++i)
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false
+    } else if (code >= 0xdc00 && code <= 0xdfff) return false
+  }
+  return true
+}
+function scalarBoundary(text: string, at: number): boolean {
+  return Number.isSafeInteger(at) && at >= 0 && at <= text.length
+    && !(at > 0 && text.charCodeAt(at-1) >= 0xd800 && text.charCodeAt(at-1) <= 0xdbff && text.charCodeAt(at) >= 0xdc00 && text.charCodeAt(at) <= 0xdfff)
+}
+function byteBoundary(bytes: Uint8Array, at: number): boolean {
+  return Number.isSafeInteger(at) && at >= 0 && at <= bytes.length && (at === bytes.length || (bytes[at]! & 0xc0) !== 0x80)
+    && !(at > 0 && bytes[at-1] === 13 && bytes[at] === 10)
+}
+
+function asciiPunctuation(value: string): boolean {
+  const code = value.charCodeAt(0)
+  return code >= 33 && code <= 126 && !((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122))
+}

@@ -1,8 +1,9 @@
 import { SyntaxClient, type SyntaxTransport } from '../../src/editor/visual/syntax-client'
 import { createSourceSession } from '../../src/editor/visual/source-session'
+import { advanceLiteralProjection, inlineNodes, planVisualEdit } from '../../src/editor/visual/projection'
 import { createCoordinates } from '../../src/editor/visual/source-coordinates'
 import type { AppliedTransaction, DocumentDraft, DocumentTransaction, RawSelection } from '../../src/editor/visual/document-types'
-import type { Projection, SyntaxWorkerMessage, SyntaxWorkerReply } from '../../src/editor/visual/types'
+import type { EditableNode, LiteralRun, Projection, SyntaxWorkerMessage, SyntaxWorkerReply } from '../../src/editor/visual/types'
 
 class DelayedTransport extends EventTarget implements SyntaxTransport {
   delay = false
@@ -42,6 +43,8 @@ let selection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 let latest: Projection | undefined
 const failures: string[] = []
 const frames: number[] = []
+let localVisual: Projection | undefined
+let visualCursor = 0
 let sourceOnly = false
 const budgetOutcomes: string[] = []
 function failed(error: { code: string }): void {
@@ -77,11 +80,11 @@ function localAppend(text: string, render: boolean): AppliedTransaction {
   return change
 }
 function parseChange(change: AppliedTransaction): Promise<Projection> {
-  return client.apply(change.beforeRevision + 1, change.revision + 1, change.edits)
+  return client.apply(change.beforeRevision, change.revision, change.edits)
     .then(value => { latest = value; return value })
 }
 const initial = session.snapshot()
-const ready = client.open(initial.revision + 1, initial.document.body).then(value => { latest = value })
+const ready = client.open(initial.revision, initial.document.body).then(value => { latest = value })
 
 input.addEventListener('input', () => {
   const started = performance.now()
@@ -119,27 +122,55 @@ input.addEventListener('input', () => {
   requestAnimationFrame(() => frames.push(performance.now() - started))
 })
 
+function visualTarget(projection: Projection) {
+  const node = projection.nodes.findLast(value => value.kind === 'editable') as EditableNode | undefined
+  if (!node) throw new Error('No proved literal block')
+  const run = inlineNodes(node).findLast(value => value.kind === 'text') as LiteralRun | undefined
+  if (!run) throw new Error('No proved literal run')
+  return { nodeRange: node.range, selection: { runRange: run.range,
+    anchor: run.text.length, head: run.text.length, affinity: 'after' as const } }
+}
 const proof = {
   ready,
   delay(value: boolean) { transport.delay = value },
   snapshot() {
     const snapshot = session.snapshot()
-    return { body: snapshot.document.body, revision: snapshot.revision + 1, sessionRevision: snapshot.revision,
+    return { body: snapshot.document.body, revision: snapshot.revision, sessionRevision: snapshot.revision,
       metadata: snapshot.document.metadata, frontmatter: snapshot.document.frontmatter, selection: { ...selection },
-      latest, failures: [...failures], frames: [...frames], cursor: input.selectionStart, metrics: [...transport.metrics],
+      latest, visual: localVisual, visualCursor, failures: [...failures], frames: [...frames], cursor: input.selectionStart, metrics: [...transport.metrics],
       sourceOnly, heldFatal: transport.terminal.length, terminated: transport.terminated, budgetOutcomes: [...budgetOutcomes] }
   },
   async open(text: string, render = true) {
     try {
       load(text, render)
       const snapshot = session.snapshot()
-      latest = await client.open(snapshot.revision + 1, snapshot.document.body)
+      latest = await client.open(snapshot.revision, snapshot.document.body)
       return latest
     } catch (error) { failed(error as { code: string }); throw error }
   },
   async append(text: string, render = true) {
     try { return await parseChange(localAppend(text, render)) }
     catch (error) { failed(error as { code: string }); throw error }
+  },
+  visualBurst(texts: string[]) {
+    localVisual = latest
+    if (!localVisual || localVisual.revision !== session.snapshot().revision) throw new Error('Visual parse is not current')
+    for (const text of texts) {
+      const intent = { ...visualTarget(localVisual), kind: 'replace' as const, text, historyGroup: 'visual-proof' }
+      const planned = planVisualEdit(localVisual, intent, session.snapshot())
+      if ('kind' in planned) throw new Error(`Visual plan failed: ${planned.code}`)
+      const change = transact(planned)
+      const advanced = advanceLiteralProjection(localVisual, change)
+      if ('kind' in advanced) throw new Error('Literal typing unexpectedly waited for a parse')
+      localVisual = advanced
+      visualCursor = (localVisual.nodes.findLast(value => value.kind === 'editable') as EditableNode).text.length
+      document.querySelector('#visual')!.textContent = localVisual.nodes.map(node => node.kind === 'editable' ? node.text : '').join('')
+      void parseChange(change).then(value => { localVisual = value }).catch(failed)
+    }
+    const before = session.snapshot()
+    const cancelled = planVisualEdit(localVisual, { ...visualTarget(localVisual), kind: 'heading', level: 2 }, before)
+    if (!('kind' in cancelled)) throw new Error('A stale structural command was accepted')
+    return { cancelled, before, after: session.snapshot() }
   },
   async verifyRaw() {
     const snapshot = session.snapshot(), body = snapshot.document.body
@@ -148,11 +179,11 @@ const proof = {
     if (noop.revision !== snapshot.revision) throw new Error('A no-op changed the source revision')
     try {
       // The real worker must match the complete exact raw body, including separators.
-      await client.apply(snapshot.revision + 1, snapshot.revision + 2, edits)
+      await client.apply(snapshot.revision, snapshot.revision + 1, edits)
     } catch (error) { failed(error as { code: string }); throw error }
     finally {
       // Probe-only parser revisions never enter document history or caller revisions.
-      latest = await client.open(snapshot.revision + 1, body)
+      latest = await client.open(snapshot.revision, body)
     }
     return latest
   },
@@ -160,7 +191,7 @@ const proof = {
     transport.holdFatal = true
     load(text, false)
     const snapshot = session.snapshot()
-    void client.open(snapshot.revision + 1, snapshot.document.body)
+    void client.open(snapshot.revision, snapshot.document.body)
       .then(value => { latest = value; budgetOutcomes.push('visual') })
       .catch(error => { failed(error); budgetOutcomes.push(error.code) })
   },
@@ -173,7 +204,7 @@ const proof = {
     transact({ baseRevision: snapshot.revision, origin: 'source', edits: [],
       selection: { anchor: end, head: end, affinity: 'after' }, historyGroup: 'budget-load' })
     input.setSelectionRange(input.value.length, input.value.length)
-    void client.open(snapshot.revision + 1, snapshot.document.body).then(() => budgetOutcomes.push('unexpected-visual'))
+    void client.open(snapshot.revision, snapshot.document.body).then(() => budgetOutcomes.push('unexpected-visual'))
       .catch(error => { failed(error); budgetOutcomes.push(error.code) })
     for (const tail of ['\n// retained later edit', ' 9']) {
       const change = localAppend(tail, true)
@@ -208,7 +239,7 @@ const proof = {
     } catch (error) { failed(error as { code: string }); throw error }
     finally {
       const snapshot = session.snapshot()
-      latest = await client.open(snapshot.revision + 1, snapshot.document.body)
+      latest = await client.open(snapshot.revision, snapshot.document.body)
     }
   },
   destroy() { client.destroy() },

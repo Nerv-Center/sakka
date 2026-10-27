@@ -179,4 +179,19 @@ describe('SyntaxClient', () => {
     client.destroy()
   })
 
+  it.each([
+    { kind: 'editable', range: { from: 0, to: 3 }, text: 'abc', role: 'unsupported' },
+    { kind: 'editable', range: { from: 0, to: 3 }, text: 'abc', role: 'heading', level: 9 },
+    { kind: 'editable', range: { from: 0, to: 3 }, text: 'abc', children: [{ kind: 'text', range: { from: 0, to: 4 }, text: 'abc', maps: [], marks: [] }] },
+    { kind: 'editable', range: { from: 0, to: 3 }, text: 'abc', children: [{ kind: 'text', range: { from: 0, to: 3 }, text: 'abc', maps: [{ kind: 'identity', range: { from: 0, to: 3 }, display: { from: 0, to: 99 } }], marks: [] }] },
+    { kind: 'editable', range: { from: 0, to: 3 }, text: 'abc', children: [{ kind: 'text', range: { from: 0, to: 3 }, text: 'abc', maps: [{ kind: 'identity', range: { from: 0, to: 3 }, display: { from: 0, to: 3 } }], marks: [{ kind: 'strong', range: { from: 0, to: 3 }, contentRange: { from: 0, to: 4 } }] }] },
+    { kind: 'editable', range: { from: 0, to: 3 }, text: 'abc', capabilities: ['execute'] },
+  ])('retires malformed nested source maps without exposing them to the editor', async node => {
+    const transport = new Transport(), client = new SyntaxClient(transport)
+    const result = client.open(1, 'abc').catch(error => error.code)
+    transport.reply({ id: 1, projection: { ...projection(1), nodes: [node] } as unknown as Projection })
+    expect(await result).toBe('invalid_request')
+    expect(transport.terminationCount).toBe(1)
+  })
+
 })
