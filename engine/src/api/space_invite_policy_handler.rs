@@ -250,6 +250,8 @@ mod tests {
         // RED: default ceiling ("editor") refuses a space-admin grant.
         let err = crate::api::permissions_handler::set(
             State(state.clone()),
+            Extension(admin_user(0)),
+            axum::http::HeaderMap::new(),
             Path(("tech".to_string(), target)),
             Json(crate::api::permissions_handler::SetPermission {
                 role: "space-admin".into(),
@@ -280,6 +282,8 @@ mod tests {
         // GREEN: the identical grant now succeeds.
         let entry = crate::api::permissions_handler::set(
             State(state),
+            Extension(admin_user(0)),
+            axum::http::HeaderMap::new(),
             Path(("tech".to_string(), target)),
             Json(crate::api::permissions_handler::SetPermission {
                 role: "space-admin".into(),
