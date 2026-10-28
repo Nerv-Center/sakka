@@ -187,14 +187,14 @@ pub(crate) async fn reserve(conn: &mut Connection, id: i64) -> Result<()> {
 
 pub async fn delete(pool: &Pool, space: &str, key: &str) -> Result<bool> {
     let mut tx = references::begin_write(pool).await?;
-    let id: Option<i64> = sqlx::query_scalar(sq(
-        "SELECT id FROM space_pages WHERE space_slug=$1 AND page_key=$2",
+    let row: Option<(i64, Option<i64>)> = sqlx::query_as(sq(
+        "SELECT id,published_revision FROM space_pages WHERE space_slug=$1 AND page_key=$2",
     ))
     .bind(space)
     .bind(key)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(id) = id else {
+    let Some((id, published_revision)) = row else {
         return Ok(false);
     };
     let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_page' AND resource_id=$1 AND status IN ('queued','building')")).bind(id).fetch_one(&mut *tx).await?;
@@ -205,6 +205,9 @@ pub async fn delete(pool: &Pool, space: &str, key: &str) -> Result<bool> {
         .execute(&mut *tx)
         .await?;
     references::set_state(&mut tx, key, ReferenceState::Deleted).await?;
+    if published_revision.is_some() {
+        crate::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
     tx.commit().await?;
     Ok(true)
 }
