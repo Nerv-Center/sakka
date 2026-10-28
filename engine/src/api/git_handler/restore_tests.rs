@@ -130,3 +130,87 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
         Some("changed")
     );
 }
+
+#[tokio::test]
+async fn restoring_a_public_post_to_private_closes_old_public_output() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "blog", "public").await;
+    let (actor, _) = create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, actor, "blog", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "blog",
+        "general",
+        "secret",
+        actor,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/blog/general/secret.typ");
+    let public_source = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        public_source.replace("visibility = \"public\"", "visibility = \"private\""),
+    )
+    .unwrap();
+    sqlx::query("UPDATE spaces SET git_remote='fixture' WHERE slug='blog'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let version = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/blog/general/secret.typ"],
+        "Private version",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    std::fs::write(&path, public_source).unwrap();
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let restored = restore(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: actor,
+            username: "restorer".into(),
+            role: "admin".into(),
+        }),
+        Json(RestoreRequest {
+            space: "blog".into(),
+            category: "general".into(),
+            slug: "secret".into(),
+            version_id: version,
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(restored.0.restored);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("visibility = \"private\"")
+    );
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "restoring private source must close the old public generation"
+    );
+}

@@ -34,6 +34,20 @@ pub(super) async fn restore_snapshot(
                 state.project_dir.join(".repos").join(name).join(inner),
             )?);
         }
+        let was_publicly_readable = sources[0]
+            .1
+            .as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(|source| parse_frontmatter(source).ok())
+            .is_none_or(|(previous, _)| {
+                !previous.draft
+                    && previous.visibility.is_readable_without_grant()
+                    && !sakka_content::content::graph::is_future_publish_at(&previous)
+            });
+        let loses_public_readability = was_publicly_readable
+            && (fm.draft
+                || !fm.visibility.is_readable_without_grant()
+                || sakka_content::content::graph::is_future_publish_at(&fm));
         // Mutation admission and durable invalidation precede source writes.
         sakka_db::posts::upsert_in(
             &mut tx,
@@ -47,6 +61,9 @@ pub(super) async fn restore_snapshot(
             ),
         )
         .await?;
+        if loses_public_readability {
+            sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+        }
         let saved = async {
             for (path, _) in &sources {
                 if let Some(parent) = path.parent() {
