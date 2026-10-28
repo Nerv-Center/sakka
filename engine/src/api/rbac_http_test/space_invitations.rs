@@ -105,6 +105,7 @@ async fn space_invitations_list_non_space_admin_gets_403() {
 async fn space_invitations_create_space_admin_reaches_handler() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "myinvspace", "public").await;
 
     let (uid, token) = create_test_user(&state.pool, "sa-inv", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "myinvspace", "space-admin").await;

@@ -175,6 +175,7 @@ async fn permissions_me_system_admin_no_role_private_gets_404() {
 async fn permissions_space_admin_manages_own_space_via_http() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "team", "public").await;
     let (sa_id, sa_token) = create_test_user(&state.pool, "sa", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, sa_id, "team", "space-admin").await;
     let (target_id, _) = create_test_user(&state.pool, "target", sakka_db::users::Role::User).await;
