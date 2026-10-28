@@ -46,24 +46,34 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Create an invitation only while the presenting session or personal token
-/// remains active. The grant and credential check share the user-row lock with
-/// password replacement, so a held request cannot create a usable invitation
-/// after its credential has been revoked.
-pub async fn create_if_credential_active(
+/// Create an invitation only while its credential and current scope authority
+/// remain valid. Both checks share the grant transaction with insertion.
+pub async fn create_if_authorized(
     pool: &Pool,
     p: &CreateParams<'_>,
-    user_id: i64,
-    presenting_hash: &str,
-) -> Result<bool> {
-    let mut tx = pool.begin().await?;
-    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
-        tx.rollback().await?;
-        return Ok(false);
+    actor: crate::grant_authority::GrantActor<'_>,
+) -> Result<crate::grant_authority::GrantStatus> {
+    use crate::grant_authority::GrantStatus;
+    let scope_space = if p.scope_type == "site" {
+        None
+    } else {
+        match p
+            .scope_value
+            .and_then(|value| value.split('/').next())
+            .filter(|s| !s.is_empty())
+        {
+            Some(space) => Some(space),
+            None => return Ok(GrantStatus::AuthorityRevoked),
+        }
+    };
+    let mut tx = crate::begin_write(pool).await?;
+    let status = crate::grant_authority::current(&mut tx, actor, scope_space).await?;
+    if status != GrantStatus::Current {
+        return Ok(status);
     }
     insert(&mut tx, p).await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(GrantStatus::Current)
 }
 
 async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>) -> Result<()> {

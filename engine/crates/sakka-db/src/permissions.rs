@@ -58,7 +58,9 @@ pub async fn set_authorized(
     role: &str,
 ) -> Result<bool> {
     let mut tx = crate::begin_write(pool).await?;
-    if !crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await? {
+    if crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await?
+        != crate::grant_authority::GrantStatus::Current
+    {
         return Ok(false);
     }
     set_in(&mut tx, user_id, space_slug, role).await?;
@@ -153,7 +155,9 @@ pub async fn delete_authorized(
     space_slug: &str,
 ) -> Result<bool> {
     let mut tx = crate::begin_write(pool).await?;
-    if !crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await? {
+    if crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await?
+        != crate::grant_authority::GrantStatus::Current
+    {
         return Ok(false);
     }
     delete_in(&mut tx, user_id, space_slug).await?;

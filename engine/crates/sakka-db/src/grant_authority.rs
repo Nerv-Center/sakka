@@ -19,6 +19,14 @@ pub enum GrantActor<'a> {
     },
 }
 
+/// Why a grant did or did not retain authority at commit time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantStatus {
+    Current,
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
 /// Lock a space until the caller's write transaction commits.
 /// SQLite callers use `begin_write`, whose immediate transaction already owns
 /// the database write lock. PostgreSQL needs an explicit row lock.
@@ -43,7 +51,7 @@ pub(crate) async fn current(
     tx: &mut sqlx::Transaction<'_, Db>,
     actor: GrantActor<'_>,
     space: Option<&str>,
-) -> Result<bool> {
+) -> Result<GrantStatus> {
     let user_id = match actor {
         GrantActor::GlobalToken => None,
         GrantActor::Personal {
@@ -51,7 +59,7 @@ pub(crate) async fn current(
             presenting_hash,
         } => {
             if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
-                return Ok(false);
+                return Ok(GrantStatus::CredentialRevoked);
             }
             Some(user_id)
         }
@@ -60,16 +68,23 @@ pub(crate) async fn current(
     let visibility = if let Some(space) = space {
         match lock_space(tx, space).await? {
             Some(visibility) => Some(visibility),
-            None => return Ok(false),
+            None => return Ok(GrantStatus::AuthorityRevoked),
         }
     } else {
         None
     };
 
     let Some(user_id) = user_id else {
-        return Ok(visibility
-            .as_deref()
-            .is_none_or(|v| matches!(v, "public" | "unlisted")));
+        return Ok(
+            if visibility
+                .as_deref()
+                .is_none_or(|v| matches!(v, "public" | "unlisted"))
+            {
+                GrantStatus::Current
+            } else {
+                GrantStatus::AuthorityRevoked
+            },
+        );
     };
     let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
         .bind(user_id)
@@ -77,14 +92,18 @@ pub(crate) async fn current(
         .await?;
     let is_admin = role.as_deref() == Some("admin");
     let Some(space) = space else {
-        return Ok(is_admin);
+        return Ok(if is_admin {
+            GrantStatus::Current
+        } else {
+            GrantStatus::AuthorityRevoked
+        });
     };
     if is_admin
         && visibility
             .as_deref()
             .is_some_and(|v| matches!(v, "public" | "unlisted"))
     {
-        return Ok(true);
+        return Ok(GrantStatus::Current);
     }
     let is_space_admin: Option<i64> = sqlx::query_scalar(sq(
         "SELECT 1 FROM space_permissions WHERE user_id=$1 AND space_slug=$2 AND role='space-admin'",
@@ -93,5 +112,9 @@ pub(crate) async fn current(
     .bind(space)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(is_space_admin.is_some())
+    Ok(if is_space_admin.is_some() {
+        GrantStatus::Current
+    } else {
+        GrantStatus::AuthorityRevoked
+    })
 }

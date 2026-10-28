@@ -466,24 +466,31 @@ async fn create_with_current_credential(
     headers: &HeaderMap,
     params: &sakka_db::invitations::CreateParams<'_>,
 ) -> Result<(), ApiError> {
-    // The configured global API token represents no user row and is checked
-    // by the auth middleware. Personal credentials can be revoked while a
-    // client holds an incomplete request body, so check those at insertion.
-    if auth_user.id == 0 {
-        sakka_db::invitations::create(&state.pool, params).await?;
-        return Ok(());
-    }
-    let hash = super::presented_credential_hash(headers, state.is_https)
-        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
-    if !sakka_db::invitations::create_if_credential_active(&state.pool, params, auth_user.id, &hash)
-        .await?
-    {
-        return Err(ApiError(
+    use sakka_db::grant_authority::{GrantActor, GrantStatus};
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = if let Some(ref hash) = hash {
+        GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        }
+    } else {
+        GrantActor::GlobalToken
+    };
+    match sakka_db::invitations::create_if_authorized(&state.pool, params, actor).await? {
+        GrantStatus::Current => Ok(()),
+        GrantStatus::CredentialRevoked => Err(ApiError(
             StatusCode::UNAUTHORIZED,
             "Credential revoked".into(),
-        ));
+        )),
+        GrantStatus::AuthorityRevoked => Err(ApiError::forbidden("Invitation authority revoked")),
     }
-    Ok(())
 }
 
 /// `GET /api/spaces/{space}/invitations[?limit=100&offset=0]`
@@ -716,5 +723,7 @@ pub struct ThemeResponse {
     pub i18n: std::collections::HashMap<String, String>,
 }
 
+#[cfg(test)]
+mod inflight_tests;
 #[cfg(test)]
 mod tests;

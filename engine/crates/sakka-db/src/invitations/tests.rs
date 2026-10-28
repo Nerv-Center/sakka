@@ -1,6 +1,7 @@
 //! Invitation creation, expiry and atomic redemption regression tests.
 
 use super::*;
+use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::test_support::pool as test_database;
 
 async fn make_user(pool: &Pool) -> i64 {
@@ -46,10 +47,18 @@ async fn active_personal_token_can_create_invitation() {
         invited_by: Some(user_id),
         ..default_params("synthetic-active-invitation")
     };
-    assert!(
-        create_if_credential_active(&pool, &params, user_id, &presenting_hash)
-            .await
-            .unwrap(),
+    assert_eq!(
+        create_if_authorized(
+            &pool,
+            &params,
+            GrantActor::Personal {
+                user_id,
+                presenting_hash: &presenting_hash
+            }
+        )
+        .await
+        .unwrap(),
+        GrantStatus::Current,
         "an active personal token must be able to create an invitation"
     );
     assert!(
@@ -93,10 +102,18 @@ async fn demoted_admin_cannot_finish_prior_invitation_with_personal_token() {
         invited_by: Some(user_id),
         ..default_params("synthetic-demoted-admin-invitation")
     };
-    assert!(
-        !create_if_credential_active(&pool, &params, user_id, &presenting_hash)
-            .await
-            .unwrap(),
+    assert_eq!(
+        create_if_authorized(
+            &pool,
+            &params,
+            GrantActor::Personal {
+                user_id,
+                presenting_hash: &presenting_hash
+            }
+        )
+        .await
+        .unwrap(),
+        GrantStatus::CredentialRevoked,
         "a role change must revoke a token admitted before demotion"
     );
     assert!(
@@ -104,6 +121,153 @@ async fn demoted_admin_cannot_finish_prior_invitation_with_personal_token() {
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn removed_space_admin_cannot_finish_prior_space_invitation() {
+    let pool = test_database().await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces (slug,name,visibility) VALUES ('proof','Proof','private')",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let actor_id = crate::users::create(
+        &pool,
+        "former-space-admin",
+        "$2b$hash",
+        crate::users::Role::User,
+    )
+    .await
+    .unwrap();
+    crate::permissions::set(&pool, actor_id, "proof", "space-admin")
+        .await
+        .unwrap();
+    let hash = sakka_auth::sha256_hex("synthetic-space-inviter");
+    crate::api_tokens::create(&pool, actor_id, "inviter-token", &hash, "user", None)
+        .await
+        .unwrap();
+    let current = CreateParams {
+        token_hash: "current-space-invitation",
+        invited_by: Some(actor_id),
+        role: "editor",
+        scope_type: "space",
+        scope_value: Some("proof"),
+        ..default_params("current-space-invitation")
+    };
+    assert_eq!(
+        create_if_authorized(
+            &pool,
+            &current,
+            GrantActor::Personal {
+                user_id: actor_id,
+                presenting_hash: &hash
+            }
+        )
+        .await
+        .unwrap(),
+        GrantStatus::Current
+    );
+    crate::permissions::delete(&pool, actor_id, "proof")
+        .await
+        .unwrap();
+    let stale = CreateParams {
+        token_hash: "stale-space-invitation",
+        ..current
+    };
+    assert_eq!(
+        create_if_authorized(
+            &pool,
+            &stale,
+            GrantActor::Personal {
+                user_id: actor_id,
+                presenting_hash: &hash
+            }
+        )
+        .await
+        .unwrap(),
+        GrantStatus::AuthorityRevoked
+    );
+    assert!(find_valid(&pool, stale.token_hash).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn system_admin_without_private_membership_cannot_create_space_invitation() {
+    let pool = test_database().await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces (slug,name,visibility) VALUES ('private-proof','Proof','private')",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let actor_id = make_user(&pool).await;
+    let hash = sakka_auth::sha256_hex("synthetic-private-admin-token");
+    crate::api_tokens::create(&pool, actor_id, "private-admin-token", &hash, "user", None)
+        .await
+        .unwrap();
+    let params = CreateParams {
+        invited_by: Some(actor_id),
+        scope_type: "space",
+        scope_value: Some("private-proof"),
+        ..default_params("private-admin-space-invitation")
+    };
+    assert_eq!(
+        create_if_authorized(
+            &pool,
+            &params,
+            GrantActor::Personal {
+                user_id: actor_id,
+                presenting_hash: &hash
+            }
+        )
+        .await
+        .unwrap(),
+        GrantStatus::AuthorityRevoked
+    );
+    assert!(
+        find_valid(&pool, params.token_hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn configured_global_token_keeps_public_but_not_private_invitation_authority() {
+    let pool = test_database().await;
+    sqlx::query(crate::sq("INSERT INTO spaces (slug,name,visibility) VALUES ('public-proof','Public','public'), ('private-proof','Private','private')"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let public = CreateParams {
+        scope_type: "space",
+        scope_value: Some("public-proof"),
+        ..default_params("global-public-space-invitation")
+    };
+    assert_eq!(
+        create_if_authorized(&pool, &public, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        GrantStatus::Current
+    );
+    let private = CreateParams {
+        scope_type: "space",
+        scope_value: Some("private-proof"),
+        ..default_params("global-private-space-invitation")
+    };
+    assert_eq!(
+        create_if_authorized(&pool, &private, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        GrantStatus::AuthorityRevoked
+    );
+    let site = default_params("global-site-invitation");
+    assert_eq!(
+        create_if_authorized(&pool, &site, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        GrantStatus::Current
     );
 }
 

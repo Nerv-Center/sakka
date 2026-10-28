@@ -52,6 +52,16 @@ async fn create_for_space(
 
 async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     let pool = sakka_db::test_support::pool().await;
+    for slug in ["tech", "cooking"] {
+        sqlx::query(sakka_db::sq(
+            "INSERT INTO spaces (slug,name) VALUES ($1,$2)",
+        ))
+        .bind(slug)
+        .bind(slug)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
 }
 
