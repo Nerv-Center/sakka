@@ -1,0 +1,93 @@
+//! Transactional authority boundary for administrator settings writes.
+//!
+//! The presenting credential and current account role are checked while a
+//! write transaction holds the user's row. Settings writes through this guard
+//! commit before a concurrent role or credential revocation can complete.
+
+use crate::grant_authority::{GrantActor, GrantStatus};
+use crate::{Pool, sq};
+use anyhow::Result;
+
+/// Result of acquiring current authority for an administrator settings write.
+pub enum BeginAdminWrite {
+    Granted(AdminWrite),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// An authorized settings writer that owns its write transaction.
+pub struct AdminWrite {
+    tx: crate::WriteTransaction,
+}
+
+/// Lock and verify the actor before any settings mutation.
+pub async fn begin(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    require_operator: bool,
+) -> Result<BeginAdminWrite> {
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        GrantStatus::CredentialRevoked => return Ok(BeginAdminWrite::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => return Ok(BeginAdminWrite::AuthorityRevoked),
+        GrantStatus::Current => {}
+    }
+    if require_operator {
+        let GrantActor::Personal { user_id, .. } = actor else {
+            return Ok(BeginAdminWrite::AuthorityRevoked);
+        };
+        let assigned: bool = sqlx::query_scalar(sq(
+            "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id=$1)",
+        ))
+        .bind(user_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !assigned {
+            return Ok(BeginAdminWrite::AuthorityRevoked);
+        }
+    }
+    Ok(BeginAdminWrite::Granted(AdminWrite { tx }))
+}
+
+impl AdminWrite {
+    /// Upsert one setting inside the authorized transaction.
+    pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(sq(
+            "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        ))
+        .bind(key)
+        .bind(value)
+        .bind(now)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Delete one setting inside the authorized transaction.
+    pub async fn delete(&mut self, key: &str) -> Result<()> {
+        sqlx::query(sq("DELETE FROM settings WHERE key=$1"))
+            .bind(key)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(())
+    }
+
+    /// Upsert a validated batch without releasing the authority lock.
+    pub async fn set_batch(&mut self, entries: &[(&str, &str)]) -> Result<usize> {
+        for (key, value) in entries {
+            self.set(key, value).await?;
+        }
+        Ok(entries.len())
+    }
+
+    /// Publish all writes and release the user's row lock.
+    pub async fn commit(self) -> Result<()> {
+        self.tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -3,6 +3,8 @@ pub mod build;
 use std::collections::HashMap;
 
 use super::Pool;
+
+pub mod admin_write;
 use anyhow::{Context, Result};
 pub use sakka_content::config::SiteOverrides;
 

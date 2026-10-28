@@ -40,6 +40,12 @@ pub async fn has(pool: &Pool, user_id: i64) -> Result<bool> {
 /// Assign an existing admin account without changing its account role.
 /// Repeating an assignment preserves its original timestamp.
 pub async fn grant(pool: &Pool, user_id: i64) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    if !crate::grant_authority::lock_user(&mut tx, user_id).await? {
+        return Err(anyhow!(
+            "operator permission requires an existing admin account"
+        ));
+    }
     let assigned: Option<i64> = sqlx::query_scalar(crate::sq(
         "INSERT INTO operator_permissions (user_id, assigned_at)
          SELECT $1, $2 FROM users WHERE id = $3 AND role = 'admin'
@@ -49,22 +55,29 @@ pub async fn grant(pool: &Pool, user_id: i64) -> Result<()> {
     .bind(user_id)
     .bind(chrono::Utc::now().timestamp())
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?;
     assigned.ok_or_else(|| anyhow!("operator permission requires an existing admin account"))?;
+    tx.commit().await?;
     Ok(())
 }
 
 /// Remove an assignment, returning whether an assignment existed.
 pub async fn revoke(pool: &Pool, user_id: i64) -> Result<bool> {
-    Ok(sqlx::query(crate::sq(
+    let mut tx = crate::begin_write(pool).await?;
+    if !crate::grant_authority::lock_user(&mut tx, user_id).await? {
+        return Ok(false);
+    }
+    let removed = sqlx::query(crate::sq(
         "DELETE FROM operator_permissions WHERE user_id = $1",
     ))
     .bind(user_id)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?
     .rows_affected()
-        != 0)
+        != 0;
+    tx.commit().await?;
+    Ok(removed)
 }
 
 /// List explicit assignments, retaining a demoted account for local review.

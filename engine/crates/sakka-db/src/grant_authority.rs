@@ -27,6 +27,17 @@ pub enum GrantStatus {
     AuthorityRevoked,
 }
 
+/// Hold the user row until a security-sensitive write transaction commits.
+/// Credential and role changes update this row, so they serialize with the
+/// caller's work on both SQLite and PostgreSQL.
+pub(crate) async fn lock_user(tx: &mut sqlx::Transaction<'_, Db>, user_id: i64) -> Result<bool> {
+    let locked = sqlx::query(sq("UPDATE users SET id=id WHERE id=$1"))
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(locked.rows_affected() != 0)
+}
+
 /// Lock a space until the caller's write transaction commits.
 /// SQLite callers use `begin_write`, whose immediate transaction already owns
 /// the database write lock. PostgreSQL needs an explicit row lock.

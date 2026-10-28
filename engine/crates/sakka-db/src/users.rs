@@ -327,11 +327,7 @@ pub(crate) async fn lock_active_credential(
     user_id: i64,
     presenting_hash: &str,
 ) -> Result<bool> {
-    let locked = sqlx::query(crate::sq("UPDATE users SET id = id WHERE id = $1"))
-        .bind(user_id)
-        .execute(&mut **tx)
-        .await?;
-    if locked.rows_affected() == 0 {
+    if !crate::grant_authority::lock_user(tx, user_id).await? {
         return Ok(false);
     }
     let now = chrono::Utc::now().timestamp();
