@@ -167,6 +167,13 @@ pub async fn delete(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
     if let Some(id) = removed {
         crate::content_dependencies::clear(&mut tx, "page", id, "published").await?;
         crate::content_dependencies::clear(&mut tx, "page", id, "pending").await?;
+        // Pages have no public-build revision trigger. Close the publication
+        // gate in this transaction so old generated HTML cannot outlive delete.
+        sqlx::query(
+            "UPDATE public_build_state SET revision=revision+1, privacy_revision=revision+1 WHERE id=1",
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(removed.is_some())

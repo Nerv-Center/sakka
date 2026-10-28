@@ -36,12 +36,20 @@ pub async fn delete(
             return Err(ApiError::not_found("Target category not found"));
         }
     }
+    let moves_to_private_space = if selected.is_empty() || target_space == space {
+        false
+    } else {
+        sakka_db::spaces::get(&state.pool, target_space)
+            .await?
+            .is_some_and(|row| !row.visibility.is_readable_without_role())
+    };
     let general = ensure_general(&state, &space).await?;
     let source = state.project_dir.join("content").join(&space).join(&slug);
     let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut moved_to_target = 0;
     let mut moved_to_general = 0;
+    let mut loses_public_readability = false;
     let config = source.join("_category.toml");
     let config_bytes = if config.is_file() {
         Some(std::fs::read(&config)?)
@@ -89,6 +97,11 @@ pub async fn delete(
             }
             let raw = std::fs::read_to_string(&path)?;
             let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+            loses_public_readability |= chosen
+                && moves_to_private_space
+                && !fm.draft
+                && fm.visibility.is_readable_without_grant()
+                && !sakka_content::content::graph::is_future_publish_at(&fm);
             let old = sakka_db::posts::row_from_fm(&space, &slug, post_slug, &fm, &path, None);
             sakka_db::posts::upsert_in(&mut tx, &old).await?;
             let new = sakka_db::posts::PostRow {
@@ -106,6 +119,9 @@ pub async fn delete(
         }
     }
     sakka_db::categories::delete_in(&mut tx, &space, &slug).await?;
+    if loses_public_readability {
+        sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
     let mut applied = 0;
     let file_result = (|| -> std::io::Result<()> {
         for (old, new) in &moves {

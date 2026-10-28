@@ -408,3 +408,58 @@ async fn category_delete_cannot_move_posts_into_an_unauthorized_space() {
     assert_eq!(error.0, axum::http::StatusCode::FORBIDDEN);
     assert!(tmp.path().join("content/game/news/hello.typ").is_file());
 }
+
+#[tokio::test]
+async fn category_delete_into_private_space_closes_old_public_output() {
+    let tmp = TempDir::new().unwrap();
+    let (state, user) = seeded(&tmp).await;
+    std::fs::write(
+        tmp.path().join("content/game/news/hello.typ"),
+        "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\nvisibility = \"public\"\n---\n= Public body",
+    )
+    .unwrap();
+    sqlx::query("INSERT INTO spaces(slug,name,visibility) VALUES('vault','Vault','private')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO categories(space,slug,name) VALUES('vault','general','General')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    references::backfill(&state.pool).await.unwrap();
+    sakka_db::permissions::set(&state.pool, user.id, "vault", "space-admin")
+        .await
+        .unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/vault/general")).unwrap();
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let payload = serde_json::from_value(serde_json::json!({
+        "selected_posts": ["hello"],
+        "target_space": "vault",
+        "target_category": "general"
+    }))
+    .unwrap();
+    let _ = crate::api::categories::delete(
+        State(state.clone()),
+        Extension(user),
+        Path(("game".into(), "news".into())),
+        Json(payload),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "moving a category's public post into a private space must close old HTML"
+    );
+}

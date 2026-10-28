@@ -309,6 +309,8 @@ pub async fn delete(
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
 
+    state.build_queue.build_background();
+
     Ok(Json(DeletedName { deleted: slug }))
 }
 
@@ -451,6 +453,61 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_published_page_closes_old_public_output() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state.clone());
+        let created = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({
+                    "slug": "ctf-page",
+                    "title": "Synthetic page",
+                    "template": "blank-code"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), axum::http::StatusCode::OK);
+
+        let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+        let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+            .await
+            .unwrap();
+        sakka_db::build_revision::mark_published_in(&mut published, revision)
+            .await
+            .unwrap();
+        published.commit().await.unwrap();
+        assert!(
+            sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap()
+        );
+
+        let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+        let deleted = app
+            .oneshot(json_request(
+                "DELETE",
+                "/admin/pages/ctf-page",
+                &token,
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(deleted.status(), axum::http::StatusCode::OK);
+        assert!(
+            !sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap(),
+            "a deleted published page must close the old public generation"
+        );
     }
 
     #[tokio::test]

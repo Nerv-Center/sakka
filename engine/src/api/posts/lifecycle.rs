@@ -23,9 +23,11 @@ pub async fn move_post(
     require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
     require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
-    let target_codename = sakka_db::spaces::get(&state.pool, &payload.target_space)
-        .await?
-        .and_then(|row| row.git_remote);
+    let target_space = sakka_db::spaces::get(&state.pool, &payload.target_space).await?;
+    let moves_to_private_space = target_space
+        .as_ref()
+        .is_some_and(|row| !row.visibility.is_readable_without_role());
+    let target_codename = target_space.and_then(|row| row.git_remote);
     let target_head_before = target_codename
         .as_deref()
         .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
@@ -64,6 +66,10 @@ pub async fn move_post(
     // Read frontmatter before moving (we need it for the response)
     let raw = std::fs::read_to_string(&src_path)?;
     let (fm, _) = parse_frontmatter(&raw)?;
+    let loses_public_readability = moves_to_private_space
+        && !fm.draft
+        && fm.visibility.is_readable_without_grant()
+        && !sakka_content::content::graph::is_future_publish_at(&fm);
 
     let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     sakka_db::posts::relocate_in(
@@ -81,6 +87,9 @@ pub async fn move_post(
         ),
     )
     .await?;
+    if loses_public_readability {
+        sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
     std::fs::rename(&src_path, &dest_path)?;
     if let Err(error) = tx.commit().await {
         std::fs::rename(&dest_path, &src_path).map_err(|undo| {
@@ -166,6 +175,9 @@ pub async fn delete(
     // Soft delete: move to .trash/ with deleted_at timestamp
     let raw = std::fs::read_to_string(&path)?;
     let (mut fm, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+    let was_publicly_readable = !fm.draft
+        && fm.visibility.is_readable_without_grant()
+        && !sakka_content::content::graph::is_future_publish_at(&fm);
     fm.deleted_at = Some(chrono::Utc::now().to_rfc3339());
 
     let trash_dir = state
@@ -190,6 +202,9 @@ pub async fn delete(
         sakka_db::content_references::ReferenceState::Trashed,
     )
     .await?;
+    if was_publicly_readable {
+        sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
     write_new_source(&trash_path, serialize_post(&fm, &body)?.as_bytes())?;
     if let Err(error) = std::fs::remove_file(&path) {
         std::fs::remove_file(&trash_path).map_err(|undo| {
