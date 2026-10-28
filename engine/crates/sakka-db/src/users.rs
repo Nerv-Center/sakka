@@ -193,6 +193,10 @@ pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<bool> {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE user_id = $1"))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(true)
 }

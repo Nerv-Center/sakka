@@ -1,7 +1,7 @@
 //! Database dialect adapter.
 //!
 //! All query strings use PostgreSQL-canonical `$1, $2` placeholder syntax.
-//! On SQLite, `q()` rewrites them to positional `?`. On PostgreSQL it is a no-op.
+//! On SQLite, `q()` rewrites them to numbered `?N` placeholders. On PostgreSQL it is a no-op.
 
 /// Convert canonical `$N` placeholders to the active database's syntax.
 /// On PostgreSQL this is a no-op — `$N` is already native syntax.
@@ -11,7 +11,8 @@ pub fn q(sql: &str) -> String {
     sql.to_string()
 }
 
-/// Convert canonical `$N` placeholders to SQLite positional `?`.
+/// Convert canonical `$N` placeholders to SQLite numbered `?N`.
+/// Numbering keeps repeated parameters bound to the same value.
 #[cfg(feature = "sqlite")]
 pub fn q(sql: &str) -> String {
     let bytes = sql.as_bytes();
@@ -22,7 +23,8 @@ pub fn q(sql: &str) -> String {
             out.push('?');
             i += 1; // skip '$'
             while i < bytes.len() && bytes[i].is_ascii_digit() {
-                i += 1; // skip digits
+                out.push(bytes[i] as char);
+                i += 1;
             }
         } else {
             out.push(bytes[i] as char);
@@ -114,17 +116,26 @@ mod tests {
     #[test]
     fn converts_numbered_placeholders() {
         #[cfg(feature = "sqlite")]
-        let expected = "INSERT INTO t (a, b) VALUES (?, ?)";
+        let expected = "INSERT INTO t (a, b) VALUES (?1, ?2)";
         #[cfg(feature = "postgres")]
         let expected = "INSERT INTO t (a, b) VALUES ($1, $2)";
         assert_eq!(q("INSERT INTO t (a, b) VALUES ($1, $2)"), expected);
     }
 
     #[test]
+    fn repeated_numbered_placeholder_reuses_the_same_binding() {
+        #[cfg(feature = "sqlite")]
+        let expected = "SELECT ?1 UNION ALL SELECT ?1";
+        #[cfg(feature = "postgres")]
+        let expected = "SELECT $1 UNION ALL SELECT $1";
+        assert_eq!(q("SELECT $1 UNION ALL SELECT $1"), expected);
+    }
+
+    #[test]
     fn handles_double_digit_placeholders() {
         let sql = "INSERT INTO t VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
         #[cfg(feature = "sqlite")]
-        let expected = "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        let expected = "INSERT INTO t VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
         #[cfg(feature = "postgres")]
         let expected = sql;
         assert_eq!(q(sql), expected);
@@ -142,7 +153,7 @@ mod tests {
         // SQLite's adapter also replaces dollar-number literals, so callers
         // must bind those values. PostgreSQL keeps the entire statement intact.
         #[cfg(feature = "sqlite")]
-        let expected = "SELECT '?' FROM t WHERE id = ?";
+        let expected = "SELECT '?100' FROM t WHERE id = ?1";
         #[cfg(feature = "postgres")]
         let expected = sql;
         assert_eq!(q(sql), expected);

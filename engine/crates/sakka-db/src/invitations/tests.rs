@@ -27,6 +27,87 @@ fn default_params(token_hash: &str) -> CreateParams<'_> {
 }
 
 #[tokio::test]
+async fn active_personal_token_can_create_invitation() {
+    let pool = test_database().await;
+    let user_id = make_user(&pool).await;
+    let presenting_hash = sakka_auth::sha256_hex("synthetic-active-personal-token");
+    crate::api_tokens::create(
+        &pool,
+        user_id,
+        "active-token",
+        &presenting_hash,
+        "user",
+        None,
+    )
+    .await
+    .unwrap();
+    let params = CreateParams {
+        role: "admin",
+        invited_by: Some(user_id),
+        ..default_params("synthetic-active-invitation")
+    };
+    assert!(
+        create_if_credential_active(&pool, &params, user_id, &presenting_hash)
+            .await
+            .unwrap(),
+        "an active personal token must be able to create an invitation"
+    );
+    assert!(
+        find_valid(&pool, params.token_hash)
+            .await
+            .unwrap()
+            .is_some(),
+        "the invitation must be durable"
+    );
+}
+
+#[tokio::test]
+async fn demoted_admin_cannot_finish_prior_invitation_with_personal_token() {
+    let pool = test_database().await;
+    let user_id = make_user(&pool).await;
+    crate::users::create(
+        &pool,
+        "standing-admin",
+        "$2b$hash",
+        crate::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let presenting_hash = sakka_auth::sha256_hex("synthetic-pre-demotion-token");
+    crate::api_tokens::create(
+        &pool,
+        user_id,
+        "pre-demotion-token",
+        &presenting_hash,
+        "user",
+        None,
+    )
+    .await
+    .unwrap();
+
+    crate::users::update_role(&pool, user_id, crate::users::Role::User)
+        .await
+        .unwrap();
+    let params = CreateParams {
+        role: "admin",
+        invited_by: Some(user_id),
+        ..default_params("synthetic-demoted-admin-invitation")
+    };
+    assert!(
+        !create_if_credential_active(&pool, &params, user_id, &presenting_hash)
+            .await
+            .unwrap(),
+        "a role change must revoke a token admitted before demotion"
+    );
+    assert!(
+        find_valid(&pool, params.token_hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn test_create_and_find_valid() {
     let pool = test_database().await;
     let uid = make_user(&pool).await;
