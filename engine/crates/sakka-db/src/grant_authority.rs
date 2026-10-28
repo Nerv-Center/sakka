@@ -1,0 +1,97 @@
+//! Final authority check for durable permission and invitation grants.
+//!
+//! A grant checks the presenting credential and current role inside its write
+//! transaction. Space grants serialize with space-permission mutations so a
+//! completed revocation cannot be followed by an already admitted grant.
+
+use crate::{Db, sq};
+use anyhow::Result;
+
+/// Credential presented by a request that can grant durable access.
+#[derive(Clone, Copy)]
+pub enum GrantActor<'a> {
+    /// The configured global API token, validated by request middleware.
+    GlobalToken,
+    /// A browser session or user-scoped personal API token.
+    Personal {
+        user_id: i64,
+        presenting_hash: &'a str,
+    },
+}
+
+/// Lock a space until the caller's write transaction commits.
+/// SQLite callers use `begin_write`, whose immediate transaction already owns
+/// the database write lock. PostgreSQL needs an explicit row lock.
+pub(crate) async fn lock_space(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+) -> Result<Option<String>> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT visibility FROM spaces WHERE slug=$1 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT visibility FROM spaces WHERE slug=$1";
+    let visibility: Option<String> = sqlx::query_scalar(sq(sql))
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(visibility)
+}
+
+/// Check the actor's current grant authority under the same transaction as
+/// the grant. `None` means a site-wide grant requiring a system administrator.
+pub(crate) async fn current(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: GrantActor<'_>,
+    space: Option<&str>,
+) -> Result<bool> {
+    let user_id = match actor {
+        GrantActor::GlobalToken => None,
+        GrantActor::Personal {
+            user_id,
+            presenting_hash,
+        } => {
+            if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
+                return Ok(false);
+            }
+            Some(user_id)
+        }
+    };
+
+    let visibility = if let Some(space) = space {
+        match lock_space(tx, space).await? {
+            Some(visibility) => Some(visibility),
+            None => return Ok(false),
+        }
+    } else {
+        None
+    };
+
+    let Some(user_id) = user_id else {
+        return Ok(visibility
+            .as_deref()
+            .is_none_or(|v| matches!(v, "public" | "unlisted")));
+    };
+    let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let is_admin = role.as_deref() == Some("admin");
+    let Some(space) = space else {
+        return Ok(is_admin);
+    };
+    if is_admin
+        && visibility
+            .as_deref()
+            .is_some_and(|v| matches!(v, "public" | "unlisted"))
+    {
+        return Ok(true);
+    }
+    let is_space_admin: Option<i64> = sqlx::query_scalar(sq(
+        "SELECT 1 FROM space_permissions WHERE user_id=$1 AND space_slug=$2 AND role='space-admin'",
+    ))
+    .bind(user_id)
+    .bind(space)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(is_space_admin.is_some())
+}

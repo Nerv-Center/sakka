@@ -63,6 +63,7 @@ pub mod content_references;
 pub mod destinations;
 pub mod firewall;
 pub mod git_remotes;
+pub mod grant_authority;
 pub mod honeypot;
 pub mod investigations;
 pub mod invitations;

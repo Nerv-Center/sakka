@@ -22,6 +22,19 @@ pub struct SpacePermission {
 
 /// Insert or replace a user's role in a specific space.
 pub async fn set(pool: &Pool, user_id: i64, space_slug: &str, role: &str) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    crate::grant_authority::lock_space(&mut tx, space_slug).await?;
+    set_in(&mut tx, user_id, space_slug, role).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn set_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    user_id: i64,
+    space_slug: &str,
+    role: &str,
+) -> Result<()> {
     sqlx::query(crate::sq(
         "INSERT INTO space_permissions (user_id, space_slug, role)
          VALUES ($1, $2, $3)
@@ -30,9 +43,27 @@ pub async fn set(pool: &Pool, user_id: i64, space_slug: &str, role: &str) -> Res
     .bind(user_id)
     .bind(space_slug)
     .bind(role)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Commit a permission grant only while the request's actor still has space
+/// administration authority and an active personal credential.
+pub async fn set_authorized(
+    pool: &Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+    user_id: i64,
+    space_slug: &str,
+    role: &str,
+) -> Result<bool> {
+    let mut tx = crate::begin_write(pool).await?;
+    if !crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await? {
+        return Ok(false);
+    }
+    set_in(&mut tx, user_id, space_slug, role).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 pub async fn get(pool: &Pool, user_id: i64, space_slug: &str) -> Result<Option<SpacePermission>> {
@@ -91,14 +122,43 @@ pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMemb
 }
 
 pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    crate::grant_authority::lock_space(&mut tx, space_slug).await?;
+    delete_in(&mut tx, user_id, space_slug).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn delete_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    user_id: i64,
+    space_slug: &str,
+) -> Result<()> {
     sqlx::query(crate::sq(
         "DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2",
     ))
     .bind(user_id)
     .bind(space_slug)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Remove a permission only while the request's actor still has current
+/// administration authority for that space.
+pub async fn delete_authorized(
+    pool: &Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+    user_id: i64,
+    space_slug: &str,
+) -> Result<bool> {
+    let mut tx = crate::begin_write(pool).await?;
+    if !crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await? {
+        return Ok(false);
+    }
+    delete_in(&mut tx, user_id, space_slug).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
@@ -191,6 +251,203 @@ mod tests {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
+    }
+
+    async fn make_space(pool: &Pool, slug: &str) {
+        sqlx::query(crate::sq("INSERT INTO spaces (slug, name) VALUES ($1, $2)"))
+            .bind(slug)
+            .bind(slug)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    async fn personal_hash(pool: &Pool, user_id: i64, raw: &str) -> String {
+        let hash = sakka_auth::sha256_hex(raw);
+        crate::api_tokens::create(pool, user_id, raw, &hash, "user", None)
+            .await
+            .unwrap();
+        hash
+    }
+
+    #[tokio::test]
+    async fn removed_space_admin_cannot_commit_a_held_permission_grant() {
+        use crate::grant_authority::GrantActor;
+        let pool = test_database().await;
+        make_space(&pool, "proof").await;
+        let actor_id = make_user(&pool, "former-space-admin").await;
+        let target_id = make_user(&pool, "ctf-held-space-grant").await;
+        set(&pool, actor_id, "proof", "space-admin").await.unwrap();
+        let hash = personal_hash(&pool, actor_id, "synthetic-held-grant").await;
+        delete(&pool, actor_id, "proof").await.unwrap();
+
+        let allowed = set_authorized(
+            &pool,
+            GrantActor::Personal {
+                user_id: actor_id,
+                presenting_hash: &hash,
+            },
+            target_id,
+            "proof",
+            "editor",
+        )
+        .await
+        .unwrap();
+        assert!(!allowed);
+        assert!(get(&pool, target_id, "proof").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn reader_and_editor_cannot_commit_permission_grants() {
+        use crate::grant_authority::GrantActor;
+        let pool = test_database().await;
+        make_space(&pool, "proof").await;
+        let actor_id = make_user(&pool, "limited-member").await;
+        let target_id = make_user(&pool, "grant-target").await;
+        let hash = personal_hash(&pool, actor_id, "synthetic-limited-member").await;
+        for role in ["reader", "editor"] {
+            set(&pool, actor_id, "proof", role).await.unwrap();
+            assert!(
+                !set_authorized(
+                    &pool,
+                    GrantActor::Personal {
+                        user_id: actor_id,
+                        presenting_hash: &hash
+                    },
+                    target_id,
+                    "proof",
+                    "author",
+                )
+                .await
+                .unwrap()
+            );
+            assert!(get(&pool, target_id, "proof").await.unwrap().is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn current_space_and_system_admins_can_commit_permission_grants() {
+        use crate::grant_authority::GrantActor;
+        let pool = test_database().await;
+        make_space(&pool, "proof").await;
+        let space_admin = make_user(&pool, "current-space-admin").await;
+        let system_admin = crate::users::create(
+            &pool,
+            "current-system-admin",
+            "$2b$hash",
+            crate::users::Role::Admin,
+        )
+        .await
+        .unwrap();
+        let target_id = make_user(&pool, "current-grant-target").await;
+        set(&pool, space_admin, "proof", "space-admin")
+            .await
+            .unwrap();
+        let space_hash = personal_hash(&pool, space_admin, "synthetic-space-admin").await;
+        let system_hash = personal_hash(&pool, system_admin, "synthetic-system-admin").await;
+
+        assert!(
+            set_authorized(
+                &pool,
+                GrantActor::Personal {
+                    user_id: space_admin,
+                    presenting_hash: &space_hash
+                },
+                target_id,
+                "proof",
+                "reader"
+            )
+            .await
+            .unwrap()
+        );
+        assert!(
+            set_authorized(
+                &pool,
+                GrantActor::Personal {
+                    user_id: system_admin,
+                    presenting_hash: &system_hash
+                },
+                target_id,
+                "proof",
+                "editor"
+            )
+            .await
+            .unwrap()
+        );
+        assert_eq!(
+            get(&pool, target_id, "proof").await.unwrap().unwrap().role,
+            "editor"
+        );
+
+        make_space(&pool, "private-proof").await;
+        sqlx::query(crate::sq(
+            "UPDATE spaces SET visibility='private' WHERE slug=$1",
+        ))
+        .bind("private-proof")
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            !set_authorized(
+                &pool,
+                GrantActor::Personal {
+                    user_id: system_admin,
+                    presenting_hash: &system_hash
+                },
+                target_id,
+                "private-proof",
+                "editor"
+            )
+            .await
+            .unwrap()
+        );
+        set(&pool, space_admin, "private-proof", "space-admin")
+            .await
+            .unwrap();
+        assert!(
+            set_authorized(
+                &pool,
+                GrantActor::Personal {
+                    user_id: space_admin,
+                    presenting_hash: &space_hash
+                },
+                target_id,
+                "private-proof",
+                "reader"
+            )
+            .await
+            .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn deleted_actor_cannot_commit_a_held_permission_grant() {
+        use crate::grant_authority::GrantActor;
+        let pool = test_database().await;
+        make_space(&pool, "proof").await;
+        let actor_id = make_user(&pool, "deleted-space-admin").await;
+        let target_id = make_user(&pool, "deleted-actor-target").await;
+        set(&pool, actor_id, "proof", "space-admin").await.unwrap();
+        let hash = personal_hash(&pool, actor_id, "synthetic-deleted-actor").await;
+        crate::users::delete_preserving_admin(&pool, actor_id)
+            .await
+            .unwrap();
+
+        assert!(
+            !set_authorized(
+                &pool,
+                GrantActor::Personal {
+                    user_id: actor_id,
+                    presenting_hash: &hash
+                },
+                target_id,
+                "proof",
+                "editor"
+            )
+            .await
+            .unwrap()
+        );
+        assert!(get(&pool, target_id, "proof").await.unwrap().is_none());
     }
 
     #[tokio::test]
