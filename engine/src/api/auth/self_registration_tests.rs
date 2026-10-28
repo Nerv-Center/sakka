@@ -3,6 +3,58 @@
 
 use super::*;
 
+#[tokio::test]
+async fn registration_closed_during_password_hash_cannot_create_an_account() {
+    let project = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::users::create(&pool, "owner", "unused", sakka_db::users::Role::Admin)
+        .await
+        .unwrap();
+    sakka_db::settings::set(&pool, sakka_db::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
+    let state = Arc::new(crate::serve::test_app_state(project.path(), pool.clone()).await);
+    let username = "ctf-registration-after-close";
+    let (started, resume) = credential_race_tests::install("register-open-check", username);
+    let registering = tokio::spawn({
+        let state = state.clone();
+        async move {
+            register(
+                State(state),
+                Extension(ClientIp(Some("203.0.113.91".into()))),
+                Json(RegisterRequest {
+                    username: username.into(),
+                    password: "Synthetic-Password-8317!".into(),
+                    invitation_token: None,
+                    setup_token: None,
+                    email: None,
+                }),
+            )
+            .await
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .unwrap()
+        .unwrap();
+    sakka_db::settings::set(&pool, sakka_db::settings::REGISTRATION_OPEN, "false")
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    let result = registering.await.unwrap();
+    assert!(
+        matches!(result, Err(ApiError(StatusCode::FORBIDDEN, _))),
+        "an in-flight signup must reject after registration closes"
+    );
+    assert!(
+        sakka_db::users::find_by_username(&pool, username)
+            .await
+            .unwrap()
+            .is_none(),
+        "the closed policy must prevent the user insert"
+    );
+}
+
 /// The `default_role` setting is gone, but an older database or an imported
 /// backup can still hold a `default_role = admin` row. Such a row must not
 /// make a self-registered account an admin. The sign-up comes from the local

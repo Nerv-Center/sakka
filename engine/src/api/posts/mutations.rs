@@ -320,6 +320,9 @@ pub async fn update(
 
     let raw = std::fs::read_to_string(&path)?;
     let (mut fm, mut body) = parse_frontmatter(&raw)?;
+    let was_publicly_readable = !fm.draft
+        && fm.visibility.is_readable_without_grant()
+        && !sakka_content::content::graph::is_future_publish_at(&fm);
 
     let mut changes: Vec<&str> = Vec::new();
 
@@ -506,6 +509,10 @@ pub async fn update(
     {
         fm.publish_at = None;
     }
+    let loses_public_readability = was_publicly_readable
+        && (fm.draft
+            || !fm.visibility.is_readable_without_grant()
+            || sakka_content::content::graph::is_future_publish_at(&fm));
 
     // Use proper TOML serialization (prevents injection)
     let codename = sakka_db::spaces::get(&state.pool, &space)
@@ -554,6 +561,9 @@ pub async fn update(
                 sakka_db::posts::file_mtime_ms(&new_path)?,
             )
             .await?;
+            if loses_public_readability {
+                sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+            }
             tx.commit().await?;
             Ok::<_, anyhow::Error>(())
         }
@@ -595,6 +605,9 @@ pub async fn update(
                 sakka_db::posts::file_mtime_ms(&path)?,
             )
             .await?;
+            if loses_public_readability {
+                sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+            }
             tx.commit().await?;
             Ok::<_, anyhow::Error>(())
         }

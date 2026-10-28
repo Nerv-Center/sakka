@@ -163,7 +163,7 @@ fn theme_css_revalidates_but_hashed_assets_stay_immutable() {
         static_cache_control("/static/backgrounds.js"),
         "public, no-cache",
     );
-    // Hashed build assets + fonts + media keep the immutable fast path.
+    // Only immutable build assets and fonts keep the long-lived cache policy.
     assert_eq!(
         static_cache_control("/static/assets/index-abc123.css"),
         "public, max-age=31536000, immutable",
@@ -172,10 +172,7 @@ fn theme_css_revalidates_but_hashed_assets_stay_immutable() {
         static_cache_control("/static/fonts/inter-variable.woff2"),
         "public, max-age=31536000, immutable",
     );
-    assert_eq!(
-        static_cache_control("/media/photo.jpg"),
-        "public, max-age=31536000, immutable",
-    );
+    assert_eq!(static_cache_control("/media/photo.jpg"), "public, no-cache",);
 }
 
 #[test]

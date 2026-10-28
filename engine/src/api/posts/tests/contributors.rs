@@ -184,14 +184,16 @@ async fn update_by_different_user_adds_second_contributor_row() {
 }
 
 /// Helper: inject a session token into the request headers so `get_one`
-/// recognises the given user as the caller.  Mirrors the pattern used by
-/// the bitfield / share-token tests above (cache the AuthUser under the
-/// SHA-256 of the bearer token, then send `Authorization: Bearer …`).
+/// recognises the given user as the caller. The cached identity must have a
+/// matching live database session, as it does in production.
 pub(crate) async fn bearer_headers_for(
     state: &Arc<AppState>,
     user: &AuthUser,
     raw_token: &str,
 ) -> axum::http::HeaderMap {
+    sakka_db::sessions::create(&state.pool, raw_token, user.id, 3600)
+        .await
+        .unwrap();
     let token_hash = auth::sha256_hex(raw_token);
     state.session_cache.insert(token_hash, user.clone()).await;
     let mut headers = axum::http::HeaderMap::new();

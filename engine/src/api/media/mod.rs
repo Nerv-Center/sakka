@@ -25,7 +25,7 @@ use sakka_content::config::SiteConfig;
 use sakka_media as media;
 use sakka_media::MediaEntry;
 
-use super::{ApiError, require_content_creator, require_owner_or_admin, require_space_write};
+use super::{ApiError, require_owner_or_admin, require_space_write};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///

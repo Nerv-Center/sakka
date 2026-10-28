@@ -114,14 +114,15 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let current: Option<String> =
-        sqlx::query_scalar(crate::sq("SELECT space_type FROM spaces WHERE slug=$1"))
-            .bind(slug)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let current: Option<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT space_type, visibility FROM spaces WHERE slug=$1",
+    ))
+    .bind(slug)
+    .fetch_optional(&mut *tx)
+    .await?;
     if current
-        .as_deref()
-        .is_some_and(|kind| kind != row.space_type)
+        .as_ref()
+        .is_some_and(|(kind, _)| kind != &row.space_type)
     {
         check_portal_owner_change(&mut tx, slug).await?;
         let published: i64 = sqlx::query_scalar(crate::sq(
@@ -180,6 +181,12 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(slug)
     .execute(&mut *tx)
     .await?;
+    if current.is_some_and(|(_, old_visibility)| {
+        SpaceVisibility::from_stored(&old_visibility).is_readable_without_role()
+            && !row.visibility.is_readable_without_role()
+    }) {
+        crate::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
     tx.commit().await?;
     Ok(())
 }

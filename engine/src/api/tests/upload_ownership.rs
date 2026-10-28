@@ -22,6 +22,10 @@ async fn uploading_to_another_backend_cannot_take_existing_media_ownership() {
         sakka_db::users::create(&pool, "new-uploader", "test", sakka_db::users::Role::User)
             .await
             .unwrap();
+    crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "proof", "public").await;
+    sakka_db::permissions::set(&pool, uploader, "proof", "author")
+        .await
+        .unwrap();
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
     let second_root = tmp.path().join("second-backend");
     state.media_backends.insert(

@@ -207,6 +207,9 @@ async fn single_post_api_reports_an_empty_visibility_as_private() {
         .await
         .unwrap();
     let session = "visibility-viewer-session";
+    sakka_db::sessions::create(&state.pool, session, viewer, 3600)
+        .await
+        .unwrap();
     state
         .session_cache
         .insert(
@@ -313,6 +316,65 @@ fn new_post(slug: &str, visibility: &str) -> CreatePost {
         body: "= Body".into(),
         visibility: Some(visibility.into()),
         ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn making_a_public_post_private_closes_the_public_output_gate() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    write_post(tmp.path(), "private-later", "public");
+    create_post_in_db(&state.pool, "blog", "general", "private-later", author.id).await;
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    // Hold the publication writer while updates queue their builds, so this
+    // checks the state at each API response rather than after a fast rebuild.
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    for (payload, expected_ready) in [
+        (
+            UpdatePost {
+                title: Some("Still public".into()),
+                ..Default::default()
+            },
+            true,
+        ),
+        (
+            UpdatePost {
+                visibility: Some("private".into()),
+                ..Default::default()
+            },
+            false,
+        ),
+    ] {
+        let _ = update(
+            State(state.clone()),
+            Extension(author.clone()),
+            Path(("blog".into(), "general".into(), "private-later".into())),
+            Json(payload),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap(),
+            expected_ready
+        );
     }
 }
 

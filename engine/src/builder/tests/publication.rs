@@ -538,6 +538,60 @@ async fn privacy_project() -> (TempDir, PathBuf, sakka_db::Pool) {
 
 #[cfg(feature = "serve")]
 #[tokio::test]
+async fn current_generation_opens_the_public_output_privacy_gate() {
+    let (tmp, output, pool) = privacy_project().await;
+    let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool.clone());
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&pool)
+            .await
+            .unwrap()
+    );
+    queue.build().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&pool)
+            .await
+            .unwrap()
+    );
+
+    fs::write(
+        tmp.path().join("content/blog/misc/published.typ"),
+        "---\ntitle = \"PublishedVisible\"\ndate = \"2026-01-01\"\nvisibility = \"private\"\n---\n= PublishedVisible",
+    )
+    .unwrap();
+    let mut tx = sakka_db::content_references::begin_write(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE spaces SET name='Changed' WHERE slug='blog'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_privacy_change_in(&mut tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&pool)
+            .await
+            .unwrap()
+    );
+
+    queue.build().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&pool)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !Snapshot::open(&output)
+            .unwrap()
+            .path()
+            .join("blogs/blog/misc/published/index.html")
+            .exists()
+    );
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
 async fn public_queue_does_not_copy_private_space_assets() {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};

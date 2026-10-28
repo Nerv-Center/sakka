@@ -98,26 +98,16 @@ pub async fn update_role(
 
     crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
 
-    // Prevent demoting the last admin
-    if role != sakka_db::users::Role::Admin {
-        let target = sakka_db::users::find_by_id(&state.pool, id)
-            .await?
-            .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
-        if target.role == "admin" {
-            let admin_count = sakka_db::users::count_admins(&state.pool).await?;
-            if admin_count <= 1 {
-                return Err(ApiError::bad_request("Cannot demote the last admin"));
-            }
-        }
-    }
-
     let pool = state.pool.clone();
-    state
+    let changed = state
         .session_cache
         .revoke_user_after(id, async move {
             sakka_db::users::update_role(&pool, id, role).await
         })
         .await?;
+    if !changed {
+        return Err(ApiError::bad_request("Cannot demote the last admin"));
+    }
 
     let detail = format!("role changed to {}", payload.role);
     let _ = sakka_db::audit::log(
@@ -153,25 +143,22 @@ pub async fn delete(
         return Err(ApiError::bad_request("Cannot delete your own account"));
     }
 
-    let target = sakka_db::users::find_by_id(&state.pool, id)
+    sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
 
     crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
 
-    // Prevent deleting the last admin
-    if target.role == "admin" {
-        let admin_count = sakka_db::users::count_admins(&state.pool).await?;
-        if admin_count <= 1 {
-            return Err(ApiError::bad_request("Cannot delete the last admin"));
-        }
-    }
-
     let pool = state.pool.clone();
-    state
+    let deleted = state
         .session_cache
-        .revoke_user_after(id, async move { sakka_db::users::delete(&pool, id).await })
+        .revoke_user_after(id, async move {
+            sakka_db::users::delete_preserving_admin(&pool, id).await
+        })
         .await?;
+    if !deleted {
+        return Err(ApiError::bad_request("Cannot delete the last admin"));
+    }
     // Cascade: remove any space-level permissions for the deleted user.
     let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
 
@@ -389,6 +376,72 @@ mod tests {
             response.status(),
             StatusCode::UNAUTHORIZED,
             "deleting an account must revoke its cached admin identity immediately"
+        );
+    }
+
+    #[tokio::test]
+    async fn role_change_on_another_server_rejects_a_warm_admin_session() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let mut first_state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        first_state.api_token_hash = Some("configured-global-token".into());
+        let mut second_state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        second_state.api_token_hash = Some("configured-global-token".into());
+        let first = crate::api::router(Arc::new(first_state));
+        let second = crate::api::router(Arc::new(second_state));
+
+        let owner = sakka_db::users::create(&pool, "owner", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let target = sakka_db::users::create(&pool, "demoted", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let owner_token = sakka_auth::generate_token();
+        let target_token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &owner_token, owner, 3600)
+            .await
+            .unwrap();
+        sakka_db::sessions::create(&pool, &target_token, target, 3600)
+            .await
+            .unwrap();
+        let admin_request = || {
+            Request::builder()
+                .uri("/admin/users")
+                .header("authorization", format!("Bearer {target_token}"))
+                .header("user-agent", "Mozilla/5.0")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        assert_eq!(
+            second
+                .clone()
+                .oneshot(admin_request())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let demotion = Request::builder()
+            .method("PATCH")
+            .uri(format!("/admin/users/{target}/role"))
+            .header("authorization", format!("Bearer {owner_token}"))
+            .header("content-type", "application/json")
+            .header("user-agent", "Mozilla/5.0")
+            .body(Body::from(r#"{"role":"user"}"#))
+            .unwrap();
+        assert_eq!(
+            first.oneshot(demotion).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            second.oneshot(admin_request()).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED,
+            "a second server must reject a session revoked by the role change"
         );
     }
 
@@ -724,5 +777,78 @@ mod tests {
             "negative limit must clamp to the floor (1), not disable the cap"
         );
         assert_eq!(resp.total, 5, "total must still report the true count");
+    }
+
+    #[tokio::test]
+    async fn concurrent_admin_demotions_cannot_remove_the_last_admin() {
+        use axum::body::Body;
+        use axum::http::{Method, Request, header};
+        use tower::ServiceExt;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let (a, b) = tokio::join!(
+            sakka_db::users::create(
+                &pool,
+                "admin-a",
+                "synthetic-hash",
+                sakka_db::users::Role::Admin
+            ),
+            sakka_db::users::create(
+                &pool,
+                "admin-b",
+                "synthetic-hash",
+                sakka_db::users::Role::Admin
+            ),
+        );
+        let (a, b) = (a.unwrap(), b.unwrap());
+        let a_token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &a_token, a, 3600)
+            .await
+            .unwrap();
+        let state = Arc::new(crate::serve::AppState {
+            api_token_hash: Some(crate::api::auth::hash_password("global-test-token").unwrap()),
+            ..crate::serve::test_app_state(tmp.path(), pool.clone()).await
+        });
+        let app = crate::api::router(state);
+
+        // Both requests authenticate before either body is complete, as in
+        // the release exploit. They then race the count and role update.
+        let mut held = Vec::new();
+        for target in [b, a] {
+            let (tx, rx) =
+                tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(2);
+            tx.send(Ok(axum::body::Bytes::from_static(b"{")))
+                .await
+                .unwrap();
+            let request = Request::builder()
+                .method(Method::PATCH)
+                .uri(format!("/admin/users/{target}/role"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, format!("sakka_session={a_token}"))
+                .body(Body::from_stream(
+                    tokio_stream::wrappers::ReceiverStream::new(rx),
+                ))
+                .unwrap();
+            let app = app.clone();
+            held.push((
+                tx,
+                tokio::spawn(async move { app.oneshot(request).await.unwrap() }),
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        for (tx, _) in &held {
+            tx.send(Ok(axum::body::Bytes::from_static(b"\"role\":\"user\"}")))
+                .await
+                .unwrap();
+        }
+        let mut statuses = Vec::new();
+        for (tx, response) in held {
+            drop(tx);
+            statuses.push(response.await.unwrap().status());
+        }
+        eprintln!("racing admin demotions: {statuses:?}");
+        assert_eq!(sakka_db::users::count_admins(&pool).await.unwrap(), 1);
+        assert_eq!(statuses.iter().filter(|s| **s == StatusCode::OK).count(), 1);
     }
 }

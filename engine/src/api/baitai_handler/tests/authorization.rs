@@ -100,6 +100,15 @@ async fn demoted_worker_key_owner_cannot_read_a_claimed_private_source() {
             .unwrap()
             .unwrap()
             .user_id;
+    // Keep another administrator so the role change is a permitted demotion.
+    sakka_db::users::create(
+        &state.pool,
+        "spare-admin",
+        "synthetic-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
     let filename = "private-proof/flag.png";
     let bytes = b"synthetic private source";
     state

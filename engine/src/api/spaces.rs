@@ -47,7 +47,12 @@ pub struct SpaceInfo {
     git_remote: Option<String>,
 }
 
-fn space_info_from_row(row: SpaceRow, theme: Option<String>, category_count: i64) -> SpaceInfo {
+fn space_info_from_row(
+    row: SpaceRow,
+    theme: Option<String>,
+    category_count: i64,
+    include_infrastructure: bool,
+) -> SpaceInfo {
     let sections: Option<Vec<Section>> = row
         .sections_json
         .as_deref()
@@ -72,8 +77,8 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>, category_count: i64
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
-        backend_name: row.backend_name,
-        git_remote: row.git_remote,
+        backend_name: include_infrastructure.then_some(row.backend_name).flatten(),
+        git_remote: include_infrastructure.then_some(row.git_remote).flatten(),
     }
 }
 
@@ -193,12 +198,13 @@ pub async fn list(
         .map(|(scope, theme)| (scope[6..].to_string(), theme))
         .collect();
     let category_counts = sakka_db::categories::counts_by_space(&state.pool).await?;
+    let include_infrastructure = auth_user.as_ref().is_some_and(|user| user.role == "admin");
     let spaces = rows
         .into_iter()
         .map(|row| {
             let theme = theme_map.get(&row.slug).cloned();
             let count = category_counts.get(&row.slug).copied().unwrap_or(0);
-            space_info_from_row(row, theme, count)
+            space_info_from_row(row, theme, count, include_infrastructure)
         })
         .collect();
     Ok(Json(spaces))
@@ -221,7 +227,12 @@ pub async fn get_one(
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
-    Ok(Json(space_info_from_row(row, theme, count)))
+    Ok(Json(space_info_from_row(
+        row,
+        theme,
+        count,
+        auth_user.as_ref().is_some_and(|user| user.role == "admin"),
+    )))
 }
 
 #[derive(Deserialize)]
@@ -396,7 +407,7 @@ pub async fn create(
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
-    Ok(Json(space_info_from_row(row, theme, count)))
+    Ok(Json(space_info_from_row(row, theme, count, true)))
 }
 
 #[derive(Deserialize)]
@@ -609,7 +620,7 @@ pub async fn update(
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
-    Ok(Json(space_info_from_row(row, theme, count)))
+    Ok(Json(space_info_from_row(row, theme, count, true)))
 }
 
 /// `GET /api/spaces/section-types` — the space landing-page section vocabulary

@@ -165,6 +165,9 @@ pub async fn get_status(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<GitStatusResponse>, ApiError> {
+    // Repository state and version counts are operational metadata. A user
+    // without any editorial grant has no reason to inspect them.
+    crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
     let config = SiteConfig::load(&state.project_dir).ok();
     let enabled = config.as_ref().is_some_and(|c| c.git.enabled);
 
@@ -626,6 +629,52 @@ fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn user_without_editorial_grant_cannot_read_git_version_metadata() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = 'Security test'\nbase_url = ''\n[server]\ndev_mode = false\n",
+        )
+        .unwrap();
+        sakka_git::configure_remote(tmp.path(), "https://example.invalid/ctf.git").unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let id = sakka_db::users::create(
+            &pool,
+            "git-status-attacker",
+            "fake-password-hash",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &session, id, 3600)
+            .await
+            .unwrap();
+        let mut state = crate::serve::test_app_state(tmp.path(), pool).await;
+        state.api_token_hash =
+            Some(crate::api::auth::hash_password("synthetic-api-token").unwrap());
+        let app = crate::api::router(Arc::new(state));
+        let request = Request::builder()
+            .uri("/git/status")
+            .header("cookie", format!("sakka_session={session}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        println!(
+            "no-role Git status: {status} {}",
+            String::from_utf8_lossy(&body)
+        );
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!String::from_utf8_lossy(&body).contains("total_versions"));
+    }
 
     // --- History page window ---
 

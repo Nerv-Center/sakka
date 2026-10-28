@@ -19,7 +19,9 @@ pub(super) fn reject_unsafe_cookie_request(req: &Request<Body>, state: &AppState
 
     // With no global token, the local development fallback acts as admin even
     // without a cookie. The same browser-origin boundary applies there.
-    if super::cookie_token(req).is_none() && state.api_token_hash.is_some() {
+    if super::auth::extract_cookie_token(req.headers(), state.is_https).is_none()
+        && state.api_token_hash.is_some()
+    {
         return false;
     }
 

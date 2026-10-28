@@ -97,6 +97,9 @@ fn user_id_from_handle(handle: uuid::Uuid) -> i64 {
 
 /// Maximum age for an in-flight challenge state (5 minutes).
 const CHALLENGE_TTL_SECS: u64 = 300;
+const MAX_PENDING_CEREMONIES: usize = 100;
+const MAX_AUTH_CEREMONIES_PER_SOURCE: usize = 8;
+const MAX_REG_CEREMONIES_PER_USER: usize = 8;
 
 fn is_expired(created: Instant) -> bool {
     created.elapsed().as_secs() >= CHALLENGE_TTL_SECS
@@ -138,11 +141,40 @@ pub async fn register_start(
     {
         let mut map = state.webauthn_reg_states.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-        if map.len() >= 100 {
-            return Err(ApiError::too_many_requests());
+        map.retain(|_, state| {
+            now.duration_since(state.created_at)
+                < std::time::Duration::from_secs(CHALLENGE_TTL_SECS)
+        });
+        while map
+            .values()
+            .filter(|state| state.user_id == auth_user.id)
+            .count()
+            >= MAX_REG_CEREMONIES_PER_USER
+        {
+            let oldest = map
+                .iter()
+                .filter(|(_, state)| state.user_id == auth_user.id)
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the account's passkey registration quota is full");
+            map.remove(&oldest);
         }
-        map.insert(state_id.clone(), (reg_state, now));
+        while map.len() >= MAX_PENDING_CEREMONIES {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the passkey registration store is full");
+            map.remove(&oldest);
+        }
+        map.insert(
+            state_id.clone(),
+            crate::serve::PasskeyRegState {
+                reg_state,
+                created_at: now,
+                user_id: auth_user.id,
+            },
+        );
     }
 
     Ok(Json(RegisterStartResponse { state_id, options }))
@@ -167,7 +199,11 @@ pub async fn register_finish(
         ));
     }
 
-    let (reg_state, created) = state
+    let crate::serve::PasskeyRegState {
+        reg_state,
+        created_at: created,
+        ..
+    } = state
         .webauthn_reg_states
         .lock()
         .await
@@ -234,6 +270,7 @@ pub async fn register_finish(
 /// No username is required — the browser will offer all matching passkeys.
 pub async fn authenticate_start(
     State(state): State<Arc<AppState>>,
+    Extension(ClientIp(source_ip)): Extension<ClientIp>,
 ) -> Result<Json<AuthenticateStartResponse>, ApiError> {
     let (options, auth_state) =
         state
@@ -247,11 +284,39 @@ pub async fn authenticate_start(
     {
         let mut map = state.webauthn_auth_states.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-        if map.len() >= 100 {
-            return Err(ApiError::too_many_requests());
+        map.retain(|_, state| {
+            now.duration_since(state.created_at) < std::time::Duration::from_secs(300)
+        });
+        while map
+            .values()
+            .filter(|state| state.source_ip == source_ip)
+            .count()
+            >= MAX_AUTH_CEREMONIES_PER_SOURCE
+        {
+            let oldest = map
+                .iter()
+                .filter(|(_, state)| state.source_ip == source_ip)
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the source's passkey authentication quota is full");
+            map.remove(&oldest);
         }
-        map.insert(state_id.clone(), (auth_state, now));
+        if map.len() >= MAX_PENDING_CEREMONIES {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the passkey authentication store is full");
+            map.remove(&oldest);
+        }
+        map.insert(
+            state_id.clone(),
+            crate::serve::PasskeyAuthState {
+                auth_state,
+                created_at: now,
+                source_ip,
+            },
+        );
     }
 
     Ok(Json(AuthenticateStartResponse { state_id, options }))
@@ -267,7 +332,11 @@ pub async fn authenticate_finish(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<AuthenticateFinishPayload>,
 ) -> Result<axum::response::Response, ApiError> {
-    let (auth_state, created) = state
+    let crate::serve::PasskeyAuthState {
+        auth_state,
+        created_at: created,
+        ..
+    } = state
         .webauthn_auth_states
         .lock()
         .await
@@ -356,26 +425,12 @@ async fn finish_verified_passkey_login(
             if has_totp {
                 // TOTP enrolled and MFA required — issue an MFA pending token
                 // instead of a full session (same flow as password login).
-                let mfa_token = crate::api::auth::generate_token();
-                {
-                    let mut map = state.mfa_pending.lock().await;
-                    let now = Instant::now();
-                    map.retain(|_, challenge| {
-                        now.duration_since(challenge.created_at)
-                            < std::time::Duration::from_secs(300)
-                    });
-                    if map.len() >= 200 {
-                        return Err(ApiError::too_many_requests());
-                    }
-                    map.insert(
-                        mfa_token.clone(),
-                        crate::serve::MfaChallenge {
-                            user_id: user.id,
-                            credential_hash: zeroize::Zeroizing::new(user.password_hash.clone()),
-                            created_at: now,
-                        },
-                    );
-                }
+                let mfa_token = crate::api::auth::issue_mfa_challenge(
+                    &state,
+                    user.id,
+                    user.password_hash.clone(),
+                )
+                .await;
                 return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {
                     needs_totp: true,
                     mfa_token,
@@ -475,7 +530,10 @@ pub async fn delete_passkey(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
     use tempfile::TempDir;
+    use tower::ServiceExt;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
         let pool = sakka_db::test_support::pool().await;
@@ -625,11 +683,74 @@ mod tests {
     // --- authenticate_start ---
 
     #[tokio::test]
+    async fn distributed_passkey_starts_cannot_block_a_fresh_browser() {
+        let temporary = TempDir::new().unwrap();
+        let state = make_state(temporary.path()).await;
+        let app = crate::api::router(state.clone());
+
+        for source in 1..=25 {
+            for _ in 0..4 {
+                let source_app = app
+                    .clone()
+                    .layer(Extension(crate::api::ClientIp(Some(format!(
+                        "203.0.113.{source}"
+                    )))));
+                let request = Request::builder()
+                    .method("POST")
+                    .uri("/auth/passkey/authenticate/start")
+                    .body(Body::empty())
+                    .unwrap();
+                let response = source_app.oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK, "source {source}");
+            }
+        }
+
+        let fresh_app = app
+            .clone()
+            .layer(Extension(crate::api::ClientIp(Some("198.51.100.9".into()))));
+        let request = Request::builder()
+            .method("POST")
+            .uri("/auth/passkey/authenticate/start")
+            .body(Body::empty())
+            .unwrap();
+        let response = fresh_app.oneshot(request).await.unwrap();
+        println!(
+            "fresh passkey browser after 100 starts: {}",
+            response.status()
+        );
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(state.webauthn_auth_states.lock().await.len() <= 100);
+
+        for _ in 0..10 {
+            let source_app = app
+                .clone()
+                .layer(Extension(crate::api::ClientIp(Some("192.0.2.55".into()))));
+            let request = Request::builder()
+                .method("POST")
+                .uri("/auth/passkey/authenticate/start")
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(
+                source_app.oneshot(request).await.unwrap().status(),
+                StatusCode::OK
+            );
+        }
+        let pending = state.webauthn_auth_states.lock().await;
+        assert!(
+            pending
+                .values()
+                .filter(|ceremony| ceremony.source_ip.as_deref() == Some("192.0.2.55"))
+                .count()
+                <= 8
+        );
+    }
+
+    #[tokio::test]
     async fn test_authenticate_start_returns_challenge() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let result = authenticate_start(State(state)).await;
+        let result = authenticate_start(State(state), Extension(crate::api::ClientIp(None))).await;
         assert!(result.is_ok());
         let json = result.unwrap().0;
         assert!(!json.state_id.is_empty());
@@ -640,7 +761,10 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let result = authenticate_start(State(state.clone())).await.unwrap();
+        let result =
+            authenticate_start(State(state.clone()), Extension(crate::api::ClientIp(None)))
+                .await
+                .unwrap();
         let state_id = result.0.state_id.clone();
 
         let map = state.webauthn_auth_states.lock().await;
@@ -648,6 +772,75 @@ mod tests {
     }
 
     // --- register_start ---
+
+    #[tokio::test]
+    async fn one_account_cannot_exhaust_passkey_registration_states() {
+        let temporary = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let mut application = crate::serve::test_app_state(temporary.path(), pool.clone()).await;
+        application.api_token_hash =
+            Some(crate::api::auth::hash_password("synthetic-token").unwrap());
+        let state = Arc::new(application);
+        let app = crate::api::router(state.clone());
+
+        let mut sessions = Vec::new();
+        let mut users = Vec::new();
+        for name in ["reg-flooder", "reg-victim"] {
+            let id = sakka_db::users::create(
+                &pool,
+                name,
+                "unused-password-hash",
+                sakka_db::users::Role::User,
+            )
+            .await
+            .unwrap();
+            let token = sakka_auth::generate_token();
+            sakka_db::sessions::create(&pool, &token, id, 3600)
+                .await
+                .unwrap();
+            users.push(id);
+            sessions.push(token);
+        }
+
+        for index in 0..100 {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/auth/passkey/register/start")
+                .header("cookie", format!("sakka_session={}", sessions[0]))
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "attacker start {index}");
+        }
+        let request = Request::builder()
+            .method("POST")
+            .uri("/auth/passkey/register/start")
+            .header("cookie", format!("sakka_session={}", sessions[1]))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        println!(
+            "victim registration after 100 attacker starts: {}",
+            response.status()
+        );
+        assert_eq!(response.status(), StatusCode::OK);
+        let pending = state.webauthn_reg_states.lock().await;
+        assert!(pending.len() <= 100);
+        assert!(
+            pending
+                .values()
+                .filter(|ceremony| ceremony.user_id == users[0])
+                .count()
+                <= 8
+        );
+        assert_eq!(
+            pending
+                .values()
+                .filter(|ceremony| ceremony.user_id == users[1])
+                .count(),
+            1
+        );
+    }
 
     #[tokio::test]
     async fn test_register_start_returns_challenge() {

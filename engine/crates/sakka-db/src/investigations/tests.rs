@@ -244,6 +244,14 @@ async fn content_change_rolls_back_if_its_end_event_cannot_be_saved() {
 #[tokio::test]
 async fn admission_bounds_count_unicode_and_reject_non_admin_accounts() {
     let (pool, actor) = fixture().await;
+    crate::users::create(
+        &pool,
+        "spare-admin",
+        "synthetic-hash",
+        crate::users::Role::Admin,
+    )
+    .await
+    .unwrap();
     for reason in [" ".repeat(30), "界".repeat(19), "x".repeat(1001)] {
         let mut input = request(actor, 100);
         input.reason = reason;

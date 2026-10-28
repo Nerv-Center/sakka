@@ -62,7 +62,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::POST,
         path: "/media",
-        auth: HandlerGated("require_content_creator + conditional space-write"),
+        auth: HandlerGated("require_any_space_writer + conditional space-write"),
     },
     RoutePolicy {
         method: Method::DELETE,
@@ -253,11 +253,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Admin,
     },
     // ── Protected: git ───────────────────────────────────────────────
-    // GET /git/status: Auth (inline admin-conditional redaction of remote_url, no hard gate).
+    // GET /git/status: editorial grant plus admin-only remote URL.
     RoutePolicy {
         method: Method::GET,
         path: "/git/status",
-        auth: Auth,
+        auth: HandlerGated("require_any_space_writer + admin-only remote URL"),
     },
     // Historical revisions can contain earlier private drafts even when the
     // current post is public. Owners see only the current file incarnation;
@@ -462,13 +462,13 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/lsp/status",
-        auth: Auth,
+        auth: Admin,
     },
     // ── Protected: preview & TOTP ────────────────────────────────────
     RoutePolicy {
         method: Method::POST,
         path: "/preview/html",
-        auth: Auth,
+        auth: HandlerGated("require_any_space_writer before preview allocation"),
     },
     RoutePolicy {
         method: Method::GET,

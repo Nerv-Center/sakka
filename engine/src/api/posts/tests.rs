@@ -658,8 +658,11 @@ async fn bitfield_grant_allows_private_access() {
         .await
         .unwrap();
 
-    // Set up session in cache
+    // Set up a live session and its cached identity.
     let raw_token = "test-viewer-session-token";
+    sakka_db::sessions::create(&state.pool, raw_token, user_id, 3600)
+        .await
+        .unwrap();
     let token_hash = auth::sha256_hex(raw_token);
     state
         .session_cache

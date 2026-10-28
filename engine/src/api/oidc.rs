@@ -1,6 +1,7 @@
 //! OIDC authorization, browser-bound callbacks, and single-use session exchange.
 
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use axum::Extension;
@@ -31,25 +32,50 @@ type ApiState = Arc<AppState>;
 // ---------------------------------------------------------------------------
 
 const OIDC_BIND_COOKIE_PREFIX: &str = "sakka_oidc_bind_";
+const OIDC_HOST_BIND_COOKIE_PREFIX: &str = "__Host-sakka_oidc_bind_";
 const OIDC_FLOW_TTL: Duration = Duration::from_secs(300);
 const OIDC_EXCHANGE_TTL: Duration = Duration::from_secs(60);
 const MAX_BROWSER_FLOWS: usize = 8;
+const MAX_SOURCE_FLOWS: usize = 8;
+const MAX_EXCHANGE_CODES_PER_USER: usize = 8;
+const MAX_EXCHANGE_CODES: usize = 200;
+const OIDC_PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Bound both provider calls so a stalled IdP cannot retain a blocking worker
+/// for the lifetime of an unauthenticated callback.
+fn provider_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .timeout_connect(Some(OIDC_PROVIDER_TIMEOUT))
+            .timeout_global(Some(OIDC_PROVIDER_TIMEOUT))
+            .build();
+        ureq::Agent::new_with_config(config)
+    })
+}
 
 /// Every flow gets its own cookie name, so starting another authorization does
 /// not overwrite the binding of an earlier tab. The hash identifies the cookie
 /// without placing the secret binding itself in its name.
-fn oidc_bind_cookie_name(binding: &str) -> String {
+fn oidc_bind_cookie_name(binding: &str, is_https: bool) -> String {
     let digest = Sha256::digest(binding.as_bytes());
     let suffix: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{OIDC_BIND_COOKIE_PREFIX}{suffix}")
+    let prefix = if is_https {
+        OIDC_HOST_BIND_COOKIE_PREFIX
+    } else {
+        OIDC_BIND_COOKIE_PREFIX
+    };
+    format!("{prefix}{suffix}")
 }
 
 fn oidc_bind_cookie(value: &str, is_https: bool, max_age: Duration) -> String {
     let secure = if is_https { "; Secure" } else { "" };
+    let path = if is_https { "/" } else { "/api/auth/oidc" };
     format!(
-        "{}={}; HttpOnly; SameSite=Lax; Path=/api/auth/oidc; Max-Age={}{}",
-        oidc_bind_cookie_name(value),
+        "{}={}; HttpOnly; SameSite=Lax; Path={}; Max-Age={}{}",
+        oidc_bind_cookie_name(value, is_https),
         value,
+        path,
         max_age.as_secs(),
         secure
     )
@@ -58,8 +84,12 @@ fn oidc_bind_cookie(value: &str, is_https: bool, max_age: Duration) -> String {
 /// A separate HttpOnly cookie binds each flow to its starting browser. Check
 /// before consuming state or exchange codes so unbound requests cannot burn
 /// another browser's authorization or completion code.
-pub(crate) fn exchange_binding_ok(stored: &str, cookie_header: Option<&str>) -> bool {
-    let expected_name = oidc_bind_cookie_name(stored);
+pub(crate) fn exchange_binding_ok(
+    stored: &str,
+    cookie_header: Option<&str>,
+    is_https: bool,
+) -> bool {
+    let expected_name = oidc_bind_cookie_name(stored, is_https);
     cookie_header.is_some_and(|header| {
         header.split(';').any(|pair| {
             pair.trim().split_once('=').is_some_and(|(name, value)| {
@@ -298,6 +328,7 @@ pub async fn list_providers(State(state): State<ApiState>) -> Json<Vec<OidcProvi
 /// stores in-flight state, and returns a 302 to the provider.
 pub async fn start(
     State(state): State<ApiState>,
+    Extension(ClientIp(source_ip)): Extension<ClientIp>,
     headers: axum::http::HeaderMap,
     Path(name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -316,7 +347,13 @@ pub async fn start(
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .filter(|(name, _)| name.starts_with(OIDC_BIND_COOKIE_PREFIX))
+        .filter(|(name, _)| {
+            name.starts_with(if state.is_https {
+                OIDC_HOST_BIND_COOKIE_PREFIX
+            } else {
+                OIDC_BIND_COOKIE_PREFIX
+            })
+        })
         .count();
     if binding_count >= MAX_BROWSER_FLOWS {
         return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests").into_response());
@@ -369,6 +406,7 @@ pub async fn start(
     {
         let flow = OidcFlowState {
             provider_name: meta.name.clone(),
+            source_ip: source_ip.clone(),
             pkce_verifier,
             redirect_uri,
             nonce,
@@ -377,8 +415,24 @@ pub async fn start(
         let mut map = state.oidc_states.lock().await;
         let now = Instant::now();
         map.retain(|_, (_, ts)| now.duration_since(*ts) < OIDC_FLOW_TTL);
-        if map.len() >= 200 {
+        if map
+            .values()
+            .filter(|(flow, _)| flow.source_ip == source_ip)
+            .count()
+            >= MAX_SOURCE_FLOWS
+        {
             return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests").into_response());
+        }
+        if map.len() >= 200 {
+            // Keep the global memory bound while allowing a fresh source to
+            // begin sign-in even if other clients filled every pending slot.
+            if let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, (_, created_at))| *created_at)
+                .map(|(key, _)| key.clone())
+            {
+                map.remove(&oldest);
+            }
         }
         map.insert(state_key, (flow, now));
     }
@@ -424,7 +478,9 @@ pub async fn callback(
                     .get_all(header::COOKIE)
                     .iter()
                     .filter_map(|value| value.to_str().ok())
-                    .any(|value| exchange_binding_ok(&flow.browser_bind, Some(value))) =>
+                    .any(|value| {
+                        exchange_binding_ok(&flow.browser_bind, Some(value), state.is_https)
+                    }) =>
             {
                 return Redirect::to("/_kanri/login?oidc_error=browser_binding").into_response();
             }
@@ -496,7 +552,8 @@ async fn complete_callback(
                 .append_pair("code_verifier", &verifier)
                 .finish();
 
-            let resp = ureq::post(&token_url)
+            let resp = provider_agent()
+                .post(&token_url)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .send(form_body.as_str())
                 .map_err(|e| e.to_string())?;
@@ -559,7 +616,8 @@ async fn complete_callback(
         let bearer = access_token.clone();
 
         tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
-            let resp = ureq::get(&userinfo_url)
+            let resp = provider_agent()
+                .get(&userinfo_url)
                 .header("Authorization", &format!("Bearer {bearer}"))
                 .call()
                 .map_err(|e| e.to_string())?;
@@ -592,24 +650,47 @@ async fn complete_callback(
         }
     };
 
-    // --- find or create local user ---
-    let user_id = match find_or_create_user(state, &meta.name, &sub, &userinfo).await {
-        Ok(id) => id,
-        Err(e) => {
-            tracing::warn!("OIDC find/create user failed: {e}");
-            return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
-        }
+    // Check the role-level login policy before provisioning an unknown
+    // identity. A denied callback must not leave behind a local account.
+    // Existing accounts are still evaluated below with their user override.
+    let mac_config = sakka_db::mac::load_config(&state.pool)
+        .await
+        .unwrap_or_default();
+    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+    let new_account_roles = sakka_auth::mac::MacConfig {
+        roles: mac_config.roles.clone(),
+        ..Default::default()
     };
+    let new_account_decision = new_account_roles.evaluate(0, "user", zone);
+    let may_create_account = matches!(
+        new_account_decision,
+        MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
+    );
+
+    // --- find or create local user ---
+    let user_id =
+        match find_or_create_user(state, &meta.name, &sub, &userinfo, may_create_account).await {
+            Ok(Some(id)) => id,
+            Ok(None) => {
+                return Err(Redirect::to(match new_account_decision {
+                    MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
+                    MacDecision::Allow(MfaRequirement::Required) => {
+                        "/_kanri/login?oidc_error=mfa_required"
+                    }
+                    _ => unreachable!("a permitted new account was refused"),
+                }));
+            }
+            Err(e) => {
+                tracing::warn!("OIDC find/create user failed: {e}");
+                return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+            }
+        };
 
     // --- MAC enforcement ---
     let user_row = match sakka_db::users::find_by_id(&state.pool, user_id).await {
         Ok(Some(u)) => u,
         _ => return Err(Redirect::to("/_kanri/login?oidc_error=user_error")),
     };
-    let mac_config = sakka_db::mac::load_config(&state.pool)
-        .await
-        .unwrap_or_default();
-    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
     // Apply the same admin-WAN MFA floor the password path enforces: an admin on
     // a non-local zone with an Optional policy is upgraded to Required. Without
     // this, OIDC is an MFA-free side door to an admin session over the WAN — the
@@ -632,25 +713,9 @@ async fn complete_callback(
             }
             // TOTP enrolled and MFA required — redirect to TOTP verification
             // instead of creating a session directly (same flow as password login).
-            let mfa_token = super::auth::generate_token();
-            {
-                let mut map = state.mfa_pending.lock().await;
-                let now = Instant::now();
-                map.retain(|_, challenge| {
-                    now.duration_since(challenge.created_at) < Duration::from_secs(300)
-                });
-                if map.len() >= 200 {
-                    return Err(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
-                }
-                map.insert(
-                    mfa_token.clone(),
-                    crate::serve::MfaChallenge {
-                        user_id,
-                        credential_hash: zeroize::Zeroizing::new(user_row.password_hash.clone()),
-                        created_at: now,
-                    },
-                );
-            }
+            let mfa_token =
+                super::auth::issue_mfa_challenge(&state, user_id, user_row.password_hash.clone())
+                    .await;
             let encoded =
                 url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
             return Err(Redirect::to(&format!("/_kanri/login?oidc_mfa={}", encoded)));
@@ -678,8 +743,27 @@ async fn complete_callback(
         let mut map = state.oidc_exchange_codes.lock().await;
         let now = Instant::now();
         map.retain(|_, (_, _, ts, _)| now.duration_since(*ts) < OIDC_EXCHANGE_TTL);
-        if map.len() >= 200 {
-            return Err(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
+        while map
+            .values()
+            .filter(|(_, owner, _, _)| *owner == user_id)
+            .count()
+            >= MAX_EXCHANGE_CODES_PER_USER
+        {
+            let oldest = map
+                .iter()
+                .filter(|(_, (_, owner, _, _))| *owner == user_id)
+                .min_by_key(|(_, (_, _, created_at, _))| *created_at)
+                .map(|(code, _)| code.clone())
+                .expect("the account's OIDC exchange-code quota is full");
+            map.remove(&oldest);
+        }
+        while map.len() >= MAX_EXCHANGE_CODES {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, (_, _, created_at, _))| *created_at)
+                .map(|(code, _)| code.clone())
+                .expect("the OIDC exchange-code store is full");
+            map.remove(&oldest);
         }
         // Carry the browser binding from `fn start` into the code : the
         // code is only redeemable by that browser.
@@ -721,7 +805,7 @@ pub async fn exchange(
                     .get_all(header::COOKIE)
                     .iter()
                     .filter_map(|value| value.to_str().ok())
-                    .any(|value| exchange_binding_ok(bind, Some(value)))
+                    .any(|value| exchange_binding_ok(bind, Some(value), state.is_https))
             }
             None => return Err(ApiError::bad_request("exchange code invalid or expired")),
         };
@@ -780,7 +864,8 @@ async fn find_or_create_user(
     provider: &str,
     sub: &str,
     userinfo: &serde_json::Value,
-) -> anyhow::Result<i64> {
+    may_create_account: bool,
+) -> anyhow::Result<Option<i64>> {
     use super::auth_core::{IdentityResolver, OidcIdentityResolver};
 
     let resolver = OidcIdentityResolver::new(state.pool.clone());
@@ -796,13 +881,17 @@ async fn find_or_create_user(
             .await?
             .is_some()
         {
-            return Ok(uid);
+            return Ok(Some(uid));
         }
         // User deleted but identity row remains — clean it up and recreate
         resolver
             .unlink(provider, uid)
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
+
+    if !may_create_account {
+        return Ok(None);
     }
 
     // Derive a username from userinfo claims
@@ -832,7 +921,7 @@ async fn find_or_create_user(
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             tracing::info!("OIDC: created new user '{candidate}' for {provider}:{sub}");
-            return Ok(uid);
+            return Ok(Some(uid));
         }
     }
 

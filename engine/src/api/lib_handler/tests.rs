@@ -53,8 +53,21 @@ async fn anonymous_cannot_read_library_source_or_list_modules() {
         .header("cookie", format!("sakka_session={user_token}"))
         .body(Body::empty())
         .unwrap();
-    assert_eq!(
-        app.oneshot(user_list).await.unwrap().status(),
-        StatusCode::OK
-    );
+    let denied = app.clone().oneshot(user_list).await.unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let body = to_bytes(denied.into_body(), 1024).await.unwrap();
+    assert!(!String::from_utf8_lossy(&body).contains("private_marker"));
+
+    sakka_db::permissions::set(&pool, user_id, "proof", "author")
+        .await
+        .unwrap();
+    let writer_list = Request::builder()
+        .uri("/lib")
+        .header("cookie", format!("sakka_session={user_token}"))
+        .body(Body::empty())
+        .unwrap();
+    let allowed = app.oneshot(writer_list).await.unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let body = to_bytes(allowed.into_body(), 4096).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("private_marker"));
 }

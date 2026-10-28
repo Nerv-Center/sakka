@@ -164,10 +164,20 @@ pub async fn move_to_allow(
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
     let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip).await?;
+    refresh_firewall_snapshot(&state).await?;
     Ok((StatusCode::OK, Json(entry)))
 }
 
 // ── Allow/Blocklist CRUD ────────────────────────────────────────────────────
+
+/// Apply a successful rule write before its API response returns. Hold the
+/// cache lock while loading so a concurrent polling refresh cannot publish
+/// an older database snapshot after this one.
+async fn refresh_firewall_snapshot(state: &AppState) -> Result<(), ApiError> {
+    let mut snapshot = state.firewall_cache.write().await;
+    *snapshot = sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await?;
+    Ok(())
+}
 
 #[derive(Deserialize)]
 pub struct AddIpPayload {
@@ -217,6 +227,7 @@ pub async fn add_allowlist(
 ) -> Result<impl IntoResponse, ApiError> {
     let entry =
         sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
+    refresh_firewall_snapshot(&state).await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -226,6 +237,9 @@ pub async fn remove_allowlist(
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip).await?;
+    if removed {
+        refresh_firewall_snapshot(&state).await?;
+    }
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -252,6 +266,7 @@ pub async fn add_blocklist(
 ) -> Result<impl IntoResponse, ApiError> {
     let entry =
         sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
+    refresh_firewall_snapshot(&state).await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -261,6 +276,9 @@ pub async fn remove_blocklist(
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip).await?;
+    if removed {
+        refresh_firewall_snapshot(&state).await?;
+    }
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -281,6 +299,29 @@ mod tests {
             limit: None,
             offset: None,
         })
+    }
+
+    #[tokio::test]
+    async fn new_block_is_active_when_admin_request_returns() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let ip = "203.0.113.78";
+
+        let result = add_blocklist(
+            State(state.clone()),
+            Json(AddIpPayload {
+                ip: ip.into(),
+                note: "synthetic immediate block proof".into(),
+            }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(result.status(), StatusCode::CREATED);
+        assert!(
+            state.firewall_cache.read().await.is_blocked(ip),
+            "a successful admin block must apply to the next request"
+        );
     }
 
     // ── get_status ─────────────────────────────────────────────────────

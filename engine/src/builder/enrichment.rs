@@ -432,7 +432,7 @@ pub(super) async fn build_in_generation(
     .await??;
     // Keep the database guard only through the final activation/export step,
     // after compilation, hooks and compression have finished.
-    let guard = sakka_db::build_revision::guard(&pool, public_revision).await?;
+    let mut guard = sakka_db::build_revision::guard(&pool, public_revision).await?;
     let published = tokio::task::spawn_blocking(move || {
         let published = pipeline::activate(generation.1)?;
         crate::builder::publications::owned_exports::finalize_snapshot(
@@ -443,6 +443,9 @@ pub(super) async fn build_in_generation(
         Ok::<_, anyhow::Error>(published)
     })
     .await??;
+    sakka_db::build_revision::mark_published_in(&mut guard, public_revision)
+        .await
+        .map_err(|e| ActivatedBuildError(e.into()))?;
     guard
         .commit()
         .await

@@ -1,6 +1,9 @@
 use super::{Pool, q};
 use anyhow::Result;
 
+mod registration;
+pub use registration::create_if_registration_open;
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct UserRow {
     pub id: i64,
@@ -168,9 +171,16 @@ pub async fn count_admins(pool: &Pool) -> Result<i64> {
     Ok(count)
 }
 
-pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
+/// Change a role while preserving at least one administrator. Returns false
+/// when this would demote the last administrator.
+pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
     let mut tx = pool.begin().await?;
+    lock_admin_changes(&mut tx, now).await?;
+    if role == Role::User && is_last_admin(&mut tx, id).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
     sqlx::query(crate::sq(
         "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
     ))
@@ -184,7 +194,54 @@ pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    Ok(true)
+}
+
+/// Delete an account while preserving at least one administrator. Returns
+/// false when the target is the last administrator.
+pub async fn delete_preserving_admin(pool: &Pool, id: i64) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    lock_admin_changes(&mut tx, chrono::Utc::now().timestamp()).await?;
+    if is_last_admin(&mut tx, id).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// The bootstrap singleton is present on every migrated populated site.
+/// Upsert also supports test databases that inserted users directly. The
+/// write lock serializes role changes and deletions across SQLite and PG.
+async fn lock_admin_changes(tx: &mut sqlx::Transaction<'_, crate::Db>, now: i64) -> Result<()> {
+    sqlx::query(crate::sq(
+        "INSERT INTO bootstrap_claim (id, claimed_at) VALUES (1, $1)
+         ON CONFLICT(id) DO UPDATE SET claimed_at = bootstrap_claim.claimed_at",
+    ))
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
+}
+
+async fn is_last_admin(tx: &mut sqlx::Transaction<'_, crate::Db>, id: i64) -> Result<bool> {
+    let target_role =
+        sqlx::query_scalar::<_, String>(crate::sq("SELECT role FROM users WHERE id = $1"))
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if target_role.as_deref() != Some("admin") {
+        return Ok(false);
+    }
+    let count =
+        sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM users WHERE role = 'admin'"))
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok(count <= 1)
 }
 
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
@@ -195,7 +252,7 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Replace a password by username and revoke sessions in one transaction.
+/// Replace a password by username and revoke sessions and API tokens atomically.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
 pub async fn update_password(pool: &Pool, username: &str, new_hash: &str) -> Result<bool> {
@@ -205,7 +262,7 @@ pub async fn update_password(pool: &Pool, username: &str, new_hash: &str) -> Res
     replace_password(pool, user.id, None, new_hash).await
 }
 
-/// Replace a user's password and revoke existing sessions in one transaction.
+/// Replace a user's password and revoke sessions and API tokens atomically.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
 pub async fn update_password_by_id(pool: &Pool, id: i64, new_hash: &str) -> Result<bool> {
@@ -213,7 +270,7 @@ pub async fn update_password_by_id(pool: &Pool, id: i64, new_hash: &str) -> Resu
 }
 
 /// Replace a verified password only if another credential change has not won.
-/// A stale verification never replaces the new password or revokes its sessions.
+/// A stale verification never replaces the new password or revokes its credentials.
 pub async fn update_password_if_current(
     pool: &Pool,
     id: i64,
@@ -250,8 +307,43 @@ async fn replace_password(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE user_id = $1"))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(rows.rows_affected() > 0)
+}
+
+/// Serialize a security-sensitive grant with password replacement and verify
+/// that its presenting session or personal user token still exists. Callers
+/// must perform their grant in this same transaction before committing it.
+pub(crate) async fn lock_active_credential(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    user_id: i64,
+    presenting_hash: &str,
+) -> Result<bool> {
+    let locked = sqlx::query(crate::sq("UPDATE users SET id = id WHERE id = $1"))
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    if locked.rows_affected() == 0 {
+        return Ok(false);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let active = sqlx::query_scalar::<_, i64>(crate::sq(
+        "SELECT 1 FROM sessions WHERE token = $1 AND user_id = $2 AND expires_at > $3
+         UNION ALL
+         SELECT 1 FROM api_tokens WHERE token_hash = $1 AND user_id = $2
+           AND scope = 'user' AND (expires_at IS NULL OR expires_at > $3)
+         LIMIT 1",
+    ))
+    .bind(presenting_hash)
+    .bind(user_id)
+    .bind(now)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(active.is_some())
 }
 
 /// Set the public-contributions opt-in flag for the given user.
@@ -469,6 +561,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn password_change_rolls_back_if_api_token_revocation_fails() {
+        let pool = test_database().await;
+        let id = make_user(&pool, "token-rollback").await;
+        crate::sessions::create(&pool, "token-rollback-session", id, 3600)
+            .await
+            .unwrap();
+        crate::api_tokens::create(&pool, id, "automation", "token-rollback-hash", "user", None)
+            .await
+            .unwrap();
+        crate::test_support::reject_write(&pool, "api_tokens", "DELETE").await;
+
+        let result = update_password(&pool, "token-rollback", "new-credential-hash").await;
+        assert!(result.is_err());
+        let user = find_by_id(&pool, id).await.unwrap().unwrap();
+        assert_eq!(user.password_hash, "$2b$hash");
+        assert_eq!(
+            crate::sessions::find_for_user(&pool, "token-rollback-session")
+                .await
+                .unwrap(),
+            Some(id)
+        );
+        assert!(
+            crate::api_tokens::find_by_hash(&pool, "token-rollback-hash")
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
     async fn test_delete_removes_user() {
         let pool = test_database().await;
         let id = make_user(&pool, "eve").await;
@@ -650,6 +772,46 @@ mod tests {
         // Demoting an admin reduces the count
         update_role(&pool, id1, Role::User).await.unwrap();
         assert_eq!(count_admins(&pool).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn database_demotions_cannot_remove_every_administrator() {
+        let pool = test_database().await;
+        let a = create(&pool, "ctf-admin-a", "$2b$hash", Role::Admin)
+            .await
+            .unwrap();
+        let b = create(&pool, "ctf-admin-b", "$2b$hash", Role::Admin)
+            .await
+            .unwrap();
+        let (first, second) = tokio::join!(
+            update_role(&pool, a, Role::User),
+            update_role(&pool, b, Role::User),
+        );
+        eprintln!("direct concurrent demotions: {first:?} {second:?}");
+        assert_eq!(count_admins(&pool).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn database_deletions_cannot_remove_every_administrator() {
+        let pool = test_database().await;
+        let a = create(&pool, "ctf-delete-admin-a", "$2b$hash", Role::Admin)
+            .await
+            .unwrap();
+        let b = create(&pool, "ctf-delete-admin-b", "$2b$hash", Role::Admin)
+            .await
+            .unwrap();
+        let (first, second) = tokio::join!(
+            delete_preserving_admin(&pool, a),
+            delete_preserving_admin(&pool, b),
+        );
+        assert_eq!(count_admins(&pool).await.unwrap(), 1);
+        assert_eq!(
+            [first.unwrap(), second.unwrap()]
+                .iter()
+                .filter(|v| **v)
+                .count(),
+            1
+        );
     }
 
     // ── Public contributions opt-in flag (migration 0054) ───────────────

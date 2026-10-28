@@ -69,12 +69,13 @@ pub async fn init_in_memory() -> Result<Pool> {
 // ── In-memory cache ─────────────────────────────────────────────────────────
 
 /// Pre-parsed in-memory snapshot of firewall rules for fast per-request
-/// lookups. Loaded from the DB periodically (e.g. every 60 s) to avoid
-/// 2-4 SQL queries on every API request.
+/// lookups. A shared revision query on each non-local request detects
+/// cross-process changes; periodic reloads also keep the cache warm.
 ///
 /// Exact IPs use a `HashSet` for O(1) lookup; CIDR ranges are pre-parsed
 /// and checked linearly (typically < 100 rules).
 pub struct FirewallSnapshot {
+    revision: i64,
     allow_exact: std::collections::HashSet<IpAddr>,
     allow_cidrs: Vec<(IpAddr, u32)>,
     block_exact: std::collections::HashSet<IpAddr>,
@@ -85,6 +86,7 @@ impl FirewallSnapshot {
     /// Build an empty snapshot (nothing allowed or blocked).
     pub fn empty() -> Self {
         Self {
+            revision: -1,
             allow_exact: Default::default(),
             allow_cidrs: Vec::new(),
             block_exact: Default::default(),
@@ -99,6 +101,7 @@ impl FirewallSnapshot {
         let (allow_exact, allow_cidrs) = parse_ip_list(allow);
         let (block_exact, block_cidrs) = parse_ip_list(block);
         Self {
+            revision: 0,
             allow_exact,
             allow_cidrs,
             block_exact,
@@ -108,22 +111,36 @@ impl FirewallSnapshot {
 
     /// Load a fresh snapshot from the firewall database.
     pub async fn load(pool: &Pool) -> Result<Self> {
-        let allow_rows = sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM allowlist"))
-            .fetch_all(pool)
-            .await?;
-        let block_rows = sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM blocklist"))
-            .fetch_all(pool)
-            .await?;
+        // A rule mutation advances the revision in the same transaction.
+        // Reading it both before and after the lists avoids publishing a
+        // torn snapshot under PostgreSQL READ COMMITTED.
+        for _ in 0..5 {
+            let before = revision(pool).await?;
+            let allow_rows = sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM allowlist"))
+                .fetch_all(pool)
+                .await?;
+            let block_rows = sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM blocklist"))
+                .fetch_all(pool)
+                .await?;
+            let after = revision(pool).await?;
+            if before == after {
+                let (allow_exact, allow_cidrs) = parse_ip_list(&allow_rows);
+                let (block_exact, block_cidrs) = parse_ip_list(&block_rows);
+                return Ok(Self {
+                    revision: after,
+                    allow_exact,
+                    allow_cidrs,
+                    block_exact,
+                    block_cidrs,
+                });
+            }
+        }
+        anyhow::bail!("firewall rules changed during snapshot load")
+    }
 
-        let (allow_exact, allow_cidrs) = parse_ip_list(&allow_rows);
-        let (block_exact, block_cidrs) = parse_ip_list(&block_rows);
-
-        Ok(Self {
-            allow_exact,
-            allow_cidrs,
-            block_exact,
-            block_cidrs,
-        })
+    /// Revision represented by these parsed rules.
+    pub fn revision(&self) -> i64 {
+        self.revision
     }
 
     /// Check if an IP is in the cached allowlist.
@@ -153,6 +170,15 @@ impl FirewallSnapshot {
             .iter()
             .any(|&(net, prefix)| cidr_match(net, prefix, addr))
     }
+}
+
+/// Read the generation shared by all server processes.
+pub async fn revision(pool: &Pool) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM firewall_revision WHERE id=1")
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 /// Parse a list of IP/CIDR strings into exact addresses and CIDR ranges.

@@ -425,7 +425,7 @@ async fn space_admin_can_edit_sections() {
         .unwrap();
     let stored = row.sections_json.clone().expect("sections_json persisted");
     assert!(stored.contains("post_grid"));
-    let info = space_info_from_row(row, None, 1);
+    let info = space_info_from_row(row, None, 1, true);
     let got = info.sections.as_ref().expect("sections returned");
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].section_type, "masthead");

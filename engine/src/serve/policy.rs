@@ -16,9 +16,14 @@ pub(super) fn apply_cms_headers(res: &mut axum::response::Response) {
     }
 }
 
-/// Mutable theme CSS and JavaScript revalidate after publication. Only hashed
-/// build assets, fonts and media keep the immutable cache policy.
+/// Mutable theme assets and media revalidate before reuse. Only hashed build
+/// assets and fonts keep the immutable cache policy.
 pub(super) fn static_cache_control(path: &str) -> &'static str {
+    // An owner can make a media file private at the same URL. A shared cache
+    // must check the origin again before serving bytes to another visitor.
+    if path.starts_with("/media/") {
+        return "public, no-cache";
+    }
     let theme_asset = path.starts_with("/static/") && !path.starts_with("/static/assets/");
     if theme_asset && (path.ends_with(".css") || path.ends_with(".js")) {
         "public, no-cache"

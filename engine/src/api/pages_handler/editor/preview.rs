@@ -291,6 +291,7 @@ pub(crate) async fn render_owned(
         html,
         script_sources,
         &theme,
+        &user,
     )
     .await?;
     Ok(Json(StorePreviewResponse { token }))

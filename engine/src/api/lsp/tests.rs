@@ -43,6 +43,68 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
 }
 
 #[tokio::test]
+async fn ordinary_user_cannot_read_lsp_binary_path() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = 'Security test'\nbase_url = ''\n[server]\ndev_mode = false\n",
+    )
+    .unwrap();
+    let state = make_state(tmp.path()).await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "ordinary-lsp-viewer",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &session, user_id, 3600)
+        .await
+        .unwrap();
+    let admin_id = sakka_db::users::create(
+        &state.pool,
+        "lsp-status-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let admin_session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &admin_session, admin_id, 3600)
+        .await
+        .unwrap();
+    let app = crate::api::router(state);
+    let request = Request::builder()
+        .uri("/lsp/status")
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    println!(
+        "ordinary user /lsp/status: {status} {}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!String::from_utf8_lossy(&body).contains("tinymist"));
+
+    let admin_request = Request::builder()
+        .uri("/lsp/status")
+        .header("cookie", format!("sakka_session={admin_session}"))
+        .body(Body::empty())
+        .unwrap();
+    let admin_response = app.oneshot(admin_request).await.unwrap();
+    assert_eq!(admin_response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn redeeming_a_ticket_returns_its_bound_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

@@ -8,6 +8,44 @@ pub async fn read(pool: &Pool) -> Result<i64, sqlx::Error> {
         .await
 }
 
+/// Public output is safe only after a generation containing the latest
+/// privacy change has activated. Read the shared row on every public request.
+pub async fn public_pages_ready(pool: &Pool) -> Result<bool, sqlx::Error> {
+    let (privacy, published): (i64, i64) = sqlx::query_as(
+        "SELECT privacy_revision, published_revision FROM public_build_state WHERE id=1",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(published >= privacy)
+}
+
+/// Mark an already-indexed loss of public readability in its write transaction.
+pub async fn mark_privacy_change_in(tx: &mut sqlx::Transaction<'_, Db>) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE public_build_state SET privacy_revision=revision WHERE id=1")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Open the gate only for the revision protected by the build's activation guard.
+pub async fn mark_published_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    revision: i64,
+) -> Result<(), sqlx::Error> {
+    let changed = sqlx::query(crate::sq(
+        "UPDATE public_build_state SET published_revision=$1 WHERE id=1 AND revision=$2",
+    ))
+    .bind(revision)
+    .bind(revision)
+    .execute(&mut **tx)
+    .await?;
+    if changed.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(sqlx::Error::RowNotFound)
+    }
+}
+
 pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<sqlx::Transaction<'_, Db>> {
     let mut tx = content_references::begin_write(pool).await?;
     let actual:Option<i64>=sqlx::query_scalar(crate::sq("UPDATE public_build_state SET revision=revision WHERE id=1 AND revision=$1 RETURNING revision"))
@@ -23,6 +61,50 @@ pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<sqlx::Transacti
 mod tests {
     use super::*;
     use crate::test_support::{cleanup, pool, seed};
+
+    #[tokio::test]
+    async fn privacy_change_requires_a_matching_published_revision() {
+        let pool = pool().await;
+        seed(&pool).await;
+        assert!(!public_pages_ready(&pool).await.unwrap());
+
+        let first_revision = read(&pool).await.unwrap();
+        let mut first_build = guard(&pool, first_revision).await.unwrap();
+        mark_published_in(&mut first_build, first_revision)
+            .await
+            .unwrap();
+        first_build.commit().await.unwrap();
+        assert!(public_pages_ready(&pool).await.unwrap());
+
+        let mut rolled_back = content_references::begin_write(&pool).await.unwrap();
+        sqlx::query("UPDATE spaces SET name='Uncommitted' WHERE slug='game'")
+            .execute(&mut *rolled_back)
+            .await
+            .unwrap();
+        mark_privacy_change_in(&mut rolled_back).await.unwrap();
+        rolled_back.rollback().await.unwrap();
+        assert!(public_pages_ready(&pool).await.unwrap());
+
+        let mut changed = content_references::begin_write(&pool).await.unwrap();
+        sqlx::query("UPDATE spaces SET name='Private' WHERE slug='game'")
+            .execute(&mut *changed)
+            .await
+            .unwrap();
+        mark_privacy_change_in(&mut changed).await.unwrap();
+        changed.commit().await.unwrap();
+        assert!(!public_pages_ready(&pool).await.unwrap());
+        assert!(guard(&pool, first_revision).await.is_err());
+
+        let current_revision = read(&pool).await.unwrap();
+        let mut current_build = guard(&pool, current_revision).await.unwrap();
+        mark_published_in(&mut current_build, current_revision)
+            .await
+            .unwrap();
+        current_build.commit().await.unwrap();
+        assert!(public_pages_ready(&pool).await.unwrap());
+        cleanup(pool).await;
+    }
+
     #[tokio::test]
     async fn public_edits_reject_stale_activation_but_private_drafts_do_not() {
         let pool = pool().await;

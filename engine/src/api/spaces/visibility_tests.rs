@@ -64,6 +64,79 @@ async fn seed_spaces(state: &AppState) {
     }
 }
 
+#[tokio::test]
+async fn public_space_reads_hide_infrastructure_assignments() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE spaces SET git_remote = $1, backend_name = $2 WHERE slug = $3",
+    ))
+    .bind("ctf-internal-remote")
+    .bind("ctf-private-backend")
+    .bind("open")
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    let Json(spaces) = list(State(state.clone()), HeaderMap::new()).await.unwrap();
+    let listed =
+        serde_json::to_value(spaces.into_iter().find(|space| space.slug == "open")).unwrap();
+    println!("anonymous /api/spaces: {listed}");
+    assert!(listed["git_remote"].is_null());
+    assert!(listed["backend_name"].is_null());
+
+    let Json(space) = get_one(State(state.clone()), Path("open".into()), HeaderMap::new())
+        .await
+        .unwrap();
+    let direct = serde_json::to_value(space).unwrap();
+    println!("anonymous /api/spaces/open: {direct}");
+    assert!(direct["git_remote"].is_null());
+    assert!(direct["backend_name"].is_null());
+
+    let (_, reader_headers) = member_of_every_space(&state).await;
+    let Json(reader_view) = get_one(State(state.clone()), Path("open".into()), reader_headers)
+        .await
+        .unwrap();
+    let reader_view = serde_json::to_value(reader_view).unwrap();
+    assert!(reader_view["git_remote"].is_null());
+    assert!(reader_view["backend_name"].is_null());
+
+    let admin_id = sakka_db::users::create(
+        &state.pool,
+        "metadata-admin",
+        "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::sessions::create(&state.pool, "metadata-admin-session", admin_id, 3600)
+        .await
+        .unwrap();
+    state
+        .session_cache
+        .insert(
+            crate::api::auth::sha256_hex("metadata-admin-session"),
+            AuthUser {
+                id: admin_id,
+                username: "metadata-admin".into(),
+                role: "admin".into(),
+            },
+        )
+        .await;
+    let mut admin_headers = HeaderMap::new();
+    admin_headers.insert(
+        "authorization",
+        "Bearer metadata-admin-session".parse().unwrap(),
+    );
+    let Json(admin_view) = get_one(State(state), Path("open".into()), admin_headers)
+        .await
+        .unwrap();
+    let admin_view = serde_json::to_value(admin_view).unwrap();
+    assert_eq!(admin_view["git_remote"], "ctf-internal-remote");
+    assert_eq!(admin_view["backend_name"], "ctf-private-backend");
+}
+
 /// A user with a reader role in every seeded space, and request headers that
 /// carry their session.
 async fn member_of_every_space(state: &AppState) -> (AuthUser, HeaderMap) {
@@ -86,6 +159,9 @@ async fn member_of_every_space(state: &AppState) -> (AuthUser, HeaderMap) {
         role: "user".into(),
     };
     let session = "space-visibility-member-session";
+    sakka_db::sessions::create(&state.pool, session, id, 3600)
+        .await
+        .unwrap();
     state
         .session_cache
         .insert(crate::api::auth::sha256_hex(session), user.clone())
@@ -340,6 +416,49 @@ async fn stored_visibility(state: &AppState, slug: &str) -> String {
     .fetch_one(&state.pool)
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn making_a_public_space_private_closes_the_public_output_gate() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    let admin = admin(&state).await;
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    // Hold background publication so this checks the state at the API
+    // response, before the next generation can activate.
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    for (visibility, expected_ready) in [("public", true), ("private", false)] {
+        let _ = update(
+            State(state.clone()),
+            Extension(admin.clone()),
+            Path("open".into()),
+            Json(visibility_change(visibility)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap(),
+            expected_ready,
+            "gate state after changing the space to {visibility}"
+        );
+    }
 }
 
 #[tokio::test]

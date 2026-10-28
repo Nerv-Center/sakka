@@ -14,7 +14,7 @@
 //! at startup and immutable for the life of the process.
 
 use std::collections::HashSet;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::OnceLock;
 
 use axum::http::HeaderMap;
@@ -23,6 +23,15 @@ use sakka_db::firewall::{cidr_match, parse_ip_list};
 
 /// The `X-Forwarded-For` header name (lowercased for `HeaderMap` lookup).
 const X_FORWARDED_FOR: &str = "x-forwarded-for";
+
+/// Dual-stack sockets and proxies may represent an IPv4 client as
+/// `::ffff:a.b.c.d`. It must have the same firewall identity as `a.b.c.d`.
+fn canonical_ip(addr: IpAddr) -> IpAddr {
+    match addr {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(addr, IpAddr::V4),
+        IpAddr::V4(_) => addr,
+    }
+}
 
 /// A parsed set of trusted reverse-proxy addresses (exact IPs + CIDR ranges).
 #[derive(Debug, Default)]
@@ -41,11 +50,12 @@ impl TrustedProxies {
 
     /// Whether `addr` is one of the trusted proxies.
     pub fn contains(&self, addr: IpAddr) -> bool {
+        let canonical = canonical_ip(addr);
         self.exact.contains(&addr)
-            || self
-                .cidrs
-                .iter()
-                .any(|&(net, prefix)| cidr_match(net, prefix, addr))
+            || self.exact.contains(&canonical)
+            || self.cidrs.iter().any(|&(net, prefix)| {
+                cidr_match(net, prefix, addr) || cidr_match(net, prefix, canonical)
+            })
     }
 
     /// Whether no proxies are trusted — the default. In this mode
@@ -71,18 +81,45 @@ impl TrustedProxies {
     ///   fall back to the peer.
     pub fn real_client_ip(&self, peer: IpAddr, xff: Option<&str>) -> IpAddr {
         if !self.contains(peer) {
-            return peer;
+            return canonical_ip(peer);
         }
         if let Some(xff) = xff {
             for part in xff.rsplit(',') {
-                if let Ok(ip) = part.trim().parse::<IpAddr>()
+                // Some proxies append the source port as IPv4:port or
+                // [IPv6]:port. The port is not part of the client identity.
+                let hop = part.trim();
+                let parsed = hop
+                    .parse::<IpAddr>()
+                    .ok()
+                    .or_else(|| hop.parse::<SocketAddr>().ok().map(|address| address.ip()));
+                if let Some(ip) = parsed
                     && !self.contains(ip)
                 {
-                    return ip;
+                    return canonical_ip(ip);
                 }
             }
         }
-        peer
+        canonical_ip(peer)
+    }
+
+    fn real_client_ip_from_headers(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+        if !self.contains(peer) {
+            return canonical_ip(peer);
+        }
+        let canonical_peer = canonical_ip(peer);
+        // Multiple field lines are one ordered XFF list. A proxy can append
+        // its observed client as a new field line, leaving any client-supplied
+        // line before it. Inspect the last line first, then each comma list.
+        let lines: Vec<_> = headers.get_all(X_FORWARDED_FOR).iter().collect();
+        for line in lines.into_iter().rev() {
+            if let Ok(value) = line.to_str() {
+                let candidate = self.real_client_ip(peer, Some(value));
+                if candidate != canonical_peer {
+                    return candidate;
+                }
+            }
+        }
+        canonical_peer
     }
 }
 
@@ -108,8 +145,7 @@ fn trusted() -> &'static TrustedProxies {
 /// using the process trusted-proxy set. This is what the request middleware
 /// calls; the trust decision lives in [`TrustedProxies::real_client_ip`].
 pub fn resolve(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-    let xff = headers.get(X_FORWARDED_FOR).and_then(|v| v.to_str().ok());
-    trusted().real_client_ip(peer, xff)
+    trusted().real_client_ip_from_headers(peer, headers)
 }
 
 #[cfg(test)]
@@ -184,6 +220,52 @@ mod tests {
             real,
             ip("203.0.113.9"),
             "rightmost untrusted hop wins, not the client's fake"
+        );
+    }
+
+    #[test]
+    fn repeated_xff_lines_use_the_proxy_observed_client() {
+        let proxies = tp(&["127.0.0.1"]);
+        let mut headers = HeaderMap::new();
+        headers.append(X_FORWARDED_FOR, "127.0.0.1".parse().unwrap());
+        headers.append(X_FORWARDED_FOR, "203.0.113.77".parse().unwrap());
+        let resolved = proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers);
+        eprintln!("duplicate XFF resolved client: {resolved}");
+        assert_eq!(resolved, ip("203.0.113.77"));
+        assert!(!crate::api::is_local_bypass(ip("127.0.0.1"), resolved));
+    }
+
+    #[test]
+    fn ipv4_mapped_client_keeps_its_ipv4_firewall_identity() {
+        let proxies = tp(&["127.0.0.1"]);
+        let mut headers = HeaderMap::new();
+        headers.insert(X_FORWARDED_FOR, "::ffff:203.0.113.77".parse().unwrap());
+        let resolved = proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers);
+        eprintln!("mapped IPv4 resolved client: {resolved}");
+        assert_eq!(resolved, ip("203.0.113.77"));
+        let blocked =
+            sakka_db::firewall::FirewallSnapshot::from_lists(&[], &["203.0.113.77".into()]);
+        assert!(blocked.is_blocked(&resolved.to_string()));
+        assert_eq!(
+            proxies.real_client_ip(ip("::ffff:203.0.113.77"), None),
+            ip("203.0.113.77"),
+        );
+        assert!(proxies.contains(ip("::ffff:127.0.0.1")));
+    }
+
+    #[test]
+    fn xff_client_port_keeps_the_proxy_observed_ip() {
+        let proxies = tp(&["127.0.0.1"]);
+        let mut headers = HeaderMap::new();
+        headers.insert(X_FORWARDED_FOR, "203.0.113.77:49152".parse().unwrap());
+        let resolved = proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers);
+        eprintln!("XFF with client port resolved to: {resolved}");
+        assert_eq!(resolved, ip("203.0.113.77"));
+
+        headers.insert(X_FORWARDED_FOR, "[2001:db8::42]:49152".parse().unwrap());
+        assert_eq!(
+            proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers),
+            ip("2001:db8::42"),
         );
     }
 

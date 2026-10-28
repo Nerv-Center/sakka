@@ -7,12 +7,18 @@ mod store;
 mod cpu;
 mod followup;
 
+#[cfg(test)]
+mod security_tests;
+
 pub async fn upload(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
-    require_content_creator(&auth_user)?;
+    // An unscoped upload is published from the shared media root. A signed-in
+    // account with no editorial grant must not be able to plant public files.
+    // Scoped uploads are checked again against their specific space below.
+    crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
     // Multer prefetches ready body chunks in next_field, before field.bytes.
     // Keep the entire parser lifetime admitted independently of CPU workers.
     let _upload_permit = state
@@ -51,11 +57,7 @@ pub async fn upload(
             let value = field.text().await.unwrap_or_default();
             if !value.is_empty() {
                 if state.backend(&value).is_none() {
-                    return Err(ApiError::bad_request(format!(
-                        "Unknown backend: '{}'. Available: {:?}",
-                        value,
-                        state.media_backends.keys().collect::<Vec<_>>()
-                    )));
+                    return Err(ApiError::bad_request(format!("Unknown backend: '{value}'")));
                 }
                 backend_name = Some(value);
             }
@@ -107,12 +109,12 @@ pub async fn upload(
         }
 
         // Per-space write gate: a scoped upload requires an actual write role in
-        // that space. The require_content_creator check above is only the
-        // system-tier minimum; without this, any authenticated user could inject
+        // that space. The editorial-grant check above is only the
+        // site-wide minimum; without this, a writer in another space could inject
         // media into a space they cannot write to by setting the `space` field
         // (every other content-write path — posts::create etc. — checks this).
-        // Unscoped (root) uploads stay at the system-tier gate: they touch no
-        // space and the local backend refuses overwrites.
+        // Unscoped (root) uploads require an editorial grant from the gate
+        // above; they touch no particular space and cannot overwrite files.
         if let Some(space) = &space_prefix {
             require_space_write(&state.pool, &auth_user, space).await?;
         }

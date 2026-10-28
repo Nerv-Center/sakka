@@ -383,7 +383,7 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
     // Try cookie first (browser sessions), then Bearer token (API clients).
     // Without the cookie path, logged-in browser users would be treated as
     // unauthenticated when viewing private posts.
-    let token = auth::extract_cookie_token(headers).or_else(|| {
+    let token = auth::extract_cookie_token(headers, state.is_https).or_else(|| {
         headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -393,8 +393,11 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
 
     let token_hash = auth::sha256_hex(&token);
 
-    // Fast path: session cache (zero DB queries on hit)
-    let (cached_user, generation) = state.session_cache.get_with_generation(&token_hash).await;
+    // Cached identity still requires a live session in the shared database.
+    let (cached_user, generation) = state
+        .session_cache
+        .get_verified_with_generation(&state.pool, &token, &token_hash)
+        .await;
     if let Some(user) = cached_user {
         return Some(user);
     }

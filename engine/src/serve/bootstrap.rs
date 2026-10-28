@@ -4,6 +4,37 @@ use crate::serve::*;
 
 #[cfg(test)]
 mod owned_restore_tests;
+#[cfg(test)]
+mod private_output_gate_tests;
+
+/// Every server checks the shared publication state before leasing a public
+/// generation, so a privacy change cannot leave an older snapshot readable.
+async fn serve_public_output(
+    pool: db::Pool,
+    output: PathBuf,
+    request: Request,
+) -> axum::response::Response {
+    match db::build_revision::public_pages_ready(&pool).await {
+        Ok(true) => crate::publication::serve(output, request).await,
+        Ok(false) => unavailable_public_output(),
+        Err(error) => {
+            tracing::error!(%error, "Cannot verify public output privacy state");
+            unavailable_public_output()
+        }
+    }
+}
+
+fn unavailable_public_output() -> axum::response::Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::RETRY_AFTER, "1"),
+        ],
+        "Site build unavailable",
+    )
+        .into_response()
+}
 
 async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Result<()> {
     if !db::space_exports::restore::needed(pool).await? {
@@ -597,8 +628,9 @@ pub fn run(
 
         // Serve static files, falling back to 404.html for missing paths
         let public_output = output_dir.clone();
+        let public_pool = pool.clone();
         let fallback = axum::routing::any(move |request: Request| {
-            crate::publication::serve(public_output.clone(), request)
+            serve_public_output(public_pool.clone(), public_output.clone(), request)
         });
 
         // Serve media files directly from media/ directory

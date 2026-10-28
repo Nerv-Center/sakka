@@ -50,8 +50,8 @@ impl LoginBackoff {
         }
     }
 
-    /// Compute the delay that should be applied before processing a login
-    /// attempt for this username. Returns `Duration::ZERO` if no delay.
+    /// Compute the delay before responding to a failed login attempt for this
+    /// username. Correct logins must never wait on another caller's failures.
     pub fn delay_for(&self, username: &str) -> Duration {
         let map = self.entries.lock().unwrap();
         let Some(entry) = map.get(username) else {

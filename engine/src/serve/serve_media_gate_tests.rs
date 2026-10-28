@@ -161,18 +161,19 @@ async fn local_endpoint_does_not_serve_bytes_owned_by_another_backend() {
 }
 
 #[tokio::test]
-async fn public_media_serves_to_anon() {
+async fn public_media_revalidates_before_visibility_becomes_private() {
     let tmp = TempDir::new().unwrap();
     let state = crate::api::posts::tests::make_state(tmp.path()).await;
     let media_dir = tmp.path().join("media");
     std::fs::create_dir_all(&media_dir).unwrap();
-    std::fs::write(media_dir.join("public.png"), b"png-bytes").unwrap();
+    let flag = b"CTF{cached_private_media}";
+    std::fs::write(media_dir.join("public.png"), flag).unwrap();
     sakka_db::media::upsert(
         &state.pool,
         &sakka_db::media::MediaRow {
             filename: "public.png".into(),
             content_type: "image/png".into(),
-            size: 9,
+            size: flag.len() as i64,
             sha256: "deadbeef".into(),
             uploaded_at: 1000,
             uploaded_by: None,
@@ -184,6 +185,26 @@ async fn public_media_serves_to_anon() {
     .await
     .unwrap();
 
+    let mut res = serve_media(
+        axum::extract::State(state.clone()),
+        axum::extract::Path("public.png".to_string()),
+        anon_request(),
+    )
+    .await
+    .into_response();
+    assert_eq!(res.status(), StatusCode::OK);
+    apply_cache_headers("/media/public.png", &mut res);
+    let policy = res.headers()[axum::http::header::CACHE_CONTROL]
+        .to_str()
+        .unwrap();
+    println!("public media cache policy: {policy}");
+    assert_eq!(policy, "public, no-cache");
+    let body = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+    assert_eq!(&body[..], flag);
+
+    sakka_db::media::set_visibility(&state.pool, "public.png", true)
+        .await
+        .unwrap();
     let res = serve_media(
         axum::extract::State(state),
         axum::extract::Path("public.png".to_string()),
@@ -191,7 +212,7 @@ async fn public_media_serves_to_anon() {
     )
     .await
     .into_response();
-    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

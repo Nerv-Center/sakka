@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access;
@@ -73,6 +74,7 @@ pub async fn list(
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateTokenRequest>,
 ) -> Result<Json<CreateTokenResponse>, ApiError> {
     let name = payload.name.trim().to_string();
@@ -102,15 +104,29 @@ pub async fn create(
         .expires_in_days
         .map(|days| now + (days as i64) * 86400);
 
-    let id = sakka_db::api_tokens::create(
+    let presenting_hash =
+        super::presented_credential_hash(&headers, state.is_https).ok_or_else(|| {
+            ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            )
+        })?;
+    let id = sakka_db::api_tokens::create_if_credential_active(
         &state.pool,
         auth_user.id,
+        &presenting_hash,
         &name,
         &token_hash,
         scope,
         expires_at,
     )
-    .await?;
+    .await?
+    .ok_or_else(|| {
+        ApiError(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )
+    })?;
 
     Ok(Json(CreateTokenResponse {
         token: raw_token,
@@ -155,6 +171,23 @@ mod tests {
     use crate::api::auth::AuthUser;
     use axum::http::StatusCode;
     use tempfile::TempDir;
+
+    async fn create(
+        State(state): State<Arc<AppState>>,
+        Extension(auth_user): Extension<AuthUser>,
+        Json(payload): Json<CreateTokenRequest>,
+    ) -> Result<Json<CreateTokenResponse>, ApiError> {
+        let credential = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &credential, auth_user.id, 3600)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {credential}").parse().unwrap(),
+        );
+        super::create(State(state), Extension(auth_user), headers, Json(payload)).await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;

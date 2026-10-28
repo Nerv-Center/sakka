@@ -87,6 +87,45 @@ async fn make_user_with_space_role(
 }
 
 #[tokio::test]
+async fn one_writer_cannot_exhaust_every_lsp_ticket_slot() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "public").await;
+    let attacker =
+        make_user_with_space_role(&state.pool, "ticket-flooder", "alpha", "author").await;
+    let victim = make_user_with_space_role(&state.pool, "ticket-victim", "alpha", "author").await;
+
+    for _ in 0..100 {
+        let response = lsp_ticket(
+            State(state.clone()),
+            Extension(attacker.clone()),
+            Json(LspTicketRequest {
+                space: "alpha".into(),
+            }),
+        )
+        .await;
+        assert!(response.is_ok(), "the writer may refresh their own ticket");
+    }
+    let response = lsp_ticket(
+        State(state.clone()),
+        Extension(victim),
+        Json(LspTicketRequest {
+            space: "alpha".into(),
+        }),
+    )
+    .await;
+    println!(
+        "victim LSP ticket after 100 attacker tickets: {:?}",
+        response
+            .as_ref()
+            .map(|_| StatusCode::OK)
+            .map_err(ApiError::status)
+    );
+    assert!(response.is_ok(), "another writer must retain LSP access");
+    assert!(state.lsp_tickets.lock().await.len() <= 100);
+}
+
+#[tokio::test]
 async fn lsp_ticket_requires_write_role_in_the_named_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

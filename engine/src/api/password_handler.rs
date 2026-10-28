@@ -27,10 +27,9 @@ pub struct ChangePasswordRequest {
 /// `PUT /api/auth/password`
 ///
 /// Authenticated user changes their own password. Requires the correct current
-/// password for verification. Revokes ALL of the user's sessions — including the
-/// current device, which must sign in again with the new password — so any
-/// device using the old credential, including a stolen session cookie, is logged
-/// out.
+/// password for verification. Revokes all sessions and personal API tokens in
+/// the same transaction, so every device and integration must sign in or mint
+/// a new token after the password changes.
 pub async fn change_password_handler(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,

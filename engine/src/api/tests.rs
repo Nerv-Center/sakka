@@ -79,6 +79,76 @@ async fn firewall_gates_the_public_surface_not_just_api() {
     assert_eq!(get_from("/media/x.png", "1.2.3.4").await, StatusCode::OK);
 }
 
+#[tokio::test]
+async fn another_server_applies_a_committed_firewall_block_before_its_next_request() {
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use axum::http::Request;
+    use axum::routing::get;
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let server_a =
+        std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+    let mut second_state = crate::serve::test_app_state(tmp.path(), pool).await;
+    second_state.firewall_pool = server_a.firewall_pool.clone();
+    let server_b = std::sync::Arc::new(second_state);
+    *server_a.firewall_cache.write().await =
+        sakka_db::firewall::FirewallSnapshot::load(&server_a.firewall_pool)
+            .await
+            .unwrap();
+    *server_b.firewall_cache.write().await =
+        sakka_db::firewall::FirewallSnapshot::load(&server_b.firewall_pool)
+            .await
+            .unwrap();
+
+    let app_b = apply_global_limits(
+        Router::new().route("/api/ping", get(|| async { "pong" })),
+        server_b.clone(),
+    );
+    let request_from = |ip: &'static str| {
+        let app = app_b.clone();
+        async move {
+            let request = Request::builder()
+                .uri("/api/ping")
+                .extension(ConnectInfo(
+                    format!("{ip}:40000").parse::<SocketAddr>().unwrap(),
+                ))
+                .body(Body::empty())
+                .unwrap();
+            app.oneshot(request).await.unwrap().status()
+        }
+    };
+    let blocked_ip = "203.0.113.79";
+    assert_eq!(request_from(blocked_ip).await, StatusCode::OK);
+
+    let result = firewall_handler::add_blocklist(
+        axum::extract::State(server_a.clone()),
+        axum::Json(firewall_handler::AddIpPayload {
+            ip: blocked_ip.into(),
+            note: "synthetic cross-process block".into(),
+        }),
+    )
+    .await
+    .unwrap()
+    .into_response();
+    assert_eq!(result.status(), StatusCode::CREATED);
+    assert!(server_a.firewall_cache.read().await.is_blocked(blocked_ip));
+    assert!(!server_b.firewall_cache.read().await.is_blocked(blocked_ip));
+    assert_eq!(request_from(blocked_ip).await, StatusCode::FORBIDDEN);
+
+    sqlx::query("DROP TABLE firewall_revision")
+        .execute(&server_b.firewall_pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        request_from("203.0.113.80").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
 // ── validate_slug ─────────────────────────────────────────────────
 
 #[test]
@@ -320,7 +390,7 @@ fn regression_media_upload_rejects_viewer() {
         .map_or(src.len(), |p| p + up + 1);
     let body = &src[up..next];
     assert!(
-        body.contains("require_content_creator") || body.contains("require_author"),
+        body.contains("require_any_space_writer"),
         "media upload must check minimum role"
     );
 }
@@ -499,11 +569,14 @@ fn regression_oidc_requires_totp_when_mac_mfa_required() {
     let mac_check = src
         .find("MacDecision::Allow(MfaRequirement::Required)")
         .expect("MAC MfaRequirement::Required check must exist in OIDC callback");
-    let section_end = (mac_check + 600).min(src.len());
+    let section_end = src[mac_check..]
+        .find("// --- create session ---")
+        .map(|offset| mac_check + offset)
+        .expect("OIDC MFA branch must precede session creation");
     let section = &src[mac_check..section_end];
     assert!(
-        section.contains("mfa_pending"),
-        "OIDC callback must create mfa_pending token when MAC requires MFA"
+        section.contains("super::auth::issue_mfa_challenge("),
+        "OIDC callback must issue a pending MFA challenge when MAC requires MFA"
     );
 }
 
@@ -513,28 +586,13 @@ fn regression_oidc_requires_totp_when_mac_mfa_required() {
 #[test]
 fn regression_passkey_requires_totp_when_mac_mfa_required() {
     let src = include_str!("webauthn_handler.rs");
+    let required = src
+        .find("MacDecision::Allow(MfaRequirement::Required)")
+        .expect("passkey auth must check required MFA");
+    let section = &src[required..];
     assert!(
-        src.contains("MfaRequirement::Required"),
-        "passkey auth must check MfaRequirement::Required (not just MacDecision::Deny)"
-    );
-    assert!(
-        src.contains("mfa_pending"),
-        "passkey auth must create mfa_pending token when MAC requires MFA"
-    );
-}
-
-// Regression: fix(engine) TOTP code replay — same code must not be
-// accepted twice within its validity window.
-#[test]
-fn regression_totp_replay_protection() {
-    let src = include_str!("totp_handler.rs");
-    assert!(
-        src.contains("USED_CODES"),
-        "totp_handler.rs must track used codes for replay protection"
-    );
-    assert!(
-        src.contains("TOTP code already used"),
-        "totp_handler.rs must reject replayed TOTP codes"
+        section.contains("crate::api::auth::issue_mfa_challenge("),
+        "passkey auth must issue a pending MFA challenge when MAC requires MFA"
     );
 }
 
@@ -700,7 +758,7 @@ fn security_cookie_token_extraction() {
         .body(axum::body::Body::empty())
         .unwrap();
 
-    let token = cookie_token(&req);
+    let token = auth::extract_cookie_token(req.headers(), false);
     assert_eq!(token.as_deref(), Some("test-token-abc"));
 }
 
@@ -714,7 +772,7 @@ fn security_cookie_token_missing() {
         .body(axum::body::Body::empty())
         .unwrap();
 
-    assert!(cookie_token(&req).is_none());
+    assert!(auth::extract_cookie_token(req.headers(), false).is_none());
 }
 
 /// Cookie extraction must return None when no Cookie header exists.
@@ -724,7 +782,7 @@ fn security_cookie_token_no_header() {
 
     let req = Request::builder().body(axum::body::Body::empty()).unwrap();
 
-    assert!(cookie_token(&req).is_none());
+    assert!(auth::extract_cookie_token(req.headers(), false).is_none());
 }
 
 // ── M4 regression: password reset must invalidate sessions ───

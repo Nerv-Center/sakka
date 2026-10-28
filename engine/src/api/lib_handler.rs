@@ -32,8 +32,12 @@ pub struct UpdateLibPayload {
     pub content: String,
 }
 
-/// GET /api/lib — list all library modules with their exports.
-pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<LibModule>>, ApiError> {
+/// GET /api/lib — list library modules for a space writer.
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<Vec<LibModule>>, ApiError> {
+    crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
     let lib_dir = state.project_dir.join("lib");
     if !lib_dir.is_dir() {
         return Ok(Json(vec![]));

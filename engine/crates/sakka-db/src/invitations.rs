@@ -40,6 +40,33 @@ pub struct CreateParams<'a> {
 
 /// Create an invitation. `token_hash` must be hex(sha256(raw_token)).
 pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    insert(&mut tx, p).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Create an invitation only while the presenting session or personal token
+/// remains active. The grant and credential check share the user-row lock with
+/// password replacement, so a held request cannot create a usable invitation
+/// after its credential has been revoked.
+pub async fn create_if_credential_active(
+    pool: &Pool,
+    p: &CreateParams<'_>,
+    user_id: i64,
+    presenting_hash: &str,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    insert(&mut tx, p).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let expires_at = now + p.ttl_secs;
 
@@ -63,7 +90,7 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
     .bind(p.max_uses)
     .bind(p.theme)
     .bind(p.message)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
 
     Ok(())

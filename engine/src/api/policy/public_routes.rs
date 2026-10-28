@@ -437,7 +437,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/lib",
-        auth: Auth,
+        auth: HandlerGated("require_any_space_writer"),
     },
     RoutePolicy {
         method: Method::GET,

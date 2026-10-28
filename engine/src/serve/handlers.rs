@@ -79,7 +79,7 @@ pub(super) async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// `Cache-Control: private, no-store` so CDNs and reverse proxies cannot
 /// cache the bytes and serve them to subsequent anonymous requesters.
 /// Public-file responses carry no Cache-Control header here — the outer
-/// middleware applies its `public, max-age=31536000, immutable` default.
+/// middleware applies `public, no-cache` so a later privacy change takes effect.
 pub(super) async fn serve_media(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
     axum::extract::Path(path): axum::extract::Path<String>,

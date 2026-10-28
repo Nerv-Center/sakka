@@ -4,6 +4,52 @@ use super::*;
 use crate::api::auth::AuthUser;
 use tempfile::TempDir;
 
+async fn test_headers(state: &AppState, user: &AuthUser) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if user.id != 0
+        && sakka_db::users::find_by_id(&state.pool, user.id)
+            .await
+            .unwrap()
+            .is_some()
+    {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
+            .await
+            .unwrap();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+    }
+    headers
+}
+
+async fn create(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Json(payload): Json<CreateInvitation>,
+) -> Result<Json<CreateInvitationResponse>, ApiError> {
+    let headers = test_headers(&state, &user).await;
+    super::create(State(state), Extension(user), headers, Json(payload)).await
+}
+
+async fn create_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(payload): Json<CreateInvitation>,
+) -> Result<Json<CreateInvitationResponse>, ApiError> {
+    let headers = test_headers(&state, &user).await;
+    super::create_for_space(
+        State(state),
+        Extension(user),
+        headers,
+        Path(space),
+        Json(payload),
+    )
+    .await
+}
+
 async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)

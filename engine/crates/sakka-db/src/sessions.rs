@@ -62,6 +62,92 @@ pub async fn create_if_credentials_current(
     Ok(true)
 }
 
+/// Outcome of a TOTP-authenticated session attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TotpSessionOutcome {
+    /// The code was claimed and the session committed together.
+    Created,
+    /// This account already redeemed the code while it was valid.
+    Replay,
+    /// The verified credential, role, or enrolled secret changed in flight.
+    CredentialsChanged,
+}
+
+/// Claim a validated TOTP code and create its session in one shared transaction.
+/// The user-row write lock serializes password changes; the TOTP-row lock also
+/// prevents an enrolment change between verification and session creation.
+pub async fn create_with_totp_if_current(
+    pool: &Pool,
+    token: &str,
+    user_id: i64,
+    password_hash: &str,
+    role: &str,
+    secret: &str,
+    code: &str,
+    ttl_secs: i64,
+) -> Result<TotpSessionOutcome> {
+    let mut tx = pool.begin().await?;
+    let matched = sqlx::query(crate::sq(
+        "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
+    ))
+    .bind(user_id)
+    .bind(password_hash)
+    .bind(role)
+    .execute(&mut *tx)
+    .await?;
+    if matched.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(TotpSessionOutcome::CredentialsChanged);
+    }
+
+    #[cfg(feature = "postgres")]
+    let secret_sql = crate::sq("SELECT secret FROM user_totp WHERE user_id=$1 FOR UPDATE");
+    #[cfg(feature = "sqlite")]
+    let secret_sql = crate::sq("SELECT secret FROM user_totp WHERE user_id=$1");
+    let current_secret: Option<String> = sqlx::query_scalar(secret_sql)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if current_secret.as_deref() != Some(secret) {
+        tx.rollback().await?;
+        return Ok(TotpSessionOutcome::CredentialsChanged);
+    }
+
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(crate::sq("DELETE FROM totp_code_claims WHERE used_at < $1"))
+        .bind(now - 180)
+        .execute(&mut *tx)
+        .await?;
+    // The enrolled secret supplies entropy to this digest; a six-digit code
+    // alone is enumerable and must not be stored or hashed without the secret.
+    let code_hash = sha256_hex(&format!("totp-code-v1:{}:{secret}:{code}", secret.len()));
+    let claim = sqlx::query(crate::sq(
+        "INSERT INTO totp_code_claims (user_id, code_hash, used_at)
+         VALUES ($1, $2, $3) ON CONFLICT(user_id, code_hash) DO NOTHING",
+    ))
+    .bind(user_id)
+    .bind(code_hash)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    if claim.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(TotpSessionOutcome::Replay);
+    }
+
+    sqlx::query(crate::sq(
+        "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1,$2,$3,$4)",
+    ))
+    .bind(sha256_hex(token))
+    .bind(now)
+    .bind(now + ttl_secs)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(TotpSessionOutcome::Created)
+}
+
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.
 pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
@@ -136,6 +222,159 @@ mod tests {
         crate::users::create(pool, "testuser", "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn one_totp_code_creates_only_one_session() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::totp::set_secret(&pool, uid, "synthetic-secret")
+            .await
+            .unwrap();
+
+        let first = create_with_totp_if_current(
+            &pool,
+            "totp-session-a",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            3600,
+        )
+        .await
+        .unwrap();
+        let second = create_with_totp_if_current(
+            &pool,
+            "totp-session-b",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            3600,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first, TotpSessionOutcome::Created);
+        assert_eq!(second, TotpSessionOutcome::Replay);
+        assert!(
+            find_for_user(&pool, "totp-session-a")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            find_for_user(&pool, "totp-session-b")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let stored: String = sqlx::query_scalar(crate::sq(
+            "SELECT code_hash FROM totp_code_claims WHERE user_id = $1",
+        ))
+        .bind(uid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_ne!(stored, "731284", "raw TOTP codes must not be stored");
+    }
+
+    #[tokio::test]
+    async fn changed_totp_secret_cannot_create_a_session() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::totp::set_secret(&pool, uid, "replacement-secret")
+            .await
+            .unwrap();
+        let outcome = create_with_totp_if_current(
+            &pool,
+            "stale-totp-session",
+            uid,
+            "$2b$hash",
+            "user",
+            "old-secret",
+            "731284",
+            3600,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, TotpSessionOutcome::CredentialsChanged);
+        assert!(
+            find_for_user(&pool, "stale-totp-session")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_session_insert_rolls_back_totp_claim() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::totp::set_secret(&pool, uid, "synthetic-secret")
+            .await
+            .unwrap();
+        create(&pool, "occupied-token", uid, 3600).await.unwrap();
+        let result = create_with_totp_if_current(
+            &pool,
+            "occupied-token",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            3600,
+        )
+        .await;
+        assert!(result.is_err());
+        let outcome = create_with_totp_if_current(
+            &pool,
+            "fresh-token",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            3600,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, TotpSessionOutcome::Created);
+    }
+
+    #[tokio::test]
+    async fn concurrent_totp_claims_admit_exactly_one() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::totp::set_secret(&pool, uid, "synthetic-secret")
+            .await
+            .unwrap();
+        let (a, b) = tokio::join!(
+            create_with_totp_if_current(
+                &pool,
+                "concurrent-a",
+                uid,
+                "$2b$hash",
+                "user",
+                "synthetic-secret",
+                "731284",
+                3600,
+            ),
+            create_with_totp_if_current(
+                &pool,
+                "concurrent-b",
+                uid,
+                "$2b$hash",
+                "user",
+                "synthetic-secret",
+                "731284",
+                3600,
+            ),
+        );
+        let results = [a.unwrap(), b.unwrap()];
+        assert!(results.contains(&TotpSessionOutcome::Created));
+        assert!(results.contains(&TotpSessionOutcome::Replay));
     }
 
     #[tokio::test]

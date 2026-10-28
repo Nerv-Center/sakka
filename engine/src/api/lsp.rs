@@ -269,7 +269,7 @@ pub(crate) fn resolve_tinymist() -> Option<(PathBuf, LspBinarySource)> {
     which_tinymist().map(|p| (p, LspBinarySource::Path))
 }
 
-/// `GET /api/lsp/status` — auth-required diagnostic endpoint.
+/// `GET /api/lsp/status` — admin-only diagnostic endpoint.
 ///
 /// Reports whether the LSP is enabled in config and whether the tinymist
 /// binary is actually resolvable, so an admin can see from the settings UI

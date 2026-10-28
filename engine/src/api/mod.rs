@@ -220,8 +220,8 @@ fn is_local_bypass(peer: std::net::IpAddr, resolved: std::net::IpAddr) -> bool {
 /// Rate limiting itself is handled by `tower_governor` layers configured in
 /// `router()`. This middleware retains the *non*-rate-limit responsibilities:
 /// extracting the client IP, injecting `ClientIp` for handlers that log it,
-/// consulting the in-memory firewall allow/blocklist, and the optional IP
-/// reputation check.
+/// verifying the shared firewall revision before consulting cached rules, and
+/// the optional IP reputation check.
 async fn rate_limit_middleware(
     State(state): State<ApiState>,
     mut req: Request<axum::body::Body>,
@@ -256,21 +256,42 @@ async fn rate_limit_middleware(
         return next.run(req).await;
     }
 
-    // Manual allowlist/blocklist — served from in-memory cache (refreshed
-    // every 60 s), zero DB queries per request.
+    // A completed rule write on another server must affect this request.
+    // The singleton revision query is the cross-process boundary; the parsed
+    // lists stay cached while that revision is unchanged.
     let ip_str = ip.to_string();
-    {
+    let shared_revision = match sakka_db::firewall::revision(&state.firewall_pool).await {
+        Ok(revision) => revision,
+        Err(error) => {
+            tracing::error!(%error, "Cannot verify firewall rule revision");
+            return firewall_unavailable_response();
+        }
+    };
+    if state.firewall_cache.read().await.revision() < shared_revision {
+        let mut fw = state.firewall_cache.write().await;
+        if fw.revision() < shared_revision {
+            match sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await {
+                Ok(fresh) => *fw = fresh,
+                Err(error) => {
+                    tracing::error!(%error, "Cannot reload firewall rules");
+                    return firewall_unavailable_response();
+                }
+            }
+        }
+    }
+    let (allowed, blocked) = {
         let fw = state.firewall_cache.read().await;
-        if fw.is_allowed(&ip_str) {
-            return next.run(req).await;
-        }
-        if fw.is_blocked(&ip_str) {
-            return (
-                StatusCode::FORBIDDEN,
-                serde_json::json!({ "error": "blocked by firewall" }).to_string(),
-            )
-                .into_response();
-        }
+        (fw.is_allowed(&ip_str), fw.is_blocked(&ip_str))
+    };
+    if allowed {
+        return next.run(req).await;
+    }
+    if blocked {
+        return (
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "error": "blocked by firewall" }).to_string(),
+        )
+            .into_response();
     }
 
     // IP reputation check (if configured). Clone the checker out from behind
@@ -342,11 +363,37 @@ async fn rate_limit_middleware(
     next.run(req).await
 }
 
+fn firewall_unavailable_response() -> axum::response::Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        serde_json::json!({ "error": "firewall unavailable" }).to_string(),
+    )
+        .into_response()
+}
+
 pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
-    req.headers()
+    bearer_token_from_headers(req.headers())
+}
+
+pub(super) fn bearer_token_from_headers(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+/// Fingerprint the credential the auth middleware preferred for this request.
+/// Sensitive grants recheck this fingerprint in their write transaction.
+pub(super) fn presented_credential_hash(
+    headers: &axum::http::HeaderMap,
+    is_https: bool,
+) -> Option<String> {
+    let cookie = auth::extract_cookie_token(headers, is_https);
+    cookie
+        .as_deref()
+        .or_else(|| bearer_token_from_headers(headers))
+        .map(auth::sha256_hex)
 }
 
 /// Whether a personal API token of the given scope may authenticate ordinary
@@ -355,20 +402,6 @@ pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Optio
 /// sub-router and must not impersonate the owner elsewhere.
 fn token_authenticates_user_routes(scope: &str) -> bool {
     scope == "user"
-}
-
-/// Extract session token from the `sakka_session` cookie.
-/// Checked before Bearer tokens so browser clients use cookies automatically.
-fn cookie_token(req: &axum::http::Request<axum::body::Body>) -> Option<String> {
-    let header = req.headers().get("cookie")?.to_str().ok()?;
-    header.split("; ").find_map(|pair| {
-        let (name, value) = pair.split_once('=')?;
-        if name == auth::SESSION_COOKIE_NAME {
-            Some(value.to_string())
-        } else {
-            None
-        }
-    })
 }
 
 fn unauthorized_response() -> axum::response::Response {
@@ -397,13 +430,15 @@ async fn auth_middleware(
     if state.api_token_hash.is_none() {
         let mut identified = false;
         // Cookie first (browser sessions), then Bearer (API tokens / legacy)
-        let token_owned = cookie_token(&req);
+        let token_owned = auth::extract_cookie_token(req.headers(), state.is_https);
         let token_ref = token_owned.as_deref().or_else(|| bearer_token(&req));
         if let Some(token) = token_ref {
             let token_hash = auth::sha256_hex(token);
-            // Check session cache first (zero DB queries on hit)
-            let (cached_user, generation) =
-                state.session_cache.get_with_generation(&token_hash).await;
+            // Cached identity still requires a live session in the shared DB.
+            let (cached_user, generation) = state
+                .session_cache
+                .get_verified_with_generation(&state.pool, token, &token_hash)
+                .await;
             if let Some(user) = cached_user {
                 req.extensions_mut().insert(user);
                 identified = true;
@@ -444,15 +479,18 @@ async fn auth_middleware(
     }
 
     // Cookie first (browser sessions), then Bearer (API tokens / legacy)
-    let token_from_cookie = cookie_token(&req);
+    let token_from_cookie = auth::extract_cookie_token(req.headers(), state.is_https);
     let token = token_from_cookie.as_deref().or_else(|| bearer_token(&req));
     let Some(token) = token else {
         return unauthorized_response();
     };
 
-    // 1. Fast path: session cache (zero DB queries on hit)
+    // 1. Cached identity with a live shared-database session.
     let token_hash = auth::sha256_hex(token);
-    let (cached_user, generation) = state.session_cache.get_with_generation(&token_hash).await;
+    let (cached_user, generation) = state
+        .session_cache
+        .get_verified_with_generation(&state.pool, token, &token_hash)
+        .await;
     if let Some(user) = cached_user {
         req.extensions_mut().insert(user);
         return next.run(req).await;
@@ -958,9 +996,13 @@ mod capability_matrix_test;
 #[cfg(test)]
 mod confidentiality_tests;
 #[cfg(test)]
+mod cookie_tossing_tests;
+#[cfg(test)]
 mod csrf_http_tests;
 #[cfg(test)]
 mod editor_read_auth_tests;
+#[cfg(test)]
+mod password_revocation_tests;
 #[cfg(test)]
 mod rbac_http_test;
 

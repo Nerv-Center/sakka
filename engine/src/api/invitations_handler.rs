@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -263,6 +263,7 @@ async fn stored_invite_ttl_hours(pool: &sakka_db::Pool) -> i64 {
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
     // Validate role
@@ -322,8 +323,10 @@ pub async fn create(
 
     let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
 
-    sakka_db::invitations::create(
-        &state.pool,
+    create_with_current_credential(
+        &state,
+        &auth_user,
+        &headers,
         &sakka_db::invitations::CreateParams {
             token_hash: &token_hash,
             email: payload.email.as_deref(),
@@ -358,6 +361,7 @@ pub async fn create(
 pub async fn create_for_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(space): Path<String>,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
@@ -405,8 +409,10 @@ pub async fn create_for_space(
     let token_hash = sha256_hex(&raw_token);
     let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
 
-    sakka_db::invitations::create(
-        &state.pool,
+    create_with_current_credential(
+        &state,
+        &auth_user,
+        &headers,
         &sakka_db::invitations::CreateParams {
             token_hash: &token_hash,
             email: payload.email.as_deref(),
@@ -452,6 +458,32 @@ pub async fn create_for_space(
         token_hash,
         expires_at,
     }))
+}
+
+async fn create_with_current_credential(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+    params: &sakka_db::invitations::CreateParams<'_>,
+) -> Result<(), ApiError> {
+    // The configured global API token represents no user row and is checked
+    // by the auth middleware. Personal credentials can be revoked while a
+    // client holds an incomplete request body, so check those at insertion.
+    if auth_user.id == 0 {
+        sakka_db::invitations::create(&state.pool, params).await?;
+        return Ok(());
+    }
+    let hash = super::presented_credential_hash(headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
+    if !sakka_db::invitations::create_if_credential_active(&state.pool, params, auth_user.id, &hash)
+        .await?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// `GET /api/spaces/{space}/invitations[?limit=100&offset=0]`

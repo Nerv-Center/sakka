@@ -233,8 +233,9 @@ pub async fn preview(
         Ok(error) => crate::api::build_handler::compiler_error(error),
         Err(error) => ApiError::from(error),
     })?;
-    let token =
-        crate::api::preview_handler::store_section_preview_html(&state, html, sources, &theme)
-            .await?;
+    let token = crate::api::preview_handler::store_section_preview_html(
+        &state, html, sources, &theme, &user,
+    )
+    .await?;
     Ok(Json(StorePreviewResponse { token }))
 }

@@ -39,6 +39,9 @@ async fn operator_checks_current_role_and_does_not_transfer_on_account_deletion(
     let admin = users::create(&pool, "owner", "test-hash", Role::Admin)
         .await
         .unwrap();
+    users::create(&pool, "spare-admin", "test-hash", Role::Admin)
+        .await
+        .unwrap();
     operators::grant(&pool, admin).await.unwrap();
     users::update_role(&pool, admin, Role::User).await.unwrap();
     assert!(!operators::has(&pool, admin).await.unwrap());

@@ -29,6 +29,8 @@ pub struct OidcProviderMeta {
 /// State stored per in-flight OIDC authorization request.
 pub struct OidcFlowState {
     pub provider_name: String,
+    /// Resolved client IP used to bound pending login flows per source.
+    pub source_ip: Option<String>,
     /// PKCE code verifier (random bytes, base64url-encoded, no padding).
     pub pkce_verifier: Zeroizing<String>,
     /// Absolute redirect_uri used in the authorization request.
@@ -40,6 +42,22 @@ pub struct OidcFlowState {
     /// against its own per-flow HttpOnly cookie so a completion code planted in
     /// another browser cannot be redeemed there (login-CSRF / session swap).
     pub browser_bind: String,
+}
+
+/// Pending discoverable passkey login, with source data used only for admission.
+/// The finish step validates the credential and state ID without requiring the
+/// browser to keep the same network address throughout the ceremony.
+pub struct PasskeyAuthState {
+    pub auth_state: webauthn_rs::prelude::DiscoverableAuthentication,
+    pub created_at: std::time::Instant,
+    pub source_ip: Option<String>,
+}
+
+/// Pending passkey enrollment with the account that started the ceremony.
+pub struct PasskeyRegState {
+    pub reg_state: webauthn_rs::prelude::PasskeyRegistration,
+    pub created_at: std::time::Instant,
+    pub user_id: i64,
 }
 
 /// Cached crawler policy + honeypot blocklist, so public requests never hit
@@ -97,10 +115,10 @@ impl CrawlerCache {
     }
 }
 
-/// In-memory session cache — avoids 2 DB queries per authenticated
-/// request (session lookup + user lookup). Entries last at most 5 minutes
-/// and never outlive the database session's expiration timestamp. Logout
-/// and role changes explicitly invalidate affected entries.
+/// In-memory session cache — avoids a user lookup after verifying the session
+/// in the database. Entries last at most 5 minutes and never outlive the
+/// database session's expiration timestamp. Database verification catches
+/// revocation by another server before a cached identity is used.
 pub struct SessionCache {
     entries: tokio::sync::RwLock<SessionCacheEntries>,
 }
@@ -147,6 +165,31 @@ impl SessionCache {
     ) -> (Option<crate::api::auth::AuthUser>, u64) {
         let map = self.entries.read().await;
         Self::lookup_at(&map, token_hash, chrono::Utc::now().timestamp())
+    }
+
+    /// Validate a cached identity against the shared session table. Local
+    /// invalidation alone cannot observe a role or password change elsewhere.
+    pub async fn get_verified_with_generation(
+        &self,
+        pool: &db::Pool,
+        token: &str,
+        token_hash: &str,
+    ) -> (Option<crate::api::auth::AuthUser>, u64) {
+        let (cached, generation) = self.get_with_generation(token_hash).await;
+        let Some(user) = cached else {
+            return (None, generation);
+        };
+        let active = sakka_db::sessions::find_active_for_user(pool, token)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|session| session.user_id == user.id);
+        if active {
+            (Some(user), generation)
+        } else {
+            self.invalidate(token_hash).await;
+            (None, generation)
+        }
     }
 
     #[cfg(test)]
@@ -284,9 +327,8 @@ pub struct AppState {
     pub login_backoff: Arc<LoginBackoff>,
     pub package_cache: Arc<PackageCache>,
     pub pool: db::Pool,
-    /// In-memory session cache — serves authenticated requests from memory
-    /// instead of 2 DB queries per request. 5-minute TTL, invalidated on
-    /// logout and role changes.
+    /// In-memory session cache — avoids a user lookup after checking the
+    /// shared session table. 5-minute TTL, invalidated on local revocation.
     pub session_cache: Arc<SessionCache>,
     /// Bounds the number of concurrent tinymist LSP child processes.
     pub lsp_semaphore: Arc<tokio::sync::Semaphore>,
@@ -326,33 +368,15 @@ pub struct AppState {
     /// WebAuthn relying-party instance (RP ID + origin derived from `base_url`).
     pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
     /// In-flight passkey registration ceremonies.
-    /// Key = random state_id; value = (PasskeyRegistration, creation Instant).
+    /// Key = random state_id; value = ceremony, creation time, and account ID.
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub webauthn_reg_states: Arc<
-        tokio::sync::Mutex<
-            std::collections::HashMap<
-                String,
-                (
-                    webauthn_rs::prelude::PasskeyRegistration,
-                    std::time::Instant,
-                ),
-            >,
-        >,
-    >,
+    pub webauthn_reg_states:
+        Arc<tokio::sync::Mutex<std::collections::HashMap<String, PasskeyRegState>>>,
     /// In-flight passkey authentication ceremonies.
-    /// Key = random state_id; value = (DiscoverableAuthentication, creation Instant).
+    /// Key = random state_id; value = ceremony, creation time, and source IP.
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub webauthn_auth_states: Arc<
-        tokio::sync::Mutex<
-            std::collections::HashMap<
-                String,
-                (
-                    webauthn_rs::prelude::DiscoverableAuthentication,
-                    std::time::Instant,
-                ),
-            >,
-        >,
-    >,
+    pub webauthn_auth_states:
+        Arc<tokio::sync::Mutex<std::collections::HashMap<String, PasskeyAuthState>>>,
     /// Resolved OIDC provider metadata. Empty when no providers are configured.
     pub oidc_providers: Vec<OidcProviderMeta>,
     /// In-flight OIDC authorization state entries.

@@ -2,6 +2,47 @@
 
 use super::*;
 
+#[tokio::test]
+async fn firewall_rule_revision_tracks_committed_writes_only() {
+    let pool = crate::test_support::firewall_pool().await;
+    let read_revision = || async {
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM firewall_revision WHERE id=1")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let initial = read_revision().await;
+    block_add(&pool, "203.0.113.81", "synthetic").await.unwrap();
+    assert_eq!(read_revision().await, initial + 1);
+
+    let mut rolled_back = pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO blocklist (ip, reason) VALUES ('203.0.113.82', 'synthetic')")
+        .execute(&mut *rolled_back)
+        .await
+        .unwrap();
+    rolled_back.rollback().await.unwrap();
+    assert_eq!(read_revision().await, initial + 1);
+
+    allow_add(&pool, "203.0.113.83", "synthetic").await.unwrap();
+    assert_eq!(read_revision().await, initial + 2);
+    assert!(block_remove(&pool, "203.0.113.81").await.unwrap());
+    assert_eq!(read_revision().await, initial + 3);
+}
+
+#[tokio::test]
+async fn firewall_snapshot_records_the_rules_revision_it_loaded() {
+    let pool = crate::test_support::firewall_pool().await;
+    let initial = FirewallSnapshot::load(&pool).await.unwrap();
+    assert_eq!(initial.revision(), revision(&pool).await.unwrap());
+    assert!(!initial.is_blocked("203.0.113.84"));
+
+    block_add(&pool, "203.0.113.84", "synthetic").await.unwrap();
+    let current = FirewallSnapshot::load(&pool).await.unwrap();
+    assert!(current.revision() > initial.revision());
+    assert_eq!(current.revision(), revision(&pool).await.unwrap());
+    assert!(current.is_blocked("203.0.113.84"));
+}
+
 // ── Validation ──
 
 #[test]
