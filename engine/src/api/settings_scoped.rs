@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
@@ -37,7 +38,7 @@ use crate::serve::{AppState, CrawlerCache};
 mod instance_apply;
 mod reputation;
 
-use instance_apply::apply_instance;
+use instance_apply::{apply_instance, apply_instance_authorized, prepare_instance};
 pub(crate) use instance_apply::{apply_toml_field, check_theme_values};
 
 use reputation::REPUTATION_KEYS;
@@ -529,23 +530,64 @@ pub async fn get_instance_settings(
 /// When the patch touches a `SettingFlag::RebuildRequired` key, also
 /// requests a background rebuild, so the public pages show the new value,
 /// and names it in `build_id` for a page that shows the build result.
+async fn begin_current_admin_write(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+    require_operator: bool,
+) -> Result<sakka_db::settings::admin_write::AdminWrite, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::settings::admin_write::BeginAdminWrite;
+
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    match sakka_db::settings::admin_write::begin(&state.pool, actor, require_operator).await? {
+        BeginAdminWrite::Granted(writer) => Ok(writer),
+        BeginAdminWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginAdminWrite::AuthorityRevoked => Err(ApiError::forbidden(if require_operator {
+            "Operator permission required"
+        } else {
+            "Administrator permission required"
+        })),
+    }
+}
+
 pub async fn patch_instance_settings(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
-    if entries
+    let requires_operator = entries
         .iter()
-        .any(|entry| entry.def.has(SettingFlag::OperatorOnly))
-    {
-        crate::api::operator_access::require(&state.pool, &auth_user).await?;
-    }
+        .any(|entry| entry.def.has(SettingFlag::OperatorOnly));
     let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
     let rebuilds_site = entries
         .iter()
         .any(|e| e.def.has(SettingFlag::RebuildRequired));
-    apply_patch(&state, ScopeRef::Instance, entries).await?;
+    let entries = prepare_instance(&state, entries).await?;
+    let mut writer =
+        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+    let effects = apply_instance_authorized(&state, entries, &mut writer).await?;
+    writer.commit().await?;
+    effects.apply(&state).await;
 
     if touches_reputation {
         rebuild_ip_reputation(&state).await;
@@ -615,14 +657,19 @@ fn ensure_settable_secret(key: &str) -> Result<(), ApiError> {
 /// *only* write path those three keys ever take, since `validate_patch`
 /// rejects `Secret` keys on the generic instance PATCH.
 pub async fn put_instance_secret(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(key): Path<String>,
     Json(body): Json<SecretBody>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
     ensure_settable_secret(&key)?;
-
-    sakka_db::settings::set(&state.pool, &key, &body.value).await?;
+    let requires_operator =
+        find(SettingScope::Instance, &key).is_some_and(|def| def.has(SettingFlag::OperatorOnly));
+    let mut writer =
+        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+    writer.set(&key, &body.value).await?;
+    writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
@@ -653,13 +700,18 @@ pub async fn put_instance_secret(
 /// same as any other non-`Secret` key; clearing it back to allow-all means
 /// PATCHing `{}` through `PATCH /settings/instance` instead.
 pub async fn delete_instance_secret(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(key): Path<String>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
     ensure_settable_secret(&key)?;
-
-    sakka_db::settings::delete(&state.pool, &key).await?;
+    let requires_operator =
+        find(SettingScope::Instance, &key).is_some_and(|def| def.has(SettingFlag::OperatorOnly));
+    let mut writer =
+        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+    writer.delete(&key).await?;
+    writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
@@ -790,7 +842,42 @@ pub async fn patch_space_settings(
 }
 
 #[cfg(test)]
+mod inflight_admin_tests;
+#[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) async fn test_headers_for(state: &AppState, user_id: i64) -> HeaderMap {
+    let mut user = sakka_db::users::find_by_id(&state.pool, user_id)
+        .await
+        .unwrap();
+    if user.is_none() && user_id == 1 {
+        let created = sakka_db::users::create(
+            &state.pool,
+            "fixture-operator",
+            "test-hash",
+            sakka_db::users::Role::Admin,
+        )
+        .await
+        .unwrap();
+        assert_eq!(created, user_id);
+        user = sakka_db::users::find_by_id(&state.pool, user_id)
+            .await
+            .unwrap();
+    }
+    let user = user.expect("direct settings handler test needs a real admin user");
+    assert_eq!(user.role, "admin");
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    headers
+}
 
 // ── HTTP handlers (instance + user + space scope) ───────────────────────
 //

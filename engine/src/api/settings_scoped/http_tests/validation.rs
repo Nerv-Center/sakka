@@ -6,6 +6,7 @@ use super::*;
 /// PATCH one instance key as an admin and return the rejection.
 async fn patch_rejected(state: &Arc<AppState>, key: &str, value: serde_json::Value) -> ApiError {
     match patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(patch_body(&[(key, value.clone())])),

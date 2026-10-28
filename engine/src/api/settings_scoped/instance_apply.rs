@@ -10,8 +10,47 @@ use super::*;
 /// reaches the crawler observer and the crawler cache at once.
 pub(super) async fn apply_instance(
     state: &AppState,
-    mut entries: Vec<ValidatedEntry>,
+    entries: Vec<ValidatedEntry>,
 ) -> Result<(), ApiError> {
+    let entries = prepare_instance(state, entries).await?;
+    let effects = apply_instance_inner(state, entries, None).await?;
+    effects.apply(state).await;
+    Ok(())
+}
+
+/// Persist instance settings while the administrator's write guard is held.
+/// The caller commits the guard before applying runtime refresh effects.
+pub(super) async fn apply_instance_authorized(
+    state: &AppState,
+    entries: Vec<ValidatedEntry>,
+    writer: &mut sakka_db::settings::admin_write::AdminWrite,
+) -> Result<InstanceEffects, ApiError> {
+    apply_instance_inner(state, entries, Some(writer)).await
+}
+
+pub(super) struct InstanceEffects {
+    refresh_observer: bool,
+    refresh_crawler_cache: bool,
+}
+
+impl InstanceEffects {
+    pub(super) async fn apply(self, state: &AppState) {
+        if self.refresh_observer
+            && let Err(error) = crate::serve::crawler_observer::refresh_config(state).await
+        {
+            tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
+        }
+        if self.refresh_crawler_cache {
+            state.reload_crawler_cache().await;
+        }
+    }
+}
+
+/// Validate and normalize instance entries before opening the authority write transaction.
+pub(super) async fn prepare_instance(
+    state: &AppState,
+    mut entries: Vec<ValidatedEntry>,
+) -> Result<Vec<ValidatedEntry>, ApiError> {
     check_crawler_cross_field(state, &entries).await?;
     check_theme_settings(state, &entries).await?;
 
@@ -43,6 +82,14 @@ pub(super) async fn apply_instance(
             })?);
     }
 
+    Ok(entries)
+}
+
+async fn apply_instance_inner(
+    state: &AppState,
+    entries: Vec<ValidatedEntry>,
+    writer: Option<&mut sakka_db::settings::admin_write::AdminWrite>,
+) -> Result<InstanceEffects, ApiError> {
     let mut kv_entries: Vec<(&str, &str)> = Vec::new();
     let mut toml_entries: Vec<&ValidatedEntry> = Vec::new();
     for entry in &entries {
@@ -62,7 +109,14 @@ pub(super) async fn apply_instance(
     }
 
     if !kv_entries.is_empty() {
-        sakka_db::settings::set_batch(&state.pool, &kv_entries).await?;
+        match writer {
+            Some(writer) => {
+                writer.set_batch(&kv_entries).await?;
+            }
+            None => {
+                sakka_db::settings::set_batch(&state.pool, &kv_entries).await?;
+            }
+        }
     }
 
     if !toml_entries.is_empty() {
@@ -77,20 +131,14 @@ pub(super) async fn apply_instance(
         config.save(&state.project_dir)?;
     }
 
-    if entries
-        .iter()
-        .any(|e| e.def.key.starts_with("crawler.observation_"))
-        && let Err(error) = crate::serve::crawler_observer::refresh_config(state).await
-    {
-        tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
-    }
-    if entries
-        .iter()
-        .any(|e| CrawlerCache::SETTINGS.contains(&e.def.key))
-    {
-        state.reload_crawler_cache().await;
-    }
-    Ok(())
+    Ok(InstanceEffects {
+        refresh_observer: entries
+            .iter()
+            .any(|e| e.def.key.starts_with("crawler.observation_")),
+        refresh_crawler_cache: entries
+            .iter()
+            .any(|e| CrawlerCache::SETTINGS.contains(&e.def.key)),
+    })
 }
 
 async fn check_theme_settings(

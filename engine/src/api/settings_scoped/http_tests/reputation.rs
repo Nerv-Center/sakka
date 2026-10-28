@@ -457,6 +457,7 @@ async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
     );
 
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
@@ -472,6 +473,7 @@ async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
     );
 
     let _ = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),

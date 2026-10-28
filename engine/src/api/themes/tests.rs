@@ -296,9 +296,14 @@ async fn the_theme_the_settings_use_cannot_be_deleted() {
         theme_with_a_setting(&state).await;
         let mut patch = serde_json::Map::new();
         patch.insert(key.to_string(), serde_json::json!("harbour"));
-        let _ = patch_instance_settings(State(state.clone()), Extension(admin_auth()), Json(patch))
-            .await
-            .unwrap();
+        let _ = patch_instance_settings(
+            crate::api::settings_scoped::test_headers_for(&state, 1).await,
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(patch),
+        )
+        .await
+        .unwrap();
 
         let error = delete(
             State(state.clone()),

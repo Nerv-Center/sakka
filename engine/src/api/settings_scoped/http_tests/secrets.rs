@@ -10,6 +10,7 @@ async fn put_instance_secret_sets_value_and_masks_it_in_response() {
     let state = admin_state(tmp.path()).await;
 
     let resp = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
@@ -45,6 +46,7 @@ async fn delete_instance_secret_clears_value_and_kv_row() {
         .unwrap();
 
     let resp = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
@@ -68,6 +70,7 @@ async fn put_instance_secret_non_secret_key_rejected_with_400() {
     let state = admin_state(tmp.path()).await;
 
     let err = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Path("site.title".to_string()),
@@ -88,6 +91,7 @@ async fn put_instance_secret_unknown_key_404() {
     let state = admin_state(tmp.path()).await;
 
     let err = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Path("not.a.real.key".to_string()),
@@ -109,6 +113,7 @@ async fn put_instance_secret_internal_key_rejected_with_400() {
     // crawler.canary_secret is Secret + Internal: server-managed, never
     // admin-settable through any API, PUT included.
     let err = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Path("crawler.canary_secret".to_string()),
@@ -132,6 +137,7 @@ async fn delete_instance_secret_non_secret_unknown_and_internal_keys_rejected() 
     let state = admin_state(tmp.path()).await;
 
     let err = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("site.title".to_string()),
@@ -141,6 +147,7 @@ async fn delete_instance_secret_non_secret_unknown_and_internal_keys_rejected() 
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
     let err = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("not.a.real.key".to_string()),
@@ -150,6 +157,7 @@ async fn delete_instance_secret_non_secret_unknown_and_internal_keys_rejected() 
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 
     let err = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Path("crawler.canary_secret".to_string()),
@@ -174,6 +182,7 @@ async fn put_and_delete_instance_secret_reject_mac_config_as_not_a_secret() {
     let state = admin_state(tmp.path()).await;
 
     let err = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.mac_config".to_string()),
@@ -187,6 +196,7 @@ async fn put_and_delete_instance_secret_reject_mac_config_as_not_a_secret() {
     assert!(err.1.contains("not a secret"), "{}", err.1);
 
     let err = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.mac_config".to_string()),
@@ -215,6 +225,7 @@ async fn put_instance_secret_value_never_appears_anywhere_in_serialized_response
     let secret_value = "sk-canary-9f3a7c21-must-not-leak";
 
     let resp = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
@@ -242,6 +253,7 @@ async fn put_instance_secret_audits_the_write_without_leaking_the_value() {
     let secret_value = "sk-audit-leak-check";
 
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, auth_user.id).await,
         State(state.clone()),
         Extension(auth_user),
         Path("security.abuseipdb_key".to_string()),
@@ -288,6 +300,7 @@ async fn delete_instance_secret_audits_the_write() {
     let admin_id = auth_user.id;
 
     let _ = delete_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, auth_user.id).await,
         State(state.clone()),
         Extension(auth_user),
         Path("security.abuseipdb_key".to_string()),

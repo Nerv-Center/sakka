@@ -36,6 +36,7 @@ async fn patch_instance(
     pairs: &[(&str, serde_json::Value)],
 ) -> PatchResponse {
     patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(patch_body(pairs)),
@@ -129,6 +130,7 @@ async fn patch_instance_settings_updates_value_with_no_restart() {
     let state = admin_state(tmp.path()).await;
 
     let resp = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[("site.title", serde_json::json!("New"))])),
@@ -159,6 +161,7 @@ async fn fresh_instance_settings_save_with_unset_default_visibility_succeeds() {
     let state = admin_state(tmp.path()).await;
 
     let resp = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(patch_body(&[(
@@ -193,6 +196,7 @@ async fn patch_instance_settings_toml_key_reports_restart_required() {
     let state = admin_state(tmp.path()).await;
 
     let resp = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[("base_url", serde_json::json!("https://x"))])),
@@ -213,6 +217,7 @@ async fn patch_instance_settings_bad_key_rejected_with_400() {
     let state = admin_state(tmp.path()).await;
 
     let err = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[("not.a.real.key", serde_json::json!("x"))])),
@@ -231,6 +236,7 @@ async fn patch_instance_settings_audits_the_write() {
     let admin_id = auth_user.id;
 
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, auth_user.id).await,
         State(state.clone()),
         Extension(auth_user),
         Json(patch_body(&[("site.title", serde_json::json!("Audited"))])),
@@ -344,6 +350,7 @@ async fn patch_instance_settings_mac_config_round_trips_and_rejects_invalid_json
     let custom = r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}},"users":{}}"#;
 
     let resp = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(patch_body(&[(
@@ -368,6 +375,7 @@ async fn patch_instance_settings_mac_config_round_trips_and_rejects_invalid_json
     );
 
     let err = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state),
         Extension(admin_auth()),
         Json(patch_body(&[(

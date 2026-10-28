@@ -24,6 +24,7 @@ base_url = "http://localhost"
     let mut patch = serde_json::Map::new();
     patch.insert("registration_open".to_string(), serde_json::json!(false));
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Json(patch),
@@ -31,6 +32,7 @@ base_url = "http://localhost"
     .await
     .unwrap();
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
@@ -120,6 +122,7 @@ base_url = "http://localhost"
         serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Json(patch),
@@ -199,6 +202,7 @@ base_url = "http://localhost"
         serde_json::json!("US,CA"),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Json(patch),
@@ -340,6 +344,7 @@ base_url = "http://localhost"
     let mut patch = serde_json::Map::new();
     patch.insert("registration_open".to_string(), serde_json::json!(true));
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Json(patch),
@@ -347,6 +352,7 @@ base_url = "http://localhost"
     .await
     .unwrap();
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
@@ -409,6 +415,7 @@ base_url = "http://localhost"
         serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Json(patch),
@@ -416,6 +423,7 @@ base_url = "http://localhost"
     .await
     .unwrap();
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),

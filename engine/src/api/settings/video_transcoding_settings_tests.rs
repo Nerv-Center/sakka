@@ -28,6 +28,7 @@ async fn video_fields_persist_and_round_trip() {
         serde_json::json!(720),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(patch),
@@ -97,6 +98,7 @@ async fn video_fields_absent_from_payload_are_not_overwritten() {
     let mut patch = serde_json::Map::new();
     patch.insert("media.convert.video.crf".to_string(), serde_json::json!(18));
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(patch),
@@ -111,6 +113,7 @@ async fn video_fields_absent_from_payload_are_not_overwritten() {
         serde_json::json!(true),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(patch),
