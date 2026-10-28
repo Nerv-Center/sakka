@@ -4,6 +4,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -381,19 +382,27 @@ pub struct ImportResult {
 }
 
 pub async fn import_settings(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
-    let result = match payload.version {
-        EXPORT_VERSION => import_v2(&state, payload.settings, payload.infra, payload.extra).await?,
-        1 => import_v1(&state, payload.settings).await?,
+    let prepared = match payload.version {
+        EXPORT_VERSION => {
+            prepare_import_v2(&state, payload.settings, payload.infra, payload.extra).await?
+        }
+        1 => prepare_import_v1(&state, payload.settings).await?,
         v => {
             return Err(ApiError::bad_request(format!(
                 "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
             )));
         }
     };
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    let result = write_import(&state, prepared, &mut writer).await?;
+    writer.commit().await?;
 
     // An import can silently write any subset of the reputation/geoip keys
     // (v1 batch-writes everything non-secret; v2's `settings` map does too,
@@ -430,21 +439,51 @@ pub async fn import_settings(
     Ok(Json(result))
 }
 
-/// v1 (legacy) import: the same free-form KV batch write as before, except
-/// any key the manifest flags `Secret`/`Internal`, or that matches the
-/// legacy `SECRET_KEY_PREFIXES` list, is stripped before the write instead
-/// of smuggled through — closing the gap the write-only secrets endpoints
-/// exist to close. Same OR as `import_v2`'s `extra`-map stripping pass, so
-/// both tolerant (non-manifest-validated) import paths carry identical
-/// defense against a key that's removed from the manifest, or renamed
-/// there, without the prefix list being updated to match. A key neither
-/// check catches still passes through unfiltered (legacy tolerance: inert
-/// data, not a disclosure risk). Values of keys the manifest declares get
-/// the same checks as PATCH ([`check_import_values`]).
-async fn import_v1(
+/// Validated import payload that has not yet changed either store.
+struct PreparedImport {
+    settings: HashMap<String, String>,
+    infra: HashMap<String, String>,
+    extra: HashMap<String, String>,
+    result: ImportResult,
+}
+
+async fn write_import(
+    state: &AppState,
+    prepared: PreparedImport,
+    writer: &mut sakka_db::settings::admin_write::AdminWrite,
+) -> Result<ImportResult, ApiError> {
+    if !prepared.settings.is_empty() {
+        let entries: Vec<(&str, &str)> = prepared
+            .settings
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        writer.set_batch(&entries).await?;
+    }
+    if !prepared.infra.is_empty() {
+        let mut config = SiteConfig::load(&state.project_dir)?;
+        for (key, value) in &prepared.infra {
+            apply_toml_field(key, value, &mut config);
+        }
+        config.save(&state.project_dir)?;
+    }
+    if !prepared.extra.is_empty() {
+        let entries: Vec<(&str, &str)> = prepared
+            .extra
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        writer.set_batch(&entries).await?;
+    }
+    Ok(prepared.result)
+}
+
+/// Validate and strip secrets from a legacy free-form KV import before writing.
+/// Manifest keys receive the same value checks as PATCH.
+async fn prepare_import_v1(
     state: &AppState,
     settings: HashMap<String, String>,
-) -> Result<ImportResult, ApiError> {
+) -> Result<PreparedImport, ApiError> {
     if settings.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
     }
@@ -469,11 +508,14 @@ async fn import_v1(
     )
     .await?;
 
-    let entries: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
-    Ok(ImportResult {
-        imported,
-        skipped_secrets,
+    Ok(PreparedImport {
+        result: ImportResult {
+            imported: kept.len(),
+            skipped_secrets,
+        },
+        settings: kept,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
     })
 }
 
@@ -549,12 +591,12 @@ const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
 /// A key in [`RETIRED_SETTING_KEYS`] is dropped from `settings` before any
 /// of that, and logged: exports made before the setting was removed still
 /// list it, and those backups must restore.
-async fn import_v2(
+async fn prepare_import_v2(
     state: &AppState,
     mut settings: HashMap<String, String>,
     infra: HashMap<String, String>,
     extra: HashMap<String, String>,
-) -> Result<ImportResult, ApiError> {
+) -> Result<PreparedImport, ApiError> {
     settings.retain(|key, _| {
         let retired = RETIRED_SETTING_KEYS.contains(&key.as_str());
         if retired {
@@ -645,40 +687,23 @@ async fn import_v2(
     // `settings`/`infra` validation above; ordering it after just keeps the
     // "reject before write" checks together.
     let mut skipped_secrets = 0usize;
-    let mut extra_entries: Vec<(&str, &str)> = Vec::with_capacity(extra.len());
-    for (key, value) in &extra {
-        if is_secret_or_internal(key) || is_legacy_secret_prefixed(key) {
+    let mut extra_entries: HashMap<String, String> = HashMap::with_capacity(extra.len());
+    for (key, value) in extra {
+        if is_secret_or_internal(&key) || is_legacy_secret_prefixed(&key) {
             skipped_secrets += 1;
         } else {
-            extra_entries.push((key.as_str(), value.as_str()));
+            extra_entries.insert(key, value);
         }
     }
 
-    // Every key validated — now write. `settings`/`extra` (Kv) and `infra`
-    // (Toml) touch two disjoint stores; an I/O error on either surfaces via
-    // `?` before the next step runs, so there's no interleaved half-write
-    // across the three maps.
-    if !settings.is_empty() {
-        let entries: Vec<(&str, &str)> = settings
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        sakka_db::settings::set_batch(&state.pool, &entries).await?;
-    }
-    if !infra.is_empty() {
-        let mut config = SiteConfig::load(&state.project_dir)?;
-        for (key, value) in &infra {
-            apply_toml_field(key, value, &mut config);
-        }
-        config.save(&state.project_dir)?;
-    }
-    if !extra_entries.is_empty() {
-        sakka_db::settings::set_batch(&state.pool, &extra_entries).await?;
-    }
-
-    Ok(ImportResult {
-        imported: settings.len() + infra.len() + extra_entries.len(),
-        skipped_secrets,
+    Ok(PreparedImport {
+        result: ImportResult {
+            imported: settings.len() + infra.len() + extra_entries.len(),
+            skipped_secrets,
+        },
+        settings,
+        infra,
+        extra: extra_entries,
     })
 }
 
@@ -699,6 +724,8 @@ async fn import_v2(
 
 #[cfg(test)]
 mod export_import_v2_tests;
+#[cfg(test)]
+mod inflight_import_tests;
 
 // ── /api/settings: project_root_uri leak regression ─────────────────
 //

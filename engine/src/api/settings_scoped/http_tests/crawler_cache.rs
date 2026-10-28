@@ -67,6 +67,7 @@ async fn importing_a_crawler_policy_reaches_the_crawler_cache_at_once() {
     let state = admin_state(tmp.path()).await;
 
     let Json(result) = crate::api::settings::import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(crate::api::settings::SettingsImport {
@@ -99,6 +100,7 @@ async fn importing_observation_settings_applies_them_at_once() {
     );
 
     let Json(result) = crate::api::settings::import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(crate::api::settings::SettingsImport {

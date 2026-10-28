@@ -530,7 +530,7 @@ pub async fn get_instance_settings(
 /// When the patch touches a `SettingFlag::RebuildRequired` key, also
 /// requests a background rebuild, so the public pages show the new value,
 /// and names it in `build_id` for a page that shows the build result.
-async fn begin_current_admin_write(
+pub(crate) async fn begin_current_admin_write(
     state: &AppState,
     auth_user: &AuthUser,
     headers: &HeaderMap,
