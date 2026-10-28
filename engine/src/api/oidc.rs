@@ -653,9 +653,13 @@ async fn complete_callback(
     // Check the role-level login policy before provisioning an unknown
     // identity. A denied callback must not leave behind a local account.
     // Existing accounts are still evaluated below with their user override.
-    let mac_config = sakka_db::mac::load_config(&state.pool)
-        .await
-        .unwrap_or_default();
+    let mac_config = match sakka_db::mac::load_config(&state.pool).await {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::error!("OIDC MAC policy load failed: {error:#}");
+            return Err(Redirect::to("/_kanri/login?oidc_error=server_error"));
+        }
+    };
     let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
     let new_account_roles = sakka_auth::mac::MacConfig {
         roles: mac_config.roles.clone(),

@@ -400,9 +400,7 @@ async fn finish_verified_passkey_login(
     ip: Option<&str>,
 ) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
-    let mac_config = sakka_db::mac::load_config(&state.pool)
-        .await
-        .unwrap_or_default();
+    let mac_config = sakka_db::mac::load_config(&state.pool).await?;
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
     // Passkeys share the same non-local admin MFA floor as password and OIDC.
     // In particular, a per-user Exempt override cannot bypass the floor.
@@ -655,6 +653,27 @@ mod tests {
                 .unwrap();
             assert!(response.headers().get(header::SET_COOKIE).is_some());
         }
+    }
+
+    #[tokio::test]
+    async fn invalid_mac_policy_cannot_issue_a_passkey_session() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let user = policy_user(&state, sakka_db::users::Role::User).await;
+        sakka_db::settings::set(&state.pool, sakka_db::settings::MAC_CONFIG, "{")
+            .await
+            .unwrap();
+        let result = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await;
+        assert!(matches!(
+            result,
+            Err(ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, _))
+        ));
+        let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = $1")
+            .bind(user.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
     }
 
     #[tokio::test]

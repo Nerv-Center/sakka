@@ -518,6 +518,7 @@ async fn denied_oidc_login_does_not_create_a_local_account() {
     let mut cookies = BrowserCookies::default();
     cookies.receive(&start, 0);
     let callback = router
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/api/auth/oidc/callback?code=attacker&state={key}"))
@@ -537,6 +538,34 @@ async fn denied_oidc_login_does_not_create_a_local_account() {
             .unwrap()
             .is_none(),
         "an MFA-blocked login planted a local account"
+    );
+    sakka_db::settings::set(&state.pool, sakka_db::settings::MAC_CONFIG, "{")
+        .await
+        .unwrap();
+    let mut cookies = BrowserCookies::default();
+    let start = start_request(&router, &cookies, 0).await;
+    let key = authorization_state(&start);
+    cookies.receive(&start, 0);
+    let callback = router
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/auth/oidc/callback?code=attacker&state={key}"))
+                .header(header::COOKIE, cookies.header(1, "/api/auth/oidc/callback"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        callback.headers()[header::LOCATION],
+        "/_kanri/login?oidc_error=server_error"
+    );
+    assert!(
+        sakka_db::users::find_by_username(&state.pool, "oidc-attacker")
+            .await
+            .unwrap()
+            .is_none(),
+        "an unreadable MAC policy must not create an OIDC account"
     );
     provider.abort();
 }
