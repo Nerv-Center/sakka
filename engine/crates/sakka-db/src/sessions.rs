@@ -8,6 +8,9 @@ use sakka_auth::{
     sha256_hex,
 };
 
+mod passkey;
+pub use passkey::{PasskeySessionOutcome, create_if_passkey_current};
+
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
 pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Result<()> {
