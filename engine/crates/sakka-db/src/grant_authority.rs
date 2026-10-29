@@ -116,13 +116,13 @@ pub(crate) async fn current(
     {
         return Ok(GrantStatus::Current);
     }
-    let is_space_admin: Option<i64> = sqlx::query_scalar(sq(
-        "SELECT 1 FROM space_permissions WHERE user_id=$1 AND space_slug=$2 AND role='space-admin'",
-    ))
-    .bind(user_id)
-    .bind(space)
-    .fetch_optional(&mut **tx)
-    .await?;
+    let is_space_admin: Option<i64> =
+        sqlx::query_scalar(sq("SELECT CAST(1 AS BIGINT) FROM space_permissions
+         WHERE user_id=$1 AND space_slug=$2 AND role='space-admin'"))
+        .bind(user_id)
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
     Ok(if is_space_admin.is_some() {
         GrantStatus::Current
     } else {

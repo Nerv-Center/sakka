@@ -38,6 +38,9 @@ pub async fn begin_authorized_write(
     slug: &str,
 ) -> Result<BeginSpaceWrite> {
     let mut tx = crate::begin_write(pool).await?;
+    // Portal publication locks the queue before the space row. Preserve that
+    // order here so a concurrent publication cannot deadlock this write.
+    crate::sidebars::lock_queue(&mut tx).await?;
     match crate::grant_authority::current(&mut tx, actor, Some(slug)).await? {
         GrantStatus::CredentialRevoked => return Ok(BeginSpaceWrite::CredentialRevoked),
         GrantStatus::AuthorityRevoked => {

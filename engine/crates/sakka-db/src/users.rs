@@ -332,9 +332,9 @@ pub(crate) async fn lock_active_credential(
     }
     let now = chrono::Utc::now().timestamp();
     let active = sqlx::query_scalar::<_, i64>(crate::sq(
-        "SELECT 1 FROM sessions WHERE token = $1 AND user_id = $2 AND expires_at > $3
+        "SELECT CAST(1 AS BIGINT) FROM sessions WHERE token = $1 AND user_id = $2 AND expires_at > $3
          UNION ALL
-         SELECT 1 FROM api_tokens WHERE token_hash = $1 AND user_id = $2
+         SELECT CAST(1 AS BIGINT) FROM api_tokens WHERE token_hash = $1 AND user_id = $2
            AND scope = 'user' AND (expires_at IS NULL OR expires_at > $3)
          LIMIT 1",
     ))

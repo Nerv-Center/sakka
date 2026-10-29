@@ -197,3 +197,55 @@ async fn authorized_guard_uses_latest_committed_row_and_current_customization_po
     assert_eq!(writer.row().name, "Latest");
     assert!(!writer.can_customize().await.unwrap());
 }
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn space_writer_waits_for_publication_queue_before_locking_space() {
+    let pool = crate::test_support::pool().await;
+    space(&pool, "queue-order", "public").await;
+    let (id, hash) = actor(&pool, "queue-order-writer", crate::users::Role::Admin).await;
+    let mut publication = pool.begin().await.unwrap();
+    crate::sidebars::lock_queue(&mut publication).await.unwrap();
+
+    let entered = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        begin_authorized_write(
+            &pool,
+            GrantActor::Personal {
+                user_id: id,
+                presenting_hash: &hash,
+            },
+            "queue-order",
+        ),
+    )
+    .await;
+    assert!(
+        entered.is_err(),
+        "a space writer must wait for the publication queue lock"
+    );
+    publication.commit().await.unwrap();
+
+    let BeginSpaceWrite::Granted(writer) = begin_authorized_write(
+        &pool,
+        GrantActor::Personal {
+            user_id: id,
+            presenting_hash: &hash,
+        },
+        "queue-order",
+    )
+    .await
+    .unwrap() else {
+        panic!("writer lost authority after the publication finished");
+    };
+    let mut row = writer.row().clone();
+    row.name = "After publication".into();
+    writer.save(&row, ThemeChange::Unchanged).await.unwrap();
+    assert_eq!(
+        crate::spaces::get(&pool, "queue-order")
+            .await
+            .unwrap()
+            .unwrap()
+            .name,
+        "After publication"
+    );
+}

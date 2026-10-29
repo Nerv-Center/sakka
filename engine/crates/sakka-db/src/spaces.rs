@@ -126,6 +126,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
 
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     update_in(&mut tx, slug, row).await?;
     tx.commit().await?;
     Ok(())
@@ -133,12 +134,13 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
 
 /// Preserve space-row, portal, and publication invariants in a caller-owned
 /// transaction so authorized HTTP writers can hold their actor lock to commit.
+/// The caller must first lock the publication queue, before locking a space
+/// row, to match Portal publication's queue-then-space order on PostgreSQL.
 pub(crate) async fn update_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     slug: &str,
     row: &SpaceRow,
 ) -> Result<(), sqlx::Error> {
-    crate::sidebars::lock_queue(tx).await?;
     let current: Option<(String, String)> = sqlx::query_as(crate::sq(
         "SELECT space_type, visibility FROM spaces WHERE slug=$1",
     ))
