@@ -569,6 +569,8 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
 /// Instance-scoped; `?theme=` accepted and ignored.
 pub async fn update_home_sections(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<OkResponse>, ApiError> {
@@ -576,7 +578,11 @@ pub async fn update_home_sections(
 
     let json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
-    sakka_db::settings::set(&state.pool, sakka_db::settings::HOME_SECTIONS, &json).await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
+    writer.set(sakka_db::settings::HOME_SECTIONS, &json).await?;
+    writer.commit().await?;
 
     state.build_queue.build_background();
 

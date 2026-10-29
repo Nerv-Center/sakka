@@ -23,6 +23,29 @@ fn admin_actor() -> Extension<AuthUser> {
     })
 }
 
+async fn operator_actor(state: &AppState) -> (Extension<AuthUser>, HeaderMap) {
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "home-sections-test-operator",
+        "hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let headers = crate::api::settings_scoped::test_headers_for(state, user_id).await;
+    (
+        Extension(AuthUser {
+            id: user_id,
+            username: "home-sections-test-operator".into(),
+            role: "admin".into(),
+        }),
+        headers,
+    )
+}
+
 #[tokio::test]
 async fn invalid_nav_links_cannot_partially_update_sections() {
     let tmp = TempDir::new().unwrap();
@@ -849,9 +872,10 @@ fn normalize_legacy_posts_passes_through_stored_posts_and_other_types_unchanged(
 async fn get_home_sections_normalizes_legacy_stored_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    let (actor, headers) = operator_actor(&state).await;
 
     let _ = update_home_sections(
-        State(state.clone()), theme_q(None),
+        State(state.clone()), actor, headers, theme_q(None),
         Json(UpdateSections { sections: vec![
             serde_json::json!({"type":"recent_posts","count":3,"space":"blog","layout":"list"}),
             serde_json::json!({"type":"featured_posts","title":"Staff Picks","slugs":["a/b/c"]}),
@@ -884,9 +908,12 @@ async fn get_home_sections_normalizes_legacy_stored_sections() {
 async fn get_portal_config_normalizes_legacy_stored_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    let (actor, headers) = operator_actor(&state).await;
 
     let _ = update_home_sections(
         State(state.clone()),
+        actor,
+        headers,
         theme_q(None),
         Json(UpdateSections {
             sections: vec![serde_json::json!({"type":"recent_posts"})],
