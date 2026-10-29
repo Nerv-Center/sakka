@@ -55,6 +55,7 @@ pub(crate) async fn authorize(
     Ok(row)
 }
 
+#[cfg(test)]
 pub(crate) async fn check_legacy_write(
     state: &AppState,
     space: &str,

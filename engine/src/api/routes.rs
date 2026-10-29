@@ -183,7 +183,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/capabilities", get(operator_access::capabilities))
         .route("/media/backends", get(media::list_backends))
         .route("/spaces", post(spaces::create))
-        .route("/spaces/{space}", axum::routing::put(spaces::update))
+        .route(
+            "/spaces/{space}",
+            axum::routing::put(spaces::update_authorized),
+        )
         .route("/spaces/{space}/categories", post(categories::create))
         .route(
             "/spaces/{space}/categories/{slug}",

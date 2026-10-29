@@ -432,7 +432,8 @@ pub struct UpdateSpace {
     git_remote: Option<String>,
 }
 
-pub async fn update(
+pub async fn update_authorized(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
@@ -440,22 +441,14 @@ pub async fn update(
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
     crate::api::require_space_admin(&state.pool, &auth_user, &space).await?;
-    crate::api::space_portals::check_legacy_write(
-        &state,
-        &space,
-        payload.layout.is_some()
-            || payload.sections.is_some()
-            || payload
-                .space_type
-                .as_deref()
-                .is_some_and(|kind| kind != "blog"),
-    )
-    .await?;
-
-    let mut row = sakka_db::spaces::get(&state.pool, &space)
-        .await?
-        .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
-    // Checked before the theme write below, so a refused value changes nothing.
+    #[cfg(test)]
+    inflight_update_tests::pause_after_auth(&space).await;
+    let changes_layout = payload.layout.is_some()
+        || payload.sections.is_some()
+        || payload
+            .space_type
+            .as_deref()
+            .is_some_and(|kind| kind != "blog");
     if let Some(name) = payload.name.as_deref() {
         check_space_name(name).map_err(ApiError::bad_request)?;
     }
@@ -470,6 +463,77 @@ pub async fn update(
         .as_deref()
         .map(parse_default_visibility)
         .transpose()?;
+    if let Some(sections) = payload.sections.as_deref() {
+        check_sections(sections)?;
+    }
+    for filename in [payload.cover.as_deref(), payload.cover_video.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|value| !value.is_empty())
+    {
+        validate_media_filename(filename)?;
+    }
+    check_card_identity(
+        payload.card_label.as_deref(),
+        payload.accent_color.as_deref(),
+    )?;
+    check_card_source(
+        payload.card_source.as_deref(),
+        payload.card_animation.as_deref(),
+    )?;
+
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https).ok_or_else(|| {
+                ApiError(
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    "Credential revoked".into(),
+                )
+            })?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    let mut writer = match sakka_db::spaces::authorized_write::begin_authorized_write(
+        &state.pool,
+        actor,
+        &space,
+    )
+    .await?
+    {
+        BeginSpaceWrite::Granted(writer) => writer,
+        BeginSpaceWrite::CredentialRevoked => {
+            return Err(ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        BeginSpaceWrite::DeniedPublic => {
+            return Err(ApiError::forbidden(
+                "Space administrator permission required",
+            ));
+        }
+        BeginSpaceWrite::HiddenOrMissing => {
+            return Err(ApiError::not_found(format!("Space '{}' not found", space)));
+        }
+    };
+    if !writer.check_layout_change(changes_layout).await? {
+        return Err(ApiError::conflict(
+            "This space has a published Portal. Edit its layout in Portal.",
+        ));
+    }
+    let mut row = writer.row().clone();
+    let old_git_remote = row.git_remote.clone();
+    let mut theme_change = ThemeChange::Unchanged;
 
     // Apply updates
     if let Some(name) = payload.name {
@@ -479,12 +543,11 @@ pub async fn update(
         row.description = if desc.is_empty() { None } else { Some(desc) };
     }
     if let Some(theme) = payload.theme {
-        let scope = format!("space.{}", space);
-        if theme.is_empty() {
-            sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
+        theme_change = if theme.is_empty() {
+            ThemeChange::Clear
         } else {
-            sakka_db::theme_assignments::set(&state.pool, &scope, &theme).await?;
-        }
+            ThemeChange::Set(theme)
+        };
     }
     if let Some(space_type) = payload.space_type {
         row.space_type = space_type;
@@ -497,7 +560,6 @@ pub async fn update(
         };
     }
     if let Some(sections) = payload.sections {
-        check_sections(&sections)?;
         row.sections_json = if sections.is_empty() {
             None
         } else {
@@ -505,25 +567,11 @@ pub async fn update(
         };
     }
     if let Some(cover) = payload.cover {
-        if !cover.is_empty() {
-            validate_media_filename(&cover)?;
-        }
         row.cover = if cover.is_empty() { None } else { Some(cover) };
     }
     if let Some(cv) = payload.cover_video {
-        if !cv.is_empty() {
-            validate_media_filename(&cv)?;
-        }
         row.cover_video = if cv.is_empty() { None } else { Some(cv) };
     }
-    check_card_identity(
-        payload.card_label.as_deref(),
-        payload.accent_color.as_deref(),
-    )?;
-    check_card_source(
-        payload.card_source.as_deref(),
-        payload.card_animation.as_deref(),
-    )?;
     if let Some(l) = payload.card_label {
         row.card_label = if l.trim().is_empty() {
             None
@@ -557,14 +605,10 @@ pub async fn update(
         row.backend_name = if bn.is_empty() { None } else { Some(bn) };
     }
     if let Some(gr) = payload.git_remote {
-        let old_codename = row.git_remote.clone();
         if gr.is_empty() {
             row.git_remote = None;
         } else {
-            if sakka_db::git_remotes::get(&state.pool, &gr)
-                .await?
-                .is_none()
-            {
+            if !writer.git_remote_exists(&gr).await? {
                 return Err(ApiError::bad_request(format!(
                     "Git remote '{}' does not exist",
                     gr
@@ -572,25 +616,28 @@ pub async fn update(
             }
             row.git_remote = Some(gr);
         }
-        if row.git_remote != old_codename
-            && let Some(ref codename) = row.git_remote
-        {
-            let project_dir = state.project_dir.clone();
-            let cn = codename.clone();
-            let sp = space.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
-                    eprintln!(
-                        "Warning: initial mirror for space '{}' to '{}' failed: {}",
-                        sp, cn, e
-                    );
-                }
-            })
-            .await;
-        }
     }
 
-    sakka_db::spaces::update(&state.pool, &space, &row).await?;
+    writer.save(&row, theme_change).await?;
+
+    if row.git_remote != old_git_remote
+        && let Some(ref codename) = row.git_remote
+    {
+        let project_dir = state.project_dir.clone();
+        let cn = codename.clone();
+        let sp = space.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            inflight_update_tests::record_mirror(&sp);
+            if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
+                eprintln!(
+                    "Warning: initial mirror for space '{}' to '{}' failed: {}",
+                    sp, cn, e
+                );
+            }
+        })
+        .await;
+    }
 
     state
         .commit_queue
@@ -621,6 +668,32 @@ pub async fn update(
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
     Ok(Json(space_info_from_row(row, theme, count, true)))
+}
+
+#[cfg(test)]
+pub async fn update(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(payload): Json<UpdateSpace>,
+) -> Result<Json<SpaceInfo>, ApiError> {
+    let mut headers = HeaderMap::new();
+    if auth_user.id != 0 {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, auth_user.id, 3600).await?;
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+    }
+    update_authorized(
+        headers,
+        State(state),
+        Extension(auth_user),
+        Path(space),
+        Json(payload),
+    )
+    .await
 }
 
 /// `GET /api/spaces/section-types` — the space landing-page section vocabulary
@@ -799,6 +872,8 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
 
 #[cfg(test)]
 mod accent_tests;
+#[cfg(test)]
+mod inflight_update_tests;
 #[cfg(test)]
 mod name_tests;
 #[cfg(test)]
