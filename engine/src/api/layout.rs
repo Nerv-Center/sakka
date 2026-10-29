@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use super::ApiError;
@@ -64,6 +65,8 @@ pub struct LayoutPatch {
 
 pub async fn update_layout(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<LayoutPatch>,
 ) -> Result<Json<LayoutState>, ApiError> {
     use sakka_db::settings as s;
@@ -109,60 +112,53 @@ pub async fn update_layout(
             )));
         }
     }
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
     if let Some(v) = body.grid_max_columns {
-        s::set(&state.pool, s::LAYOUT_GRID_MAX_COLUMNS, &v.to_string()).await?;
+        writer
+            .set(s::LAYOUT_GRID_MAX_COLUMNS, &v.to_string())
+            .await?;
     }
     if let Some(v) = body.post_follows_page {
-        s::set(
-            &state.pool,
-            s::LAYOUT_POST_FOLLOWS_PAGE,
-            if v { "true" } else { "false" },
-        )
-        .await?;
+        writer
+            .set(
+                s::LAYOUT_POST_FOLLOWS_PAGE,
+                if v { "true" } else { "false" },
+            )
+            .await?;
     }
     if let Some(v) = body.max_width {
-        s::set(&state.pool, s::LAYOUT_MAX_WIDTH, &v.to_string()).await?;
+        writer.set(s::LAYOUT_MAX_WIDTH, &v.to_string()).await?;
     }
     if let Some(v) = body.sticky_nav {
-        s::set(
-            &state.pool,
-            s::LAYOUT_STICKY_NAV,
-            if v { "true" } else { "false" },
-        )
-        .await?;
+        writer
+            .set(s::LAYOUT_STICKY_NAV, if v { "true" } else { "false" })
+            .await?;
     }
     if let Some(v) = body.grid_min_width {
-        s::set(&state.pool, s::LAYOUT_GRID_MIN_WIDTH, &v.to_string()).await?;
+        writer.set(s::LAYOUT_GRID_MIN_WIDTH, &v.to_string()).await?;
     }
     if let Some(v) = body.post_width {
-        s::set(&state.pool, s::LAYOUT_POST_WIDTH, &v.to_string()).await?;
+        writer.set(s::LAYOUT_POST_WIDTH, &v.to_string()).await?;
     }
     if let Some(v) = &body.toc {
-        s::set(&state.pool, s::LAYOUT_TOC, v).await?;
+        writer.set(s::LAYOUT_TOC, v).await?;
     }
     if let Some(v) = body.show_tags {
-        s::set(
-            &state.pool,
-            s::LAYOUT_SHOW_TAGS,
-            if v { "true" } else { "false" },
-        )
-        .await?;
+        writer
+            .set(s::LAYOUT_SHOW_TAGS, if v { "true" } else { "false" })
+            .await?;
     }
     if let Some(v) = body.show_date {
-        s::set(
-            &state.pool,
-            s::LAYOUT_SHOW_DATE,
-            if v { "true" } else { "false" },
-        )
-        .await?;
+        writer
+            .set(s::LAYOUT_SHOW_DATE, if v { "true" } else { "false" })
+            .await?;
     }
     if let Some(v) = body.show_author {
-        s::set(
-            &state.pool,
-            s::LAYOUT_SHOW_AUTHOR,
-            if v { "true" } else { "false" },
-        )
-        .await?;
+        writer
+            .set(s::LAYOUT_SHOW_AUTHOR, if v { "true" } else { "false" })
+            .await?;
     }
 
     for name in &body.reset {
@@ -183,17 +179,48 @@ pub async fn update_layout(
                 )));
             }
         };
-        s::delete(&state.pool, key).await?;
+        writer.delete(key).await?;
     }
+    writer.commit().await?;
 
     Ok(Json(layout_state(&state).await?))
 }
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::layout_cascade::Source;
     use tempfile::TempDir;
+
+    async fn update_layout(
+        State(state): State<Arc<AppState>>,
+        body: Json<LayoutPatch>,
+    ) -> Result<Json<LayoutState>, ApiError> {
+        let username = format!("layout-test-{}", sakka_auth::generate_token());
+        let actor_id = sakka_db::users::create(
+            &state.pool,
+            &username,
+            "test-hash",
+            sakka_db::users::Role::Admin,
+        )
+        .await?;
+        sakka_db::operators::grant(&state.pool, actor_id).await?;
+        let headers = crate::api::settings_scoped::test_headers_for(&state, actor_id).await;
+        super::update_layout(
+            State(state),
+            Extension(crate::api::auth::AuthUser {
+                id: actor_id,
+                username,
+                role: "admin".into(),
+            }),
+            headers,
+            body,
+        )
+        .await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;
