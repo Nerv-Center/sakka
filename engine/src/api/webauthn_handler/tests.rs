@@ -6,6 +6,10 @@ use axum::http::Request;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod session_admission;
+
+const POLICY_CREDENTIAL_ID: &str = "aabbccdd";
+
 async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
     let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
@@ -58,6 +62,9 @@ async fn policy_user(state: &AppState, role: sakka_db::users::Role) -> sakka_db:
     let id = sakka_db::users::create(&state.pool, "policy-user", "unused-test-hash", role)
         .await
         .unwrap();
+    sakka_db::passkeys::insert(&state.pool, id, "{}", "Synthetic key", POLICY_CREDENTIAL_ID)
+        .await
+        .unwrap();
     sakka_db::users::find_by_id(&state.pool, id)
         .await
         .unwrap()
@@ -79,7 +86,8 @@ async fn passkey_admin_nonlocal_mfa_floor_blocks_unenrolled_accounts() {
             .await
             .unwrap();
         for ip in ["10.0.0.20", "203.0.113.20"] {
-            let result = finish_verified_passkey_login(&state, &user, Some(ip)).await;
+            let result =
+                finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some(ip)).await;
             assert!(
                 matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))),
                 "admin with {mfa:?} at {ip} must not receive a session without MFA enrollment"
@@ -96,9 +104,10 @@ async fn passkey_admin_nonlocal_mfa_floor_challenges_enrolled_accounts() {
     sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP")
         .await
         .unwrap();
-    let response = finish_verified_passkey_login(&state, &user, Some("203.0.113.20"))
-        .await
-        .unwrap();
+    let response =
+        finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some("203.0.113.20"))
+            .await
+            .unwrap();
     assert!(response.headers().get(header::SET_COOKIE).is_none());
     let body = axum::body::to_bytes(response.into_body(), 8192)
         .await
@@ -118,7 +127,7 @@ async fn passkey_local_admin_and_regular_user_keep_configured_access() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let user = policy_user(&state, role).await;
-        let response = finish_verified_passkey_login(&state, &user, Some(ip))
+        let response = finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some(ip))
             .await
             .unwrap();
         assert!(response.headers().get(header::SET_COOKIE).is_some());
@@ -133,7 +142,9 @@ async fn invalid_mac_policy_cannot_issue_a_passkey_session() {
     sakka_db::settings::set(&state.pool, sakka_db::settings::MAC_CONFIG, "{")
         .await
         .unwrap();
-    let result = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await;
+    let result =
+        finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some("203.0.113.20"))
+            .await;
     assert!(matches!(
         result,
         Err(ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, _))
@@ -161,7 +172,9 @@ async fn passkey_blocked_zone_still_denies_an_enrolled_admin() {
     sakka_db::mac::save_config(&state.pool, &config)
         .await
         .unwrap();
-    let result = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await;
+    let result =
+        finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some("203.0.113.20"))
+            .await;
     assert!(matches!(
         result,
         Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))

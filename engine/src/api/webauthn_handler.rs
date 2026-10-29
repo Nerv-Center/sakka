@@ -382,13 +382,14 @@ pub async fn authenticate_finish(
 
     // Record last_used_at for the credential that was used.
     let cred_id_bytes = auth_result.cred_id().as_ref();
+    let credential_id_hex = sakka_db::passkeys::cred_id_to_hex(cred_id_bytes);
     if let Ok(Some(row_id)) =
         sakka_db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
     {
         let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
     }
 
-    finish_verified_passkey_login(&state, &user, ip.as_deref()).await
+    finish_verified_passkey_login(&state, &user, &credential_id_hex, ip.as_deref()).await
 }
 
 /// Apply sign-in policy and issue a session only after WebAuthn verification.
@@ -397,6 +398,7 @@ pub async fn authenticate_finish(
 async fn finish_verified_passkey_login(
     state: &AppState,
     user: &sakka_db::users::UserRow,
+    credential_id_hex: &str,
     ip: Option<&str>,
 ) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
@@ -416,13 +418,45 @@ async fn finish_verified_passkey_login(
                 format!("login from {zone} is not allowed for this account"),
             ));
         }
-        MacDecision::Allow(MfaRequirement::Required) => {
+        // Recheck both the rule and the used passkey before creating a challenge.
+        MacDecision::Allow(MfaRequirement::Required) => {}
+        _ => {} // Allow without MFA requirement, or MFA exempt
+    }
+
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("passkey-session", &user.username).await;
+    let token = crate::api::auth::generate_token();
+    let admission = sakka_db::sessions::create_if_passkey_current(
+        &state.pool,
+        &token,
+        user.id,
+        &user.password_hash,
+        &user.role,
+        credential_id_hex,
+        zone,
+        crate::api::auth::SESSION_TTL_SECS,
+    )
+    .await?;
+    match admission {
+        sakka_db::sessions::PasskeySessionOutcome::Created => {}
+        sakka_db::sessions::PasskeySessionOutcome::CredentialsChanged
+        | sakka_db::sessions::PasskeySessionOutcome::PasskeyRemoved => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "passkey no longer current".into(),
+            ));
+        }
+        sakka_db::sessions::PasskeySessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("login from {zone} is not allowed for this account"),
+            ));
+        }
+        sakka_db::sessions::PasskeySessionOutcome::MfaRequired => {
             let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
                 .await
                 .unwrap_or(false);
             if has_totp {
-                // TOTP enrolled and MFA required — issue an MFA pending token
-                // instead of a full session (same flow as password login).
                 let mfa_token = crate::api::auth::issue_mfa_challenge(
                     &state,
                     user.id,
@@ -435,24 +469,12 @@ async fn finish_verified_passkey_login(
                 }))
                 .into_response());
             }
-            // No TOTP enrolled but MFA required — block login.
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
                 "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
             ));
         }
-        _ => {} // Allow without MFA requirement, or MFA exempt
     }
-
-    // Issue a session token — identical flow to password login.
-    let token = crate::api::auth::generate_token();
-    sakka_db::sessions::create(
-        &state.pool,
-        &token,
-        user.id,
-        crate::api::auth::SESSION_TTL_SECS,
-    )
-    .await?;
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
