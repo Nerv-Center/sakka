@@ -192,9 +192,9 @@ fn decode_jwt_claims(jwt: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Validate id_token claims (iss, aud, exp, nonce).
+/// Validate id_token claims (iss, aud, exp, nonce, sub).
 ///
-/// Returns `Ok(())` if all checks pass, or a descriptive error string.
+/// Returns the validated subject, or a descriptive error string.
 /// Skips issuer check if `expected_issuer` is None (manual OAuth2 providers
 /// that don't have a configured issuer URL).
 fn validate_id_token(
@@ -202,7 +202,7 @@ fn validate_id_token(
     expected_issuer: Option<&str>,
     expected_audience: &str,
     expected_nonce: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let claims = decode_jwt_claims(id_token).ok_or("failed to decode id_token JWT payload")?;
 
     // iss: must match the provider's issuer URL (if known)
@@ -241,7 +241,8 @@ fn validate_id_token(
         return Err("id_token nonce mismatch".to_string());
     }
 
-    Ok(())
+    let sub = claims["sub"].as_str().ok_or("id_token missing sub")?;
+    Ok(sub.to_owned())
 }
 
 // ---------------------------------------------------------------------------
@@ -588,16 +589,19 @@ async fn complete_callback(
         }
     };
 
-    // --- validate id_token (iss, aud, exp, nonce) ---
-    if let Some(id_token) = token_doc["id_token"].as_str() {
-        if let Err(e) = validate_id_token(
+    // --- validate id_token (iss, aud, exp, nonce, sub) ---
+    let id_token_sub = if let Some(id_token) = token_doc["id_token"].as_str() {
+        match validate_id_token(
             id_token,
             meta.issuer.as_deref(),
             &meta.client_id,
             &flow.nonce,
         ) {
-            tracing::warn!("OIDC id_token validation failed: {e}");
-            return Err(Redirect::to("/_kanri/login?oidc_error=id_token_invalid"));
+            Ok(sub) => Some(sub),
+            Err(e) => {
+                tracing::warn!("OIDC id_token validation failed: {e}");
+                return Err(Redirect::to("/_kanri/login?oidc_error=id_token_invalid"));
+            }
         }
     } else if meta.issuer.is_some() {
         // Discovery-based OIDC providers MUST return an id_token when
@@ -607,7 +611,9 @@ async fn complete_callback(
             meta.name
         );
         return Err(Redirect::to("/_kanri/login?oidc_error=no_id_token"));
-    }
+    } else {
+        None
+    };
     // Manual OAuth2 providers (no issuer) may legitimately omit id_token.
 
     // --- fetch userinfo (blocking HTTP) ---
@@ -649,6 +655,13 @@ async fn complete_callback(
             return Err(Redirect::to("/_kanri/login?oidc_error=no_sub"));
         }
     };
+    if id_token_sub
+        .as_deref()
+        .is_some_and(|signed_sub| signed_sub != sub.as_str())
+    {
+        tracing::warn!("OIDC UserInfo subject differs from ID token subject");
+        return Err(Redirect::to("/_kanri/login?oidc_error=subject_mismatch"));
+    }
 
     // Check the role-level login policy before provisioning an unknown
     // identity. A denied callback must not leave behind a local account.

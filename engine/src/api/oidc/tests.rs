@@ -241,6 +241,7 @@ use std::collections::HashMap;
 use tower::ServiceExt;
 
 mod closed_registration;
+mod subject_match;
 
 #[derive(Default)]
 struct BrowserCookies(HashMap<String, (String, u64, String)>);
