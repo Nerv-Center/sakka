@@ -972,7 +972,7 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
         || s == ".."
         || s.contains('/')
         || s.contains('\\')
-        || s.contains('\0')
+        || s.contains(&['\0', ':'][..])
     {
         return Err(ApiError::bad_request(format!(
             "Invalid path segment: '{}'",

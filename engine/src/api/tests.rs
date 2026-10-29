@@ -181,6 +181,12 @@ fn slug_rejects_null_bytes() {
     assert!(validate_slug("hello\0world").is_err());
 }
 
+#[test]
+fn slug_rejects_windows_drive_prefixes_and_alternate_data_streams() {
+    assert!(validate_slug("C:flag").is_err());
+    assert!(validate_slug("module:stream").is_err());
+}
+
 // ── RBAC checks ───────────────────────────────────────────────────
 
 fn user(role: &str) -> auth::AuthUser {
