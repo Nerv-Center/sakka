@@ -116,6 +116,8 @@ pub enum TotpSessionOutcome {
     Replay,
     /// The verified credential, role, or enrolled secret changed in flight.
     CredentialsChanged,
+    /// The current network rule denies this session; the code remains unused.
+    ZoneDenied,
 }
 
 /// Claim a validated TOTP code and create its session in one shared transaction.
@@ -129,6 +131,7 @@ pub async fn create_with_totp_if_current(
     role: &str,
     secret: &str,
     code: &str,
+    zone: NetworkZone,
     ttl_secs: i64,
 ) -> Result<TotpSessionOutcome> {
     let mut tx = pool.begin().await?;
@@ -156,6 +159,22 @@ pub async fn create_with_totp_if_current(
     if current_secret.as_deref() != Some(secret) {
         tx.rollback().await?;
         return Ok(TotpSessionOutcome::CredentialsChanged);
+    }
+
+    anyhow::ensure!(
+        crate::users::registration_policy_row_in(&mut tx)
+            .await?
+            .is_some(),
+        "missing registration policy lock row"
+    );
+    let config = crate::mac::load_config_in(&mut tx).await?;
+    let decision = sakka_auth::mac::enforce_admin_nonlocal_mfa(
+        config.evaluate(user_id, role, zone),
+        role,
+        zone,
+    );
+    if decision == MacDecision::Deny {
+        return Ok(TotpSessionOutcome::ZoneDenied);
     }
 
     let now = chrono::Utc::now().timestamp();

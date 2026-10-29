@@ -10,6 +10,154 @@ async fn make_user(pool: &Pool) -> i64 {
 }
 
 #[tokio::test]
+async fn totp_session_rechecks_current_network_deny_before_claim() {
+    let pool = test_database().await;
+    let uid = make_user(&pool).await;
+    crate::totp::set_secret(&pool, uid, "synthetic-secret")
+        .await
+        .unwrap();
+    crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
+    crate::settings::set(
+        &pool,
+        crate::settings::MAC_CONFIG,
+        r#"{"roles":{"user":{"wan":{"allowed":false}}},"users":{}}"#,
+    )
+    .await
+    .unwrap();
+    let outcome = create_with_totp_if_current(
+        &pool,
+        "denied-totp-session",
+        uid,
+        "$2b$hash",
+        "user",
+        "synthetic-secret",
+        "731284",
+        NetworkZone::Wan,
+        3600,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, TotpSessionOutcome::ZoneDenied);
+    assert!(
+        find_for_user(&pool, "denied-totp-session")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let claims: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM totp_code_claims WHERE user_id=$1",
+    ))
+    .bind(uid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(claims, 0, "a denied login must not burn its valid code");
+}
+
+#[tokio::test]
+async fn totp_session_honors_current_user_override_and_required_mfa() {
+    let pool = test_database().await;
+    let uid = make_user(&pool).await;
+    crate::totp::set_secret(&pool, uid, "synthetic-secret")
+        .await
+        .unwrap();
+    crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
+    let mut policy = serde_json::json!({
+        "roles": {"user": {"wan": {"allowed": false}}},
+        "users": {}
+    });
+    policy["users"][uid.to_string()] = serde_json::json!({
+        "wan": {"allowed": true, "mfa": "required"}
+    });
+    crate::settings::set(&pool, crate::settings::MAC_CONFIG, &policy.to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        create_with_totp_if_current(
+            &pool,
+            "override-totp-session",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            NetworkZone::Wan,
+            3600,
+        )
+        .await
+        .unwrap(),
+        TotpSessionOutcome::Created
+    );
+    assert!(
+        find_for_user(&pool, "override-totp-session")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn totp_session_fails_closed_on_invalid_policy_or_missing_lock_row() {
+    let pool = test_database().await;
+    let uid = make_user(&pool).await;
+    crate::totp::set_secret(&pool, uid, "synthetic-secret")
+        .await
+        .unwrap();
+    crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
+    crate::settings::set(&pool, crate::settings::MAC_CONFIG, "{")
+        .await
+        .unwrap();
+    assert!(
+        create_with_totp_if_current(
+            &pool,
+            "malformed-totp-session",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            NetworkZone::Wan,
+            3600,
+        )
+        .await
+        .is_err()
+    );
+    crate::settings::delete(&pool, crate::settings::MAC_CONFIG)
+        .await
+        .unwrap();
+    crate::settings::delete(&pool, crate::settings::REGISTRATION_OPEN)
+        .await
+        .unwrap();
+    assert!(
+        create_with_totp_if_current(
+            &pool,
+            "missing-lock-totp-session",
+            uid,
+            "$2b$hash",
+            "user",
+            "synthetic-secret",
+            "731284",
+            NetworkZone::Local,
+            3600,
+        )
+        .await
+        .is_err()
+    );
+    let claims: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM totp_code_claims WHERE user_id=$1")
+        .bind(uid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(claims, 0);
+}
+
+#[tokio::test]
 async fn password_session_rechecks_current_network_deny() {
     let pool = test_database().await;
     let uid = make_user(&pool).await;
@@ -301,6 +449,7 @@ async fn one_totp_code_creates_only_one_session() {
         "user",
         "synthetic-secret",
         "731284",
+        NetworkZone::Local,
         3600,
     )
     .await
@@ -313,6 +462,7 @@ async fn one_totp_code_creates_only_one_session() {
         "user",
         "synthetic-secret",
         "731284",
+        NetworkZone::Local,
         3600,
     )
     .await
@@ -356,6 +506,7 @@ async fn changed_totp_secret_cannot_create_a_session() {
         "user",
         "old-secret",
         "731284",
+        NetworkZone::Local,
         3600,
     )
     .await
@@ -385,6 +536,7 @@ async fn failed_session_insert_rolls_back_totp_claim() {
         "user",
         "synthetic-secret",
         "731284",
+        NetworkZone::Local,
         3600,
     )
     .await;
@@ -397,6 +549,7 @@ async fn failed_session_insert_rolls_back_totp_claim() {
         "user",
         "synthetic-secret",
         "731284",
+        NetworkZone::Local,
         3600,
     )
     .await
@@ -420,6 +573,7 @@ async fn concurrent_totp_claims_admit_exactly_one() {
             "user",
             "synthetic-secret",
             "731284",
+            NetworkZone::Local,
             3600,
         ),
         create_with_totp_if_current(
@@ -430,6 +584,7 @@ async fn concurrent_totp_claims_admit_exactly_one() {
             "user",
             "synthetic-secret",
             "731284",
+            NetworkZone::Local,
             3600,
         ),
     );

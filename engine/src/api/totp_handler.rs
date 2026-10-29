@@ -171,6 +171,9 @@ pub async fn verify(
         ));
     }
 
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("totp-session", &user.username).await;
+
     let token = generate_token();
     match sakka_db::sessions::create_with_totp_if_current(
         &state.pool,
@@ -180,6 +183,7 @@ pub async fn verify(
         &user.role,
         &secret,
         &body.code,
+        zone,
         SESSION_TTL_SECS,
     )
     .await?
@@ -195,6 +199,12 @@ pub async fn verify(
             return Err(ApiError(
                 StatusCode::UNAUTHORIZED,
                 "Credentials changed; sign in again.".into(),
+            ));
+        }
+        TotpSessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("login from {zone} is not allowed for this account"),
             ));
         }
     }
@@ -401,6 +411,9 @@ pub async fn delete_totp(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod mac_race_tests;
 
 #[cfg(test)]
 mod tests {
