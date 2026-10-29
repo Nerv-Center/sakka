@@ -3,13 +3,16 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::{Extension, Json};
+use axum::{Extension, Json, http::HeaderMap};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
 use super::ApiError;
+
+#[cfg(test)]
+mod inflight_tests;
 
 /// Minimal instance-admin inventory entry for policy targeting.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -72,21 +75,29 @@ pub async fn get_customization_policy(
 pub async fn set_customization_policy(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(space): Path<String>,
     Json(policy): Json<SpaceCustomizationPolicy>,
 ) -> Result<Json<SpaceCustomizationPolicy>, ApiError> {
     require_space(&state, &space).await?;
 
-    sakka_db::settings::set(
-        &state.pool,
-        &sakka_db::settings::space_customization_key(&space),
-        if policy.allow_space_admins {
-            "true"
-        } else {
-            "false"
-        },
-    )
-    .await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    if !writer.can_administer_space(auth_user.id, &space).await? {
+        return Err(ApiError::not_found("Space not found"));
+    }
+    writer
+        .set(
+            &sakka_db::settings::space_customization_key(&space),
+            if policy.allow_space_admins {
+                "true"
+            } else {
+                "false"
+            },
+        )
+        .await?;
+    writer.commit().await?;
 
     let detail = format!("allow_space_admins set to {}", policy.allow_space_admins);
     let _ = sakka_db::audit::log(
