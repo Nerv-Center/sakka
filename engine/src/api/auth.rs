@@ -21,6 +21,8 @@ pub(crate) mod credential_race_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
+mod login_mac_race_tests;
+#[cfg(test)]
 mod mfa_capacity_tests;
 mod mfa_challenge;
 #[cfg(test)]
@@ -317,21 +319,41 @@ pub async fn login(
         }
     }
 
+    #[cfg(test)]
+    credential_race_tests::pause("login-session", &user.username).await;
+
     let token = generate_token();
-    if !sakka_db::sessions::create_if_credentials_current(
+    let admission = sakka_db::sessions::create_if_credentials_current(
         &state.pool,
         &token,
         user.id,
         &user.password_hash,
         &user.role,
+        classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
+        sakka_db::sessions::PasswordSessionProof::PasswordOnly,
         SESSION_TTL_SECS,
     )
-    .await?
-    {
-        return Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credentials changed; sign in again.".into(),
-        ));
+    .await?;
+    match admission {
+        sakka_db::sessions::PasswordSessionOutcome::Created => {}
+        sakka_db::sessions::PasswordSessionOutcome::CredentialsChanged => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credentials changed; sign in again.".into(),
+            ));
+        }
+        sakka_db::sessions::PasswordSessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "login from this network zone is not allowed for this account".into(),
+            ));
+        }
+        sakka_db::sessions::PasswordSessionOutcome::MfaRequired => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this network zone; sign in again.".into(),
+            ));
+        }
     }
 
     // Fire-and-forget audit event: successful login

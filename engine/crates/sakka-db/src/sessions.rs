@@ -2,7 +2,11 @@
 
 use super::Pool;
 use anyhow::Result;
-use sakka_auth::sha256_hex;
+use sakka_auth::{
+    NetworkZone,
+    mac::{MacDecision, MfaRequirement},
+    sha256_hex,
+};
 
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
@@ -27,14 +31,32 @@ pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Re
 /// Issue a session only while the verified credential and evaluated role remain current.
 /// The user-row lock serializes admission with password replacement and session
 /// revocation on both databases, including PostgreSQL's snapshot visibility.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordSessionOutcome {
+    Created,
+    CredentialsChanged,
+    ZoneDenied,
+    MfaRequired,
+}
+
+/// Proof already checked by the calling authentication flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordSessionProof {
+    PasswordOnly,
+    /// The first-admin bootstrap's one-time server setup token was verified.
+    BootstrapSetupToken,
+}
+
 pub async fn create_if_credentials_current(
     pool: &Pool,
     token: &str,
     user_id: i64,
     password_hash: &str,
     role: &str,
+    zone: NetworkZone,
+    proof: PasswordSessionProof,
     ttl_secs: i64,
-) -> Result<bool> {
+) -> Result<PasswordSessionOutcome> {
     let mut tx = pool.begin().await?;
     let matched = sqlx::query(crate::sq(
         "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
@@ -46,7 +68,30 @@ pub async fn create_if_credentials_current(
     .await?;
     if matched.rows_affected() == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(PasswordSessionOutcome::CredentialsChanged);
+    }
+    anyhow::ensure!(
+        crate::users::registration_policy_row_in(&mut tx)
+            .await?
+            .is_some(),
+        "missing registration policy lock row"
+    );
+    let config = crate::mac::load_config_in(&mut tx).await?;
+    let configured = config.evaluate(user_id, role, zone);
+    let setup_satisfies_floor = proof == PasswordSessionProof::BootstrapSetupToken
+        && role == "admin"
+        && zone != NetworkZone::Local
+        && matches!(
+            &configured,
+            MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
+        );
+    let decision = sakka_auth::mac::enforce_admin_nonlocal_mfa(configured, role, zone);
+    match decision {
+        MacDecision::Deny => return Ok(PasswordSessionOutcome::ZoneDenied),
+        MacDecision::Allow(MfaRequirement::Required) if !setup_satisfies_floor => {
+            return Ok(PasswordSessionOutcome::MfaRequired);
+        }
+        MacDecision::Allow(_) => {}
     }
     let now = chrono::Utc::now().timestamp();
     sqlx::query(crate::sq(
@@ -59,7 +104,7 @@ pub async fn create_if_credentials_current(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(PasswordSessionOutcome::Created)
 }
 
 /// Outcome of a TOTP-authenticated session attempt.
@@ -222,6 +267,282 @@ mod tests {
         crate::users::create(pool, "testuser", "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn password_session_rechecks_current_network_deny() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"user":{"wan":{"allowed":false}}},"users":{}}"#,
+        )
+        .await
+        .unwrap();
+        let outcome = create_if_credentials_current(
+            &pool,
+            "denied-password-session",
+            uid,
+            "$2b$hash",
+            "user",
+            NetworkZone::Wan,
+            PasswordSessionProof::PasswordOnly,
+            3600,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, PasswordSessionOutcome::ZoneDenied);
+        assert!(
+            find_for_user(&pool, "denied-password-session")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn password_session_uses_current_user_override_and_mfa_rule() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        let mut policy = serde_json::json!({
+            "roles": {"user": {"wan": {"allowed": false}}},
+            "users": {}
+        });
+        policy["users"][uid.to_string()] = serde_json::json!({
+            "wan": {"allowed": true, "mfa": "required"}
+        });
+        crate::settings::set(&pool, crate::settings::MAC_CONFIG, &policy.to_string())
+            .await
+            .unwrap();
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "mfa-password-session",
+                uid,
+                "$2b$hash",
+                "user",
+                NetworkZone::Wan,
+                PasswordSessionProof::PasswordOnly,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::MfaRequired
+        );
+        policy["users"][uid.to_string()]["wan"]["mfa"] = serde_json::json!("optional");
+        crate::settings::set(&pool, crate::settings::MAC_CONFIG, &policy.to_string())
+            .await
+            .unwrap();
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "allowed-override-session",
+                uid,
+                "$2b$hash",
+                "user",
+                NetworkZone::Wan,
+                PasswordSessionProof::PasswordOnly,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::Created
+        );
+        assert!(
+            find_for_user(&pool, "mfa-password-session")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            find_for_user(&pool, "allowed-override-session")
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn password_session_fails_closed_on_unreadable_policy_and_changed_credentials() {
+        let pool = test_database().await;
+        let uid = make_user(&pool).await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        crate::settings::set(&pool, crate::settings::MAC_CONFIG, "{")
+            .await
+            .unwrap();
+        assert!(
+            create_if_credentials_current(
+                &pool,
+                "malformed-password-session",
+                uid,
+                "$2b$hash",
+                "user",
+                NetworkZone::Wan,
+                PasswordSessionProof::PasswordOnly,
+                3600,
+            )
+            .await
+            .is_err()
+        );
+        crate::settings::delete(&pool, crate::settings::MAC_CONFIG)
+            .await
+            .unwrap();
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "changed-password-session",
+                uid,
+                "old-hash",
+                "user",
+                NetworkZone::Local,
+                PasswordSessionProof::PasswordOnly,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::CredentialsChanged
+        );
+        assert!(
+            find_for_user(&pool, "malformed-password-session")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            find_for_user(&pool, "changed-password-session")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        crate::settings::delete(&pool, crate::settings::REGISTRATION_OPEN)
+            .await
+            .unwrap();
+        assert!(
+            create_if_credentials_current(
+                &pool,
+                "missing-lock-row-session",
+                uid,
+                "$2b$hash",
+                "user",
+                NetworkZone::Local,
+                PasswordSessionProof::PasswordOnly,
+                3600,
+            )
+            .await
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn verified_setup_token_preserves_remote_bootstrap_but_not_network_deny() {
+        let pool = test_database().await;
+        let uid = crate::users::create(
+            &pool,
+            "bootstrap-admin",
+            "$2b$hash",
+            crate::users::Role::Admin,
+        )
+        .await
+        .unwrap();
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "false")
+            .await
+            .unwrap();
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "admin-password-only",
+                uid,
+                "$2b$hash",
+                "admin",
+                NetworkZone::Wan,
+                PasswordSessionProof::PasswordOnly,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::MfaRequired
+        );
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "admin-setup-token",
+                uid,
+                "$2b$hash",
+                "admin",
+                NetworkZone::Wan,
+                PasswordSessionProof::BootstrapSetupToken,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::Created
+        );
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"admin":{"wan":{"mfa":"required"}}}}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "admin-explicit-mfa",
+                uid,
+                "$2b$hash",
+                "admin",
+                NetworkZone::Wan,
+                PasswordSessionProof::BootstrapSetupToken,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::MfaRequired,
+            "a setup token must not override an explicit MFA policy"
+        );
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"admin":{"wan":{"allowed":false}}}}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            create_if_credentials_current(
+                &pool,
+                "admin-setup-denied",
+                uid,
+                "$2b$hash",
+                "admin",
+                NetworkZone::Wan,
+                PasswordSessionProof::BootstrapSetupToken,
+                3600,
+            )
+            .await
+            .unwrap(),
+            PasswordSessionOutcome::ZoneDenied
+        );
+        assert!(
+            find_for_user(&pool, "admin-setup-token")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            find_for_user(&pool, "admin-setup-denied")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]

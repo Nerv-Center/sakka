@@ -101,16 +101,7 @@ pub(crate) async fn role_mac_decision_in(
     role: &str,
     zone: NetworkZone,
 ) -> Result<MacDecision> {
-    let raw: Option<String> =
-        sqlx::query_scalar(crate::sq("SELECT value FROM settings WHERE key = $1"))
-            .bind(crate::settings::MAC_CONFIG)
-            .fetch_optional(&mut **tx)
-            .await?;
-    let config: MacConfig = raw
-        .as_deref()
-        .map(serde_json::from_str)
-        .transpose()?
-        .unwrap_or_default();
+    let config: MacConfig = crate::mac::load_config_in(tx).await?;
     let role_config = MacConfig {
         roles: config.roles,
         ..Default::default()

@@ -31,11 +31,13 @@ pub async fn register(
     // Production first-admin setup requires a one-time token generated on the
     // server. Loopback is only trusted when the operator explicitly enabled
     // [server].dev_mode for local development.
+    let mut setup_token_verified = false;
     if is_bootstrap {
         let config = SiteConfig::load(&state.project_dir)?;
         let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
         let token_ok =
             setup_token_matches(config.setup_token_hash.clone(), body.setup_token.as_deref()).await;
+        setup_token_verified = token_ok;
 
         if !dev_local && !token_ok {
             return Err(ApiError(
@@ -284,20 +286,41 @@ pub async fn register(
 
     // --- Create session ---
     let token = generate_token();
-    if !sakka_db::sessions::create_if_credentials_current(
+    let admission = sakka_db::sessions::create_if_credentials_current(
         pool,
         &token,
         user_id,
         &password_hash,
         role_enum.as_str(),
+        classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
+        if setup_token_verified {
+            sakka_db::sessions::PasswordSessionProof::BootstrapSetupToken
+        } else {
+            sakka_db::sessions::PasswordSessionProof::PasswordOnly
+        },
         SESSION_TTL_SECS,
     )
-    .await?
-    {
-        return Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credentials changed; sign in again.".into(),
-        ));
+    .await?;
+    match admission {
+        sakka_db::sessions::PasswordSessionOutcome::Created => {}
+        sakka_db::sessions::PasswordSessionOutcome::CredentialsChanged => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credentials changed; sign in again.".into(),
+            ));
+        }
+        sakka_db::sessions::PasswordSessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "registration from this network zone is not allowed".into(),
+            ));
+        }
+        sakka_db::sessions::PasswordSessionOutcome::MfaRequired => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this network zone; sign in again.".into(),
+            ));
+        }
     }
 
     // Fire-and-forget audit event: new user created
