@@ -54,6 +54,7 @@ pub fn classify_storage_failure(error: &anyhow::Error) -> Option<StorageFailure<
 pub mod addon_placements;
 pub mod api_tokens;
 pub mod audit;
+pub mod auth_quota;
 pub mod baitai_api_keys;
 pub mod baitai_jobs;
 pub mod build_revision;
