@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -101,10 +102,15 @@ pub async fn get_one(
 pub async fn update(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(name): Path<String>,
     Json(payload): Json<UpdateLibPayload>,
 ) -> Result<Json<LibModuleContent>, ApiError> {
     validate_slug(&name)?;
+
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     let lib_dir = state.project_dir.join("lib");
     std::fs::create_dir_all(&lib_dir)
@@ -113,6 +119,7 @@ pub async fn update(
     let path = lib_dir.join(format!("{}.typ", name));
     std::fs::write(&path, &payload.content)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to write module: {}", e)))?;
+    writer.commit().await?;
 
     state
         .commit_queue
@@ -150,9 +157,14 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&name)?;
+
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     let path = state.project_dir.join("lib").join(format!("{}.typ", name));
     if !path.exists() {
@@ -161,6 +173,7 @@ pub async fn delete(
 
     std::fs::remove_file(&path)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
+    writer.commit().await?;
 
     state
         .commit_queue
@@ -189,3 +202,6 @@ pub async fn delete(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod inflight_tests;
