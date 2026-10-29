@@ -78,7 +78,8 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
         .await
 }
 
-pub(crate) async fn get_in(
+/// Read a space in a caller-owned transaction after its authority row is locked.
+pub async fn get_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     slug: &str,
 ) -> Result<Option<SpaceRow>, sqlx::Error> {

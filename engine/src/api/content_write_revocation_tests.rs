@@ -1,6 +1,6 @@
 //! Held content writes must not commit after the presenting session is revoked.
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -54,6 +54,43 @@ async fn finish_after_revocation(
     path: &str,
     body: serde_json::Value,
 ) -> StatusCode {
+    let change_app = app.clone();
+    finish_after_change(app, session, method, path, body, async move {
+        let change = crate::api::rbac_http_test::put_request(
+            "/auth/password",
+            Some(session),
+            serde_json::json!({
+                "current": "test-password-xyz",
+                "new": "Synthetic-New-Content-Password-3928!"
+            }),
+        );
+        assert_eq!(
+            change_app.clone().oneshot(change).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            change_app
+                .oneshot(crate::api::rbac_http_test::get_request(
+                    "/auth/me",
+                    Some(session)
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    })
+    .await
+}
+
+async fn finish_after_change<F: Future<Output = ()>>(
+    app: Router,
+    session: &str,
+    method: &str,
+    path: &str,
+    body: serde_json::Value,
+    change: F,
+) -> StatusCode {
     let bytes = serde_json::to_vec(&body).unwrap();
     let (tx, rx) = tokio::sync::mpsc::channel(2);
     let started = Arc::new(tokio::sync::Notify::new());
@@ -76,28 +113,7 @@ async fn finish_after_revocation(
         .await
         .expect("content write reached JSON body extraction");
 
-    let change = crate::api::rbac_http_test::put_request(
-        "/auth/password",
-        Some(session),
-        serde_json::json!({
-            "current": "test-password-xyz",
-            "new": "Synthetic-New-Content-Password-3928!"
-        }),
-    );
-    assert_eq!(
-        app.clone().oneshot(change).await.unwrap().status(),
-        StatusCode::OK
-    );
-    assert_eq!(
-        app.oneshot(crate::api::rbac_http_test::get_request(
-            "/auth/me",
-            Some(session)
-        ))
-        .await
-        .unwrap()
-        .status(),
-        StatusCode::UNAUTHORIZED
-    );
+    change.await;
     tx.send(Ok(Bytes::copy_from_slice(&bytes[1..])))
         .await
         .unwrap();
@@ -238,6 +254,147 @@ async fn held_category_update_cannot_change_public_description_after_password_ch
             .description,
         original
     );
+}
+
+#[tokio::test]
+async fn held_category_delete_cannot_move_posts_or_repair_general_after_password_change() {
+    let (tmp, state, session) = fixture().await;
+    sakka_db::categories::insert(
+        &state.pool,
+        &sakka_db::categories::CategoryRow {
+            space: "held-content".into(),
+            slug: "delete-me".into(),
+            name: "Delete Me".into(),
+            description: Some("CTF{category_deleted_after_password_revocation}".into()),
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "delete-me",
+        "keep-post",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    let source = tmp
+        .path()
+        .join("content/held-content/delete-me/keep-post.typ");
+    std::fs::remove_dir(tmp.path().join("content/held-content/general")).unwrap();
+    let status = finish_after_revocation(
+        crate::api::router(state.clone()),
+        &session,
+        "DELETE",
+        "/spaces/held-content/categories/delete-me",
+        serde_json::json!({"selected_posts": []}),
+    )
+    .await;
+    eprintln!("held category delete after password change: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(source.is_file());
+    assert!(
+        sakka_db::categories::get(&state.pool, "held-content", "delete-me")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        sakka_db::categories::get(&state.pool, "held-content", "general")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!tmp.path().join("content/held-content/general").exists());
+}
+
+#[tokio::test]
+async fn held_category_delete_respects_removed_source_and_target_grants() {
+    for removed_space in ["held-content", "held-target"] {
+        let (tmp, state, session) = fixture().await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "held-target", "public")
+            .await;
+        let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        sakka_db::permissions::set(&state.pool, user_id, "held-target", "author")
+            .await
+            .unwrap();
+        for (space, slug) in [("held-content", "delete-me"), ("held-target", "general")] {
+            sakka_db::categories::insert(
+                &state.pool,
+                &sakka_db::categories::CategoryRow {
+                    space: space.into(),
+                    slug: slug.into(),
+                    name: slug.into(),
+                    description: None,
+                    icon: None,
+                    color: None,
+                    sort_order: 0,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        crate::api::rbac_http_test::seed_post_with_file(
+            &state.pool,
+            tmp.path(),
+            "held-content",
+            "delete-me",
+            "keep-post",
+            user_id,
+            false,
+            "public",
+        )
+        .await;
+        let status = finish_after_change(
+            crate::api::router(state.clone()),
+            &session,
+            "DELETE",
+            "/spaces/held-content/categories/delete-me",
+            serde_json::json!({
+                "selected_posts": ["keep-post"],
+                "target_space": "held-target",
+                "target_category": "general"
+            }),
+            async {
+                sakka_db::permissions::delete(&state.pool, user_id, removed_space)
+                    .await
+                    .unwrap();
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "removed {removed_space}");
+        assert!(
+            tmp.path()
+                .join("content/held-content/delete-me/keep-post.typ")
+                .is_file()
+        );
+        assert!(
+            !tmp.path()
+                .join("content/held-target/general/keep-post.typ")
+                .exists()
+        );
+        assert!(
+            sakka_db::categories::get(&state.pool, "held-content", "delete-me")
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
 }
 
 #[tokio::test]

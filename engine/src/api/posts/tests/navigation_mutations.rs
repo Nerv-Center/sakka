@@ -31,6 +31,19 @@ async fn seeded(tmp: &TempDir) -> (Arc<AppState>, AuthUser) {
     )
 }
 
+async fn current_headers(state: &Arc<AppState>, user: &AuthUser) -> HeaderMap {
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
+    headers
+}
+
 #[tokio::test]
 async fn rename_endpoint_preserves_portable_destination() {
     let tmp = TempDir::new().unwrap();
@@ -284,10 +297,12 @@ async fn deleting_category_moves_only_selected_posts_to_the_chosen_target() {
         serde_json::json!({"selected_posts":["hello"],"target_category":"extra"}),
     )
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = crate::api::categories::delete(
         State(state.clone()),
         Extension(user),
         Path(("game".into(), "news".into())),
+        headers,
         Json(payload),
     )
     .await
@@ -371,11 +386,13 @@ async fn category_delete_database_failure_preserves_files_and_destinations() {
     .unwrap();
     sakka_db::test_support::reject_write(&state.pool, "categories", "DELETE").await;
     let payload = serde_json::from_value(serde_json::json!({"selected_posts":[]})).unwrap();
+    let headers = current_headers(&state, &user).await;
     assert!(
         crate::api::categories::delete(
             State(state.clone()),
             Extension(user),
             Path(("game".into(), "news".into())),
+            headers,
             Json(payload)
         )
         .await
@@ -383,6 +400,13 @@ async fn category_delete_database_failure_preserves_files_and_destinations() {
     );
     assert!(tmp.path().join("content/game/news/hello.typ").is_file());
     assert!(!tmp.path().join("content/game/general/hello.typ").exists());
+    assert!(!tmp.path().join("content/game/general").exists());
+    assert!(
+        sakka_db::categories::get(&state.pool, "game", "general")
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
         references::find(&state.pool, &first.key)
             .await
@@ -406,10 +430,12 @@ async fn category_delete_cannot_move_posts_into_an_unauthorized_space() {
         .await
         .unwrap();
     let payload=serde_json::from_value(serde_json::json!({"selected_posts":["hello"],"target_space":"other","target_category":"news"})).unwrap();
+    let headers = current_headers(&state, &user).await;
     let error = crate::api::categories::delete(
         State(state),
         Extension(user),
         Path(("game".into(), "news".into())),
+        headers,
         Json(payload),
     )
     .await
@@ -458,10 +484,12 @@ async fn category_delete_into_private_space_closes_old_public_output() {
         "target_category": "general"
     }))
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = crate::api::categories::delete(
         State(state.clone()),
         Extension(user),
         Path(("game".into(), "news".into())),
+        headers,
         Json(payload),
     )
     .await

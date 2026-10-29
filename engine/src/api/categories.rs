@@ -393,35 +393,6 @@ pub async fn update(
     Ok(Json(info_from_row(&row, post_count)))
 }
 
-/// Ensure the "general" category exists in a space, creating it in both
-/// DB and filesystem if missing.
-async fn ensure_general(state: &AppState, space: &str) -> Result<std::path::PathBuf, ApiError> {
-    let space_dir = state.project_dir.join("content").join(space);
-    let general_dir = space_dir.join("general");
-
-    if !sakka_db::categories::exists(&state.pool, space, "general").await? {
-        sakka_db::categories::insert(
-            &state.pool,
-            &CategoryRow {
-                space: space.into(),
-                slug: "general".into(),
-                name: "General".into(),
-                description: None,
-                icon: None,
-                color: None,
-                sort_order: 0,
-            },
-        )
-        .await?;
-    }
-
-    if !general_dir.exists() {
-        std::fs::create_dir_all(&general_dir)?;
-    }
-
-    Ok(general_dir)
-}
-
 mod deletion;
 pub use deletion::delete;
 
@@ -686,6 +657,7 @@ mod tests {
             State(state),
             Extension(user),
             Path(("blog".into(), "general".into())),
+            HeaderMap::new(),
             Json(DeleteCategoryPayload::default()),
         )
         .await;
