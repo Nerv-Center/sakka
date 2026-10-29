@@ -264,12 +264,22 @@ pub async fn update(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, slug)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&slug)?;
 
-    let mut row = sakka_db::categories::get(&state.pool, &space, &slug)
+    let mut tx = super::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        None,
+    )
+    .await?;
+    let mut row = sakka_db::categories::get_in(&mut tx, &space, &slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
 
@@ -314,7 +324,6 @@ pub async fn update(
         ));
     }
     validate_slug(&new_slug)?;
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     let space_dir = state.project_dir.join("content").join(&space);
     let old_dir = space_dir.join(&slug);
     let new_dir = space_dir.join(&new_slug);
@@ -838,10 +847,20 @@ mod tests {
             username: "cascade_admin".into(),
             role: "admin".into(),
         };
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &session, user_id, 3600)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={session}").parse().unwrap(),
+        );
         let result = update(
             State(state.clone()),
             Extension(user),
             Path(("test".into(), "cat-a".into())),
+            headers,
             Json(UpdateCategory {
                 name: Some("cat-a-v2".into()),
                 description: None,
@@ -853,7 +872,7 @@ mod tests {
         assert!(
             result.is_ok(),
             "category rename must succeed: {:?}",
-            result.err().map(|e| e.0)
+            result.err()
         );
 
         // Verify the child's parent_category was retargeted to "cat-a-v2".

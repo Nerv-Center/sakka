@@ -121,6 +121,15 @@ async fn rename_database_failure_keeps_old_source_and_reports_failure() {
 async fn category_database_failure_restores_directory() {
     let tmp = TempDir::new().unwrap();
     let (state, user) = seeded(&tmp).await;
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
     sakka_db::test_support::reject_write(&state.pool, "categories", "UPDATE").await;
     let payload = serde_json::from_value(serde_json::json!({"name":"Updates"})).unwrap();
     assert!(
@@ -128,6 +137,7 @@ async fn category_database_failure_restores_directory() {
             State(state),
             Extension(user),
             Path(("game".into(), "news".into())),
+            headers,
             Json(payload)
         )
         .await

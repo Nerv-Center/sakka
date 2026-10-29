@@ -196,3 +196,121 @@ async fn held_category_create_cannot_publish_after_password_change() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn held_category_update_cannot_change_public_description_after_password_change() {
+    let (_tmp, state, session) = fixture().await;
+    sakka_db::categories::insert(
+        &state.pool,
+        &sakka_db::categories::CategoryRow {
+            space: "held-content".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let original = sakka_db::categories::get(&state.pool, "held-content", "general")
+        .await
+        .unwrap()
+        .unwrap()
+        .description;
+    let marker = "CTF{category_updated_after_password_revocation}";
+    let status = finish_after_revocation(
+        crate::api::router(state.clone()),
+        &session,
+        "PUT",
+        "/spaces/held-content/categories/general",
+        serde_json::json!({"description": marker}),
+    )
+    .await;
+    eprintln!("held category update after password change: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        sakka_db::categories::get(&state.pool, "held-content", "general")
+            .await
+            .unwrap()
+            .unwrap()
+            .description,
+        original
+    );
+}
+
+#[tokio::test]
+async fn current_writer_can_update_and_removed_writer_cannot() {
+    let (_tmp, state, session) = fixture().await;
+    sakka_db::categories::insert(
+        &state.pool,
+        &sakka_db::categories::CategoryRow {
+            space: "held-content".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let app = crate::api::router(state.clone());
+    let request = |value: &str| {
+        Request::builder()
+            .method("PUT")
+            .uri("/spaces/held-content/categories/general")
+            .header("content-type", "application/json")
+            .header("cookie", format!("sakka_session={session}"))
+            .body(Body::from(
+                serde_json::json!({"description": value}).to_string(),
+            ))
+            .unwrap()
+    };
+    assert_eq!(
+        app.clone()
+            .oneshot(request("Current Writer"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    sakka_db::permissions::delete(&state.pool, user_id, "held-content")
+        .await
+        .unwrap();
+    assert_eq!(
+        app.clone()
+            .oneshot(request("Removed Writer"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        sakka_db::categories::get(&state.pool, "held-content", "general")
+            .await
+            .unwrap()
+            .unwrap()
+            .description
+            .as_deref(),
+        Some("Current Writer")
+    );
+    sqlx::query("UPDATE spaces SET visibility='private' WHERE slug='held-content'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.oneshot(request("Hidden Writer"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
