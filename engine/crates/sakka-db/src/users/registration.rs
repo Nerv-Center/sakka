@@ -22,15 +22,7 @@ pub async fn create_if_registration_open(
     let mut tx = sqlx::Connection::begin_with(&mut *connection, "BEGIN IMMEDIATE").await?;
     #[cfg(feature = "postgres")]
     let mut tx = pool.begin().await?;
-
-    #[cfg(feature = "sqlite")]
-    let policy_sql = "SELECT value FROM settings WHERE key='registration_open'";
-    #[cfg(feature = "postgres")]
-    let policy_sql = "SELECT value FROM settings WHERE key='registration_open' FOR UPDATE";
-    let open: Option<String> = sqlx::query_scalar(policy_sql)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if !open.is_some_and(|value| value.trim() == "true") {
+    if !registration_open_in(&mut tx).await? {
         tx.rollback().await?;
         return Ok(None);
     }
@@ -50,6 +42,22 @@ pub async fn create_if_registration_open(
     .await?;
     tx.commit().await?;
     Ok(Some(id))
+}
+
+/// Check open registration while holding the caller's write transaction.
+/// An absent row denies creation; an existing PostgreSQL row stays locked
+/// until the caller commits or rolls back.
+pub(crate) async fn registration_open_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+) -> Result<bool> {
+    #[cfg(feature = "sqlite")]
+    let policy_sql = "SELECT value FROM settings WHERE key='registration_open'";
+    #[cfg(feature = "postgres")]
+    let policy_sql = "SELECT value FROM settings WHERE key='registration_open' FOR UPDATE";
+    let open: Option<String> = sqlx::query_scalar(policy_sql)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(open.is_some_and(|value| value.trim() == "true"))
 }
 
 #[cfg(test)]

@@ -38,6 +38,41 @@ pub async fn link(pool: &Pool, user_id: i64, provider: &str, subject: &str) -> R
     Ok(())
 }
 
+/// Create a first-time OIDC identity only while open registration is current.
+/// The policy check, local account, and provider link commit together.
+pub async fn create_if_registration_open(
+    pool: &Pool,
+    username: &str,
+    provider: &str,
+    subject: &str,
+) -> Result<Option<i64>> {
+    let mut tx = crate::begin_write(pool).await?;
+    if !crate::users::registration_open_in(&mut tx).await? {
+        return Ok(None);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
+         VALUES ($1, '*', 'user', $2, $2) RETURNING id",
+    ))
+    .bind(username)
+    .bind(now)
+    .fetch_one(&mut **tx)
+    .await?;
+    sqlx::query(crate::sq(
+        "INSERT INTO oidc_identities (user_id, provider, subject, created_at)
+         VALUES ($1, $2, $3, $4)",
+    ))
+    .bind(id)
+    .bind(provider)
+    .bind(subject)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
 /// List all OIDC identities linked to a user.
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<OidcIdentityRow>> {
     let rows = sqlx::query_as::<_, OidcIdentityRow>(crate::sq(
@@ -178,6 +213,102 @@ mod tests {
         assert!(
             dup.is_err(),
             "duplicate (provider, subject) must be rejected"
+        );
+    }
+
+    #[tokio::test]
+    async fn new_oidc_identity_obeys_closed_registration_atomically() {
+        let pool = test_database().await;
+        crate::settings::delete(&pool, crate::settings::REGISTRATION_OPEN)
+            .await
+            .unwrap();
+        assert_eq!(
+            create_if_registration_open(&pool, "missing-policy-oidc", "test", "missing-sub")
+                .await
+                .unwrap(),
+            None
+        );
+        assert!(
+            crate::users::find_by_username(&pool, "missing-policy-oidc")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "false")
+            .await
+            .unwrap();
+        assert_eq!(
+            create_if_registration_open(&pool, "closed-oidc", "test", "closed-sub")
+                .await
+                .unwrap(),
+            None
+        );
+        assert!(
+            crate::users::find_by_username(&pool, "closed-oidc")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            find_by_subject(&pool, "test", "closed-sub").await.unwrap(),
+            None
+        );
+
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        let id = create_if_registration_open(&pool, "open-oidc", "test", "open-sub")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            find_by_subject(&pool, "test", "open-sub").await.unwrap(),
+            Some(id)
+        );
+
+        assert!(
+            create_if_registration_open(&pool, "orphan-oidc", "test", "open-sub")
+                .await
+                .is_err()
+        );
+        assert!(
+            crate::users::find_by_username(&pool, "orphan-oidc")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn oidc_enrollment_waits_for_registration_close() {
+        let pool = test_database().await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        let mut close = crate::begin_write(&pool).await.unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE settings SET value='false' WHERE key='registration_open'",
+        ))
+        .execute(&mut **close)
+        .await
+        .unwrap();
+        let other_pool = pool.clone();
+        let mut enrolling = tokio::spawn(async move {
+            create_if_registration_open(&other_pool, "late-oidc", "test", "late-sub").await
+        });
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(150), &mut enrolling)
+                .await
+                .is_err(),
+            "enrollment passed a registration close before it committed"
+        );
+        close.commit().await.unwrap();
+        assert_eq!(enrolling.await.unwrap().unwrap(), None);
+        assert!(
+            crate::users::find_by_username(&pool, "late-oidc")
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 }
