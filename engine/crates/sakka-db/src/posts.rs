@@ -225,6 +225,9 @@ pub async fn find_author_id(
     Ok(row.and_then(|(id,)| id))
 }
 
+mod author_queries;
+pub use author_queries::find_author_id_in;
+
 /// Return the recorded first Git revision of this post incarnation.
 /// Legacy posts and posts whose first commit failed have no boundary.
 pub async fn history_start_oid(

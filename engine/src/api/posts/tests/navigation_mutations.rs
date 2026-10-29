@@ -180,10 +180,12 @@ async fn move_endpoint_retains_the_selected_destination() {
     .await
     .unwrap()
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = move_post(
         State(state.clone()),
         Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
         Json(
             serde_json::from_value(
                 serde_json::json!({"target_space":"game","target_category":"extra"}),

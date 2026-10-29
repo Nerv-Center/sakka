@@ -398,6 +398,125 @@ async fn held_category_delete_respects_removed_source_and_target_grants() {
 }
 
 #[tokio::test]
+async fn held_post_move_cannot_relocate_source_after_password_change() {
+    let (tmp, state, session) = fixture().await;
+    let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "general",
+        "keep-post",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    sakka_db::categories::insert(
+        &state.pool,
+        &sakka_db::categories::CategoryRow {
+            space: "held-content".into(),
+            slug: "moved".into(),
+            name: "Moved".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/held-content/moved")).unwrap();
+    let source = tmp
+        .path()
+        .join("content/held-content/general/keep-post.typ");
+    let destination = tmp.path().join("content/held-content/moved/keep-post.typ");
+    let status = finish_after_revocation(
+        crate::api::router(state.clone()),
+        &session,
+        "POST",
+        "/spaces/held-content/general/posts/keep-post/move",
+        serde_json::json!({"target_space": "held-content", "target_category": "moved"}),
+    )
+    .await;
+    eprintln!("held post move after password change: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(source.is_file());
+    assert!(!destination.exists());
+    assert_eq!(
+        sakka_db::posts::find_author_id(&state.pool, "held-content", "general", "keep-post")
+            .await
+            .unwrap(),
+        Some(user_id)
+    );
+    assert!(
+        sakka_db::posts::find_author_id(&state.pool, "held-content", "moved", "keep-post")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn held_post_move_respects_removed_source_and_target_grants() {
+    for removed_space in ["held-content", "held-target"] {
+        let (tmp, state, session) = fixture().await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "held-target", "public")
+            .await;
+        let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        sakka_db::permissions::set(&state.pool, user_id, "held-target", "author")
+            .await
+            .unwrap();
+        crate::api::rbac_http_test::seed_post_with_file(
+            &state.pool,
+            tmp.path(),
+            "held-content",
+            "general",
+            "keep-post",
+            user_id,
+            false,
+            "public",
+        )
+        .await;
+        let status = finish_after_change(
+            crate::api::router(state.clone()),
+            &session,
+            "POST",
+            "/spaces/held-content/general/posts/keep-post/move",
+            serde_json::json!({
+                "target_space": "held-target",
+                "target_category": "general"
+            }),
+            async {
+                sakka_db::permissions::delete(&state.pool, user_id, removed_space)
+                    .await
+                    .unwrap();
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "removed {removed_space}");
+        assert!(
+            tmp.path()
+                .join("content/held-content/general/keep-post.typ")
+                .is_file()
+        );
+        assert!(
+            !tmp.path()
+                .join("content/held-target/general/keep-post.typ")
+                .exists()
+        );
+    }
+}
+
+#[tokio::test]
 async fn current_writer_can_update_and_removed_writer_cannot() {
     let (_tmp, state, session) = fixture().await;
     sakka_db::categories::insert(

@@ -11,6 +11,7 @@ pub async fn move_post(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<MovePost>,
 ) -> Result<Json<PostEntry>, ApiError> {
     validate_slug(&space)?;
@@ -23,14 +24,22 @@ pub async fn move_post(
     require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
     require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
-    let target_space = sakka_db::spaces::get(&state.pool, &payload.target_space).await?;
+    let mut tx = crate::api::begin_content_write_for_spaces(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        Some(&payload.target_space),
+        Some((&category, &slug)),
+    )
+    .await?;
+    let author_id = sakka_db::posts::find_author_id_in(&mut tx, &space, &category, &slug).await?;
+    let target_space = sakka_db::spaces::get_in(&mut tx, &payload.target_space).await?;
     let moves_to_private_space = target_space
         .as_ref()
         .is_some_and(|row| !row.visibility.is_readable_without_role());
     let target_codename = target_space.and_then(|row| row.git_remote);
-    let target_head_before = target_codename
-        .as_deref()
-        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
 
     let content_dir = state.project_dir.join("content");
     let src_path = content_dir
@@ -71,7 +80,6 @@ pub async fn move_post(
         && fm.visibility.is_readable_without_grant()
         && !sakka_content::content::graph::is_future_publish_at(&fm);
 
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     sakka_db::posts::relocate_in(
         &mut tx,
         &space,
@@ -99,6 +107,10 @@ pub async fn move_post(
         })?;
         return Err(error.into());
     }
+
+    let target_head_before = target_codename
+        .as_deref()
+        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
 
     // Commit removal from source space and addition to target space
     let old_rel = format!("content/{}/{}/{}.typ", space, category, slug);

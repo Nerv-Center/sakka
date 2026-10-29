@@ -176,6 +176,7 @@ async fn move_post_bypasses_target_space_write_permission() {
         State(state),
         Extension(user),
         Path(("allowed".into(), "general".into(), "moveme".into())),
+        HeaderMap::new(),
         Json(MovePost {
             target_space: "restricted".into(),
             target_category: "general".into(),

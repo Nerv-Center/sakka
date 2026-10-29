@@ -456,10 +456,20 @@ async fn moving_a_public_post_into_a_private_space_closes_the_public_output_gate
     published.commit().await.unwrap();
 
     let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, author.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
     let _ = move_post(
         State(state.clone()),
         Extension(author),
         Path(("blog".into(), "general".into(), "move-later".into())),
+        headers,
         Json(
             serde_json::from_value(serde_json::json!({
                 "target_space": "vault",
