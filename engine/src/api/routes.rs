@@ -238,7 +238,8 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/settings/space/{space}",
-            get(settings_scoped::get_space_settings).patch(settings_scoped::patch_space_settings),
+            get(settings_scoped::get_space_settings)
+                .patch(settings_scoped::patch_space_settings_authorized),
         )
         .route("/themes", get(themes::list).post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))

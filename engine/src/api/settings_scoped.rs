@@ -27,7 +27,6 @@ use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
 use super::ApiError;
-use super::access::{can_customize_space, user_space_role};
 use super::auth::AuthUser;
 use super::settings_manifest::{
     MANIFEST, SettingDef, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find,
@@ -37,6 +36,9 @@ use crate::serve::{AppState, CrawlerCache};
 
 mod instance_apply;
 mod reputation;
+mod space_apply;
+
+use space_apply::{apply_space_fields, check_space_theme};
 
 use instance_apply::{apply_instance, apply_instance_authorized, prepare_instance};
 pub(crate) use instance_apply::{apply_toml_field, check_theme_values};
@@ -351,15 +353,19 @@ pub async fn apply_patch(
 ) -> Result<(), ApiError> {
     match scope {
         ScopeRef::Instance => apply_instance(state, entries).await,
+        #[cfg(test)]
         ScopeRef::Space(slug) => apply_space(state, slug, entries).await,
+        #[cfg(not(test))]
+        ScopeRef::Space(_) => Err(ApiError::forbidden(
+            "Space writes require current authority",
+        )),
         ScopeRef::User(user_id) => apply_user(state, user_id, entries).await,
     }
 }
 
-/// Space scope: loads the `spaces` row, applies every entry onto it — except
-/// `theme`, which isn't a `spaces` column and instead goes to
-/// `theme_assignments` — then writes the row back in one `spaces::update`
-/// call. Space settings never require a restart.
+/// The direct persistence path remains for store-level tests; production
+/// requests use `apply_space_authorized` and its current-authority lock.
+#[cfg(test)]
 async fn apply_space(
     state: &AppState,
     slug: &str,
@@ -376,86 +382,18 @@ async fn apply_space(
     let mut row = sakka_db::spaces::get(&state.pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
-    // Checked before the loop below writes anything: a space theme must
-    // name a theme with a folder, and an empty value clears it.
-    if let Some(theme) = entries
-        .iter()
-        .find(|entry| entry.def.key == "theme")
-        .and_then(|entry| entry.value.as_deref())
-        .filter(|theme| !theme.is_empty())
-    {
-        crate::api::theme_assignments_handler::require_theme(&state.project_dir, theme).await?;
-    }
-
-    for entry in &entries {
-        let value = &entry.value;
-        match entry.def.key {
-            // `theme` isn't a `spaces` column — it lives in
-            // `theme_assignments` under scope `space.{slug}`, exactly like
-            // `spaces.rs`'s `update_settings` handler (`resolve_space_theme`
-            // is the one place both sides agree on that scope string).
-            "theme" => {
-                let scope = format!("space.{slug}");
-                match value.as_deref() {
-                    Some(v) if !v.is_empty() => {
-                        sakka_db::theme_assignments::set(&state.pool, &scope, v).await?
-                    }
-                    _ => {
-                        sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
-                    }
-                }
-            }
-            // `name`/`visibility` are non-`Option` `String` columns (`NOT
-            // NULL` in the schema), so they're plain-assigned rather than
-            // wrapped in `Some`. Both are `Required` in the manifest, so
-            // `validate_patch` never lets `value` be `None` for either —
-            // the `ok_or_else` below is a defensive backstop (belt and
-            // suspenders), not the primary gate: it only fires if a `None`
-            // ever reaches `apply_space` by some path other than
-            // `validate_patch`.
-            "name" => {
-                row.name = value
-                    .clone()
-                    .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?
-            }
-            "visibility" => {
-                row.visibility = value
-                    .as_deref()
-                    .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?
-                    .parse()
-                    .map_err(ApiError::bad_request)?;
-            }
-            "description" => row.description = value.clone(),
-            "default_visibility" => row.default_visibility = value.clone(),
-            "default_license" => row.default_license = value.clone(),
-            "layout" => row.layout = value.clone(),
-            "sections" => row.sections_json = value.clone(),
-            "cover" => row.cover = value.clone(),
-            "cover_remix_id" => {
-                row.cover_remix_id = match value {
-                    Some(v) => {
-                        let rid = v.parse::<i64>().map_err(|_| {
-                            ApiError::bad_request("'cover_remix_id': not a valid integer")
-                        })?;
-                        // 0-or-negative = clear, matching the legacy wire contract
-                        // (`spaces.rs`'s `update_settings`: `rid <= 0 => None`).
-                        if rid <= 0 { None } else { Some(rid) }
-                    }
-                    None => None,
-                }
-            }
-            "cover_video" => row.cover_video = value.clone(),
-            "card_label" => row.card_label = value.clone(),
-            "accent_color" => row.accent_color = value.clone(),
-            "card_source" => row.card_source = value.clone(),
-            "card_animation" => row.card_animation = value.clone(),
-            // Unreachable: `stores_match_scopes` plus the manifest's fixed
-            // 15-key Space-scope list mean every possible `def.key` reaching
-            // this loop is one of the arms above.
-            _ => {}
+    check_space_theme(state, &entries).await?;
+    let theme = apply_space_fields(&mut row, &entries)?;
+    let scope = format!("space.{slug}");
+    match theme {
+        sakka_db::spaces::authorized_write::ThemeChange::Unchanged => {}
+        sakka_db::spaces::authorized_write::ThemeChange::Set(value) => {
+            sakka_db::theme_assignments::set(&state.pool, &scope, &value).await?;
+        }
+        sakka_db::spaces::authorized_write::ThemeChange::Clear => {
+            sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
         }
     }
-
     sakka_db::spaces::update(&state.pool, slug, &row).await?;
     Ok(())
 }
@@ -791,7 +729,8 @@ pub async fn get_space_settings(
 /// slug 404s before the commit/rebuild/audit calls ever run. Space settings
 /// never require a restart, but the response shape stays `PatchResponse` for
 /// consistency with the instance/user endpoints.
-pub async fn patch_space_settings(
+pub async fn patch_space_settings_authorized(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
@@ -799,18 +738,7 @@ pub async fn patch_space_settings(
 ) -> Result<Json<PatchResponse>, ApiError> {
     read_scope(&state, ScopeRef::Space(&space), false).await?;
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
-    if entries
-        .iter()
-        .any(|entry| entry.def.has(SettingFlag::Presentation))
-    {
-        let role = user_space_role(&state, &auth_user, &space).await?;
-        if !can_customize_space(&state, &auth_user, &space, role).await {
-            return Err(ApiError::forbidden(
-                "Space customization is disabled by the instance administrator",
-            ));
-        }
-    }
-    apply_patch(&state, ScopeRef::Space(&space), entries).await?;
+    apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -842,7 +770,108 @@ pub async fn patch_space_settings(
 }
 
 #[cfg(test)]
+pub async fn patch_space_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Json<PatchResponse>, ApiError> {
+    let mut headers = HeaderMap::new();
+    if auth_user.id != 0 {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, auth_user.id, 3600).await?;
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+    }
+    patch_space_settings_authorized(
+        headers,
+        State(state),
+        Extension(auth_user),
+        Path(space),
+        Json(patch),
+    )
+    .await
+}
+
+async fn apply_space_authorized(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+    slug: &str,
+    entries: Vec<ValidatedEntry>,
+) -> Result<(), ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
+
+    check_space_theme(state, &entries).await?;
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    let mut writer =
+        match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, slug)
+            .await?
+        {
+            BeginSpaceWrite::Granted(writer) => writer,
+            BeginSpaceWrite::CredentialRevoked => {
+                return Err(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "Credential revoked".into(),
+                ));
+            }
+            BeginSpaceWrite::DeniedPublic => {
+                return Err(ApiError::forbidden(
+                    "Space administrator permission required",
+                ));
+            }
+            BeginSpaceWrite::HiddenOrMissing => {
+                return Err(ApiError::not_found(format!("space '{slug}' not found")));
+            }
+        };
+    if entries
+        .iter()
+        .any(|entry| entry.def.has(SettingFlag::Presentation))
+        && !writer.can_customize().await?
+    {
+        return Err(ApiError::forbidden(
+            "Space customization is disabled by the instance administrator",
+        ));
+    }
+    if !writer
+        .check_layout_change(
+            entries
+                .iter()
+                .any(|entry| matches!(entry.def.key, "layout" | "sections")),
+        )
+        .await?
+    {
+        return Err(ApiError::conflict(
+            "This space has a published Portal. Edit its layout in Portal.",
+        ));
+    }
+    let mut row = writer.row().clone();
+    let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
+    writer.save(&row, theme).await?;
+    Ok(())
+}
+
+#[cfg(test)]
 mod inflight_admin_tests;
+#[cfg(test)]
+mod inflight_space_tests;
 #[cfg(test)]
 mod tests;
 
