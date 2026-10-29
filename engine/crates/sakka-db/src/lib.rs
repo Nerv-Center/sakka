@@ -58,6 +58,7 @@ pub mod baitai_api_keys;
 pub mod baitai_jobs;
 pub mod build_revision;
 pub mod categories;
+pub mod content_authority;
 pub mod content_dependencies;
 pub mod content_references;
 pub mod destinations;
@@ -114,6 +115,9 @@ pub type Pool = sqlx::PgPool;
 pub type Db = sqlx::Sqlite;
 #[cfg(feature = "postgres")]
 pub type Db = sqlx::Postgres;
+
+/// Transaction on the selected database backend, shared with API write guards.
+pub type Transaction<'a> = sqlx::Transaction<'a, Db>;
 
 /// Database row type — compile-time selected.
 #[cfg(feature = "sqlite")]

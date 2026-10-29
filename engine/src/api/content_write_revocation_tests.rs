@@ -1,0 +1,198 @@
+//! Held content writes must not commit after the presenting session is revoked.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::http::{Request, StatusCode};
+use tower::ServiceExt;
+
+struct ObservedBody {
+    rx: tokio::sync::mpsc::Receiver<Result<Bytes, std::io::Error>>,
+    started: Arc<tokio::sync::Notify>,
+}
+
+impl tokio_stream::Stream for ObservedBody {
+    type Item = Result<Bytes, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let result = self.rx.poll_recv(cx);
+        if matches!(result, std::task::Poll::Ready(Some(_))) {
+            self.started.notify_one();
+        }
+        result
+    }
+}
+
+async fn fixture() -> (tempfile::TempDir, Arc<crate::serve::AppState>, String) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "held-content", "public").await;
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-content-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    crate::api::rbac_http_test::grant_space_role(
+        &state.pool,
+        user_id,
+        "held-content",
+        "space-admin",
+    )
+    .await;
+    (tmp, state, session)
+}
+
+async fn finish_after_revocation(
+    app: Router,
+    session: &str,
+    method: &str,
+    path: &str,
+    body: serde_json::Value,
+) -> StatusCode {
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    let started = Arc::new(tokio::sync::Notify::new());
+    tx.send(Ok(Bytes::from_static(b"{"))).await.unwrap();
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::from_stream(ObservedBody {
+            rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+        .await
+        .expect("content write reached JSON body extraction");
+
+    let change = crate::api::rbac_http_test::put_request(
+        "/auth/password",
+        Some(session),
+        serde_json::json!({
+            "current": "test-password-xyz",
+            "new": "Synthetic-New-Content-Password-3928!"
+        }),
+    );
+    assert_eq!(
+        app.clone().oneshot(change).await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.oneshot(crate::api::rbac_http_test::get_request(
+            "/auth/me",
+            Some(session)
+        ))
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    tx.send(Ok(Bytes::copy_from_slice(&bytes[1..])))
+        .await
+        .unwrap();
+    drop(tx);
+    held.await.unwrap().status()
+}
+
+#[tokio::test]
+async fn held_post_create_cannot_publish_after_password_change() {
+    let (tmp, state, session) = fixture().await;
+    let marker = "CTF{post_created_after_password_revocation}";
+    let status = finish_after_revocation(
+        crate::api::router(state.clone()),
+        &session,
+        "POST",
+        "/spaces/held-content/general/posts",
+        serde_json::json!({
+            "title": marker,
+            "slug": "ctf-revoked-post",
+            "body": marker,
+            "draft": false,
+            "visibility": "public"
+        }),
+    )
+    .await;
+    eprintln!("held post create after password change: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(
+        !tmp.path()
+            .join("content/held-content/general/ctf-revoked-post.typ")
+            .exists()
+    );
+    assert!(
+        sakka_db::posts::find_author_id(&state.pool, "held-content", "general", "ctf-revoked-post")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn held_post_update_cannot_change_public_source_after_password_change() {
+    let (tmp, state, session) = fixture().await;
+    let user = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap();
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "general",
+        "existing-post",
+        user.id,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp
+        .path()
+        .join("content/held-content/general/existing-post.typ");
+    let original = std::fs::read_to_string(&path).unwrap();
+    let marker = "CTF{post_updated_after_password_revocation}";
+    let status = finish_after_revocation(
+        crate::api::router(state),
+        &session,
+        "PUT",
+        "/spaces/held-content/general/posts/existing-post",
+        serde_json::json!({"title": marker, "body": marker}),
+    )
+    .await;
+    eprintln!("held post update after password change: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+}
+
+#[tokio::test]
+async fn held_category_create_cannot_publish_after_password_change() {
+    let (tmp, state, session) = fixture().await;
+    let status = finish_after_revocation(
+        crate::api::router(state.clone()),
+        &session,
+        "POST",
+        "/spaces/held-content/categories",
+        serde_json::json!({"name": "CTF Category Created After Revocation"}),
+    )
+    .await;
+    eprintln!("held category create after password change: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let slug = "ctf-category-created-after-revocation";
+    assert!(!tmp.path().join("content/held-content").join(slug).exists());
+    assert!(
+        sakka_db::categories::get(&state.pool, "held-content", slug)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

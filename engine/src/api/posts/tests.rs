@@ -2,6 +2,9 @@ use super::*;
 use crate::api::auth::AuthUser;
 use tempfile::TempDir;
 
+mod direct_auth;
+pub(crate) use direct_auth::{create, seed_space, update};
+
 pub(crate) async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)

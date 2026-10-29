@@ -82,6 +82,7 @@ pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     require_content_creator(&auth_user)?;
@@ -202,21 +203,39 @@ pub async fn create(
         .as_deref()
         .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
     let content = serialize_post(&fm, &payload.body)?;
-    std::fs::write(&path, content)?;
-
     // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
     let author_id = if auth_user.id != 0 {
         Some(auth_user.id)
     } else {
         None
     };
-    if let Err(e) = sakka_db::posts::upsert(
+    let mut tx = crate::api::begin_content_write(
         &state.pool,
-        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        None,
     )
-    .await
-    {
-        eprintln!("DB upsert after create failed: {}", e);
+    .await?;
+    write_new_source(&path, content.as_bytes())?;
+    let committed = async {
+        sakka_db::posts::upsert_in(
+            &mut tx,
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    if let Err(error) = committed {
+        std::fs::remove_file(&path).map_err(|undo| {
+            ApiError::internal(format!(
+                "Post create failed: {error}; source cleanup failed: {undo}"
+            ))
+        })?;
+        return Err(error.into());
     }
 
     // Record this user as a contributor for the newly-created post.
@@ -294,6 +313,7 @@ pub async fn update(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     validate_slug(&space)?;
@@ -531,7 +551,15 @@ pub async fn update(
         .join(&space)
         .join(&category);
 
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    let mut tx = crate::api::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        Some((&category, &slug)),
+    )
+    .await?;
     if new_slug != slug {
         let new_path = cat_dir.join(format!("{new_slug}.typ"));
         if new_path.exists() {

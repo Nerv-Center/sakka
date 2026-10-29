@@ -5,6 +5,7 @@ use super::*;
 async fn create_records_creator_as_contributor() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -57,6 +58,7 @@ async fn create_records_creator_as_contributor() {
 async fn update_increments_contributor_edit_count() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -118,6 +120,7 @@ async fn update_increments_contributor_edit_count() {
 async fn update_by_different_user_adds_second_contributor_row() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state, "docs").await;
 
     let creator_id = sakka_db::users::create(
         &state.pool,

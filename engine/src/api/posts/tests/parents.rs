@@ -581,6 +581,7 @@ async fn update_rejects_cycle_when_reparenting() {
 async fn update_cascades_slug_rename_to_children() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,

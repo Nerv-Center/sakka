@@ -871,6 +871,46 @@ pub(crate) async fn require_space_write(
     }
 }
 
+/// Hold current personal credential and explicit space writer authority until
+/// a post or category mutation commits. The caller keeps this transaction
+/// across its final local source change and matching database write.
+pub(crate) async fn begin_content_write<'a>(
+    pool: &'a sakka_db::Pool,
+    headers: &axum::http::HeaderMap,
+    is_https: bool,
+    user: &auth::AuthUser,
+    space: &str,
+    post: Option<(&str, &str)>,
+) -> Result<sakka_db::Transaction<'a>, ApiError> {
+    let presenting_hash = presented_credential_hash(headers, is_https);
+    let actor = if user.id == 0 {
+        sakka_db::grant_authority::GrantActor::GlobalToken
+    } else {
+        let hash = presenting_hash
+            .as_deref()
+            .ok_or_else(|| ApiError::from_auth(auth_core::AuthError::InvalidCredentials))?;
+        sakka_db::grant_authority::GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash: hash,
+        }
+    };
+    match sakka_db::content_authority::begin(pool, actor, space, post).await? {
+        sakka_db::content_authority::BeginContentWrite::Granted(tx) => Ok(tx),
+        sakka_db::content_authority::BeginContentWrite::CredentialRevoked => Err(
+            ApiError::from_auth(auth_core::AuthError::InvalidCredentials),
+        ),
+        sakka_db::content_authority::BeginContentWrite::ScopeDenied => Err(ApiError::forbidden(
+            format!("no write access to space '{space}'"),
+        )),
+        sakka_db::content_authority::BeginContentWrite::ScopeHidden => {
+            Err(ApiError::not_found("Space not found"))
+        }
+        sakka_db::content_authority::BeginContentWrite::NotOwner => {
+            Err(ApiError::forbidden("Post author access required"))
+        }
+    }
+}
+
 /// Enforce that the caller may use a space-agnostic authoring tool — currently
 /// the Typst preview compiler, which takes a raw body with no single space to
 /// scope against. System admins always qualify; any other user must hold a
@@ -995,6 +1035,8 @@ mod backlink_security_test;
 mod capability_matrix_test;
 #[cfg(test)]
 mod confidentiality_tests;
+#[cfg(test)]
+mod content_write_revocation_tests;
 #[cfg(test)]
 mod cookie_tossing_tests;
 #[cfg(test)]

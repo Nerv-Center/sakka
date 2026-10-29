@@ -1,0 +1,97 @@
+//! Current credential and space grants for local content mutations.
+//!
+//! The guard holds the content-reference transaction through the caller's
+//! source and database writes. Git and build follow-up run after commit.
+
+use anyhow::Result;
+
+use crate::grant_authority::GrantActor;
+use crate::{Db, Pool, sq};
+
+/// The authority outcome at the final content-write boundary.
+pub enum BeginContentWrite<'a> {
+    Granted(sqlx::Transaction<'a, Db>),
+    CredentialRevoked,
+    ScopeDenied,
+    ScopeHidden,
+    NotOwner,
+}
+
+/// Enter the content-reference write transaction, then check the presenting
+/// credential, current space writer grant, and optional post ownership.
+/// Lock order is publication queue, user, space, post.
+pub async fn begin<'a>(
+    pool: &'a Pool,
+    actor: GrantActor<'_>,
+    space: &str,
+    post: Option<(&str, &str)>,
+) -> Result<BeginContentWrite<'a>> {
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    let (user_id, is_admin) = match actor {
+        GrantActor::GlobalToken => (None, true),
+        GrantActor::Personal {
+            user_id,
+            presenting_hash,
+        } => {
+            if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+                return Ok(BeginContentWrite::CredentialRevoked);
+            }
+            let role: String = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
+                .bind(user_id)
+                .fetch_one(&mut *tx)
+                .await?;
+            (Some(user_id), role == "admin")
+        }
+    };
+    let Some(visibility) = crate::grant_authority::lock_space(&mut tx, space).await? else {
+        return Ok(BeginContentWrite::ScopeHidden);
+    };
+    let permission = if let Some(user_id) = user_id {
+        sqlx::query_scalar::<_, String>(sq(
+            "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
+        ))
+        .bind(user_id)
+        .bind(space)
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        None
+    };
+    let private = !matches!(visibility.as_str(), "public" | "unlisted");
+    if private
+        && !permission.as_deref().is_some_and(|role| {
+            matches!(
+                role,
+                "reader" | "author" | "editor" | "space-admin" | "admin"
+            )
+        })
+    {
+        return Ok(BeginContentWrite::ScopeHidden);
+    }
+    if !permission
+        .as_deref()
+        .is_some_and(crate::permissions::is_write_role)
+    {
+        return Ok(BeginContentWrite::ScopeDenied);
+    }
+    if let Some((category, slug)) = post {
+        #[cfg(feature = "postgres")]
+        let sql =
+            "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 FOR UPDATE";
+        #[cfg(feature = "sqlite")]
+        let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3";
+        let current_author: Option<Option<i64>> = sqlx::query_scalar(sq(sql))
+            .bind(space)
+            .bind(category)
+            .bind(slug)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if !is_admin && current_author != Some(user_id) {
+            return Ok(BeginContentWrite::NotOwner);
+        }
+    }
+    Ok(BeginContentWrite::Granted(tx))
+}
+
+#[cfg(test)]
+mod tests;

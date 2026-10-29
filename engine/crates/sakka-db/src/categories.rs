@@ -41,7 +41,17 @@ pub async fn get(pool: &Pool, space: &str, slug: &str) -> Result<Option<Category
 pub async fn insert(pool: &Pool, row: &CategoryRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    check_page_route(&mut tx, &row.space, &row.slug).await?;
+    insert_in(&mut tx, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Insert a category under the caller's existing content-write transaction.
+pub async fn insert_in(
+    conn: &mut crate::content_references::Connection,
+    row: &CategoryRow,
+) -> Result<(), sqlx::Error> {
+    check_page_route(conn, &row.space, &row.slug).await?;
     sqlx::query(crate::sq(
         "INSERT INTO categories (space, slug, name, description, icon, color, sort_order)
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -53,10 +63,9 @@ pub async fn insert(pool: &Pool, row: &CategoryRow) -> Result<(), sqlx::Error> {
     .bind(&row.icon)
     .bind(&row.color)
     .bind(row.sort_order)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
-    crate::content_references::ensure_owned(&mut tx, "category", &row.space, "", &row.slug).await?;
-    tx.commit().await?;
+    crate::content_references::ensure_owned(conn, "category", &row.space, "", &row.slug).await?;
     Ok(())
 }
 

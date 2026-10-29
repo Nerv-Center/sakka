@@ -165,6 +165,7 @@ pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
+    headers: HeaderMap,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
     validate_slug(&space)?;
@@ -205,11 +206,32 @@ pub async fn create(
         color: payload.color.clone(),
         sort_order: 0,
     };
-    sakka_db::categories::insert(&state.pool, &row).await?;
+    let mut tx = super::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        None,
+    )
+    .await?;
+    sakka_db::categories::insert_in(&mut tx, &row).await?;
 
-    // Create content directory (posts are filesystem-based)
+    // The directory and row become one admitted content mutation. Remove only
+    // a newly created empty directory if the database commit fails.
     let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
+    let existed = cat_dir.exists();
     std::fs::create_dir_all(&cat_dir)?;
+    if let Err(error) = tx.commit().await {
+        if !existed {
+            std::fs::remove_dir(&cat_dir).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Category commit failed: {error}; directory cleanup failed: {undo}"
+                ))
+            })?;
+        }
+        return Err(error.into());
+    }
 
     super::commit_for_space(
         &state,

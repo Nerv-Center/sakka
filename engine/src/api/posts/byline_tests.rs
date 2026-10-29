@@ -1,10 +1,12 @@
 //! Authored credit is persisted through the normal permission-checked post API.
+use super::tests::{create, update};
 use super::*;
 
 #[tokio::test]
 async fn byline_create_edit_and_clear_roundtrip() {
     let tmp = tempfile::tempdir().unwrap();
     let state = tests::make_state(tmp.path()).await;
+    tests::seed_space(&state, "docs").await;
     std::fs::create_dir_all(tmp.path().join("content/docs/general")).unwrap();
     let id = sakka_db::users::create(&state.pool, "writer", "hash", sakka_db::users::Role::Admin)
         .await
