@@ -50,6 +50,28 @@ pub async fn begin(
 }
 
 impl AdminWrite {
+    /// Check a target space under the same transaction as the settings write.
+    /// The site-admin role was checked by `begin`; private spaces also need an
+    /// explicit space-admin membership. The space lock serializes privacy and
+    /// membership changes with this decision.
+    pub async fn can_administer_space(&mut self, user_id: i64, space: &str) -> Result<bool> {
+        let Some(visibility) = crate::grant_authority::lock_space(&mut self.tx, space).await?
+        else {
+            return Ok(false);
+        };
+        if matches!(visibility.as_str(), "public" | "unlisted") {
+            return Ok(true);
+        }
+        let assigned: bool =
+            sqlx::query_scalar(sq("SELECT EXISTS (SELECT 1 FROM space_permissions
+             WHERE user_id=$1 AND space_slug=$2 AND role='space-admin')"))
+            .bind(user_id)
+            .bind(space)
+            .fetch_one(&mut **self.tx)
+            .await?;
+        Ok(assigned)
+    }
+
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
         let now = chrono::Utc::now().timestamp();
