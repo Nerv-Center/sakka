@@ -1,6 +1,51 @@
 use super::Pool;
 use anyhow::Result;
 
+#[cfg(test)]
+mod enrollment_tests;
+
+/// Outcome of checking the presenting credential before TOTP enrollment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TotpEnrollmentOutcome {
+    Created,
+    CredentialRevoked,
+    AlreadyEnrolled,
+}
+
+/// Enroll only while the presenting personal session or API token is active.
+/// The user-row lock serializes this insert with password replacement and its
+/// revocation of all sessions and personal tokens.
+pub async fn enroll_secret_if_credential_active(
+    pool: &Pool,
+    user_id: i64,
+    presenting_hash: &str,
+    secret: &str,
+) -> Result<TotpEnrollmentOutcome> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(TotpEnrollmentOutcome::CredentialRevoked);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let inserted = sqlx::query(crate::sq(
+        "INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
+         ON CONFLICT(user_id) DO NOTHING",
+    ))
+    .bind(user_id)
+    .bind(secret)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !inserted {
+        tx.rollback().await?;
+        return Ok(TotpEnrollmentOutcome::AlreadyEnrolled);
+    }
+    tx.commit().await?;
+    Ok(TotpEnrollmentOutcome::Created)
+}
+
 /// Enrol a new authenticator without replacing an existing second factor.
 /// Returns false when another setup has already enrolled this account.
 pub async fn enroll_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<bool> {
