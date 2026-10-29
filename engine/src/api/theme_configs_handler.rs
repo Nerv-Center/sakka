@@ -1,12 +1,17 @@
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 
 use super::ApiError;
 use super::components::ThemeQuery;
 use crate::api::responses::OkResponse;
 use crate::serve::AppState;
+
+#[cfg(test)]
+mod inflight_tests;
 
 /// `GET /api/theme-configs/:scope/:key?theme=<slug>` — read a single config blob.
 pub async fn get_config(
@@ -24,12 +29,18 @@ pub async fn get_config(
 /// `PUT /api/theme-configs/:scope/:key?theme=<slug>` — write a single config blob.
 pub async fn set_config(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path((scope, key)): Path<(String, String)>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<OkResponse>, ApiError> {
     let theme = resolve_theme(&state, query.theme.as_deref()).await;
-    sakka_db::theme_configs::set(&state.pool, &theme, &scope, &key, &body).await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
+    writer.set_theme_config(&theme, &scope, &key, &body).await?;
+    writer.commit().await?;
     state.build_queue.build_background();
     Ok(Json(OkResponse { ok: true }))
 }

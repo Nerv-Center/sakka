@@ -98,6 +98,32 @@ impl AdminWrite {
         Ok(())
     }
 
+    /// Store one theme configuration while current operator authority is held.
+    pub async fn set_theme_config(
+        &mut self,
+        theme: &str,
+        scope: &str,
+        key: &str,
+        config: &serde_json::Value,
+    ) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        let encoded = serde_json::to_string(config)?;
+        sqlx::query(sq(
+            "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT(theme_slug, scope, key) DO UPDATE SET
+             config=excluded.config, updated_at=excluded.updated_at",
+        ))
+        .bind(theme)
+        .bind(scope)
+        .bind(key)
+        .bind(encoded)
+        .bind(now)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
         let now = chrono::Utc::now().timestamp();
