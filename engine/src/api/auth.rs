@@ -330,25 +330,25 @@ pub async fn login(
         &user.password_hash,
         &user.role,
         classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
-        sakka_db::sessions::PasswordSessionProof::PasswordOnly,
+        sakka_db::sessions::SessionSecondFactor::None,
         SESSION_TTL_SECS,
     )
     .await?;
     match admission {
-        sakka_db::sessions::PasswordSessionOutcome::Created => {}
-        sakka_db::sessions::PasswordSessionOutcome::CredentialsChanged => {
+        sakka_db::sessions::CredentialSessionOutcome::Created => {}
+        sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged => {
             return Err(ApiError(
                 StatusCode::UNAUTHORIZED,
                 "Credentials changed; sign in again.".into(),
             ));
         }
-        sakka_db::sessions::PasswordSessionOutcome::ZoneDenied => {
+        sakka_db::sessions::CredentialSessionOutcome::ZoneDenied => {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
                 "login from this network zone is not allowed for this account".into(),
             ));
         }
-        sakka_db::sessions::PasswordSessionOutcome::MfaRequired => {
+        sakka_db::sessions::CredentialSessionOutcome::MfaRequired => {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
                 "MFA is required for this network zone; sign in again.".into(),

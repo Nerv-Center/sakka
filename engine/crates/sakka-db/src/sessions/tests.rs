@@ -178,12 +178,12 @@ async fn password_session_rechecks_current_network_deny() {
         "$2b$hash",
         "user",
         NetworkZone::Wan,
-        PasswordSessionProof::PasswordOnly,
+        SessionSecondFactor::None,
         3600,
     )
     .await
     .unwrap();
-    assert_eq!(outcome, PasswordSessionOutcome::ZoneDenied);
+    assert_eq!(outcome, CredentialSessionOutcome::ZoneDenied);
     assert!(
         find_for_user(&pool, "denied-password-session")
             .await
@@ -217,12 +217,12 @@ async fn password_session_uses_current_user_override_and_mfa_rule() {
             "$2b$hash",
             "user",
             NetworkZone::Wan,
-            PasswordSessionProof::PasswordOnly,
+            SessionSecondFactor::None,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::MfaRequired
+        CredentialSessionOutcome::MfaRequired
     );
     policy["users"][uid.to_string()]["wan"]["mfa"] = serde_json::json!("optional");
     crate::settings::set(&pool, crate::settings::MAC_CONFIG, &policy.to_string())
@@ -236,12 +236,12 @@ async fn password_session_uses_current_user_override_and_mfa_rule() {
             "$2b$hash",
             "user",
             NetworkZone::Wan,
-            PasswordSessionProof::PasswordOnly,
+            SessionSecondFactor::None,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::Created
+        CredentialSessionOutcome::Created
     );
     assert!(
         find_for_user(&pool, "mfa-password-session")
@@ -275,7 +275,7 @@ async fn password_session_fails_closed_on_unreadable_policy_and_changed_credenti
             "$2b$hash",
             "user",
             NetworkZone::Wan,
-            PasswordSessionProof::PasswordOnly,
+            SessionSecondFactor::None,
             3600,
         )
         .await
@@ -292,12 +292,12 @@ async fn password_session_fails_closed_on_unreadable_policy_and_changed_credenti
             "old-hash",
             "user",
             NetworkZone::Local,
-            PasswordSessionProof::PasswordOnly,
+            SessionSecondFactor::None,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::CredentialsChanged
+        CredentialSessionOutcome::CredentialsChanged
     );
     assert!(
         find_for_user(&pool, "malformed-password-session")
@@ -322,7 +322,7 @@ async fn password_session_fails_closed_on_unreadable_policy_and_changed_credenti
             "$2b$hash",
             "user",
             NetworkZone::Local,
-            PasswordSessionProof::PasswordOnly,
+            SessionSecondFactor::None,
             3600,
         )
         .await
@@ -352,12 +352,12 @@ async fn verified_setup_token_preserves_remote_bootstrap_but_not_network_deny() 
             "$2b$hash",
             "admin",
             NetworkZone::Wan,
-            PasswordSessionProof::PasswordOnly,
+            SessionSecondFactor::None,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::MfaRequired
+        CredentialSessionOutcome::MfaRequired
     );
     assert_eq!(
         create_if_credentials_current(
@@ -367,12 +367,12 @@ async fn verified_setup_token_preserves_remote_bootstrap_but_not_network_deny() 
             "$2b$hash",
             "admin",
             NetworkZone::Wan,
-            PasswordSessionProof::BootstrapSetupToken,
+            SessionSecondFactor::VerifiedSetupToken,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::Created
+        CredentialSessionOutcome::Created
     );
     crate::settings::set(
         &pool,
@@ -389,12 +389,12 @@ async fn verified_setup_token_preserves_remote_bootstrap_but_not_network_deny() 
             "$2b$hash",
             "admin",
             NetworkZone::Wan,
-            PasswordSessionProof::BootstrapSetupToken,
+            SessionSecondFactor::VerifiedSetupToken,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::MfaRequired,
+        CredentialSessionOutcome::MfaRequired,
         "a setup token must not override an explicit MFA policy"
     );
     crate::settings::set(
@@ -412,12 +412,12 @@ async fn verified_setup_token_preserves_remote_bootstrap_but_not_network_deny() 
             "$2b$hash",
             "admin",
             NetworkZone::Wan,
-            PasswordSessionProof::BootstrapSetupToken,
+            SessionSecondFactor::VerifiedSetupToken,
             3600,
         )
         .await
         .unwrap(),
-        PasswordSessionOutcome::ZoneDenied
+        CredentialSessionOutcome::ZoneDenied
     );
     assert!(
         find_for_user(&pool, "admin-setup-token")

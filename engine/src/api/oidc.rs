@@ -520,6 +520,20 @@ pub async fn callback(
     response
 }
 
+async fn required_mfa_redirect(state: &ApiState, user: &sakka_db::users::UserRow) -> Redirect {
+    let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
+        .await
+        .unwrap_or(false);
+    if !has_totp {
+        return Redirect::to("/_kanri/login?oidc_error=mfa_required");
+    }
+    // The TOTP redemption path rechecks current credentials and network policy.
+    let mfa_token =
+        super::auth::issue_mfa_challenge(state, user.id, user.password_hash.clone()).await;
+    let encoded = url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
+    Redirect::to(&format!("/_kanri/login?oidc_mfa={encoded}"))
+}
+
 async fn complete_callback(
     state: &ApiState,
     ip: Option<String>,
@@ -737,31 +751,41 @@ async fn complete_callback(
             return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
         }
         MacDecision::Allow(MfaRequirement::Required) => {
-            let has_totp = sakka_db::totp::has_totp(&state.pool, user_id)
-                .await
-                .unwrap_or(false);
-            if !has_totp {
-                return Err(Redirect::to("/_kanri/login?oidc_error=mfa_required"));
-            }
-            // TOTP enrolled and MFA required — redirect to TOTP verification
-            // instead of creating a session directly (same flow as password login).
-            let mfa_token =
-                super::auth::issue_mfa_challenge(&state, user_id, user_row.password_hash.clone())
-                    .await;
-            let encoded =
-                url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
-            return Err(Redirect::to(&format!("/_kanri/login?oidc_mfa={}", encoded)));
+            return Err(required_mfa_redirect(state, &user_row).await);
         }
         _ => {}
     }
 
     // --- create session ---
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("oidc-session", &user_row.username).await;
     let session_token = super::auth::generate_token();
-    if let Err(e) =
-        sakka_db::sessions::create(&state.pool, &session_token, user_id, SESSION_TTL_SECS).await
+    match sakka_db::sessions::create_if_credentials_current(
+        &state.pool,
+        &session_token,
+        user_id,
+        &user_row.password_hash,
+        &user_row.role,
+        zone,
+        sakka_db::sessions::SessionSecondFactor::None,
+        SESSION_TTL_SECS,
+    )
+    .await
     {
-        tracing::error!("OIDC session create failed: {e}");
-        return Err(Redirect::to("/_kanri/login?oidc_error=session_error"));
+        Ok(sakka_db::sessions::CredentialSessionOutcome::Created) => {}
+        Ok(sakka_db::sessions::CredentialSessionOutcome::ZoneDenied) => {
+            return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
+        }
+        Ok(sakka_db::sessions::CredentialSessionOutcome::MfaRequired) => {
+            return Err(required_mfa_redirect(state, &user_row).await);
+        }
+        Ok(sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged) => {
+            return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+        }
+        Err(error) => {
+            tracing::error!("OIDC session create failed: {error}");
+            return Err(Redirect::to("/_kanri/login?oidc_error=session_error"));
+        }
     }
 
     // --- generate exchange code (64 alphanumeric chars) ---

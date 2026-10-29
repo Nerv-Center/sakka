@@ -28,11 +28,9 @@ pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Re
     Ok(())
 }
 
-/// Issue a session only while the verified credential and evaluated role remain current.
-/// The user-row lock serializes admission with password replacement and session
-/// revocation on both databases, including PostgreSQL's snapshot visibility.
+/// Result of checking current account credentials and network policy at session creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasswordSessionOutcome {
+pub enum CredentialSessionOutcome {
     Created,
     CredentialsChanged,
     ZoneDenied,
@@ -41,12 +39,15 @@ pub enum PasswordSessionOutcome {
 
 /// Proof already checked by the calling authentication flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasswordSessionProof {
-    PasswordOnly,
+pub enum SessionSecondFactor {
+    None,
     /// The first-admin bootstrap's one-time server setup token was verified.
-    BootstrapSetupToken,
+    VerifiedSetupToken,
 }
 
+/// Issue a session only while the verified credential, role, and MAC rule remain current.
+/// The user-row lock serializes admission with password replacement and session
+/// revocation, then the shared policy-row lock orders it with MAC writes.
 pub async fn create_if_credentials_current(
     pool: &Pool,
     token: &str,
@@ -54,9 +55,9 @@ pub async fn create_if_credentials_current(
     password_hash: &str,
     role: &str,
     zone: NetworkZone,
-    proof: PasswordSessionProof,
+    proof: SessionSecondFactor,
     ttl_secs: i64,
-) -> Result<PasswordSessionOutcome> {
+) -> Result<CredentialSessionOutcome> {
     let mut tx = pool.begin().await?;
     let matched = sqlx::query(crate::sq(
         "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
@@ -68,7 +69,7 @@ pub async fn create_if_credentials_current(
     .await?;
     if matched.rows_affected() == 0 {
         tx.rollback().await?;
-        return Ok(PasswordSessionOutcome::CredentialsChanged);
+        return Ok(CredentialSessionOutcome::CredentialsChanged);
     }
     anyhow::ensure!(
         crate::users::registration_policy_row_in(&mut tx)
@@ -78,7 +79,7 @@ pub async fn create_if_credentials_current(
     );
     let config = crate::mac::load_config_in(&mut tx).await?;
     let configured = config.evaluate(user_id, role, zone);
-    let setup_satisfies_floor = proof == PasswordSessionProof::BootstrapSetupToken
+    let setup_satisfies_floor = proof == SessionSecondFactor::VerifiedSetupToken
         && role == "admin"
         && zone != NetworkZone::Local
         && matches!(
@@ -87,9 +88,9 @@ pub async fn create_if_credentials_current(
         );
     let decision = sakka_auth::mac::enforce_admin_nonlocal_mfa(configured, role, zone);
     match decision {
-        MacDecision::Deny => return Ok(PasswordSessionOutcome::ZoneDenied),
+        MacDecision::Deny => return Ok(CredentialSessionOutcome::ZoneDenied),
         MacDecision::Allow(MfaRequirement::Required) if !setup_satisfies_floor => {
-            return Ok(PasswordSessionOutcome::MfaRequired);
+            return Ok(CredentialSessionOutcome::MfaRequired);
         }
         MacDecision::Allow(_) => {}
     }
@@ -104,7 +105,7 @@ pub async fn create_if_credentials_current(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(PasswordSessionOutcome::Created)
+    Ok(CredentialSessionOutcome::Created)
 }
 
 /// Outcome of a TOTP-authenticated session attempt.

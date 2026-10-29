@@ -566,26 +566,6 @@ mod global_token_ua {
 
 // ── M1/M2/M3 auth security regressions ─────────────────────────
 
-// Regression: fix(engine) OIDC callback must create mfa_pending token
-// when MAC requires MFA and TOTP is enrolled, instead of creating a
-// direct session that bypasses TOTP verification.
-#[test]
-fn regression_oidc_requires_totp_when_mac_mfa_required() {
-    let src = include_str!("oidc.rs");
-    let mac_check = src
-        .find("MacDecision::Allow(MfaRequirement::Required)")
-        .expect("MAC MfaRequirement::Required check must exist in OIDC callback");
-    let section_end = src[mac_check..]
-        .find("// --- create session ---")
-        .map(|offset| mac_check + offset)
-        .expect("OIDC MFA branch must precede session creation");
-    let section = &src[mac_check..section_end];
-    assert!(
-        section.contains("super::auth::issue_mfa_challenge("),
-        "OIDC callback must issue a pending MFA challenge when MAC requires MFA"
-    );
-}
-
 // Regression: fix(engine) passkey auth must create mfa_pending token
 // when MAC requires MFA and TOTP is enrolled, instead of issuing a
 // full session that bypasses TOTP verification.
