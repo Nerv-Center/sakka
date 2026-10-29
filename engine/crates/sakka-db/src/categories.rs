@@ -38,6 +38,25 @@ pub async fn get(pool: &Pool, space: &str, slug: &str) -> Result<Option<Category
     .await
 }
 
+/// Read the current category while the caller holds its content-write transaction.
+pub async fn get_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    slug: &str,
+) -> Result<Option<CategoryRow>, sqlx::Error> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT space, slug, name, description, icon, color, sort_order
+               FROM categories WHERE space = $1 AND slug = $2 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT space, slug, name, description, icon, color, sort_order
+               FROM categories WHERE space = $1 AND slug = $2";
+    sqlx::query_as::<_, CategoryRow>(crate::sq(sql))
+        .bind(space)
+        .bind(slug)
+        .fetch_optional(&mut **tx)
+        .await
+}
+
 pub async fn insert(pool: &Pool, row: &CategoryRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
@@ -561,5 +580,23 @@ mod tests {
             .await
             .unwrap();
         assert!(!exists(&pool, "wiki", "general").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn category_lookup_inside_write_transaction_reads_current_row_or_none() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General"))
+            .await
+            .unwrap();
+        let mut tx = crate::content_references::begin_write(&pool).await.unwrap();
+        assert_eq!(
+            get_in(&mut tx, "blog", "general")
+                .await
+                .unwrap()
+                .unwrap()
+                .name,
+            "General"
+        );
+        assert!(get_in(&mut tx, "blog", "missing").await.unwrap().is_none());
     }
 }
