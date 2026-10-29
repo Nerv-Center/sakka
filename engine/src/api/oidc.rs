@@ -676,13 +676,18 @@ async fn complete_callback(
         match find_or_create_user(state, &meta.name, &sub, &userinfo, may_create_account).await {
             Ok(Some(id)) => id,
             Ok(None) => {
-                return Err(Redirect::to(match new_account_decision {
-                    MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
-                    MacDecision::Allow(MfaRequirement::Required) => {
-                        "/_kanri/login?oidc_error=mfa_required"
+                let reason = if may_create_account {
+                    "/_kanri/login?oidc_error=registration_closed"
+                } else {
+                    match new_account_decision {
+                        MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
+                        MacDecision::Allow(MfaRequirement::Required) => {
+                            "/_kanri/login?oidc_error=mfa_required"
+                        }
+                        _ => unreachable!("a permitted new account was refused"),
                     }
-                    _ => unreachable!("a permitted new account was refused"),
-                }));
+                };
+                return Err(Redirect::to(reason));
             }
             Err(e) => {
                 tracing::warn!("OIDC find/create user failed: {e}");
@@ -915,15 +920,15 @@ async fn find_or_create_user(
             .await?
             .is_none()
         {
-            // `"*"` is not a valid hash — verify_password always returns false,
-            // so password-based login is impossible for OIDC-only accounts.
-            let uid =
-                sakka_db::users::create(&state.pool, &candidate, "*", sakka_db::users::Role::User)
-                    .await?;
-            resolver
-                .link(provider, sub, uid)
-                .await
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            // Account creation and identity linking share the registration
+            // policy lock. A completed close cannot be followed by a new
+            // local account from a callback already in flight.
+            let Some(uid) =
+                sakka_db::oidc::create_if_registration_open(&state.pool, &candidate, provider, sub)
+                    .await?
+            else {
+                return Ok(None);
+            };
             tracing::info!("OIDC: created new user '{candidate}' for {provider}:{sub}");
             return Ok(Some(uid));
         }

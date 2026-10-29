@@ -240,6 +240,8 @@ use axum::{
 use std::collections::HashMap;
 use tower::ServiceExt;
 
+mod closed_registration;
+
 #[derive(Default)]
 struct BrowserCookies(HashMap<String, (String, u64, String)>);
 
@@ -386,6 +388,9 @@ async fn one_oidc_account_cannot_exhaust_exchange_codes_for_another() {
         .unwrap();
     });
     let state = Arc::new(state);
+    sakka_db::settings::set(&state.pool, sakka_db::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
     let router = oidc_router(state.clone());
 
     async fn complete_flow(router: &Router, code: &str) -> String {
@@ -770,6 +775,9 @@ async fn late_callback_keeps_binding_for_the_whole_exchange_window() {
             .await.unwrap();
     });
     let state = Arc::new(state);
+    sakka_db::settings::set(&state.pool, sakka_db::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
     let router = oidc_router(state.clone());
     let mut cookies = BrowserCookies::default();
     let started = start_request(&router, &cookies, 0).await;
