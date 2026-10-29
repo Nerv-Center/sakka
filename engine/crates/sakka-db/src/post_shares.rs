@@ -8,6 +8,76 @@
 use super::Pool;
 use anyhow::Result;
 
+/// Result of an author-checked share grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorShareOutcome {
+    Granted,
+    CredentialRevoked,
+    PostUnavailable,
+}
+
+/// Grant a draft share only while the presenting credential and authorship
+/// remain current. The user, space, and post locks serialize revocation,
+/// private-space membership changes, and post ownership changes with the grant.
+pub async fn add_if_current_author(
+    pool: &Pool,
+    author_id: i64,
+    presenting_hash: &str,
+    space_slug: &str,
+    category_slug: &str,
+    post_slug: &str,
+    target_id: i64,
+) -> Result<AuthorShareOutcome> {
+    let mut tx = crate::begin_write(pool).await?;
+    if !crate::users::lock_active_credential(&mut tx, author_id, presenting_hash).await? {
+        return Ok(AuthorShareOutcome::CredentialRevoked);
+    }
+    let Some(visibility) = crate::grant_authority::lock_space(&mut tx, space_slug).await? else {
+        return Ok(AuthorShareOutcome::PostUnavailable);
+    };
+    if !matches!(visibility.as_str(), "public" | "unlisted") {
+        let member: Option<i64> = sqlx::query_scalar(crate::sq(
+            "SELECT CAST(1 AS BIGINT) FROM space_permissions
+             WHERE user_id=$1 AND space_slug=$2
+               AND role IN ('reader','author','editor','space-admin','admin') LIMIT 1",
+        ))
+        .bind(author_id)
+        .bind(space_slug)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if member.is_none() {
+            return Ok(AuthorShareOutcome::PostUnavailable);
+        }
+    }
+    #[cfg(feature = "postgres")]
+    let post_sql =
+        "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let post_sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3";
+    let post_author: Option<Option<i64>> = sqlx::query_scalar(crate::sq(post_sql))
+        .bind(space_slug)
+        .bind(category_slug)
+        .bind(post_slug)
+        .fetch_optional(&mut **tx)
+        .await?;
+    if post_author != Some(Some(author_id)) {
+        return Ok(AuthorShareOutcome::PostUnavailable);
+    }
+    sqlx::query(crate::sq(
+        "INSERT INTO post_shares (space_slug, category_slug, post_slug, user_id)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (space_slug, category_slug, post_slug, user_id) DO NOTHING",
+    ))
+    .bind(space_slug)
+    .bind(category_slug)
+    .bind(post_slug)
+    .bind(target_id)
+    .execute(&mut **tx)
+    .await?;
+    tx.commit().await?;
+    Ok(AuthorShareOutcome::Granted)
+}
+
 /// Share a draft post with a specific user.
 pub async fn add(
     pool: &Pool,
@@ -190,6 +260,126 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    async fn session_hash(pool: &Pool, user_id: i64, token: &str) -> String {
+        crate::sessions::create(pool, token, user_id, 3600)
+            .await
+            .unwrap();
+        sakka_auth::sha256_hex(token)
+    }
+
+    #[tokio::test]
+    async fn author_share_commits_with_current_session() {
+        let pool = setup().await;
+        let author = make_user(&pool, "share-author").await;
+        let recipient = make_user(&pool, "share-recipient").await;
+        make_post(&pool, "notes", "general", "draft", author).await;
+        let hash = session_hash(&pool, author, "current-share-session").await;
+        assert_eq!(
+            add_if_current_author(&pool, author, &hash, "notes", "general", "draft", recipient)
+                .await
+                .unwrap(),
+            AuthorShareOutcome::Granted
+        );
+        assert!(
+            is_shared_with(&pool, "notes", "general", "draft", recipient)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn revoked_session_and_personal_token_cannot_grant_share() {
+        let pool = setup().await;
+        let author = make_user(&pool, "share-author").await;
+        let recipient = make_user(&pool, "share-recipient").await;
+        make_post(&pool, "notes", "general", "draft", author).await;
+        let session = session_hash(&pool, author, "old-share-session").await;
+        let token = sakka_auth::sha256_hex("old-share-api-token");
+        crate::api_tokens::create(&pool, author, "share-token", &token, "user", None)
+            .await
+            .unwrap();
+        crate::users::update_password_by_id(&pool, author, "new-password-hash")
+            .await
+            .unwrap();
+        for hash in [&session, &token] {
+            assert_eq!(
+                add_if_current_author(&pool, author, hash, "notes", "general", "draft", recipient)
+                    .await
+                    .unwrap(),
+                AuthorShareOutcome::CredentialRevoked
+            );
+        }
+        assert!(
+            !is_shared_with(&pool, "notes", "general", "draft", recipient)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn changed_author_cannot_grant_share() {
+        let pool = setup().await;
+        let author = make_user(&pool, "share-author").await;
+        let replacement = make_user(&pool, "replacement-author").await;
+        let recipient = make_user(&pool, "share-recipient").await;
+        make_post(&pool, "notes", "general", "draft", author).await;
+        let hash = session_hash(&pool, author, "share-session").await;
+        sqlx::query(crate::sq(
+            "UPDATE posts SET author_id=$1 WHERE space=$2 AND category=$3 AND slug=$4",
+        ))
+        .bind(replacement)
+        .bind("notes")
+        .bind("general")
+        .bind("draft")
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            add_if_current_author(&pool, author, &hash, "notes", "general", "draft", recipient)
+                .await
+                .unwrap(),
+            AuthorShareOutcome::PostUnavailable
+        );
+        assert!(
+            !is_shared_with(&pool, "notes", "general", "draft", recipient)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_private_space_member_cannot_grant_share() {
+        let pool = setup().await;
+        let author = make_user(&pool, "share-author").await;
+        let recipient = make_user(&pool, "share-recipient").await;
+        make_post(&pool, "notes", "general", "draft", author).await;
+        let hash = session_hash(&pool, author, "private-share-session").await;
+        sqlx::query(crate::sq(
+            "UPDATE spaces SET visibility='private' WHERE slug=$1",
+        ))
+        .bind("notes")
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::permissions::set(&pool, author, "notes", "author")
+            .await
+            .unwrap();
+        crate::permissions::delete(&pool, author, "notes")
+            .await
+            .unwrap();
+        assert_eq!(
+            add_if_current_author(&pool, author, &hash, "notes", "general", "draft", recipient)
+                .await
+                .unwrap(),
+            AuthorShareOutcome::PostUnavailable
+        );
+        assert!(
+            !is_shared_with(&pool, "notes", "general", "draft", recipient)
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]

@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +84,7 @@ pub async fn add_share(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
     Json(body): Json<ShareUserRequest>,
 ) -> Result<Json<Vec<SharedUser>>, ApiError> {
     validate_slug(&space)?;
@@ -101,9 +103,30 @@ pub async fn add_share(
         ));
     }
 
-    sakka_db::post_shares::add(&state.pool, &space, &category, &slug, target.id)
-        .await
-        .map_err(|e| ApiError::internal(format!("add share failed: {e}")))?;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError::from_auth(super::auth_core::AuthError::InvalidCredentials))?;
+    let outcome = sakka_db::post_shares::add_if_current_author(
+        &state.pool,
+        auth_user.id,
+        &presenting_hash,
+        &space,
+        &category,
+        &slug,
+        target.id,
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("add share failed: {e}")))?;
+    match outcome {
+        sakka_db::post_shares::AuthorShareOutcome::Granted => {}
+        sakka_db::post_shares::AuthorShareOutcome::CredentialRevoked => {
+            return Err(ApiError::from_auth(
+                super::auth_core::AuthError::InvalidCredentials,
+            ));
+        }
+        sakka_db::post_shares::AuthorShareOutcome::PostUnavailable => {
+            return Err(ApiError::not_found("Post not found"));
+        }
+    }
 
     list_shares(
         State(state),
