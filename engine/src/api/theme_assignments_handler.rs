@@ -2,12 +2,15 @@ use std::sync::Arc;
 
 use crate::api::auth::AuthUser;
 use axum::extract::{Path, State};
-use axum::{Extension, Json};
+use axum::{Extension, Json, http::HeaderMap};
 use serde::Deserialize;
 
 use super::ApiError;
 use crate::api::responses::OkResponse;
 use crate::serve::AppState;
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[derive(Deserialize)]
 pub struct AssignBody {
@@ -43,6 +46,7 @@ pub async fn list_assignments(
 pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
     Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
     // The site default and the homepage read their themes from the
@@ -54,7 +58,18 @@ pub async fn set_assignment(
     require_scope(&state.pool, &actor, &body.scope).await?;
     require_theme(&state.project_dir, &body.theme_slug).await?;
 
-    sakka_db::theme_assignments::set(&state.pool, &body.scope, &body.theme_slug).await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
+    if let Some(space) = body.scope.strip_prefix("space.")
+        && !writer.can_administer_space(actor.id, space).await?
+    {
+        return Err(ApiError::not_found("Space not found"));
+    }
+    writer
+        .set_theme_assignment(&body.scope, &body.theme_slug)
+        .await?;
+    writer.commit().await?;
     state.build_queue.build_background();
 
     Ok(Json(OkResponse { ok: true }))
@@ -77,6 +92,7 @@ fn settings_scope_error(scope: &str) -> Option<ApiError> {
 pub async fn delete_assignment(
     State(state): State<Arc<AppState>>,
     Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(scope): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
     if let Some(error) = settings_scope_error(&scope) {
@@ -84,7 +100,16 @@ pub async fn delete_assignment(
     }
     require_scope(&state.pool, &actor, &scope).await?;
 
-    sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
+    if let Some(space) = scope.strip_prefix("space.")
+        && !writer.can_administer_space(actor.id, space).await?
+    {
+        return Err(ApiError::not_found("Space not found"));
+    }
+    writer.delete_theme_assignment(&scope).await?;
+    writer.commit().await?;
     state.build_queue.build_background();
 
     Ok(Json(OkResponse { ok: true }))
@@ -129,6 +154,7 @@ mod tests {
         let error = set_assignment(
             State(state.clone()),
             actor(),
+            HeaderMap::new(),
             Json(AssignBody {
                 scope: "homepage".into(),
                 theme_slug: "vanilla-base".into(),
@@ -181,6 +207,7 @@ mod tests {
             let _ = set_assignment(
                 State(state.clone()),
                 actor(),
+                HeaderMap::new(),
                 Json(AssignBody {
                     scope: scope.into(),
                     theme_slug: "harbour".into(),
@@ -190,9 +217,14 @@ mod tests {
             .unwrap_or_else(|error| panic!("{scope}: {error:?}"));
             assert_eq!(read().await, "harbour", "{scope}");
 
-            let _ = delete_assignment(State(state.clone()), actor(), Path(scope.to_string()))
-                .await
-                .unwrap();
+            let _ = delete_assignment(
+                State(state.clone()),
+                actor(),
+                HeaderMap::new(),
+                Path(scope.to_string()),
+            )
+            .await
+            .unwrap();
             assert_eq!(read().await, fallback, "{scope}");
         }
 
@@ -200,6 +232,7 @@ mod tests {
         let error = set_assignment(
             State(state.clone()),
             actor(),
+            HeaderMap::new(),
             Json(AssignBody {
                 scope: "login".into(),
                 theme_slug: "../evil".into(),
@@ -252,6 +285,7 @@ mod tests {
         let set = set_assignment(
             State(state.clone()),
             actor(),
+            HeaderMap::new(),
             Json(AssignBody {
                 scope: "default".into(),
                 theme_slug: "harbour".into(),
@@ -260,10 +294,15 @@ mod tests {
         .await
         .err()
         .expect("a default assignment is refused");
-        let clear = delete_assignment(State(state.clone()), actor(), Path("default".into()))
-            .await
-            .err()
-            .expect("clearing the default is refused");
+        let clear = delete_assignment(
+            State(state.clone()),
+            actor(),
+            HeaderMap::new(),
+            Path("default".into()),
+        )
+        .await
+        .err()
+        .expect("clearing the default is refused");
 
         for error in [set, clear] {
             assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
@@ -320,6 +359,7 @@ mod tests {
             set_assignment(
                 State(state.clone()),
                 actor(),
+                HeaderMap::new(),
                 Json(AssignBody {
                     scope: scope.into(),
                     theme_slug: theme.into(),

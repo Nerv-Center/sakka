@@ -72,6 +72,32 @@ impl AdminWrite {
         Ok(assigned)
     }
 
+    /// Set a theme assignment while current administrator authority is held.
+    pub async fn set_theme_assignment(&mut self, scope: &str, theme_slug: &str) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(sq(
+            "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
+             VALUES ($1, $2, $3)
+             ON CONFLICT(scope) DO UPDATE SET
+             theme_slug=excluded.theme_slug, updated_at=excluded.updated_at",
+        ))
+        .bind(scope)
+        .bind(theme_slug)
+        .bind(now)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Remove a theme assignment while current administrator authority is held.
+    pub async fn delete_theme_assignment(&mut self, scope: &str) -> Result<()> {
+        sqlx::query(sq("DELETE FROM theme_assignments WHERE scope=$1"))
+            .bind(scope)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(())
+    }
+
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
         let now = chrono::Utc::now().timestamp();

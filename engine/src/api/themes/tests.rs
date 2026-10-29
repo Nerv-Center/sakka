@@ -160,6 +160,7 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
     let _ = set_assignment(
         State(state.clone()),
         Extension(admin_auth()),
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         Json(AssignBody {
             scope: "space.example".into(),
             theme_slug: "harbour".into(),
