@@ -883,6 +883,19 @@ pub(crate) async fn begin_content_write<'a>(
     space: &str,
     post: Option<(&str, &str)>,
 ) -> Result<sakka_db::Transaction<'a>, ApiError> {
+    begin_content_write_for_spaces(pool, headers, is_https, user, space, None, post).await
+}
+
+/// Hold current credential and writer grants for both ends of a relocation.
+pub(crate) async fn begin_content_write_for_spaces<'a>(
+    pool: &'a sakka_db::Pool,
+    headers: &axum::http::HeaderMap,
+    is_https: bool,
+    user: &auth::AuthUser,
+    source: &str,
+    destination: Option<&str>,
+    post: Option<(&str, &str)>,
+) -> Result<sakka_db::Transaction<'a>, ApiError> {
     let presenting_hash = presented_credential_hash(headers, is_https);
     let actor = if user.id == 0 {
         sakka_db::grant_authority::GrantActor::GlobalToken
@@ -895,14 +908,16 @@ pub(crate) async fn begin_content_write<'a>(
             presenting_hash: hash,
         }
     };
-    match sakka_db::content_authority::begin(pool, actor, space, post).await? {
+    match sakka_db::content_authority::begin_for_spaces(pool, actor, source, destination, post)
+        .await?
+    {
         sakka_db::content_authority::BeginContentWrite::Granted(tx) => Ok(tx),
         sakka_db::content_authority::BeginContentWrite::CredentialRevoked => Err(
             ApiError::from_auth(auth_core::AuthError::InvalidCredentials),
         ),
-        sakka_db::content_authority::BeginContentWrite::ScopeDenied => Err(ApiError::forbidden(
-            format!("no write access to space '{space}'"),
-        )),
+        sakka_db::content_authority::BeginContentWrite::ScopeDenied(denied) => Err(
+            ApiError::forbidden(format!("no write access to space '{denied}'")),
+        ),
         sakka_db::content_authority::BeginContentWrite::ScopeHidden => {
             Err(ApiError::not_found("Space not found"))
         }

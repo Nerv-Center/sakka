@@ -83,7 +83,7 @@ async fn removed_writer_grant_cannot_write() {
         .unwrap();
     assert!(matches!(
         status(&pool, user_id, &hash, "removed-content").await,
-        BeginContentWrite::ScopeDenied
+        BeginContentWrite::ScopeDenied(ref denied) if denied == "removed-content"
     ));
 }
 
@@ -135,5 +135,91 @@ async fn post_update_requires_current_author() {
         .await
         .unwrap(),
         BeginContentWrite::NotOwner
+    ));
+}
+
+#[tokio::test]
+async fn cross_space_write_requires_both_current_grants() {
+    let pool = crate::test_support::pool().await;
+    let (user_id, hash) = writer(&pool, "move-source", "public").await;
+    writer(&pool, "move-target", "public").await;
+    crate::permissions::set(&pool, user_id, "move-target", "author")
+        .await
+        .unwrap();
+    let actor = GrantActor::Personal {
+        user_id,
+        presenting_hash: &hash,
+    };
+    let BeginContentWrite::Granted(tx) =
+        begin_for_spaces(&pool, actor, "move-source", Some("move-target"), None)
+            .await
+            .unwrap()
+    else {
+        panic!("writer in both spaces must be admitted");
+    };
+    tx.commit().await.unwrap();
+    crate::permissions::delete(&pool, user_id, "move-target")
+        .await
+        .unwrap();
+    assert!(matches!(
+        begin_for_spaces(&pool, actor, "move-source", Some("move-target"), None)
+            .await
+            .unwrap(),
+        BeginContentWrite::ScopeDenied(ref denied) if denied == "move-target"
+    ));
+    crate::permissions::set(&pool, user_id, "move-target", "author")
+        .await
+        .unwrap();
+    crate::users::update_password_by_id(&pool, user_id, "new")
+        .await
+        .unwrap();
+    assert!(matches!(
+        begin_for_spaces(&pool, actor, "move-source", Some("move-target"), None)
+            .await
+            .unwrap(),
+        BeginContentWrite::CredentialRevoked
+    ));
+}
+
+#[tokio::test]
+async fn same_space_relocation_checks_one_current_grant() {
+    let pool = crate::test_support::pool().await;
+    let (user_id, hash) = writer(&pool, "same-space-move", "public").await;
+    let BeginContentWrite::Granted(tx) = begin_for_spaces(
+        &pool,
+        GrantActor::Personal {
+            user_id,
+            presenting_hash: &hash,
+        },
+        "same-space-move",
+        Some("same-space-move"),
+        None,
+    )
+    .await
+    .unwrap() else {
+        panic!("same-space relocation must retain write access");
+    };
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn hidden_private_destination_is_not_disclosed() {
+    let pool = crate::test_support::pool().await;
+    let (user_id, hash) = writer(&pool, "private-move-source", "public").await;
+    writer(&pool, "private-move-target", "private").await;
+    assert!(matches!(
+        begin_for_spaces(
+            &pool,
+            GrantActor::Personal {
+                user_id,
+                presenting_hash: &hash,
+            },
+            "private-move-source",
+            Some("private-move-target"),
+            None,
+        )
+        .await
+        .unwrap(),
+        BeginContentWrite::ScopeHidden
     ));
 }

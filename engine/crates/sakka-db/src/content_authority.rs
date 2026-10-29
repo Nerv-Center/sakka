@@ -12,7 +12,7 @@ use crate::{Db, Pool, sq};
 pub enum BeginContentWrite<'a> {
     Granted(sqlx::Transaction<'a, Db>),
     CredentialRevoked,
-    ScopeDenied,
+    ScopeDenied(String),
     ScopeHidden,
     NotOwner,
 }
@@ -24,6 +24,19 @@ pub async fn begin<'a>(
     pool: &'a Pool,
     actor: GrantActor<'_>,
     space: &str,
+    post: Option<(&str, &str)>,
+) -> Result<BeginContentWrite<'a>> {
+    begin_for_spaces(pool, actor, space, None, post).await
+}
+
+/// Check the current credential and both writer grants before relocating
+/// content. Distinct space rows are locked by slug to avoid opposite-direction
+/// PostgreSQL deadlocks.
+pub async fn begin_for_spaces<'a>(
+    pool: &'a Pool,
+    actor: GrantActor<'_>,
+    source: &str,
+    destination: Option<&str>,
     post: Option<(&str, &str)>,
 ) -> Result<BeginContentWrite<'a>> {
     let mut tx = crate::content_references::begin_write(pool).await?;
@@ -43,36 +56,44 @@ pub async fn begin<'a>(
             (Some(user_id), role == "admin")
         }
     };
-    let Some(visibility) = crate::grant_authority::lock_space(&mut tx, space).await? else {
-        return Ok(BeginContentWrite::ScopeHidden);
-    };
-    let permission = if let Some(user_id) = user_id {
-        sqlx::query_scalar::<_, String>(sq(
-            "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
-        ))
-        .bind(user_id)
-        .bind(space)
-        .fetch_optional(&mut *tx)
-        .await?
-    } else {
-        None
-    };
-    let private = !matches!(visibility.as_str(), "public" | "unlisted");
-    if private
-        && !permission.as_deref().is_some_and(|role| {
-            matches!(
-                role,
-                "reader" | "author" | "editor" | "space-admin" | "admin"
-            )
-        })
-    {
-        return Ok(BeginContentWrite::ScopeHidden);
+    let mut spaces = vec![source];
+    if let Some(destination) = destination {
+        spaces.push(destination);
     }
-    if !permission
-        .as_deref()
-        .is_some_and(crate::permissions::is_write_role)
-    {
-        return Ok(BeginContentWrite::ScopeDenied);
+    spaces.sort_unstable();
+    spaces.dedup();
+    for space in spaces {
+        let Some(visibility) = crate::grant_authority::lock_space(&mut tx, space).await? else {
+            return Ok(BeginContentWrite::ScopeHidden);
+        };
+        let permission = if let Some(user_id) = user_id {
+            sqlx::query_scalar::<_, String>(sq(
+                "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
+            ))
+            .bind(user_id)
+            .bind(space)
+            .fetch_optional(&mut *tx)
+            .await?
+        } else {
+            None
+        };
+        let private = !matches!(visibility.as_str(), "public" | "unlisted");
+        if private
+            && !permission.as_deref().is_some_and(|role| {
+                matches!(
+                    role,
+                    "reader" | "author" | "editor" | "space-admin" | "admin"
+                )
+            })
+        {
+            return Ok(BeginContentWrite::ScopeHidden);
+        }
+        if !permission
+            .as_deref()
+            .is_some_and(crate::permissions::is_write_role)
+        {
+            return Ok(BeginContentWrite::ScopeDenied(space.into()));
+        }
     }
     if let Some((category, slug)) = post {
         #[cfg(feature = "postgres")]
@@ -81,7 +102,7 @@ pub async fn begin<'a>(
         #[cfg(feature = "sqlite")]
         let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3";
         let current_author: Option<Option<i64>> = sqlx::query_scalar(sq(sql))
-            .bind(space)
+            .bind(source)
             .bind(category)
             .bind(slug)
             .fetch_optional(&mut *tx)
