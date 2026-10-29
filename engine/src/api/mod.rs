@@ -83,6 +83,7 @@ pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
 pub mod auth_core;
+mod auth_quota;
 pub mod baitai_admin_handler;
 #[cfg(feature = "serve")]
 pub mod baitai_client;

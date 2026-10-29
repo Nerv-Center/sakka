@@ -24,6 +24,11 @@ use axum::{
 use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 
 pub fn router(state: ApiState) -> Router {
+    let quota_burst = effective_burst(state.dev_mode, AUTH_BURST);
+    router_with_auth_quota_burst(state, quota_burst)
+}
+
+pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) -> Router {
     // Per-IP rate limits via tower_governor. GCRA semantics: replenishes one
     // token every `period`, allows bursts up to `burst_size`. Standard
     // `retry-after` + `x-ratelimit-after` headers on 429 responses.
@@ -63,6 +68,7 @@ pub fn router(state: ApiState) -> Router {
     // Reclaim idle auth and write buckets without resetting active budgets.
     crate::api::spawn_limiter_eviction(auth_governor.clone());
     crate::api::spawn_limiter_eviction(write_governor.clone());
+    crate::api::auth_quota::spawn_cleanup(state.pool.clone());
 
     // Login and register: strict per-IP rate limit (auth tier, ~10/15min) +
     // Cache-Control: no-store to prevent session tokens from being cached.
@@ -79,6 +85,10 @@ pub fn router(state: ApiState) -> Router {
                 );
                 res
             },
+        ))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), quota_burst),
+            crate::api::auth_quota::admit,
         ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
@@ -102,6 +112,10 @@ pub fn router(state: ApiState) -> Router {
                 res
             },
         ))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), quota_burst),
+            crate::api::auth_quota::admit,
+        ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
     // OIDC routes: start + callback redirect through the browser so they
@@ -119,6 +133,10 @@ pub fn router(state: ApiState) -> Router {
                 );
                 res
             },
+        ))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), quota_burst),
+            crate::api::auth_quota::admit,
         ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
