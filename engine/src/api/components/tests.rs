@@ -3,6 +3,39 @@
 use super::*;
 use crate::api::components::fixtures::spoiler_fixture;
 
+// Direct handler tests supply a current operator credential; the router test
+// separately covers revocation while the request body is still in flight.
+async fn update_config(
+    State(state): State<Arc<AppState>>,
+    name: Path<String>,
+    theme: axum::extract::Query<ThemeQuery>,
+    body: Json<ComponentConfigPatch>,
+) -> Result<Json<ComponentConfigState>, ApiError> {
+    let username = format!("component-test-{}", sakka_auth::generate_token());
+    let actor_id = sakka_db::users::create(
+        &state.pool,
+        &username,
+        "test-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await?;
+    sakka_db::operators::grant(&state.pool, actor_id).await?;
+    let headers = crate::api::settings_scoped::test_headers_for(&state, actor_id).await;
+    super::update_config(
+        State(state),
+        Extension(crate::api::auth::AuthUser {
+            id: actor_id,
+            username,
+            role: "admin".into(),
+        }),
+        headers,
+        name,
+        theme,
+        body,
+    )
+    .await
+}
+
 // ── resolve_key: the chrome cascade ─────────────────────────────────────
 
 fn cards_depth_kd() -> &'static KeyDef {

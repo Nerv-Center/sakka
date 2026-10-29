@@ -124,6 +124,39 @@ impl AdminWrite {
         Ok(())
     }
 
+    /// Read a theme configuration inside the authorized write transaction.
+    pub async fn get_theme_config(
+        &mut self,
+        theme: &str,
+        scope: &str,
+        key: &str,
+    ) -> Result<Option<serde_json::Value>> {
+        let encoded: Option<String> = sqlx::query_scalar(sq(
+            "SELECT config FROM theme_configs WHERE theme_slug=$1 AND scope=$2 AND key=$3",
+        ))
+        .bind(theme)
+        .bind(scope)
+        .bind(key)
+        .fetch_optional(&mut **self.tx)
+        .await?;
+        encoded
+            .map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .transpose()
+    }
+
+    /// Remove a theme configuration inside the authorized write transaction.
+    pub async fn delete_theme_config(&mut self, theme: &str, scope: &str, key: &str) -> Result<()> {
+        sqlx::query(sq(
+            "DELETE FROM theme_configs WHERE theme_slug=$1 AND scope=$2 AND key=$3",
+        ))
+        .bind(theme)
+        .bind(scope)
+        .bind(key)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
         let now = chrono::Utc::now().timestamp();

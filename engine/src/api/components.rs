@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -508,6 +510,8 @@ pub struct ComponentConfigPatch {
 /// rebuild, which publishes it.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path(name): Path<String>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<ComponentConfigPatch>,
@@ -537,10 +541,14 @@ pub async fn update_config(
 
     let theme = resolve_theme(&state, query.theme.as_deref()).await;
 
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
+
     // Existing overrides → apply set → drop reset keys.
     let mut config_obj = serde_json::Map::new();
     if let Some(serde_json::Value::Object(map)) =
-        sakka_db::theme_configs::get(&state.pool, &theme, "component", &name).await?
+        writer.get_theme_config(&theme, "component", &name).await?
     {
         config_obj = map;
     }
@@ -553,17 +561,20 @@ pub async fn update_config(
 
     if config_obj.is_empty() {
         // No overrides left — the row itself means "overridden", so drop it.
-        sakka_db::theme_configs::delete(&state.pool, &theme, "component", &name).await?;
+        writer
+            .delete_theme_config(&theme, "component", &name)
+            .await?;
     } else {
-        sakka_db::theme_configs::set(
-            &state.pool,
-            &theme,
-            "component",
-            &name,
-            &serde_json::Value::Object(config_obj),
-        )
-        .await?;
+        writer
+            .set_theme_config(
+                &theme,
+                "component",
+                &name,
+                &serde_json::Value::Object(config_obj),
+            )
+            .await?;
     }
+    writer.commit().await?;
 
     // The settings are written into the built stylesheet and pages, so the
     // public site shows the save only after a rebuild.
@@ -581,3 +592,6 @@ pub async fn update_config(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod inflight_tests;
