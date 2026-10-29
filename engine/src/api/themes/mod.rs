@@ -13,6 +13,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
@@ -707,6 +708,7 @@ pub async fn get_file(
 }
 
 pub async fn update_file(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((name, file_path)): Path<(String, String)>,
@@ -719,6 +721,9 @@ pub async fn update_file(
     }
 
     let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
+    let authority =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     // Create parent dirs if needed (e.g. static/)
     if let Some(parent) = resolved.parent() {
@@ -726,6 +731,7 @@ pub async fn update_file(
     }
 
     std::fs::write(&resolved, &payload.content)?;
+    authority.commit().await?;
 
     state
         .commit_queue
@@ -913,6 +919,8 @@ fn copy_theme_filtered(
     Ok(())
 }
 
+#[cfg(test)]
+mod inflight_operator_tests;
 #[cfg(test)]
 mod tests;
 
