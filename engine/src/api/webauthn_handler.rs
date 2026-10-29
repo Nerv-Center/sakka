@@ -9,7 +9,7 @@ use crate::serve::AppState;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use sakka_auth::{
     classify_ip,
@@ -187,6 +187,7 @@ pub async fn register_start(
 pub async fn register_finish(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<RegisterFinishPayload>,
 ) -> Result<Json<PasskeyInfo>, ApiError> {
     let name = body.name.trim().to_string();
@@ -231,8 +232,17 @@ pub async fn register_finish(
     let cred_id_hex = sakka_db::passkeys::cred_id_to_hex(passkey.cred_id().as_ref());
 
     let now = chrono::Utc::now().timestamp();
-    let row_id =
-        sakka_db::passkeys::insert(&state.pool, auth_user.id, &json, &name, &cred_id_hex).await?;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()))?;
+    let row_id = insert_verified_passkey(
+        &state,
+        &auth_user,
+        &presenting_hash,
+        &json,
+        &name,
+        &cred_id_hex,
+    )
+    .await?;
 
     // Fire-and-forget audit event
     let pool = state.pool.clone();
@@ -258,6 +268,28 @@ pub async fn register_finish(
         created_at: now,
         last_used_at: None,
     }))
+}
+
+async fn insert_verified_passkey(
+    state: &AppState,
+    auth_user: &AuthUser,
+    presenting_hash: &str,
+    credential_json: &str,
+    name: &str,
+    cred_id_hex: &str,
+) -> Result<i64, ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("passkey-enrollment", &auth_user.username).await;
+    sakka_db::passkeys::insert_if_credential_active(
+        &state.pool,
+        auth_user.id,
+        presenting_hash,
+        credential_json,
+        name,
+        cred_id_hex,
+    )
+    .await?
+    .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))
 }
 
 // ---------------------------------------------------------------------------

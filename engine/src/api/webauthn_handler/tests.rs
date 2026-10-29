@@ -6,6 +6,7 @@ use axum::http::Request;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod enrollment_revocation;
 mod session_admission;
 
 const POLICY_CREDENTIAL_ID: &str = "aabbccdd";
@@ -376,6 +377,7 @@ async fn test_register_finish_empty_name() {
     let err = register_finish(
         State(state),
         Extension(make_auth_user(1, "alice")),
+        HeaderMap::new(),
         Json(RegisterFinishPayload {
             state_id: "irrelevant".to_string(),
             name: "   ".to_string(),
@@ -395,6 +397,7 @@ async fn test_register_finish_name_too_long() {
     let err = register_finish(
         State(state),
         Extension(make_auth_user(1, "alice")),
+        HeaderMap::new(),
         Json(RegisterFinishPayload {
             state_id: "irrelevant".to_string(),
             name: "x".repeat(65),
@@ -414,6 +417,7 @@ async fn test_register_finish_invalid_state_id() {
     let err = register_finish(
         State(state),
         Extension(make_auth_user(1, "alice")),
+        HeaderMap::new(),
         Json(RegisterFinishPayload {
             state_id: "no-such-state".to_string(),
             name: "My Key".to_string(),
