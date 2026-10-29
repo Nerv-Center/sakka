@@ -255,9 +255,39 @@ pub struct CreateSpace {
     default_license: Option<String>,
 }
 
+fn remove_new_empty_space_dirs(
+    space_dir: &std::path::Path,
+    general_dir: &std::path::Path,
+    space_existed: bool,
+    general_existed: bool,
+) -> std::io::Result<()> {
+    if !general_existed && general_dir.is_dir() {
+        std::fs::remove_dir(general_dir)?;
+    }
+    if !space_existed && space_dir.is_dir() {
+        std::fs::remove_dir(space_dir)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+async fn creation_headers(pool: &sakka_db::Pool, user_id: i64) -> HeaderMap {
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
+    headers
+}
+
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     let slug = slug::slugify(&payload.name);
@@ -319,12 +349,7 @@ pub async fn create(
         .transpose()?
         .flatten();
 
-    // Write theme to theme_assignments (single source of truth), not the row.
-    if let Some(ref theme) = payload.theme
-        && !theme.is_empty()
-    {
-        sakka_db::theme_assignments::set(&state.pool, &format!("space.{slug}"), theme).await?;
-    }
+    let theme = payload.theme.filter(|theme| !theme.is_empty());
 
     let row = SpaceRow {
         slug: slug.clone(),
@@ -353,36 +378,54 @@ pub async fn create(
         card_source: payload.card_source,
         card_animation: payload.card_animation,
     };
-    sakka_db::spaces::insert(&state.pool, &row).await?;
-
-    // Auto-grant the creator space-admin role so they can write to the space
-    // immediately. This also ensures the space has at least one row in
-    // space_permissions, which prevents the (now-removed) open-access shortcut
-    // from ever triggering for new spaces.
-    sakka_db::permissions::set(&state.pool, auth_user.id, &slug, "space-admin").await?;
-
-    // Auto-create default "general" category
-    sakka_db::categories::insert(
-        &state.pool,
-        &sakka_db::categories::CategoryRow {
-            space: slug.clone(),
-            slug: "general".into(),
-            name: "General".into(),
-            description: None,
-            icon: None,
-            color: None,
-            sort_order: 0,
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::spaces::authorized_create::BeginSpaceCreate;
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https).ok_or_else(|| {
+                ApiError::from_auth(super::auth_core::AuthError::InvalidCredentials)
+            })?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
         },
-    )
-    .await?;
+        None => GrantActor::GlobalToken,
+    };
+    let mut writer = match sakka_db::spaces::authorized_create::begin(&state.pool, actor).await? {
+        BeginSpaceCreate::Granted(writer) => writer,
+        BeginSpaceCreate::CredentialRevoked => {
+            return Err(ApiError::from_auth(
+                super::auth_core::AuthError::InvalidCredentials,
+            ));
+        }
+        BeginSpaceCreate::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    };
+    if !writer.insert(&row, auth_user.id, theme.as_deref()).await? {
+        return Err(ApiError::conflict(format!(
+            "Space '{}' already exists",
+            slug
+        )));
+    }
 
-    // Create content directory (posts still live on filesystem)
-    let dir = state
-        .project_dir
-        .join("content")
-        .join(&slug)
-        .join("general");
-    std::fs::create_dir_all(&dir)?;
+    let space_dir = state.project_dir.join("content").join(&slug);
+    let general_dir = space_dir.join("general");
+    let space_existed = space_dir.exists();
+    let general_existed = general_dir.exists();
+    if let Err(error) = std::fs::create_dir_all(&general_dir) {
+        remove_new_empty_space_dirs(&space_dir, &general_dir, space_existed, general_existed)?;
+        return Err(error.into());
+    }
+    if let Err(error) = writer.commit().await {
+        remove_new_empty_space_dirs(&space_dir, &general_dir, space_existed, general_existed)?;
+        return Err(error.into());
+    }
 
     state
         .commit_queue
@@ -872,6 +915,8 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
 
 #[cfg(test)]
 mod accent_tests;
+#[cfg(test)]
+mod inflight_create_tests;
 #[cfg(test)]
 mod inflight_update_tests;
 #[cfg(test)]

@@ -135,6 +135,7 @@ async fn create_space_as_admin(state: &Arc<AppState>, admin_id: i64, name: &str)
     create(
         State(state.clone()),
         Extension(admin_auth(admin_id)),
+        creation_headers(&state.pool, admin_id).await,
         Json(CreateSpace {
             name: name.to_string(),
             description: None,
@@ -880,6 +881,7 @@ async fn space_default_visibility_accepts_only_the_three_values() {
         let Err(error) = create(
             State(state.clone()),
             Extension(admin_auth(admin_id)),
+            creation_headers(&state.pool, admin_id).await,
             Json(space_with_default(&name, Some(value))),
         )
         .await
@@ -899,6 +901,7 @@ async fn space_default_visibility_accepts_only_the_three_values() {
     let Json(cleared) = create(
         State(state.clone()),
         Extension(admin_auth(admin_id)),
+        creation_headers(&state.pool, admin_id).await,
         Json(space_with_default("cleared", Some(""))),
     )
     .await

@@ -472,6 +472,7 @@ async fn space_create_accepts_only_the_three_values() {
         let Err(error) = create(
             State(state.clone()),
             Extension(admin.clone()),
+            creation_headers(&state.pool, admin.id).await,
             Json(new_space(&name, Some(value))),
         )
         .await
@@ -492,6 +493,7 @@ async fn space_create_accepts_only_the_three_values() {
         let Json(info) = create(
             State(state.clone()),
             Extension(admin.clone()),
+            creation_headers(&state.pool, admin.id).await,
             Json(new_space(value, Some(value))),
         )
         .await
@@ -502,6 +504,7 @@ async fn space_create_accepts_only_the_three_values() {
     let Json(info) = create(
         State(state.clone()),
         Extension(admin.clone()),
+        creation_headers(&state.pool, admin.id).await,
         Json(new_space("unset", None)),
     )
     .await
@@ -517,6 +520,7 @@ async fn space_update_accepts_only_the_three_values() {
     let Json(kept) = create(
         State(state.clone()),
         Extension(admin.clone()),
+        creation_headers(&state.pool, admin.id).await,
         Json(new_space("kept", Some("private"))),
     )
     .await
@@ -564,6 +568,7 @@ async fn space_settings_accept_only_the_three_values() {
     let Json(kept) = create(
         State(state.clone()),
         Extension(admin.clone()),
+        creation_headers(&state.pool, admin.id).await,
         Json(new_space("kept", Some("private"))),
     )
     .await
