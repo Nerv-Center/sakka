@@ -196,14 +196,29 @@ pub async fn register(
                 &password_hash,
                 is_bootstrap,
                 ip.as_deref(),
+                zone,
             )
             .await
             {
-                Ok(Some((id, claimed))) => (id, claimed.role),
-                Ok(None) => {
+                Ok(sakka_db::invitations::InvitationAdmission::Created(id, claimed)) => {
+                    (id, claimed.role)
+                }
+                Ok(sakka_db::invitations::InvitationAdmission::Invalid) => {
                     return Err(ApiError(
                         StatusCode::FORBIDDEN,
                         "invitation token is invalid or expired".to_string(),
+                    ));
+                }
+                Ok(sakka_db::invitations::InvitationAdmission::ZoneDenied) => {
+                    return Err(ApiError(
+                        StatusCode::FORBIDDEN,
+                        format!("login from {zone} is not allowed for this account"),
+                    ));
+                }
+                Ok(sakka_db::invitations::InvitationAdmission::MfaRequired) => {
+                    return Err(ApiError(
+                        StatusCode::FORBIDDEN,
+                        "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
                     ));
                 }
                 Err(e) if sakka_db::is_unique_violation(&e) => {

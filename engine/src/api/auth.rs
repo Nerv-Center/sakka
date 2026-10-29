@@ -173,14 +173,7 @@ pub(crate) fn enforce_admin_wan_mfa(
     role: &str,
     zone: sakka_auth::NetworkZone,
 ) -> MacDecision {
-    match decision {
-        MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
-            if role == "admin" && zone != sakka_auth::NetworkZone::Local =>
-        {
-            MacDecision::Allow(MfaRequirement::Required)
-        }
-        other => other,
-    }
+    sakka_auth::mac::enforce_admin_nonlocal_mfa(decision, role, zone)
 }
 
 /// Enforce MAC policy. Returns the MFA requirement on success, or an

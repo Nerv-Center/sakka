@@ -41,21 +41,7 @@ pub async fn create_if_registration_open(
         return Ok(RegistrationAdmission::Closed);
     }
 
-    let raw: Option<String> =
-        sqlx::query_scalar(crate::sq("SELECT value FROM settings WHERE key = $1"))
-            .bind(crate::settings::MAC_CONFIG)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let config: MacConfig = raw
-        .as_deref()
-        .map(serde_json::from_str)
-        .transpose()?
-        .unwrap_or_default();
-    let role_config = MacConfig {
-        roles: config.roles,
-        ..Default::default()
-    };
-    let rejected = match role_config.evaluate(0, Role::User.as_str(), zone) {
+    let rejected = match role_mac_decision_in(&mut tx, Role::User.as_str(), zone).await? {
         MacDecision::Deny => Some(RegistrationAdmission::ZoneDenied),
         MacDecision::Allow(MfaRequirement::Required) => Some(RegistrationAdmission::MfaRequired),
         MacDecision::Allow(_) => None,
@@ -88,14 +74,52 @@ pub async fn create_if_registration_open(
 pub(crate) async fn registration_open_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
 ) -> Result<bool> {
+    Ok(registration_policy_row_in(tx)
+        .await?
+        .is_some_and(|value| value.trim() == "true"))
+}
+
+/// Lock and read the seeded registration setting. Invitation redemption uses
+/// the row as a shared policy lock even when open registration is disabled.
+pub(crate) async fn registration_policy_row_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+) -> Result<Option<String>> {
     #[cfg(feature = "sqlite")]
     let policy_sql = "SELECT value FROM settings WHERE key='registration_open'";
     #[cfg(feature = "postgres")]
     let policy_sql = "SELECT value FROM settings WHERE key='registration_open' FOR UPDATE";
-    let open: Option<String> = sqlx::query_scalar(policy_sql)
+    sqlx::query_scalar(policy_sql)
         .fetch_optional(&mut **tx)
-        .await?;
-    Ok(open.is_some_and(|value| value.trim() == "true"))
+        .await
+        .map_err(Into::into)
+}
+
+/// Read the current role policy in the caller's write transaction. New users
+/// cannot have per-user overrides, and malformed settings fail closed.
+pub(crate) async fn role_mac_decision_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    role: &str,
+    zone: NetworkZone,
+) -> Result<MacDecision> {
+    let raw: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT value FROM settings WHERE key = $1"))
+            .bind(crate::settings::MAC_CONFIG)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let config: MacConfig = raw
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    let role_config = MacConfig {
+        roles: config.roles,
+        ..Default::default()
+    };
+    Ok(sakka_auth::mac::enforce_admin_nonlocal_mfa(
+        role_config.evaluate(0, role, zone),
+        role,
+        zone,
+    ))
 }
 
 #[cfg(test)]

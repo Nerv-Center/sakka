@@ -4,6 +4,8 @@ use super::*;
 use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::test_support::pool as test_database;
 
+mod mac_policy;
+
 async fn make_user(pool: &Pool) -> i64 {
     crate::users::create(pool, "inviter", "$2b$hash", crate::users::Role::Admin)
         .await

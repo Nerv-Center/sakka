@@ -572,11 +572,12 @@ mod tests {
             "*",
             false,
             Some("8.8.8.8"),
+            sakka_auth::NetworkZone::Wan,
         )
         .await
         .unwrap();
         assert!(
-            result.is_none(),
+            matches!(result, sakka_db::invitations::InvitationAdmission::Invalid),
             "a changed invitation role requires a fresh policy check"
         );
         assert_eq!(

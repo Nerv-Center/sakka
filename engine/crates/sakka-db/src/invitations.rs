@@ -1,5 +1,9 @@
 use super::{Pool, q};
 use anyhow::Result;
+use sakka_auth::{
+    NetworkZone,
+    mac::{MacDecision, MfaRequirement},
+};
 
 pub mod administration;
 
@@ -154,14 +158,22 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
     Ok(row)
 }
 
+/// Outcome of invitation redemption after checking current network policy.
+#[derive(Debug)]
+pub enum InvitationAdmission {
+    Created(i64, InvitationRow),
+    Invalid,
+    ZoneDenied,
+    MfaRequired,
+}
+
 /// Atomically claim an invitation and create the user who redeems it.
 ///
-/// Keeping the claim, user row, optional space grant, redemption record, and
-/// audit entry in one transaction prevents an exhausted invitation from
-/// creating a user during concurrent registration. Any later write failure
-/// rolls the claim back as well, so an invitation is never consumed without a
-/// corresponding account. The role must still match the caller's preflight
-/// policy check, so a concurrent role change cannot bypass signup restrictions.
+/// The current network rule, claim, user row, optional space grant, redemption
+/// record, and audit entry share one transaction. A rejected policy or later
+/// write failure leaves the invitation unconsumed. The role must still match
+/// the caller's preflight check, so a concurrent role change cannot bypass
+/// signup restrictions.
 pub async fn claim_and_create_user(
     pool: &Pool,
     token_hash: &str,
@@ -170,13 +182,27 @@ pub async fn claim_and_create_user(
     password_hash: &str,
     force_admin: bool,
     ip_addr: Option<&str>,
-) -> Result<Option<(i64, InvitationRow)>> {
-    let mut tx = pool.begin().await?;
-
-    #[cfg(feature = "sqlite")]
-    sqlx::query("PRAGMA busy_timeout = 5000")
-        .execute(&mut *tx)
-        .await?;
+    zone: NetworkZone,
+) -> Result<InvitationAdmission> {
+    let mut tx = crate::begin_write(pool).await?;
+    if crate::users::registration_policy_row_in(&mut tx)
+        .await?
+        .is_none()
+    {
+        anyhow::bail!("registration policy lock row is missing");
+    }
+    let system_role = if force_admin || expected_role == "admin" {
+        "admin"
+    } else {
+        "user"
+    };
+    match crate::users::role_mac_decision_in(&mut tx, system_role, zone).await? {
+        MacDecision::Deny => return Ok(InvitationAdmission::ZoneDenied),
+        MacDecision::Allow(MfaRequirement::Required) => {
+            return Ok(InvitationAdmission::MfaRequired);
+        }
+        MacDecision::Allow(_) => {}
+    }
 
     let now = chrono::Utc::now().timestamp();
     let invitation = sqlx::query_as::<_, InvitationRow>(crate::sq(
@@ -196,19 +222,13 @@ pub async fn claim_and_create_user(
     .bind(token_hash)
     .bind(now)
     .bind(expected_role)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
 
     let Some(invitation) = invitation else {
-        tx.rollback().await?;
-        return Ok(None);
+        return Ok(InvitationAdmission::Invalid);
     };
 
-    let system_role = if force_admin || invitation.role == "admin" {
-        "admin"
-    } else {
-        "user"
-    };
     let user_id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
@@ -219,7 +239,7 @@ pub async fn claim_and_create_user(
     .bind(system_role)
     .bind(now)
     .bind(now)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
 
     if invitation.scope_type == "space"
@@ -237,7 +257,7 @@ pub async fn claim_and_create_user(
         .bind(user_id)
         .bind(space_slug)
         .bind(&invitation.role)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
 
@@ -249,7 +269,7 @@ pub async fn claim_and_create_user(
     .bind(user_id)
     .bind(now)
     .bind(ip_addr)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
 
     let detail = serde_json::json!({
@@ -279,11 +299,11 @@ pub async fn claim_and_create_user(
     .bind(ip_addr)
     .bind(now)
     .bind(audit_scope)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
 
     tx.commit().await?;
-    Ok(Some((user_id, invitation)))
+    Ok(InvitationAdmission::Created(user_id, invitation))
 }
 
 /// Find a valid invitation by identity (for identity-based invitations).

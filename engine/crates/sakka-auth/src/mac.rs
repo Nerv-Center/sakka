@@ -88,6 +88,24 @@ pub enum MacDecision {
     Deny,
 }
 
+/// Require MFA for administrators outside localhost even if stored policy
+/// marks that zone optional or exempt. This floor applies to every
+/// interactive authentication path and to new administrator invitations.
+pub fn enforce_admin_nonlocal_mfa(
+    decision: MacDecision,
+    role: &str,
+    zone: NetworkZone,
+) -> MacDecision {
+    match decision {
+        MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
+            if role == "admin" && zone != NetworkZone::Local =>
+        {
+            MacDecision::Allow(MfaRequirement::Required)
+        }
+        other => other,
+    }
+}
+
 impl MacConfig {
     /// Evaluate the MAC policy for a login attempt.
     ///
