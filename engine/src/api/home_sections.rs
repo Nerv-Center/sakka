@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::State;
+use axum::{Extension, Json, http::HeaderMap};
 use serde::{Deserialize, Serialize};
 
 use super::ApiError;
+use super::auth::AuthUser;
 use super::components::ThemeQuery;
 use super::pages_handler::editor::preview::context as preview_context;
 use super::responses::OkResponse;
@@ -857,50 +858,63 @@ pub struct UpdatePortalConfig {
 /// accepted and ignored.
 pub async fn update_portal_config(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdatePortalConfig>,
 ) -> Result<Json<OkResponse>, ApiError> {
     use sakka_db::settings as s;
+    let mut entries: Vec<(&'static str, String)> = Vec::new();
 
     if let Some(sections) = body.sections {
         validate_sections(&sections)?;
         let json = serde_json::to_string(&sections)?;
-        s::set(&state.pool, s::HOME_SECTIONS, &json).await?;
+        entries.push((s::HOME_SECTIONS, json));
     }
 
     if let Some(nav) = body.nav_links {
         if !nav.is_array() {
             return Err(ApiError::bad_request("nav_links must be an array"));
         }
-        s::set(&state.pool, s::NAV_LINKS, &nav.to_string()).await?;
+        entries.push((s::NAV_LINKS, nav.to_string()));
     }
 
     if let Some(header) = body.header {
         if let Some(url) = header.get("logo_url").and_then(|v| v.as_str()) {
-            s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;
+            entries.push((s::HEADER_LOGO_URL, url.to_string()));
         }
         if let Some(pos) = header.get("logo_position").and_then(|v| v.as_str())
             && matches!(pos, "left" | "right" | "")
         {
-            s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
+            entries.push((s::HEADER_LOGO_POSITION, pos.to_string()));
         }
         if let Some(size) = header.get("logo_size").and_then(|v| v.as_str())
             && matches!(size, "small" | "medium" | "large" | "")
         {
-            s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
+            entries.push((s::HEADER_LOGO_SIZE, size.to_string()));
         }
         if let Some(st) = header.get("show_title").and_then(|v| v.as_str())
             && matches!(st, "true" | "false")
         {
-            s::set(&state.pool, s::HEADER_SHOW_TITLE, st).await?;
+            entries.push((s::HEADER_SHOW_TITLE, st.to_string()));
         }
     }
 
     if let Some(footer) = body.footer
         && let Some(text) = footer.get("text").and_then(|v| v.as_str())
     {
-        s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
+        entries.push((s::SITE_FOOTER_TEXT, text.to_string()));
     }
+
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
+    let borrowed: Vec<_> = entries
+        .iter()
+        .map(|(key, value)| (*key, value.as_str()))
+        .collect();
+    writer.set_batch(&borrowed).await?;
+    writer.commit().await?;
 
     state.build_queue.build_background();
 
@@ -909,3 +923,6 @@ pub async fn update_portal_config(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod inflight_tests;
