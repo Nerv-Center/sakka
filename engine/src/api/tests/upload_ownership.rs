@@ -22,6 +22,10 @@ async fn uploading_to_another_backend_cannot_take_existing_media_ownership() {
         sakka_db::users::create(&pool, "new-uploader", "test", sakka_db::users::Role::User)
             .await
             .unwrap();
+    let session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &session, uploader, 3600)
+        .await
+        .unwrap();
     crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "proof", "public").await;
     sakka_db::permissions::set(&pool, uploader, "proof", "author")
         .await
@@ -69,6 +73,7 @@ async fn uploading_to_another_backend_cannot_take_existing_media_ownership() {
             Request::builder()
                 .method("POST")
                 .uri("/upload")
+                .header("cookie", format!("sakka_session={session}"))
                 .header("content-type", "multipart/form-data; boundary=audit")
                 .body(Body::from(body))
                 .unwrap(),

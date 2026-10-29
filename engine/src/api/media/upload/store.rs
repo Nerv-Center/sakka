@@ -15,6 +15,7 @@ pub(super) async fn store_upload(
     data: Bytes,
     permit: OwnedSemaphorePermit,
     user: &AuthUser,
+    presenting_hash: Option<String>,
 ) -> Result<
     (
         MediaEntry,
@@ -25,15 +26,42 @@ pub(super) async fn store_upload(
     ),
     ApiError,
 > {
-    let actor = Some(user.id).filter(|id| *id != 0);
-    let admin = user.role == "admin";
+    let user_id = user.id;
     tokio::spawn(async move {
         let backend = state.backend(&row.backend).cloned()
             .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
         sakka_media::local_identity::validate(backend.as_ref(), &row.filename).await
             .map_err(|_| ApiError::bad_request("invalid local media filename"))?;
-        let (claim, previous) = uploads::reserve(&state.pool, &row, actor, admin).await?
-            .ok_or_else(|| ApiError::conflict("file already exists or has an active operation"))?;
+        let actor = if user_id == 0 {
+            uploads::UploadActor::GlobalToken
+        } else {
+            let presenting_hash = presenting_hash.as_deref().ok_or_else(|| {
+                ApiError::from_auth(crate::api::auth_core::AuthError::InvalidCredentials)
+            })?;
+            uploads::UploadActor::Personal {
+                user_id,
+                presenting_hash,
+            }
+        };
+        let (claim, previous, row) = match uploads::reserve_authorized(&state.pool, &row, actor)
+            .await?
+        {
+            uploads::AuthorizedReserve::Reserved(claim, previous, row) => (claim, previous, row),
+            uploads::AuthorizedReserve::Conflict => {
+                return Err(ApiError::conflict("file already exists or has an active operation"));
+            }
+            uploads::AuthorizedReserve::CredentialRevoked => {
+                return Err(ApiError::from_auth(
+                    crate::api::auth_core::AuthError::InvalidCredentials,
+                ));
+            }
+            uploads::AuthorizedReserve::ScopeDenied => {
+                return Err(ApiError::forbidden("no write access to media scope"));
+            }
+            uploads::AuthorizedReserve::ScopeHidden => {
+                return Err(ApiError::not_found("Space not found"));
+            }
+        };
         match backend.upload_new(&row.filename, &data, &row.content_type).await {
             Ok(entry) => {
                 let (row, claim) = uploads::publish_held(claim, &row).await?;

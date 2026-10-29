@@ -38,6 +38,123 @@ pub struct Claim {
     unknown_on_drop: bool,
 }
 
+/// Credential presented by a new upload request.
+#[derive(Clone, Copy)]
+pub enum UploadActor<'a> {
+    GlobalToken,
+    Personal {
+        user_id: i64,
+        presenting_hash: &'a str,
+    },
+}
+
+/// Admission result before original bytes are written.
+pub enum AuthorizedReserve {
+    Reserved(Claim, Option<MediaRow>, MediaRow),
+    Conflict,
+    CredentialRevoked,
+    ScopeDenied,
+    ScopeHidden,
+}
+
+enum ClaimAdmission {
+    Claimed(Claim, bool),
+    Conflict,
+    CredentialRevoked,
+    ScopeDenied,
+    ScopeHidden,
+}
+
+struct CurrentUploader {
+    actor: Option<i64>,
+    admin: bool,
+    scoped_private: bool,
+}
+
+/// Verify the upload credential and current writer grant while the claim's
+/// transaction holds the user and space locks. A scoped upload cannot use the
+/// global machine token in place of a space member.
+async fn current_uploader(
+    tx: &mut Transaction<'_, Db>,
+    actor: UploadActor<'_>,
+    filename: &str,
+) -> Result<std::result::Result<CurrentUploader, ClaimAdmission>> {
+    let scope = filename.split_once('/').map(|(space, _)| space);
+    let UploadActor::Personal {
+        user_id,
+        presenting_hash,
+    } = actor
+    else {
+        return Ok(match scope {
+            None => Ok(CurrentUploader {
+                actor: None,
+                admin: true,
+                scoped_private: false,
+            }),
+            Some(_) => Err(ClaimAdmission::ScopeDenied),
+        });
+    };
+    if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
+        return Ok(Err(ClaimAdmission::CredentialRevoked));
+    }
+    let role: String = sqlx::query_scalar(crate::sq("SELECT role FROM users WHERE id=$1"))
+        .bind(user_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let admin = role == "admin";
+    if let Some(space) = scope {
+        let Some(visibility) = crate::grant_authority::lock_space(tx, space).await? else {
+            return Ok(Err(ClaimAdmission::ScopeHidden));
+        };
+        let permission: Option<String> = sqlx::query_scalar(crate::sq(
+            "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
+        ))
+        .bind(user_id)
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let private = !matches!(visibility.as_str(), "public" | "unlisted");
+        if private
+            && !permission.as_deref().is_some_and(|role| {
+                matches!(
+                    role,
+                    "reader" | "author" | "editor" | "space-admin" | "admin"
+                )
+            })
+        {
+            return Ok(Err(ClaimAdmission::ScopeHidden));
+        }
+        if !permission
+            .as_deref()
+            .is_some_and(crate::permissions::is_write_role)
+        {
+            return Ok(Err(ClaimAdmission::ScopeDenied));
+        }
+        return Ok(Ok(CurrentUploader {
+            actor: Some(user_id),
+            admin,
+            scoped_private: private,
+        }));
+    }
+    if !admin {
+        let writer: Option<i64> = sqlx::query_scalar(crate::sq(
+            "SELECT CAST(1 AS BIGINT) FROM space_permissions
+             WHERE user_id=$1 AND role IN ('author','editor','space-admin') LIMIT 1",
+        ))
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if writer.is_none() {
+            return Ok(Err(ClaimAdmission::ScopeDenied));
+        }
+    }
+    Ok(Ok(CurrentUploader {
+        actor: Some(user_id),
+        admin,
+        scoped_private: false,
+    }))
+}
+
 /// Claim all names atomically. Recovery may supersede a pending operation;
 /// its late completion cannot update metadata using the superseded token.
 pub async fn acquire(
@@ -48,7 +165,11 @@ pub async fn acquire(
     recovery: bool,
     upload: bool,
 ) -> Result<Option<Claim>> {
-    acquire_inner(pool, names, actor, admin, recovery, upload, None).await
+    match acquire_inner(pool, names, actor, admin, recovery, upload, None, None).await? {
+        ClaimAdmission::Claimed(claim, _) => Ok(Some(claim)),
+        ClaimAdmission::Conflict => Ok(None),
+        _ => unreachable!("ordinary claim has no upload authority check"),
+    }
 }
 
 /// Claim derivative work only for the current source revision, without
@@ -59,7 +180,7 @@ pub async fn acquire_for_version(
     expected: &str,
     backend: &str,
 ) -> Result<Option<Claim>> {
-    acquire_inner(
+    match acquire_inner(
         pool,
         &[filename.to_owned()],
         None,
@@ -67,8 +188,14 @@ pub async fn acquire_for_version(
         false,
         false,
         Some((expected, backend)),
+        None,
     )
-    .await
+    .await?
+    {
+        ClaimAdmission::Claimed(claim, _) => Ok(Some(claim)),
+        ClaimAdmission::Conflict => Ok(None),
+        _ => unreachable!("version claim has no upload authority check"),
+    }
 }
 
 async fn acquire_inner(
@@ -79,7 +206,8 @@ async fn acquire_inner(
     recovery: bool,
     upload: bool,
     expected: Option<(&str, &str)>,
-) -> Result<Option<Claim>> {
+    upload_actor: Option<UploadActor<'_>>,
+) -> Result<ClaimAdmission> {
     let token = uuid::Uuid::new_v4().to_string();
     let mut names = names.to_vec();
     names.sort();
@@ -91,6 +219,15 @@ async fn acquire_inner(
     // Reads the current claim before replacing it, so it must hold the write
     // lock from the start; see `begin_write`.
     let mut tx = crate::begin_write(pool).await?;
+    let (actor, admin, scoped_private) = if let Some(upload_actor) = upload_actor {
+        let filename = &names[0];
+        match current_uploader(&mut tx, upload_actor, filename).await? {
+            Ok(current) => (current.actor, current.admin, current.scoped_private),
+            Err(denied) => return Ok(denied),
+        }
+    } else {
+        (actor, admin, false)
+    };
     let mut retained = false;
     for name in &names {
         let old = sqlx::query_as::<_, Authority>(crate::sq(
@@ -106,7 +243,7 @@ async fn acquire_inner(
                 || (old.pending && locally_active(&old.token))
                 || (!old.verified && !recovery && !upload)
             {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
             let result = sqlx::query(crate::sq(
                 "UPDATE media_uploads SET token = $1, pending = TRUE, verified = FALSE,
@@ -119,7 +256,7 @@ async fn acquire_inner(
             .await
             .context("superseding media filename claim")?;
             if result.rows_affected() != 1 {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
             // Any retained row already represents uncertainty; keep it even
             // after a later successful retry or deletion.
@@ -135,27 +272,27 @@ async fn acquire_inner(
             // A rejected create-only upload must not revoke another owner's
             // capabilities merely by attempting an occupied filename.
             if upload && owner.is_some() {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
             let owner = owner
                 .map(|row| row.0)
                 .unwrap_or(if upload { actor } else { None });
             if !upload && !admin && (actor.is_none() || actor != owner) {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
             let result = sqlx::query(crate::sq(
                 "INSERT INTO media_uploads (filename, token, uploaded_by, pending, retain_authority)
                  VALUES ($1, $2, $3, TRUE, FALSE) ON CONFLICT(filename) DO NOTHING",
             )).bind(name).bind(&token).bind(owner).execute(&mut **tx).await.context("creating media filename claim")?;
             if result.rows_affected() != 1 {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
         }
     }
     for name in &names {
         if let Some((expected, backend)) = expected {
             if !crate::media::versions::lock_matches(&mut tx, name, expected).await? {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
             let source: Option<(String,)> = sqlx::query_as(crate::sq(
                 "SELECT backend FROM media WHERE filename = $1 AND backend = $2",
@@ -165,7 +302,7 @@ async fn acquire_inner(
             .fetch_optional(&mut **tx)
             .await?;
             if source.is_none() {
-                return Ok(None);
+                return Ok(ClaimAdmission::Conflict);
             }
             sqlx::query(crate::sq(
                 "UPDATE media_uploads SET verified = TRUE WHERE filename = $1 AND token = $2",
@@ -193,7 +330,7 @@ async fn acquire_inner(
         unknown_on_drop: true,
     };
     tx.commit().await?;
-    Ok(Some(claim))
+    Ok(ClaimAdmission::Claimed(claim, scoped_private))
 }
 
 impl Claim {
@@ -360,7 +497,7 @@ pub async fn reserve(
     actor: Option<i64>,
     admin: bool,
 ) -> Result<Option<(Claim, Option<MediaRow>)>> {
-    let Some(mut claim) = acquire(
+    let Some(claim) = acquire(
         pool,
         std::slice::from_ref(&row.filename),
         actor,
@@ -372,6 +509,46 @@ pub async fn reserve(
     else {
         return Ok(None);
     };
+    reserve_claimed(row, claim).await
+}
+
+/// Reserve a new upload only while its presenting credential and current
+/// writer grant are valid in the filename-claim transaction.
+pub async fn reserve_authorized(
+    pool: &Pool,
+    row: &MediaRow,
+    actor: UploadActor<'_>,
+) -> Result<AuthorizedReserve> {
+    let (claim, scoped_private) = match acquire_inner(
+        pool,
+        std::slice::from_ref(&row.filename),
+        None,
+        false,
+        false,
+        true,
+        None,
+        Some(actor),
+    )
+    .await?
+    {
+        ClaimAdmission::Claimed(claim, private) => (claim, private),
+        ClaimAdmission::Conflict => return Ok(AuthorizedReserve::Conflict),
+        ClaimAdmission::CredentialRevoked => return Ok(AuthorizedReserve::CredentialRevoked),
+        ClaimAdmission::ScopeDenied => return Ok(AuthorizedReserve::ScopeDenied),
+        ClaimAdmission::ScopeHidden => return Ok(AuthorizedReserve::ScopeHidden),
+    };
+    let mut row = row.clone();
+    row.is_private |= scoped_private;
+    Ok(match reserve_claimed(&row, claim).await? {
+        Some((claim, previous)) => AuthorizedReserve::Reserved(claim, previous, row),
+        None => AuthorizedReserve::Conflict,
+    })
+}
+
+async fn reserve_claimed(
+    row: &MediaRow,
+    mut claim: Claim,
+) -> Result<Option<(Claim, Option<MediaRow>)>> {
     let mut tx = claim.transaction().await?;
     let previous =
         sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))

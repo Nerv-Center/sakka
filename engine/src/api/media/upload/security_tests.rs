@@ -6,6 +6,120 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
+struct ObservedBody {
+    rx: tokio::sync::mpsc::Receiver<Result<axum::body::Bytes, std::io::Error>>,
+    started: Arc<tokio::sync::Notify>,
+}
+
+impl tokio_stream::Stream for ObservedBody {
+    type Item = Result<axum::body::Bytes, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let result = self.rx.poll_recv(cx);
+        if matches!(result, std::task::Poll::Ready(Some(_))) {
+            self.started.notify_one();
+        }
+        result
+    }
+}
+
+#[tokio::test]
+async fn held_upload_cannot_publish_after_password_revokes_session() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (_, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-upload-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let app = crate::api::router(state.clone());
+    let boundary = "sakka-held-upload-boundary";
+    let filename = "ctf_held_revoked_upload.svg";
+    let marker = "CTF{media_uploaded_after_password_revocation}";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: image/svg+xml\r\n\r\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><text>{marker}</text></svg>\r\n--{boundary}--\r\n"
+    );
+    let bytes = body.into_bytes();
+    let split = bytes.len() / 2;
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    let started = Arc::new(tokio::sync::Notify::new());
+    tx.send(Ok(axum::body::Bytes::copy_from_slice(&bytes[..split])))
+        .await
+        .unwrap();
+    let held_request = Request::builder()
+        .method("POST")
+        .uri("/media")
+        .header("cookie", format!("sakka_session={session}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from_stream(ObservedBody {
+            rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(held_request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+        .await
+        .expect("upload request reached multipart parser");
+
+    let change = Request::builder()
+        .method("PUT")
+        .uri("/auth/password")
+        .header("cookie", format!("sakka_session={session}"))
+        .header("content-type", "application/json")
+        .body(Body::from(
+            r#"{"current":"test-password-xyz","new":"Synthetic-New-Upload-Password-3827!"}"#,
+        ))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(change).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let fresh = Request::builder()
+        .uri("/auth/me")
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(fresh).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    tx.send(Ok(axum::body::Bytes::copy_from_slice(&bytes[split..])))
+        .await
+        .unwrap();
+    drop(tx);
+    let response = held.await.unwrap();
+    eprintln!(
+        "held upload after session revocation: {}",
+        response.status()
+    );
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let claim_count: i64 = sqlx::query_scalar(sakka_db::sq(
+        "SELECT COUNT(*) FROM media_uploads WHERE filename=$1",
+    ))
+    .bind(filename)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(claim_count, 0);
+    assert!(
+        sakka_db::media::find(&state.pool, filename)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!tmp.path().join("media").join(filename).exists());
+}
+
 #[tokio::test]
 async fn ordinary_user_cannot_enumerate_media_backends_from_upload_error() {
     let tmp = tempfile::TempDir::new().unwrap();

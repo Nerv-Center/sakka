@@ -22,6 +22,219 @@ fn media_row(owner: i64) -> MediaRow {
     }
 }
 
+async fn session_hash(pool: &Pool, user_id: i64, token: &str) -> String {
+    crate::sessions::create(pool, token, user_id, 3600)
+        .await
+        .unwrap();
+    sakka_auth::sha256_hex(token)
+}
+
+#[tokio::test]
+async fn authorized_upload_reserves_for_current_writer() {
+    let pool = crate::test_support::pool().await;
+    let user_id = owner(&pool, "active-uploader").await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces (slug,name,visibility) VALUES ($1,$2,'public')",
+    ))
+    .bind("notes")
+    .bind("Notes")
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::permissions::set(&pool, user_id, "notes", "author")
+        .await
+        .unwrap();
+    let hash = session_hash(&pool, user_id, "active-upload-session").await;
+    let row = media_row(user_id);
+    let result = reserve_authorized(
+        &pool,
+        &row,
+        UploadActor::Personal {
+            user_id,
+            presenting_hash: &hash,
+        },
+    )
+    .await
+    .unwrap();
+    let AuthorizedReserve::Reserved(claim, previous, admitted) = result else {
+        panic!("current writer must reserve upload");
+    };
+    assert!(!admitted.is_private);
+    reject(claim, previous.as_ref(), &row.filename)
+        .await
+        .unwrap();
+    let token_hash = sakka_auth::sha256_hex("active-upload-token");
+    crate::api_tokens::create(&pool, user_id, "upload-token", &token_hash, "user", None)
+        .await
+        .unwrap();
+    let AuthorizedReserve::Reserved(claim, previous, _) = reserve_authorized(
+        &pool,
+        &row,
+        UploadActor::Personal {
+            user_id,
+            presenting_hash: &token_hash,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("active personal token must reserve upload");
+    };
+    reject(claim, previous.as_ref(), &row.filename)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn global_token_can_reserve_unscoped_but_not_scoped_upload() {
+    let pool = crate::test_support::pool().await;
+    let mut row = media_row(0);
+    row.uploaded_by = None;
+    let AuthorizedReserve::Reserved(claim, previous, _) =
+        reserve_authorized(&pool, &row, UploadActor::GlobalToken)
+            .await
+            .unwrap()
+    else {
+        panic!("global token must retain unscoped media upload access");
+    };
+    reject(claim, previous.as_ref(), &row.filename)
+        .await
+        .unwrap();
+    row.filename = "vault/private.pdf".into();
+    assert!(matches!(
+        reserve_authorized(&pool, &row, UploadActor::GlobalToken)
+            .await
+            .unwrap(),
+        AuthorizedReserve::ScopeDenied
+    ));
+}
+
+#[tokio::test]
+async fn revoked_session_and_personal_token_cannot_reserve_upload() {
+    let pool = crate::test_support::pool().await;
+    let user_id = crate::users::create(&pool, "revoked-uploader", "old", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    let session = session_hash(&pool, user_id, "old-upload-session").await;
+    let token = sakka_auth::sha256_hex("old-upload-personal-token");
+    crate::api_tokens::create(&pool, user_id, "upload-token", &token, "user", None)
+        .await
+        .unwrap();
+    crate::users::update_password_by_id(&pool, user_id, "new")
+        .await
+        .unwrap();
+    let row = media_row(user_id);
+    for hash in [&session, &token] {
+        assert!(matches!(
+            reserve_authorized(
+                &pool,
+                &row,
+                UploadActor::Personal {
+                    user_id,
+                    presenting_hash: hash,
+                },
+            )
+            .await
+            .unwrap(),
+            AuthorizedReserve::CredentialRevoked
+        ));
+    }
+    let claims: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM media_uploads WHERE filename=$1",
+    ))
+    .bind(&row.filename)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(claims, 0);
+    assert!(
+        crate::media::find(&pool, &row.filename)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn removed_writer_role_cannot_reserve_upload() {
+    let pool = crate::test_support::pool().await;
+    let user_id = owner(&pool, "removed-uploader").await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces (slug,name,visibility) VALUES ($1,$2,'public')",
+    ))
+    .bind("notes")
+    .bind("Notes")
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::permissions::set(&pool, user_id, "notes", "author")
+        .await
+        .unwrap();
+    let hash = session_hash(&pool, user_id, "removed-upload-session").await;
+    crate::permissions::delete(&pool, user_id, "notes")
+        .await
+        .unwrap();
+    assert!(matches!(
+        reserve_authorized(
+            &pool,
+            &media_row(user_id),
+            UploadActor::Personal {
+                user_id,
+                presenting_hash: &hash,
+            },
+        )
+        .await
+        .unwrap(),
+        AuthorizedReserve::ScopeDenied
+    ));
+}
+
+#[tokio::test]
+async fn scoped_private_upload_uses_current_visibility_and_membership() {
+    let pool = crate::test_support::pool().await;
+    let user_id = owner(&pool, "private-uploader").await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces (slug,name,visibility) VALUES ($1,$2,'private')",
+    ))
+    .bind("vault")
+    .bind("Vault")
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::permissions::set(&pool, user_id, "vault", "author")
+        .await
+        .unwrap();
+    let hash = session_hash(&pool, user_id, "private-upload-session").await;
+    let mut row = media_row(user_id);
+    row.filename = "vault/private.pdf".into();
+    let actor = UploadActor::Personal {
+        user_id,
+        presenting_hash: &hash,
+    };
+    let AuthorizedReserve::Reserved(claim, previous, admitted) =
+        reserve_authorized(&pool, &row, actor).await.unwrap()
+    else {
+        panic!("private-space writer must reserve a private upload");
+    };
+    assert!(admitted.is_private);
+    assert!(
+        crate::media::find(&pool, &row.filename)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_private
+    );
+    reject(claim, previous.as_ref(), &row.filename)
+        .await
+        .unwrap();
+    crate::permissions::delete(&pool, user_id, "vault")
+        .await
+        .unwrap();
+    assert!(matches!(
+        reserve_authorized(&pool, &row, actor).await.unwrap(),
+        AuthorizedReserve::ScopeHidden
+    ));
+}
+
 #[cfg(not(feature = "postgres"))]
 #[tokio::test]
 async fn token_cleanup_uses_an_index_as_retained_filenames_grow() {

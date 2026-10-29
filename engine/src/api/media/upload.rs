@@ -13,8 +13,10 @@ mod security_tests;
 pub async fn upload(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: axum::http::HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
+    let presenting_hash = crate::api::presented_credential_hash(&headers, state.is_https);
     // An unscoped upload is published from the shared media root. A signed-in
     // account with no editorial grant must not be able to plant public files.
     // Scoped uploads are checked again against their specific space below.
@@ -156,8 +158,15 @@ pub async fn upload(
             is_private,
             probe_json: None,
         };
-        let (entry, media_row, data, permit, claim) =
-            store::store_upload(state.clone(), media_row, data, permit, &auth_user).await?;
+        let (entry, media_row, data, permit, claim) = store::store_upload(
+            state.clone(),
+            media_row,
+            data,
+            permit,
+            &auth_user,
+            presenting_hash.clone(),
+        )
+        .await?;
 
         let _ = sakka_db::audit::log(
             &state.pool,
