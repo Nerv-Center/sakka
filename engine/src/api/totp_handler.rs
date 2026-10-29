@@ -4,7 +4,7 @@ use std::time::Instant;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Secret, TOTP};
@@ -17,6 +17,9 @@ use super::auth::{SESSION_TTL_SECS, build_auth_response, generate_token, session
 use super::{ApiError, ClientIp, auth::AuthUser};
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
+
+#[cfg(test)]
+mod enrollment_revocation_tests;
 
 // ---------------------------------------------------------------------------
 // Request types
@@ -304,6 +307,7 @@ pub async fn setup_start(
 pub async fn setup_confirm(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<ConfirmRequest>,
 ) -> Result<StatusCode, ApiError> {
     // --- Retrieve (and remove) pending secret ---
@@ -346,11 +350,29 @@ pub async fn setup_confirm(
     }
 
     // --- Persist enrolment ---
-    if !sakka_db::totp::enroll_secret(&state.pool, auth_user.id, &secret).await? {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "an authenticator is already enrolled".into(),
-        ));
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()))?;
+    match sakka_db::totp::enroll_secret_if_credential_active(
+        &state.pool,
+        auth_user.id,
+        &presenting_hash,
+        &secret,
+    )
+    .await?
+    {
+        sakka_db::totp::TotpEnrollmentOutcome::Created => {}
+        sakka_db::totp::TotpEnrollmentOutcome::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "credential revoked".into(),
+            ));
+        }
+        sakka_db::totp::TotpEnrollmentOutcome::AlreadyEnrolled => {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "an authenticator is already enrolled".into(),
+            ));
+        }
     }
 
     Ok(StatusCode::OK)
@@ -443,6 +465,19 @@ mod tests {
         sakka_db::users::create(&state.pool, "testuser", &hash, sakka_db::users::Role::Admin)
             .await
             .unwrap()
+    }
+
+    async fn session_headers(state: &AppState, user_id: i64) -> HeaderMap {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, user_id, 3600)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("sakka_session={token}").parse().unwrap(),
+        );
+        headers
     }
 
     #[tokio::test]
@@ -720,6 +755,7 @@ mod tests {
         let err = setup_confirm(
             State(state),
             Extension(make_auth_user(uid)),
+            HeaderMap::new(),
             Json(ConfirmRequest {
                 code: "000000".to_string(),
             }),
@@ -744,6 +780,7 @@ mod tests {
         let result = setup_confirm(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(ConfirmRequest { code }),
         )
         .await
@@ -807,6 +844,7 @@ mod tests {
         let result = setup_confirm(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(ConfirmRequest { code }),
         )
         .await;
