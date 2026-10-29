@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
@@ -90,10 +91,10 @@ pub async fn get_config(
 /// `PUT /api/admin/media/config` — add or update a named backend.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<UpsertBackendConfig>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
-    let mut config = SiteConfig::load(&state.project_dir)?;
-
     if payload.backend_type != "local" && payload.backend_type != "s3" {
         return Err(ApiError::bad_request(format!(
             "Invalid backend type: '{}'. Use 'local' or 's3'.",
@@ -113,6 +114,11 @@ pub async fn update_config(
             payload.name
         )));
     }
+
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
+    let mut config = SiteConfig::load(&state.project_dir)?;
 
     // Migrate from flat config to backends map if needed
     ensure_backends_map(&mut config);
@@ -157,14 +163,20 @@ pub async fn update_config(
     }
 
     config.save(&state.project_dir)?;
+    writer.commit().await?;
     Ok(Json(build_response(&config)))
 }
 
 /// `DELETE /api/admin/media/config` — remove a named backend.
 pub async fn delete_backend(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<DeleteBackendRequest>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
     let mut config = SiteConfig::load(&state.project_dir)?;
 
     ensure_backends_map(&mut config);
@@ -184,6 +196,7 @@ pub async fn delete_backend(
 
     config.media.backends.remove(&payload.name);
     config.save(&state.project_dir)?;
+    writer.commit().await?;
     Ok(Json(build_response(&config)))
 }
 
@@ -195,6 +208,9 @@ fn ensure_backends_map(config: &mut SiteConfig) {
         config.media.backends = resolved;
     }
 }
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[cfg(test)]
 mod tests {
