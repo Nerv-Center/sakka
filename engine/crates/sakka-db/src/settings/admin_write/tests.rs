@@ -2,6 +2,59 @@ use super::*;
 use crate::grant_authority::GrantActor;
 use crate::test_support::pool as test_database;
 
+#[tokio::test]
+async fn mac_write_waits_for_open_registration_policy_lock() {
+    #[cfg(feature = "sqlite")]
+    let project = tempfile::TempDir::new().unwrap();
+    #[cfg(feature = "sqlite")]
+    let pool = crate::init(project.path()).await.unwrap();
+    #[cfg(feature = "postgres")]
+    let pool = test_database().await;
+    crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+        .await
+        .unwrap();
+
+    let mut registering = crate::begin_write(&pool).await.unwrap();
+    assert!(
+        crate::users::registration_open_in(&mut registering)
+            .await
+            .unwrap()
+    );
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let other = pool.clone();
+    let mut changing = tokio::spawn(async move {
+        started_tx.send(()).unwrap();
+        let BeginAdminWrite::Granted(mut writer) =
+            begin(&other, GrantActor::GlobalToken, false).await.unwrap()
+        else {
+            panic!("global token should be authorized");
+        };
+        writer
+            .set_batch(&[
+                ("site.title", "Synthetic title"),
+                (crate::settings::MAC_CONFIG, r#"{"roles":{}}"#),
+            ])
+            .await
+            .unwrap();
+        writer.commit().await.unwrap();
+    });
+    started_rx.await.unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), &mut changing)
+            .await
+            .is_err(),
+        "a MAC policy change must wait for an active registration"
+    );
+    registering.commit().await.unwrap();
+    changing.await.unwrap();
+    assert!(
+        crate::settings::get(&pool, crate::settings::MAC_CONFIG)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
 async fn admin_with_token(pool: &crate::Pool, name: &str) -> (i64, String) {
     let id = crate::users::create(pool, name, "$2b$hash", crate::users::Role::Admin)
         .await

@@ -159,6 +159,11 @@ impl AdminWrite {
 
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        if key == crate::settings::MAC_CONFIG {
+            // Open signups lock this row before reading MAC policy. Lock it
+            // before changing MAC so a committed deny cannot be overtaken.
+            let _ = crate::users::registration_open_in(&mut self.tx).await?;
+        }
         let now = chrono::Utc::now().timestamp();
         sqlx::query(sq(
             "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)

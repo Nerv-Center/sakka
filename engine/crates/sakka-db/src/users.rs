@@ -2,8 +2,8 @@ use super::{Pool, q};
 use anyhow::Result;
 
 mod registration;
-pub use registration::create_if_registration_open;
 pub(crate) use registration::registration_open_in;
+pub use registration::{RegistrationAdmission, create_if_registration_open};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct UserRow {

@@ -5,6 +5,19 @@
 
 use super::{Pool, Role};
 use anyhow::Result;
+use sakka_auth::{
+    NetworkZone,
+    mac::{MacConfig, MacDecision, MfaRequirement},
+};
+
+/// Result of an open-registration attempt after reading current policy.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RegistrationAdmission {
+    Created(i64),
+    Closed,
+    ZoneDenied,
+    MfaRequired,
+}
 
 /// Insert a regular account only while open registration is still enabled.
 ///
@@ -15,7 +28,8 @@ pub async fn create_if_registration_open(
     pool: &Pool,
     username: &str,
     password_hash: &str,
-) -> Result<Option<i64>> {
+    zone: NetworkZone,
+) -> Result<RegistrationAdmission> {
     #[cfg(feature = "sqlite")]
     let mut connection = pool.acquire().await?;
     #[cfg(feature = "sqlite")]
@@ -24,7 +38,31 @@ pub async fn create_if_registration_open(
     let mut tx = pool.begin().await?;
     if !registration_open_in(&mut tx).await? {
         tx.rollback().await?;
-        return Ok(None);
+        return Ok(RegistrationAdmission::Closed);
+    }
+
+    let raw: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT value FROM settings WHERE key = $1"))
+            .bind(crate::settings::MAC_CONFIG)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let config: MacConfig = raw
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    let role_config = MacConfig {
+        roles: config.roles,
+        ..Default::default()
+    };
+    let rejected = match role_config.evaluate(0, Role::User.as_str(), zone) {
+        MacDecision::Deny => Some(RegistrationAdmission::ZoneDenied),
+        MacDecision::Allow(MfaRequirement::Required) => Some(RegistrationAdmission::MfaRequired),
+        MacDecision::Allow(_) => None,
+    };
+    if let Some(reason) = rejected {
+        tx.rollback().await?;
+        return Ok(reason);
     }
 
     let now = chrono::Utc::now().timestamp();
@@ -41,7 +79,7 @@ pub async fn create_if_registration_open(
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Some(id))
+    Ok(RegistrationAdmission::Created(id))
 }
 
 /// Check open registration while holding the caller's write transaction.
@@ -63,6 +101,7 @@ pub(crate) async fn registration_open_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sakka_auth::NetworkZone;
 
     #[tokio::test]
     async fn closed_registration_cannot_insert_a_user() {
@@ -71,10 +110,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            create_if_registration_open(&pool, "blocked-signup", "hash")
+            create_if_registration_open(&pool, "blocked-signup", "hash", NetworkZone::Local)
                 .await
                 .unwrap(),
-            None
+            RegistrationAdmission::Closed
         );
         assert!(
             crate::users::find_by_username(&pool, "blocked-signup")
@@ -85,11 +124,78 @@ mod tests {
         crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
             .await
             .unwrap();
-        let id = create_if_registration_open(&pool, "accepted-signup", "hash")
-            .await
-            .unwrap()
-            .unwrap();
+        let RegistrationAdmission::Created(id) =
+            create_if_registration_open(&pool, "accepted-signup", "hash", NetworkZone::Local)
+                .await
+                .unwrap()
+        else {
+            panic!("open local registration should succeed")
+        };
         let user = crate::users::find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.role, "user");
+    }
+
+    #[tokio::test]
+    async fn open_registration_rechecks_network_policy_before_insert() {
+        let pool = crate::test_support::pool().await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"user":{"wan":{"allowed":false}}},"users":{}}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            create_if_registration_open(&pool, "wan-denied", "hash", NetworkZone::Wan)
+                .await
+                .unwrap(),
+            RegistrationAdmission::ZoneDenied
+        );
+        assert!(
+            crate::users::find_by_username(&pool, "wan-denied")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn open_registration_rejects_required_mfa_and_malformed_policy() {
+        let pool = crate::test_support::pool().await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"user":{"wan":{"mfa":"required"}}}}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            create_if_registration_open(&pool, "needs-mfa", "hash", NetworkZone::Wan)
+                .await
+                .unwrap(),
+            RegistrationAdmission::MfaRequired
+        );
+        crate::settings::set(&pool, crate::settings::MAC_CONFIG, "{")
+            .await
+            .unwrap();
+        assert!(
+            create_if_registration_open(&pool, "invalid-policy", "hash", NetworkZone::Wan)
+                .await
+                .is_err()
+        );
+        for username in ["needs-mfa", "invalid-policy"] {
+            assert!(
+                crate::users::find_by_username(&pool, username)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
     }
 }

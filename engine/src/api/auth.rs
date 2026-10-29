@@ -549,13 +549,13 @@ pub async fn register(
     // signups must pass the same role-level zone/MFA policy as login before
     // creating an account or consuming an invitation. A new account cannot
     // have a per-user MAC override yet.
+    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
     if !is_bootstrap {
         let config = sakka_db::mac::load_config(pool).await?;
         let role_config = sakka_auth::mac::MacConfig {
             roles: config.roles,
             ..Default::default()
         };
-        let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
         match enforce_admin_wan_mfa(
             role_config.evaluate(0, role_enum.as_str(), zone),
             role_enum.as_str(),
@@ -629,16 +629,25 @@ pub async fn register(
                 Err(e) => return Err(e.into()),
             },
             None => {
-                match sakka_db::users::create_if_registration_open(pool, username, &password_hash)
-                    .await
+                match sakka_db::users::create_if_registration_open(
+                    pool, username, &password_hash, zone,
+                ).await
                 {
-                    Ok(Some(id)) => (id, role),
-                    Ok(None) => {
+                    Ok(sakka_db::users::RegistrationAdmission::Created(id)) => (id, role),
+                    Ok(sakka_db::users::RegistrationAdmission::Closed) => {
                         return Err(ApiError(
                             StatusCode::FORBIDDEN,
                             "registration is closed".to_string(),
                         ));
                     }
+                    Ok(sakka_db::users::RegistrationAdmission::ZoneDenied) => return Err(ApiError(
+                        StatusCode::FORBIDDEN,
+                        format!("login from {zone} is not allowed for this account"),
+                    )),
+                    Ok(sakka_db::users::RegistrationAdmission::MfaRequired) => return Err(ApiError(
+                        StatusCode::FORBIDDEN,
+                        "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
+                    )),
                     // A concurrent registration can insert the same username between the
                     // uniqueness check above and this INSERT (TOCTOU). The DB unique
                     // constraint is the source of truth — surface the race as the same clean
