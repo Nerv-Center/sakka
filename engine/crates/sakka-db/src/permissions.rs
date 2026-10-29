@@ -29,7 +29,7 @@ pub async fn set(pool: &Pool, user_id: i64, space_slug: &str, role: &str) -> Res
     Ok(())
 }
 
-async fn set_in(
+pub(crate) async fn set_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     user_id: i64,
     space_slug: &str,

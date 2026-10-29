@@ -2,6 +2,7 @@ use super::Pool;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space_visibility::SpaceVisibility;
 
+pub mod authorized_create;
 pub mod authorized_write;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -90,6 +91,16 @@ pub(crate) async fn get_in(
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    insert_in(&mut tx, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Insert a space and its durable address in a caller-owned transaction.
+pub(crate) async fn insert_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    row: &SpaceRow,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         crate::sq("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_remix_id, visibility,
@@ -117,10 +128,9 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.accent_color)
     .bind(&row.card_source)
     .bind(&row.card_animation)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    crate::content_references::ensure(&mut tx, "space", "", "", &row.slug).await?;
-    tx.commit().await?;
+    crate::content_references::ensure(tx, "space", "", "", &row.slug).await?;
     Ok(())
 }
 

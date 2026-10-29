@@ -27,6 +27,23 @@ pub async fn get(pool: &Pool, scope: &str) -> Result<Option<String>> {
 
 /// Set (upsert) a theme assignment for a scope.
 pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
+    set_with(pool, scope, theme_slug).await
+}
+
+/// Set an assignment inside a caller-owned authorized transaction.
+pub(crate) async fn set_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    scope: &str,
+    theme_slug: &str,
+) -> Result<()> {
+    set_with(&mut **tx, scope, theme_slug).await
+}
+
+async fn set_with<'e>(
+    executor: impl sqlx::Executor<'e, Database = crate::Db>,
+    scope: &str,
+    theme_slug: &str,
+) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(crate::sq(
         "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
@@ -37,7 +54,7 @@ pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
     .bind(scope)
     .bind(theme_slug)
     .bind(now)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
