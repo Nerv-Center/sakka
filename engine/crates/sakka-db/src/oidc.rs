@@ -1,5 +1,10 @@
 use super::{Pool, q};
+use crate::users::RegistrationAdmission;
 use anyhow::Result;
+use sakka_auth::{
+    NetworkZone,
+    mac::{MacDecision, MfaRequirement},
+};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct OidcIdentityRow {
@@ -45,10 +50,18 @@ pub async fn create_if_registration_open(
     username: &str,
     provider: &str,
     subject: &str,
-) -> Result<Option<i64>> {
+    zone: NetworkZone,
+) -> Result<RegistrationAdmission> {
     let mut tx = crate::begin_write(pool).await?;
     if !crate::users::registration_open_in(&mut tx).await? {
-        return Ok(None);
+        return Ok(RegistrationAdmission::Closed);
+    }
+    match crate::users::role_mac_decision_in(&mut tx, "user", zone).await? {
+        MacDecision::Deny => return Ok(RegistrationAdmission::ZoneDenied),
+        MacDecision::Allow(MfaRequirement::Required) => {
+            return Ok(RegistrationAdmission::MfaRequired);
+        }
+        MacDecision::Allow(_) => {}
     }
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
@@ -70,7 +83,7 @@ pub async fn create_if_registration_open(
     .execute(&mut **tx)
     .await?;
     tx.commit().await?;
-    Ok(Some(id))
+    Ok(RegistrationAdmission::Created(id))
 }
 
 /// List all OIDC identities linked to a user.
@@ -223,10 +236,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            create_if_registration_open(&pool, "missing-policy-oidc", "test", "missing-sub")
-                .await
-                .unwrap(),
-            None
+            create_if_registration_open(
+                &pool,
+                "missing-policy-oidc",
+                "test",
+                "missing-sub",
+                NetworkZone::Local
+            )
+            .await
+            .unwrap(),
+            RegistrationAdmission::Closed
         );
         assert!(
             crate::users::find_by_username(&pool, "missing-policy-oidc")
@@ -238,10 +257,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            create_if_registration_open(&pool, "closed-oidc", "test", "closed-sub")
-                .await
-                .unwrap(),
-            None
+            create_if_registration_open(
+                &pool,
+                "closed-oidc",
+                "test",
+                "closed-sub",
+                NetworkZone::Local
+            )
+            .await
+            .unwrap(),
+            RegistrationAdmission::Closed
         );
         assert!(
             crate::users::find_by_username(&pool, "closed-oidc")
@@ -257,19 +282,28 @@ mod tests {
         crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
             .await
             .unwrap();
-        let id = create_if_registration_open(&pool, "open-oidc", "test", "open-sub")
-            .await
-            .unwrap()
-            .unwrap();
+        let RegistrationAdmission::Created(id) =
+            create_if_registration_open(&pool, "open-oidc", "test", "open-sub", NetworkZone::Local)
+                .await
+                .unwrap()
+        else {
+            panic!("local OIDC enrollment should succeed")
+        };
         assert_eq!(
             find_by_subject(&pool, "test", "open-sub").await.unwrap(),
             Some(id)
         );
 
         assert!(
-            create_if_registration_open(&pool, "orphan-oidc", "test", "open-sub")
-                .await
-                .is_err()
+            create_if_registration_open(
+                &pool,
+                "orphan-oidc",
+                "test",
+                "open-sub",
+                NetworkZone::Local
+            )
+            .await
+            .is_err()
         );
         assert!(
             crate::users::find_by_username(&pool, "orphan-oidc")
@@ -294,7 +328,14 @@ mod tests {
         .unwrap();
         let other_pool = pool.clone();
         let mut enrolling = tokio::spawn(async move {
-            create_if_registration_open(&other_pool, "late-oidc", "test", "late-sub").await
+            create_if_registration_open(
+                &other_pool,
+                "late-oidc",
+                "test",
+                "late-sub",
+                NetworkZone::Local,
+            )
+            .await
         });
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(150), &mut enrolling)
@@ -303,12 +344,100 @@ mod tests {
             "enrollment passed a registration close before it committed"
         );
         close.commit().await.unwrap();
-        assert_eq!(enrolling.await.unwrap().unwrap(), None);
+        assert_eq!(
+            enrolling.await.unwrap().unwrap(),
+            RegistrationAdmission::Closed
+        );
         assert!(
             crate::users::find_by_username(&pool, "late-oidc")
                 .await
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn oidc_enrollment_rechecks_network_policy_before_insert() {
+        let pool = test_database().await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"user":{"wan":{"allowed":false}}},"users":{}}"#,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            create_if_registration_open(
+                &pool,
+                "late-mac-oidc",
+                "test",
+                "late-mac-sub",
+                NetworkZone::Wan
+            )
+            .await
+            .unwrap(),
+            RegistrationAdmission::ZoneDenied,
+            "a callback that passed an earlier allow must obey the current deny"
+        );
+        assert!(
+            crate::users::find_by_username(&pool, "late-mac-oidc")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            find_by_subject(&pool, "test", "late-mac-sub")
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn oidc_enrollment_rejects_required_mfa_and_malformed_policy() {
+        let pool = test_database().await;
+        crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
+            .await
+            .unwrap();
+        crate::settings::set(
+            &pool,
+            crate::settings::MAC_CONFIG,
+            r#"{"roles":{"user":{"wan":{"mfa":"required"}}}}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            create_if_registration_open(&pool, "mfa-oidc", "test", "mfa-sub", NetworkZone::Wan)
+                .await
+                .unwrap(),
+            RegistrationAdmission::MfaRequired
+        );
+        crate::settings::set(&pool, crate::settings::MAC_CONFIG, "{")
+            .await
+            .unwrap();
+        assert!(
+            create_if_registration_open(
+                &pool,
+                "malformed-oidc",
+                "test",
+                "malformed-sub",
+                NetworkZone::Wan
+            )
+            .await
+            .is_err()
+        );
+        for (username, subject) in [("mfa-oidc", "mfa-sub"), ("malformed-oidc", "malformed-sub")] {
+            assert!(
+                crate::users::find_by_username(&pool, username)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(find_by_subject(&pool, "test", subject).await.unwrap(), None);
+        }
     }
 }

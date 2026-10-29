@@ -2,7 +2,7 @@
 
 use super::*;
 
-async fn provider_app(
+pub(super) async fn provider_app(
     username: &str,
     subject: &str,
 ) -> (
@@ -49,7 +49,7 @@ async fn provider_app(
     (tmp, state, router, provider)
 }
 
-async fn callback_location(router: &Router) -> String {
+pub(super) async fn callback_location(router: &Router) -> String {
     let mut cookies = BrowserCookies::default();
     let start = start_request(router, &cookies, 0).await;
     let key = authorization_state(&start);

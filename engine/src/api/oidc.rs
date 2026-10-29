@@ -28,7 +28,7 @@ use axum::http::{HeaderValue, header};
 type ApiState = Arc<AppState>;
 
 mod provision;
-use provision::find_or_create_user;
+use provision::{AccountResolution, find_or_create_user};
 
 // ---------------------------------------------------------------------------
 // Browser binding for the OIDC exchange step (login-CSRF / session swap)
@@ -689,19 +689,26 @@ async fn complete_callback(
 
     // --- find or create local user ---
     let user_id =
-        match find_or_create_user(state, &meta.name, &sub, &userinfo, may_create_account).await {
-            Ok(Some(id)) => id,
-            Ok(None) => {
-                let reason = if may_create_account {
-                    "/_kanri/login?oidc_error=registration_closed"
-                } else {
-                    match new_account_decision {
-                        MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
-                        MacDecision::Allow(MfaRequirement::Required) => {
-                            "/_kanri/login?oidc_error=mfa_required"
-                        }
-                        _ => unreachable!("a permitted new account was refused"),
+        match find_or_create_user(state, &meta.name, &sub, &userinfo, may_create_account, zone)
+            .await
+        {
+            Ok(AccountResolution::Existing(id) | AccountResolution::Created(id)) => id,
+            Ok(AccountResolution::Closed) => {
+                return Err(Redirect::to("/_kanri/login?oidc_error=registration_closed"));
+            }
+            Ok(AccountResolution::ZoneDenied) => {
+                return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
+            }
+            Ok(AccountResolution::MfaRequired) => {
+                return Err(Redirect::to("/_kanri/login?oidc_error=mfa_required"));
+            }
+            Ok(AccountResolution::PreflightRefused) => {
+                let reason = match new_account_decision {
+                    MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
+                    MacDecision::Allow(MfaRequirement::Required) => {
+                        "/_kanri/login?oidc_error=mfa_required"
                     }
+                    _ => unreachable!("a permitted new account was refused"),
                 };
                 return Err(Redirect::to(reason));
             }

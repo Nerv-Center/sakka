@@ -17,7 +17,7 @@ struct Gate {
 type GateKey = (&'static str, String);
 static GATES: OnceLock<Mutex<HashMap<GateKey, Gate>>> = OnceLock::new();
 
-pub(super) fn install(
+pub(crate) fn install(
     flow: &'static str,
     username: &str,
 ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {

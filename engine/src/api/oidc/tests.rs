@@ -241,6 +241,7 @@ use std::collections::HashMap;
 use tower::ServiceExt;
 
 mod closed_registration;
+mod mac_race;
 mod subject_match;
 
 #[derive(Default)]
