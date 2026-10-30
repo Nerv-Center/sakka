@@ -7,6 +7,7 @@ use crate::{
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
 };
 use baitai_types::{
     JobKind,
@@ -145,6 +146,8 @@ fn store_error(error: impl Into<anyhow::Error>) -> ApiError {
 
 pub async fn create_preset(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<SavePresetRequest>,
 ) -> Result<Json<EncodingPreset>, ApiError> {
     let name = validate_name(&req.name)?;
@@ -154,14 +157,21 @@ pub async fn create_preset(
             "The site already has 200 encoding presets",
         ));
     }
-    let row = store::create(&state.pool, name, &serde_json::to_string(&req.recipe)?)
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let row = writer
+        .create_encoding_preset(name, &serde_json::to_string(&req.recipe)?)
         .await
         .map_err(store_error)?;
+    writer.commit().await?;
     Ok(Json(view(row)?))
 }
 
 pub async fn update_preset(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<UpdatePresetRequest>,
 ) -> Result<Json<EncodingPreset>, ApiError> {
@@ -175,16 +185,15 @@ pub async fn update_preset(
             "Save a new preset to change its output format",
         ));
     }
-    let row = store::update(
-        &state.pool,
-        id,
-        req.revision,
-        name,
-        &serde_json::to_string(&req.recipe)?,
-    )
-    .await
-    .map_err(store_error)?
-    .ok_or_else(|| ApiError::conflict("This preset changed. Reload it before saving"))?;
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let row = writer
+        .update_encoding_preset(id, req.revision, name, &serde_json::to_string(&req.recipe)?)
+        .await
+        .map_err(store_error)?
+        .ok_or_else(|| ApiError::conflict("This preset changed. Reload it before saving"))?;
+    writer.commit().await?;
     Ok(Json(view(row)?))
 }
 
@@ -223,6 +232,7 @@ pub struct DefaultRequest {
     pub preset_id: Option<i64>,
 }
 
+#[cfg(test)]
 pub(crate) async fn assign_default(
     pool: &sakka_db::Pool,
     kind: JobKind,
@@ -239,6 +249,8 @@ pub(crate) async fn assign_default(
 
 pub async fn set_default(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<DefaultRequest>,
 ) -> Result<Json<EncodingCatalog>, ApiError> {
     if req.kind == JobKind::Blender {
@@ -254,7 +266,31 @@ pub async fn set_default(
             ));
         }
     }
-    assign_default(&state.pool, req.kind, req.preset_id).await?;
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let applied = match writer
+        .set_encoding_default_if_present(req.kind.as_str(), req.preset_id)
+        .await
+    {
+        Ok(applied) => applied,
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|database| database.is_foreign_key_violation()) =>
+        {
+            return Err(ApiError::conflict(
+                "The selected preset was deleted. Reload the preset list",
+            ));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !applied {
+        return Err(ApiError::conflict(
+            "The selected preset was deleted. Reload the preset list",
+        ));
+    }
+    writer.commit().await?;
     Ok(Json(catalog(&state.pool).await?))
 }
 
@@ -415,3 +451,6 @@ pub async fn submit(
     }
     Ok(Json(EncodingBatchResponse { results }))
 }
+
+#[cfg(test)]
+mod inflight_config_tests;

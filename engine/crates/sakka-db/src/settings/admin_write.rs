@@ -149,6 +149,42 @@ impl AdminWrite {
         crate::addon_placements::place_in(&mut self.tx, scope, slot_id, addon_id, params).await
     }
 
+    /// Create an encoding preset while current administrator authority is held.
+    pub async fn create_encoding_preset(
+        &mut self,
+        name: &str,
+        recipe_json: &str,
+    ) -> Result<crate::encoding_presets::Row> {
+        Ok(crate::encoding_presets::create_in(&mut self.tx, name, recipe_json).await?)
+    }
+
+    /// Update an encoding preset while current administrator authority is held.
+    pub async fn update_encoding_preset(
+        &mut self,
+        id: i64,
+        expected_revision: i64,
+        name: &str,
+        recipe_json: &str,
+    ) -> Result<Option<crate::encoding_presets::Row>> {
+        Ok(crate::encoding_presets::update_in(
+            &mut self.tx,
+            id,
+            expected_revision,
+            name,
+            recipe_json,
+        )
+        .await?)
+    }
+
+    /// Assign an encoding default while current administrator authority is held.
+    pub async fn set_encoding_default_if_present(
+        &mut self,
+        kind: &str,
+        preset_id: Option<i64>,
+    ) -> std::result::Result<bool, sqlx::Error> {
+        crate::encoding_presets::set_default_if_present_in(&mut self.tx, kind, preset_id).await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,
