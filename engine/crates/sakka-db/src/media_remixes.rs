@@ -1,5 +1,7 @@
 use super::Pool;
 
+pub mod authorized_write;
+
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct Remix {
     pub id: i64,
@@ -41,6 +43,18 @@ pub async fn create(
     label: &str,
     transforms: &str,
 ) -> Result<i64, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let id = create_in(&mut tx, filename, label, transforms).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+pub(crate) async fn create_in(
+    tx: &mut crate::Transaction<'_>,
+    filename: &str,
+    label: &str,
+    transforms: &str,
+) -> Result<i64, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO media_remixes (filename, label, transforms, created_at, updated_at)
@@ -52,12 +66,26 @@ pub async fn create(
     .bind(transforms)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
 }
 
 pub async fn update(
     pool: &Pool,
+    id: i64,
+    label: &str,
+    transforms: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let updated = update_in(&mut tx, id, label, transforms).await?;
+    if updated {
+        tx.commit().await?;
+    }
+    Ok(updated)
+}
+
+pub(crate) async fn update_in(
+    tx: &mut crate::Transaction<'_>,
     id: i64,
     label: &str,
     transforms: &str,
@@ -71,7 +99,7 @@ pub async fn update(
     .bind(transforms)
     .bind(now)
     .bind(id)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected() > 0)
 }
