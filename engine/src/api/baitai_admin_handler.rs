@@ -367,6 +367,7 @@ pub async fn retry_job(
 pub async fn cancel_job(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
     // Proxy to the hub when configured. The hub emits its own state change,
@@ -400,12 +401,16 @@ pub async fn cancel_job(
                 "baitai-hub job has no media capabilities",
             ));
         }
-        sakka_db::media_cap_revocations::insert_many(
-            &state.pool,
-            &hashes,
-            chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
-        )
-        .await?;
+        let mut admission =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+                .await?;
+        admission
+            .revoke_media_capabilities(
+                &hashes,
+                chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+            )
+            .await?;
+        admission.commit().await?;
         let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, id)
             .await
             .map_err(|e| {
@@ -434,12 +439,16 @@ pub async fn cancel_job(
     )
     .await?;
     let hashes = capability_hashes(job.download_url.as_deref(), job.outputs_json.as_deref())?;
-    sakka_db::media_cap_revocations::insert_many(
-        &state.pool,
-        &hashes,
-        chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
-    )
-    .await?;
+    let mut admission =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    admission
+        .revoke_media_capabilities(
+            &hashes,
+            chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+        )
+        .await?;
+    admission.commit().await?;
     if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
         emit(&state, id, "canceled", 0);
         Ok(Json(CancelResponse { canceled: true }))
@@ -505,6 +514,9 @@ pub(crate) fn emit(state: &AppState, job_id: i64, status: &str, progress: i64) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cancel_authority_tests;
 
 /// The admin queue, proxied from a standalone hub. With a hub configured,
 /// `list_jobs`/`cancel_job` act on the HUB's queue (not Sakka's in-tree DB),

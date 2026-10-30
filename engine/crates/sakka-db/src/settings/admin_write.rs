@@ -216,6 +216,16 @@ impl AdminWrite {
         .await
     }
 
+    /// Durably admit cancellation by revoking its media capabilities while
+    /// current administrator authority is held.
+    pub async fn revoke_media_capabilities(
+        &mut self,
+        hashes: &[String],
+        expires_at: i64,
+    ) -> Result<()> {
+        crate::media_cap_revocations::insert_many_in(&mut self.tx, hashes, expires_at).await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,
