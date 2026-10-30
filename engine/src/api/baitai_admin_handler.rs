@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::response::Json;
 use serde::{Deserialize, Serialize};
 
@@ -133,6 +134,7 @@ pub struct RenderResponse {
 pub async fn render_job(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<RenderRequest>,
 ) -> Result<Json<RenderResponse>, ApiError> {
     // ── 1. Authz — must be first ──────────────────────────────────────────────
@@ -191,7 +193,7 @@ pub async fn render_job(
     // quota-limited (the flood vector is the public upload path, not this
     // require_admin endpoint), but recording the creator keeps attribution
     // consistent across every enqueue path.
-    let job_id = crate::api::baitai_submit::submit(
+    let job_id = crate::api::baitai_submit::submit_admin(
         &state,
         &db_row,
         space.as_deref(),
@@ -199,9 +201,10 @@ pub async fn render_job(
         0,
         Some(&params),
         Some(auth_user.id).filter(|&id| id != 0),
-        None, // created_by_key: admin render is user-attributed, not key-attributed
+        &auth_user,
+        &headers,
     )
-    .await
+    .await?
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
 
     emit(&state, job_id, "pending", 0);

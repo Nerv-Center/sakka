@@ -34,6 +34,82 @@ fn render_req(uri: &str, session: Option<&str>, body: &str) -> Request<Body> {
     b.body(Body::from(body.to_string())).unwrap()
 }
 
+struct ObservedBody {
+    rx: tokio::sync::mpsc::Receiver<Result<axum::body::Bytes, std::io::Error>>,
+    started: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl tokio_stream::Stream for ObservedBody {
+    type Item = Result<axum::body::Bytes, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let result = self.rx.poll_recv(cx);
+        if matches!(result, std::task::Poll::Ready(Some(_))) {
+            self.started.notify_one();
+        }
+        result
+    }
+}
+
+#[tokio::test]
+async fn held_render_cannot_queue_after_password_change() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let media_name = "ctf_blender_queued_after_revocation.blend";
+    seed_blend(&state.pool, media_name).await;
+    let token = create_session(
+        &state.pool,
+        "admin-held-render",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let actor = sakka_db::users::find_by_username(&state.pool, "admin-held-render")
+        .await
+        .unwrap()
+        .unwrap();
+    let payload =
+        serde_json::json!({"media_filename":media_name,"frame":1,"format":"png"}).to_string();
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    body_tx
+        .send(Ok(axum::body::Bytes::from_static(b"{")))
+        .await
+        .unwrap();
+    let held = Request::builder()
+        .method("POST")
+        .uri("/admin/baitai/render")
+        .header("cookie", format!("sakka_session={token}"))
+        .header("content-type", "application/json")
+        .body(Body::from_stream(ObservedBody {
+            rx: body_rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let in_flight = tokio::spawn(async move { app.oneshot(held).await.unwrap() });
+    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+        .await
+        .expect("render request reached body extraction");
+    sakka_db::users::update_password_by_id(&state.pool, actor.id, "synthetic-new-hash")
+        .await
+        .unwrap();
+    body_tx
+        .send(Ok(axum::body::Bytes::from(payload[1..].to_string())))
+        .await
+        .unwrap();
+    drop(body_tx);
+    assert_eq!(in_flight.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::baitai_jobs::list_recent(&state.pool, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// Admin + valid .blend → 200; a `blender` row exists with the right params.
 #[tokio::test]
 async fn render_job_admin_valid_blend_returns_job_id() {
