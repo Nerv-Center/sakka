@@ -427,12 +427,20 @@ pub struct RemovePlacement {
 /// placement. Admin.
 pub async fn delete_placement(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Query(q): Query<RemovePlacement>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
-    let removed =
-        sakka_db::addon_placements::remove(&state.pool, &q.scope, &q.slot_id, &q.addon_id)
-            .await
-            .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("addon-delete", &actor.username).await;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
+    let removed = writer
+        .remove_addon(&q.scope, &q.slot_id, &q.addon_id)
+        .await
+        .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
+    writer.commit().await?;
     Ok(Json(RemovedResponse { removed }))
 }
 

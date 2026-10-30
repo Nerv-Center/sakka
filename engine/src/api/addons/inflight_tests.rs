@@ -30,11 +30,22 @@ async fn fixture() -> (
     i64,
     String,
 ) {
+    fixture_named("held-addon-operator").await
+}
+
+async fn fixture_named(
+    username: &str,
+) -> (
+    tempfile::TempDir,
+    std::sync::Arc<crate::serve::AppState>,
+    i64,
+    String,
+) {
     let tmp = tempfile::TempDir::new().unwrap();
     let pool = sakka_db::test_support::pool().await;
     let actor = sakka_db::users::create(
         &pool,
-        "held-addon-operator",
+        username,
         "synthetic-old-hash",
         sakka_db::users::Role::Admin,
     )
@@ -141,4 +152,102 @@ async fn current_operator_can_place_addon() {
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].params["color"], "#f00");
+}
+
+async fn assert_held_delete_denied(password: bool) {
+    let username = if password {
+        "held-addon-delete-password"
+    } else {
+        "held-addon-delete-operator"
+    };
+    let (_tmp, state, actor, session) = fixture_named(username).await;
+    sakka_db::addon_placements::place(
+        &state.pool,
+        "default",
+        "site-header",
+        "synthetic-addon",
+        &serde_json::json!({"proof":"CTF{addon_placement_deleted_after_password_revocation}"}),
+    )
+    .await
+    .unwrap();
+    let app = crate::api::router(state.clone());
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("addon-delete", username);
+    let request = Request::builder()
+        .method(Method::DELETE)
+        .uri("/addon-placements?scope=default&slot_id=site-header&addon_id=synthetic-addon")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held addon deletion must pass route admission")
+        .unwrap();
+    if password {
+        sakka_db::users::update_password_by_id(&state.pool, actor, "synthetic-new-hash")
+            .await
+            .unwrap();
+    } else {
+        sakka_db::operators::revoke(&state.pool, actor)
+            .await
+            .unwrap();
+    }
+    resume.send(()).unwrap();
+    assert_eq!(
+        held.await.unwrap().status(),
+        if password {
+            StatusCode::UNAUTHORIZED
+        } else {
+            StatusCode::FORBIDDEN
+        }
+    );
+    assert_eq!(
+        sakka_db::addon_placements::list_for_scope(&state.pool, "default")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn held_delete_cannot_remove_addon_after_password_change() {
+    assert_held_delete_denied(true).await;
+}
+
+#[tokio::test]
+async fn held_delete_cannot_remove_addon_after_operator_removal() {
+    assert_held_delete_denied(false).await;
+}
+
+#[tokio::test]
+async fn current_operator_can_remove_addon_placement() {
+    let (_tmp, state, _, session) = fixture().await;
+    sakka_db::addon_placements::place(
+        &state.pool,
+        "default",
+        "site-header",
+        "synthetic-addon",
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    let app = crate::api::router(state.clone());
+    let request = Request::builder()
+        .method(Method::DELETE)
+        .uri("/addon-placements?scope=default&slot_id=site-header&addon_id=synthetic-addon")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::OK);
+    assert!(
+        sakka_db::addon_placements::list_for_scope(&state.pool, "default")
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

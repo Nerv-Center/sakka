@@ -149,6 +149,16 @@ impl AdminWrite {
         crate::addon_placements::place_in(&mut self.tx, scope, slot_id, addon_id, params).await
     }
 
+    /// Remove an addon placement while current operator authority is held.
+    pub async fn remove_addon(
+        &mut self,
+        scope: &str,
+        slot_id: &str,
+        addon_id: &str,
+    ) -> Result<bool> {
+        crate::addon_placements::remove_in(&mut self.tx, scope, slot_id, addon_id).await
+    }
+
     /// Create an encoding preset while current administrator authority is held.
     pub async fn create_encoding_preset(
         &mut self,
