@@ -35,6 +35,9 @@ pub use appearance::{get_background, get_decoration, put_background, put_decorat
 // Theme export / import (download a theme as a zip, install one from a zip).
 pub use transfer::{export, import};
 
+#[cfg(test)]
+mod style_delete_inflight_tests;
+
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct CardStyleInfo {
     /// The catalog key — what a section's `card_style` stores and the
@@ -234,6 +237,8 @@ fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
 /// blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_card(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
     validate_slug(&name)?;
@@ -244,24 +249,31 @@ pub async fn delete_card(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    // Unreference from catalog first (inert orphan CSS beats a broken referenced
-    // block), and write each file atomically so a torn write can't corrupt it.
-    if let Ok(s) = std::fs::read_to_string(&toml_path) {
-        let out = remove_block(
-            &s,
+    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
+        remove_block(
+            &source,
             &format!("# >>> sakka-card:{key}"),
             &format!("# <<< sakka-card:{key}"),
-        );
-        atomic_write(&toml_path, &out)?;
-    }
-    if let Ok(s) = std::fs::read_to_string(&css_path) {
-        let out = remove_block(
-            &s,
+        )
+    });
+    let css = std::fs::read_to_string(&css_path).ok().map(|source| {
+        remove_block(
+            &source,
             &format!("/* >>> sakka-card:{key} */"),
             &format!("/* <<< sakka-card:{key} */"),
-        );
-        atomic_write(&css_path, &out)?;
+        )
+    });
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    // Unreference from the catalog first; an orphan CSS block is inert.
+    if let Some(toml) = toml {
+        atomic_write(&toml_path, &toml)?;
     }
+    if let Some(css) = css {
+        atomic_write(&css_path, &css)?;
+    }
+    writer.commit().await?;
     state
         .commit_queue
         .commit(format!("Update theme {name}: remove card style {key}"))
@@ -552,6 +564,8 @@ pub async fn put_section(
 /// style's blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_section(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
     validate_slug(&name)?;
@@ -562,24 +576,31 @@ pub async fn delete_section(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    // Unreference from catalog first (inert orphan CSS beats a broken referenced
-    // block), and write each file atomically so a torn write can't corrupt it.
-    if let Ok(s) = std::fs::read_to_string(&toml_path) {
-        let out = remove_block(
-            &s,
+    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
+        remove_block(
+            &source,
             &format!("# >>> sakka-section:{key}"),
             &format!("# <<< sakka-section:{key}"),
-        );
-        atomic_write(&toml_path, &out)?;
-    }
-    if let Ok(s) = std::fs::read_to_string(&css_path) {
-        let out = remove_block(
-            &s,
+        )
+    });
+    let css = std::fs::read_to_string(&css_path).ok().map(|source| {
+        remove_block(
+            &source,
             &format!("/* >>> sakka-section:{key} */"),
             &format!("/* <<< sakka-section:{key} */"),
-        );
-        atomic_write(&css_path, &out)?;
+        )
+    });
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    // Unreference from the catalog first; an orphan CSS block is inert.
+    if let Some(toml) = toml {
+        atomic_write(&toml_path, &toml)?;
     }
+    if let Some(css) = css {
+        atomic_write(&css_path, &css)?;
+    }
+    writer.commit().await?;
     state
         .commit_queue
         .commit(format!("Update theme {name}: remove section style {key}"))
