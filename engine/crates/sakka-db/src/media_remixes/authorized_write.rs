@@ -38,4 +38,12 @@ impl RemixWrite {
         }
         Ok(updated)
     }
+
+    pub async fn delete(mut self, id: i64) -> Result<bool> {
+        let deleted = super::delete_in(&mut self.tx, id).await?;
+        if deleted {
+            self.tx.commit().await?;
+        }
+        Ok(deleted)
+    }
 }

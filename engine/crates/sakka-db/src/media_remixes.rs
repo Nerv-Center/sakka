@@ -112,6 +112,17 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<bool, sqlx::Error> {
     Ok(result.rows_affected() > 0)
 }
 
+pub(crate) async fn delete_in(
+    tx: &mut crate::Transaction<'_>,
+    id: i64,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(crate::sq("DELETE FROM media_remixes WHERE id = $1"))
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 /// Find spaces that reference a given remix ID (for usage tracking).
 pub async fn spaces_using_remix(pool: &Pool, remix_id: i64) -> Result<Vec<String>, sqlx::Error> {
     let rows = sqlx::query_scalar::<_, String>(crate::sq(

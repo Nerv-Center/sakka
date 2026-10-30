@@ -195,3 +195,64 @@ async fn remix_writes_keep_global_token_admin_policy() {
     assert_eq!(update.status(), StatusCode::OK);
     assert_eq!(response_json(update).await["label"], "Second");
 }
+
+#[tokio::test]
+async fn held_remix_delete_cannot_finish_after_password_revocation() {
+    let (_tmp, state, session) = fixture().await;
+    let id = sakka_db::media_remixes::create(&state.pool, "synthetic.jpg", "Keep", "{}")
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("remix-delete", "admin1");
+    let request = Request::builder()
+        .method("DELETE")
+        .uri(format!("/admin/remixes/{id}"))
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held request must reach remix delete")
+        .unwrap();
+    revoke(app, &session).await;
+    resume.send(()).unwrap();
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::media_remixes::get(&state.pool, id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn current_admin_can_delete_remix() {
+    let (_tmp, state, session) = fixture().await;
+    let id = sakka_db::media_remixes::create(&state.pool, "synthetic.jpg", "Remove", "{}")
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/admin/remixes/{id}"))
+                .header(header::COOKIE, format!("sakka_session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        sakka_db::media_remixes::get(&state.pool, id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

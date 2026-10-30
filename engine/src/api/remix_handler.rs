@@ -151,10 +151,13 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedId>, ApiError> {
-    let deleted = sakka_db::media_remixes::delete(&state.pool, id)
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("remix-delete", &user.username).await;
+    let writer = begin_current_write(&state, &user, &headers).await?;
+    let deleted = writer.delete(id).await.map_err(|e| anyhow::anyhow!(e))?;
 
     if !deleted {
         return Err(ApiError::not_found(format!("Remix {id} not found")));
