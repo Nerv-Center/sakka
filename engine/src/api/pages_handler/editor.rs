@@ -3,11 +3,11 @@
 
 pub mod catalog;
 pub(crate) mod preview;
-use crate::{api::ApiError, serve::AppState};
+use crate::{api::ApiError, api::auth::AuthUser, serve::AppState};
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use sakka_content::page_document::{PageDocument, PageDraft, PageEditorState, PageSection};
 use sakka_content::publication_operation::PublicationOperation;
@@ -49,7 +49,9 @@ async fn load(state: &AppState, slug: &str) -> Result<PageEditorState, ApiError>
 
 pub async fn save(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<PageEditorState>, ApiError> {
     let previous = load(&state, &slug).await?;
@@ -57,27 +59,33 @@ pub async fn save(
         return Err(ApiError::conflict("Page changed; reload before saving"));
     }
     validate_draft(&state, &slug, &body.draft, Some(&previous.draft)).await?;
-    let saved =
-        sakka_db::page_drafts::save_state(&state.pool, &slug, &body.draft, body.expected_revision)
-            .await?
-            .ok_or_else(|| ApiError::conflict("Page changed; reload before saving"))?;
+    let mut writer = super::begin_page_write(&state, &auth_user, &headers).await?;
+    let saved = writer
+        .save_draft(&slug, &body.draft, body.expected_revision)
+        .await?
+        .ok_or_else(|| ApiError::conflict("Page changed; reload before saving"))?;
+    writer.commit().await?;
     Ok(Json(saved))
 }
 
 pub async fn publish(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     // A disconnected requester cannot leave a committed job without waking
     // its worker. This task awaits acceptance only, never site rendering.
-    tokio::spawn(async move { accept_publication(state, slug, body).await })
+    tokio::spawn(async move { accept_publication(state, auth_user, headers, slug, body).await })
         .await
         .map_err(|e| ApiError::internal(format!("Publication request failed: {e}")))?
 }
 
 async fn accept_publication(
     state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
     slug: String,
     body: PublishRequest,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
@@ -95,19 +103,17 @@ async fn accept_publication(
     {
         return Err(ApiError::bad_request("Invalid publication request ID"));
     }
-    let operation = sakka_db::publications::enqueue_page(
-        &state.pool,
-        &slug,
-        body.expected_revision,
-        &request_id,
-    )
-    .await
-    .map_err(crate::api::space_pages::errors::mutation)?
-    .ok_or_else(|| {
-        ApiError::conflict(
-            "Page changed or publication is already pending. Reload before publishing.",
-        )
-    })?;
+    let mut writer = super::begin_page_write(&state, &auth_user, &headers).await?;
+    let operation = writer
+        .enqueue_publication(&slug, body.expected_revision, &request_id)
+        .await
+        .map_err(crate::api::space_pages::errors::mutation)?
+        .ok_or_else(|| {
+            ApiError::conflict(
+                "Page changed or publication is already pending. Reload before publishing.",
+            )
+        })?;
+    writer.commit().await?;
     if matches!(operation.status.as_str(), "queued" | "building") {
         state.build_queue.build_background();
     }
@@ -191,5 +197,7 @@ pub(crate) fn initial_draft(title: &str, template: &str) -> PageDraft {
 
 pub use preview::preview;
 
+#[cfg(test)]
+mod inflight_tests;
 #[cfg(test)]
 mod tests;

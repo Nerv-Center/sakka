@@ -94,6 +94,26 @@ impl PageWrite {
         .await
     }
 
+    /// Save a section-page draft and its admin-list metadata while authorized.
+    pub async fn save_draft(
+        &mut self,
+        slug: &str,
+        draft: &sakka_content::page_document::PageDraft,
+        expected: i64,
+    ) -> anyhow::Result<Option<sakka_content::page_document::PageEditorState>> {
+        crate::page_drafts::save_state_in(&mut self.tx, slug, draft, expected).await
+    }
+
+    /// Enqueue a page publication and capture its dependencies while authorized.
+    pub async fn enqueue_publication(
+        &mut self,
+        slug: &str,
+        expected: i64,
+        request_id: &str,
+    ) -> anyhow::Result<Option<crate::publications::Operation>> {
+        crate::publications::enqueue_page_in(&mut self.tx, slug, expected, request_id).await
+    }
+
     /// Publish the page mutation and release the operator's user-row lock.
     pub async fn commit(self) -> Result<(), sqlx::Error> {
         self.tx.commit().await

@@ -120,3 +120,87 @@ async fn authorized_legacy_and_section_create_hold_operator_until_commit() {
             .is_some()
     );
 }
+
+#[tokio::test]
+async fn draft_save_and_publication_hold_operator_until_commit() {
+    let pool = crate::test_support::pool().await;
+    let (id, hash) = operator(&pool, "page-editor-standing-operator").await;
+    let original = sakka_content::page_document::PageDraft {
+        title: "Original".into(),
+        document: Default::default(),
+        in_nav: false,
+        nav_order: 0,
+    };
+    crate::page_drafts::create(&pool, "editor-page", &original, "blank-sections")
+        .await
+        .unwrap();
+    let BeginOperatorWrite::Granted(mut writer) = begin_operator_write(
+        &pool,
+        GrantActor::Personal {
+            user_id: id,
+            presenting_hash: &hash,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("current operator denied");
+    };
+    let changed = sakka_content::page_document::PageDraft {
+        title: "Updated".into(),
+        ..original
+    };
+    let saved = writer
+        .save_draft("editor-page", &changed, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.revision, 1);
+    let queued = writer
+        .enqueue_publication("editor-page", 1, "synthetic-publication-request")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(queued.revision, 1);
+
+    let other_pool = pool.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let mut removal = tokio::spawn(async move {
+        let _ = started_tx.send(());
+        crate::operators::revoke(&other_pool, id).await
+    });
+    started_rx.await.unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), &mut removal)
+            .await
+            .is_err(),
+        "operator removal completed while editor writes were open"
+    );
+    writer.commit().await.unwrap();
+    assert!(removal.await.unwrap().unwrap());
+    let current = crate::page_drafts::get(&pool, "editor-page")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.draft.title, "Updated");
+    assert_eq!(current.revision, 1);
+    assert_eq!(
+        crate::publications::get(&pool, &queued.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .snapshot_json,
+        serde_json::to_string(&changed).unwrap()
+    );
+    assert!(matches!(
+        begin_operator_write(
+            &pool,
+            GrantActor::Personal {
+                user_id: id,
+                presenting_hash: &hash,
+            }
+        )
+        .await
+        .unwrap(),
+        BeginOperatorWrite::AuthorityRevoked
+    ));
+}
