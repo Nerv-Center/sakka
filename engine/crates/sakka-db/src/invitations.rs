@@ -342,10 +342,100 @@ pub struct UpdateParams {
     pub message: Option<String>,
 }
 
+/// Result of an invitation update checked against the presenting credential.
+pub enum AuthorizedUpdate {
+    Updated(InvitationRow),
+    Missing,
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Update only while the actor can administer both the stored and requested
+/// scopes. The final authority check and row change share one write transaction.
+pub async fn update_authorized(
+    pool: &Pool,
+    token_hash: &str,
+    p: &UpdateParams,
+    actor: crate::grant_authority::GrantActor<'_>,
+) -> Result<AuthorizedUpdate> {
+    use crate::grant_authority::GrantStatus;
+
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        GrantStatus::CredentialRevoked => return Ok(AuthorizedUpdate::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => return Ok(AuthorizedUpdate::AuthorityRevoked),
+        GrantStatus::Current => {}
+    }
+    let Some(stored) = find_by_token_hash_for_update(&mut tx, token_hash).await? else {
+        return Ok(AuthorizedUpdate::Missing);
+    };
+    let requested_type = p.scope_type.as_deref().unwrap_or(&stored.scope_type);
+    let requested_value = p.scope_value.as_deref().or(stored.scope_value.as_deref());
+    let Some(mut spaces) = invitation_scope_spaces(
+        &stored.scope_type,
+        stored.scope_value.as_deref(),
+        requested_type,
+        requested_value,
+    ) else {
+        return Ok(AuthorizedUpdate::AuthorityRevoked);
+    };
+    spaces.sort_unstable();
+    spaces.dedup();
+    for space in spaces {
+        match crate::grant_authority::current(&mut tx, actor, Some(space)).await? {
+            GrantStatus::CredentialRevoked => return Ok(AuthorizedUpdate::CredentialRevoked),
+            GrantStatus::AuthorityRevoked => return Ok(AuthorizedUpdate::AuthorityRevoked),
+            GrantStatus::Current => {}
+        }
+    }
+    let row = update_in(&mut tx, token_hash, p).await?;
+    tx.commit().await?;
+    Ok(match row {
+        Some(row) => AuthorizedUpdate::Updated(row),
+        None => AuthorizedUpdate::Missing,
+    })
+}
+
+fn invitation_scope_spaces<'a>(
+    stored_type: &str,
+    stored_value: Option<&'a str>,
+    requested_type: &str,
+    requested_value: Option<&'a str>,
+) -> Option<Vec<&'a str>> {
+    fn space<'a>(scope_type: &str, value: Option<&'a str>) -> Option<Option<&'a str>> {
+        if scope_type == "site" {
+            return Some(None);
+        }
+        value
+            .and_then(|value| value.split('/').next())
+            .filter(|space| !space.is_empty())
+            .map(Some)
+    }
+    let mut spaces = Vec::new();
+    if let Some(space) = space(stored_type, stored_value)? {
+        spaces.push(space);
+    }
+    if let Some(space) = space(requested_type, requested_value)? {
+        spaces.push(space);
+    }
+    Some(spaces)
+}
+
 /// Update an existing invitation. Only non-None fields are changed.
 /// Returns the updated row, or None if the invitation doesn't exist.
 pub async fn update(
     pool: &Pool,
+    token_hash: &str,
+    p: &UpdateParams,
+) -> Result<Option<InvitationRow>> {
+    let mut tx = crate::begin_write(pool).await?;
+    let row = update_in(&mut tx, token_hash, p).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+async fn update_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
     token_hash: &str,
     p: &UpdateParams,
 ) -> Result<Option<InvitationRow>> {
@@ -356,7 +446,7 @@ pub async fn update(
         && p.theme.is_none()
         && p.message.is_none()
     {
-        return find_by_token_hash(pool, token_hash).await;
+        return find_by_token_hash_in(tx, token_hash).await;
     }
 
     Ok(sqlx::query_as::<_, InvitationRow>(crate::sq(
@@ -373,7 +463,7 @@ pub async fn update(
     .bind(&p.theme)
     .bind(&p.message)
     .bind(token_hash)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?)
 }
 
@@ -391,6 +481,33 @@ pub async fn find_by_token_hash(pool: &Pool, token_hash: &str) -> Result<Option<
     .fetch_optional(pool)
     .await?;
     Ok(row)
+}
+
+async fn find_by_token_hash_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    token_hash: &str,
+) -> Result<Option<InvitationRow>> {
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations WHERE token_hash = $1",
+    ))
+    .bind(token_hash)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row)
+}
+
+async fn find_by_token_hash_for_update(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    token_hash: &str,
+) -> Result<Option<InvitationRow>> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT * FROM invitations WHERE token_hash = $1 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT * FROM invitations WHERE token_hash = $1";
+    Ok(sqlx::query_as::<_, InvitationRow>(crate::sq(sql))
+        .bind(token_hash)
+        .fetch_optional(&mut **tx)
+        .await?)
 }
 
 /// Delete a single invitation by its token hash (revoke). Returns true if it existed.

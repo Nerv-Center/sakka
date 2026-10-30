@@ -30,6 +30,83 @@ fn default_params(token_hash: &str) -> CreateParams<'_> {
 }
 
 #[tokio::test]
+async fn authorized_update_checks_both_old_and_new_private_scopes() {
+    let pool = test_database().await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces (slug,name,visibility) VALUES ('invite-private','Private','private')",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    create(
+        &pool,
+        &CreateParams {
+            role: "user",
+            ..default_params("site-to-private-update")
+        },
+    )
+    .await
+    .unwrap();
+    create(
+        &pool,
+        &CreateParams {
+            role: "user",
+            scope_type: "space",
+            scope_value: Some("invite-private"),
+            ..default_params("private-to-site-update")
+        },
+    )
+    .await
+    .unwrap();
+    let from_site = UpdateParams {
+        role: None,
+        scope_type: Some("space".into()),
+        scope_value: Some("invite-private".into()),
+        max_uses: None,
+        theme: None,
+        message: None,
+    };
+    assert!(matches!(
+        update_authorized(&pool, "site-to-private-update", &from_site, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AuthorizedUpdate::AuthorityRevoked
+    ));
+    let from_private = UpdateParams {
+        scope_type: Some("site".into()),
+        scope_value: None,
+        ..from_site
+    };
+    assert!(matches!(
+        update_authorized(
+            &pool,
+            "private-to-site-update",
+            &from_private,
+            GrantActor::GlobalToken
+        )
+        .await
+        .unwrap(),
+        AuthorizedUpdate::AuthorityRevoked
+    ));
+    assert_eq!(
+        find_by_token_hash(&pool, "site-to-private-update")
+            .await
+            .unwrap()
+            .unwrap()
+            .scope_type,
+        "site"
+    );
+    assert_eq!(
+        find_by_token_hash(&pool, "private-to-site-update")
+            .await
+            .unwrap()
+            .unwrap()
+            .scope_type,
+        "space"
+    );
+}
+
+#[tokio::test]
 async fn active_personal_token_can_create_invitation() {
     let pool = test_database().await;
     let user_id = make_user(&pool).await;

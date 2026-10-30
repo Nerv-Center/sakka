@@ -583,6 +583,7 @@ pub struct UpdateInvitation {
 pub async fn update_invitation(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateInvitation>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let token_hash = &payload.token_hash;
@@ -622,9 +623,35 @@ pub async fn update_invitation(
         message: payload.message,
     };
 
-    match sakka_db::invitations::update(&state.pool, token_hash, &params).await? {
-        Some(row) => Ok(Json(serde_json::to_value(row).unwrap())),
-        None => Err(ApiError::not_found("invitation not found")),
+    let presenting_hash = if user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    match sakka_db::invitations::update_authorized(&state.pool, token_hash, &params, actor).await? {
+        sakka_db::invitations::AuthorizedUpdate::Updated(row) => {
+            Ok(Json(serde_json::to_value(row).unwrap()))
+        }
+        sakka_db::invitations::AuthorizedUpdate::Missing => {
+            Err(ApiError::not_found("invitation not found"))
+        }
+        sakka_db::invitations::AuthorizedUpdate::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        sakka_db::invitations::AuthorizedUpdate::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
     }
 }
 
@@ -725,5 +752,7 @@ pub struct ThemeResponse {
 
 #[cfg(test)]
 mod inflight_tests;
+#[cfg(test)]
+mod inflight_update_tests;
 #[cfg(test)]
 mod tests;
