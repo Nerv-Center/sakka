@@ -2,11 +2,69 @@
 //! both versions and accepted publication inputs, so edits cannot steal a live
 //! region or release a target while its publication is still pending.
 
+use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::{Db, Pool};
 use anyhow::{Result, ensure};
 use sakka_content::sidebar_document::{
     SidebarDraft, SidebarEditorState, SidebarSnapshot, SidebarSummary,
 };
+
+/// Result of checking current operator authority for a sidebar mutation.
+pub enum BeginOperatorWrite {
+    Granted(SidebarWrite),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Holds operator authority through sidebar and publication persistence.
+pub struct SidebarWrite {
+    tx: crate::WriteTransaction,
+}
+
+/// Acquire the current credential and operator assignment before writing.
+pub async fn begin_operator_write(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+) -> Result<BeginOperatorWrite> {
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current_operator(&mut tx, actor).await? {
+        GrantStatus::Current => Ok(BeginOperatorWrite::Granted(SidebarWrite { tx })),
+        GrantStatus::CredentialRevoked => Ok(BeginOperatorWrite::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => Ok(BeginOperatorWrite::AuthorityRevoked),
+    }
+}
+
+impl SidebarWrite {
+    /// Insert a sidebar with its target reservations while authorized.
+    pub async fn create(&mut self, slug: &str, draft: &SidebarDraft) -> Result<()> {
+        create_in(&mut self.tx, slug, draft).await
+    }
+
+    /// Save a draft and its target reservations while authorized.
+    pub async fn save_state(
+        &mut self,
+        slug: &str,
+        draft: &SidebarDraft,
+        expected: i64,
+    ) -> Result<Option<SidebarEditorState>> {
+        save_state_in(&mut self.tx, slug, draft, expected).await
+    }
+
+    /// Enqueue publication with the captured snapshot while authorized.
+    pub async fn enqueue_publication(
+        &mut self,
+        slug: &str,
+        expected: i64,
+        request_id: &str,
+    ) -> Result<Option<crate::publications::Operation>> {
+        crate::publications::enqueue_sidebar_in(&mut self.tx, slug, expected, request_id).await
+    }
+
+    /// Commit the mutation and release the presenting user's lock.
+    pub async fn commit(self) -> std::result::Result<(), sqlx::Error> {
+        self.tx.commit().await
+    }
+}
 
 pub(crate) async fn lock_queue(
     tx: &mut sqlx::Transaction<'_, Db>,
@@ -59,11 +117,22 @@ pub async fn list(pool: &Pool) -> Result<Vec<SidebarSummary>> {
 }
 
 pub async fn create(pool: &Pool, slug: &str, draft: &SidebarDraft) -> Result<()> {
-    draft.validate(slug)?;
     let mut tx = pool.begin().await?;
-    lock_queue(&mut tx).await?;
+    create_in(&mut tx, slug, draft).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Insert a sidebar inside a caller-owned transaction.
+pub(crate) async fn create_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    slug: &str,
+    draft: &SidebarDraft,
+) -> Result<()> {
+    draft.validate(slug)?;
+    lock_queue(tx).await?;
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sidebars")
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
     ensure!(count < 64, "At most 64 shared sidebars are allowed");
     let id: i64 = sqlx::query_scalar(crate::sq(
@@ -71,10 +140,9 @@ pub async fn create(pool: &Pool, slug: &str, draft: &SidebarDraft) -> Result<()>
     ))
     .bind(slug)
     .bind(serde_json::to_string(draft)?)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
-    reserve(&mut tx, id).await?;
-    tx.commit().await?;
+    reserve(tx, id).await?;
     Ok(())
 }
 
@@ -84,16 +152,30 @@ pub async fn save_state(
     draft: &SidebarDraft,
     expected: i64,
 ) -> Result<Option<SidebarEditorState>> {
-    draft.validate(slug)?;
     let mut tx = pool.begin().await?;
-    lock_queue(&mut tx).await?;
+    let saved = save_state_in(&mut tx, slug, draft, expected).await?;
+    if saved.is_none() {
+        return Ok(None);
+    }
+    tx.commit().await?;
+    Ok(saved)
+}
+
+/// Save a sidebar draft inside a caller-owned transaction.
+pub(crate) async fn save_state_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    slug: &str,
+    draft: &SidebarDraft,
+    expected: i64,
+) -> Result<Option<SidebarEditorState>> {
+    draft.validate(slug)?;
+    lock_queue(tx).await?;
     let row:Option<(i64,i64,Option<i64>)>=sqlx::query_as(crate::sq("UPDATE sidebars SET draft_json=$1,revision=revision+1 WHERE slug=$2 AND revision=$3 RETURNING id,revision,published_revision"))
-        .bind(serde_json::to_string(draft)?).bind(slug).bind(expected).fetch_optional(&mut *tx).await?;
+        .bind(serde_json::to_string(draft)?).bind(slug).bind(expected).fetch_optional(&mut **tx).await?;
     let Some((id, revision, published_revision)) = row else {
         return Ok(None);
     };
-    reserve(&mut tx, id).await?;
-    tx.commit().await?;
+    reserve(tx, id).await?;
     Ok(Some(SidebarEditorState {
         slug: slug.into(),
         draft: draft.clone(),
@@ -148,5 +230,7 @@ pub(crate) async fn reserve(tx: &mut sqlx::Transaction<'_, Db>, id: i64) -> Resu
     Ok(())
 }
 
+#[cfg(test)]
+mod authority_tests;
 #[cfg(test)]
 mod tests;
