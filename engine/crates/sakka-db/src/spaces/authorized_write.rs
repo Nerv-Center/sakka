@@ -179,6 +179,21 @@ impl SpaceWrite {
         Ok(saved)
     }
 
+    /// Capture a Portal publication before releasing current authority.
+    pub async fn enqueue_portal_publication(
+        mut self,
+        expected: i64,
+        request: &str,
+    ) -> Result<Option<crate::publications::Operation>> {
+        let operation =
+            crate::publications::enqueue_portal_in(&mut self.tx, &self.row.slug, expected, request)
+                .await?;
+        if operation.is_some() {
+            self.tx.commit().await?;
+        }
+        Ok(operation)
+    }
+
     /// Persist the current-row edit and optional theme assignment atomically.
     pub async fn save(mut self, row: &SpaceRow, theme: ThemeChange) -> Result<()> {
         super::update_in(&mut self.tx, &self.row.slug, row).await?;

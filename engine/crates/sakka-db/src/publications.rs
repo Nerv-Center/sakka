@@ -11,6 +11,7 @@ pub(crate) use owned::enqueue_space_navigation_in;
 pub use owned::{
     enqueue_space_navigation, enqueue_space_page, latest_space_navigation, latest_space_page,
 };
+pub(crate) use portals::enqueue_portal_in;
 pub use portals::{enqueue_portal, latest_portal};
 
 #[derive(Debug, Clone, sqlx::FromRow)]

@@ -251,6 +251,7 @@ async fn publish(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     tokio::spawn(async move {
@@ -266,19 +267,16 @@ async fn publish(
         {
             return Err(ApiError::bad_request("Invalid publication request ID"));
         }
-        let operation = sakka_db::publications::enqueue_portal(
-            &state.pool,
-            &space,
-            body.expected_revision,
-            &id,
-        )
-        .await
-        .map_err(crate::api::space_pages::errors::mutation)?
-        .ok_or_else(|| {
-            ApiError::conflict(
-                "Portal changed or publication is pending. Reload before publishing.",
-            )
-        })?;
+        let writer = begin_current_write(&state, &user, &headers, &space).await?;
+        let operation = writer
+            .enqueue_portal_publication(body.expected_revision, &id)
+            .await
+            .map_err(crate::api::space_pages::errors::mutation)?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "Portal changed or publication is pending. Reload before publishing.",
+                )
+            })?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }
