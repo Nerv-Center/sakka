@@ -7,6 +7,79 @@ use anyhow::Result;
 
 use super::Pool;
 
+/// Result of locking a submit key for job acceptance.
+pub enum BeginSubmitWrite {
+    Granted(SubmitWrite),
+    Revoked,
+}
+
+/// Submit-key authority held through local insertion or remote acceptance.
+pub struct SubmitWrite {
+    tx: crate::WriteTransaction,
+}
+
+/// Recheck the exact key under a write transaction. A concurrent revocation
+/// either commits first and denies this writer, or waits for its commit.
+pub async fn begin_submit_write(
+    pool: &Pool,
+    key_id: i64,
+    key_hash: &str,
+) -> Result<BeginSubmitWrite> {
+    let mut tx = crate::begin_write(pool).await?;
+    let current: Option<i64> = sqlx::query_scalar(crate::sq(
+        "UPDATE baitai_api_keys SET id=id \
+         WHERE id=$1 AND key_hash=$2 AND role='submit' AND revoked=FALSE \
+         RETURNING id",
+    ))
+    .bind(key_id)
+    .bind(key_hash)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if current.is_none() {
+        return Ok(BeginSubmitWrite::Revoked);
+    }
+    Ok(BeginSubmitWrite::Granted(SubmitWrite { tx }))
+}
+
+impl SubmitWrite {
+    /// Insert a job in the same transaction that holds the key's row lock.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_job(
+        &mut self,
+        media_filename: &str,
+        space: Option<&str>,
+        backend: &str,
+        kind: &str,
+        quality: i64,
+        params_json: Option<&str>,
+        created_by: Option<i64>,
+        created_by_key: Option<i64>,
+        download_url: Option<&str>,
+        outputs_json: Option<&str>,
+    ) -> Result<i64> {
+        crate::baitai_jobs::enqueue_with_refs_in(
+            &mut self.tx,
+            media_filename,
+            space,
+            backend,
+            kind,
+            quality,
+            params_json,
+            created_by,
+            created_by_key,
+            download_url,
+            outputs_json,
+        )
+        .await
+    }
+
+    /// Publish the accepted job and release the key row lock.
+    pub async fn commit(self) -> Result<()> {
+        self.tx.commit().await?;
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BaitaiApiKey {
     pub id: i64,
@@ -103,5 +176,72 @@ mod tests {
         touch_last_used(&pool, id).await.unwrap();
         let k = find_by_hash(&pool, "th").await.unwrap().unwrap();
         assert!(k.last_used_at.unwrap() >= before);
+    }
+
+    #[tokio::test]
+    async fn submit_writer_requires_the_current_submit_key() {
+        let pool = test_database().await;
+        let submit_id = create(&pool, "submit-hash", "submit", "submitter")
+            .await
+            .unwrap();
+        let worker_id = create(&pool, "worker-hash", "worker", "worker")
+            .await
+            .unwrap();
+        assert!(matches!(
+            begin_submit_write(&pool, submit_id, "wrong-hash")
+                .await
+                .unwrap(),
+            BeginSubmitWrite::Revoked
+        ));
+        assert!(matches!(
+            begin_submit_write(&pool, worker_id, "worker-hash")
+                .await
+                .unwrap(),
+            BeginSubmitWrite::Revoked
+        ));
+
+        let BeginSubmitWrite::Granted(mut writer) =
+            begin_submit_write(&pool, submit_id, "submit-hash")
+                .await
+                .unwrap()
+        else {
+            panic!("current submit key was rejected");
+        };
+        let job_id = writer
+            .enqueue_job(
+                "synthetic.png",
+                None,
+                "local",
+                "avif",
+                80,
+                None,
+                None,
+                Some(submit_id),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        writer.commit().await.unwrap();
+        assert!(
+            crate::baitai_jobs::get(&pool, job_id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+
+        sqlx::query(crate::sq(
+            "UPDATE baitai_api_keys SET revoked=TRUE WHERE id=$1",
+        ))
+        .bind(submit_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(matches!(
+            begin_submit_write(&pool, submit_id, "submit-hash")
+                .await
+                .unwrap(),
+            BeginSubmitWrite::Revoked
+        ));
     }
 }

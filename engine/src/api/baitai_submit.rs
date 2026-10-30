@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use baitai_types::{BlenderParams, JobKind, JobOutput, VideoParams};
 use sakka_auth::media_cap::{CapOp, create_media_cap};
 use sakka_media as media;
@@ -23,6 +23,11 @@ use crate::{
 /// Submit-time cap TTL. Must cover worst-case queue wait + the lease window so a
 /// job that waits before being claimed still has a valid cap. Tunable.
 pub const SUBMIT_CAP_TTL_SECS: i64 = 6 * 3600;
+
+enum SubmitWriter<'a> {
+    Admin(&'a mut sakka_db::settings::admin_write::AdminWrite),
+    Key(&'a mut sakka_db::baitai_api_keys::SubmitWrite),
+}
 
 /// Server-derived storage path for a job's variant of `fmt`. `frame` is used
 /// only for blender. `None` for a `(kind, fmt)` pair outside the allow-list.
@@ -232,7 +237,56 @@ pub(crate) async fn submit_admin(
         created_by,
         None,
         &source_version,
-        Some(&mut writer),
+        Some(SubmitWriter::Admin(&mut writer)),
+    )
+    .await;
+    match result {
+        Ok(id) => Ok(writer.commit().await.map(|()| id)),
+        Err(error) => Ok(Err(error)),
+    }
+}
+
+/// Submit a control-plane job only while the exact submit key remains active.
+/// A revoked key is an outer 401; queue or hub errors retain their existing
+/// inner per-request error behavior.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn submit_key(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
+    space: Option<&str>,
+    kind: JobKind,
+    quality: i64,
+    params_json: Option<&str>,
+    key_id: i64,
+    key_hash: &str,
+) -> Result<anyhow::Result<i64>, ApiError> {
+    use sakka_db::baitai_api_keys::BeginSubmitWrite;
+
+    let source_version = match prepare_source(state, media_row, kind, params_json).await {
+        Ok(source_version) => source_version,
+        Err(error) => return Ok(Err(error)),
+    };
+    let mut writer =
+        match sakka_db::baitai_api_keys::begin_submit_write(&state.pool, key_id, key_hash).await? {
+            BeginSubmitWrite::Granted(writer) => writer,
+            BeginSubmitWrite::Revoked => {
+                return Err(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid or missing baitai submit key".into(),
+                ));
+            }
+        };
+    let result = submit_prepared(
+        state,
+        media_row,
+        space,
+        kind,
+        quality,
+        params_json,
+        None,
+        Some(key_id),
+        &source_version,
+        Some(SubmitWriter::Key(&mut writer)),
     )
     .await;
     match result {
@@ -272,7 +326,7 @@ async fn submit_prepared(
     created_by: Option<i64>,
     created_by_key: Option<i64>,
     source_version: &str,
-    writer: Option<&mut sakka_db::settings::admin_write::AdminWrite>,
+    writer: Option<SubmitWriter<'_>>,
 ) -> anyhow::Result<i64> {
     let media_filename = media_row.filename.as_str();
     let backend = media_row.backend.as_str();
@@ -319,9 +373,42 @@ async fn submit_prepared(
         SUBMIT_CAP_TTL_SECS,
     );
     let outputs_json = serde_json::to_string(&outputs).ok();
-    if let Some(writer) = writer {
-        writer
-            .enqueue_encoding_job(
+    match writer {
+        Some(SubmitWriter::Admin(writer)) => {
+            writer
+                .enqueue_encoding_job(
+                    media_filename,
+                    space,
+                    backend,
+                    kind.as_str(),
+                    quality,
+                    params_json,
+                    created_by,
+                    created_by_key,
+                    Some(&download_url),
+                    outputs_json.as_deref(),
+                )
+                .await
+        }
+        Some(SubmitWriter::Key(writer)) => {
+            writer
+                .enqueue_job(
+                    media_filename,
+                    space,
+                    backend,
+                    kind.as_str(),
+                    quality,
+                    params_json,
+                    created_by,
+                    created_by_key,
+                    Some(&download_url),
+                    outputs_json.as_deref(),
+                )
+                .await
+        }
+        None => {
+            sakka_db::baitai_jobs::enqueue_with_refs(
+                &state.pool,
                 media_filename,
                 space,
                 backend,
@@ -334,21 +421,7 @@ async fn submit_prepared(
                 outputs_json.as_deref(),
             )
             .await
-    } else {
-        sakka_db::baitai_jobs::enqueue_with_refs(
-            &state.pool,
-            media_filename,
-            space,
-            backend,
-            kind.as_str(),
-            quality,
-            params_json,
-            created_by,
-            created_by_key,
-            Some(&download_url),
-            outputs_json.as_deref(),
-        )
-        .await
+        }
     }
 }
 
