@@ -141,6 +141,7 @@ async fn credential_role_promotion_revokes_preexisting_login_session() {
             role: "admin".into(),
         }),
         Path(id),
+        axum::http::HeaderMap::new(),
         Json(crate::api::users_handler::UpdateRole {
             role: "admin".into(),
         }),

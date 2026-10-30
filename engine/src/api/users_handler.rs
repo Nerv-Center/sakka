@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -84,6 +85,7 @@ pub async fn update_role(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateRole>,
 ) -> Result<Json<UserEntry>, ApiError> {
     let role = match payload.role.as_str() {
@@ -98,15 +100,44 @@ pub async fn update_role(
 
     crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
 
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+
     let pool = state.pool.clone();
-    let changed = state
+    let actor_id = auth_user.id;
+    let outcome = state
         .session_cache
         .revoke_user_after(id, async move {
-            sakka_db::users::update_role(&pool, id, role).await
+            let actor = match presenting_hash.as_deref() {
+                Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+                    user_id: actor_id,
+                    presenting_hash: hash,
+                },
+                None => sakka_db::grant_authority::GrantActor::GlobalToken,
+            };
+            sakka_db::users::update_role_authorized(&pool, id, role, actor).await
         })
         .await?;
-    if !changed {
-        return Err(ApiError::bad_request("Cannot demote the last admin"));
+    match outcome {
+        sakka_db::users::AuthorizedRoleUpdate::Applied => {}
+        sakka_db::users::AuthorizedRoleUpdate::LastAdmin => {
+            return Err(ApiError::bad_request("Cannot demote the last admin"));
+        }
+        sakka_db::users::AuthorizedRoleUpdate::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::users::AuthorizedRoleUpdate::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
     }
 
     let detail = format!("role changed to {}", payload.role);
@@ -177,10 +208,33 @@ pub async fn delete(
 }
 
 #[cfg(test)]
+mod inflight_role_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use axum::http::StatusCode;
     use tempfile::TempDir;
+
+    async fn update_role(
+        state: State<Arc<AppState>>,
+        _actor: Extension<AuthUser>,
+        target: Path<i64>,
+        payload: Json<UpdateRole>,
+    ) -> Result<Json<UserEntry>, ApiError> {
+        super::update_role(
+            state,
+            Extension(AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            target,
+            HeaderMap::new(),
+            payload,
+        )
+        .await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;

@@ -1,8 +1,10 @@
 use super::{Pool, q};
 use anyhow::Result;
 
+mod authorized_role;
 mod profile;
 mod registration;
+pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
 pub use profile::update_profile_with_credential;
 pub use registration::{RegistrationAdmission, create_if_registration_open};
 pub(crate) use registration::{
@@ -174,36 +176,6 @@ pub async fn count_admins(pool: &Pool) -> Result<i64> {
             .fetch_one(pool)
             .await?;
     Ok(count)
-}
-
-/// Change a role while preserving at least one administrator. Returns false
-/// when this would demote the last administrator.
-pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
-    lock_admin_changes(&mut tx, now).await?;
-    if role == Role::User && is_last_admin(&mut tx, id).await? {
-        tx.rollback().await?;
-        return Ok(false);
-    }
-    sqlx::query(crate::sq(
-        "UPDATE users SET role = $1, updated_at = $2 WHERE id = $3",
-    ))
-    .bind(role.as_str())
-    .bind(now)
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE user_id = $1"))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(true)
 }
 
 /// Delete an account while preserving at least one administrator. Returns
