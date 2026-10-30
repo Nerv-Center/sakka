@@ -32,7 +32,7 @@ pub(super) async fn admit(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let ip = match RealClientIp.extract(&request) {
+    let ip = match RealClientIp(state.trusted_proxies.clone()).extract(&request) {
         Ok(ip) => ip,
         Err(error) => {
             tracing::error!(%error, "auth quota client IP resolution failed");

@@ -12,9 +12,9 @@
 //! session.
 
 use axum::Router;
-use axum::http::{HeaderValue, Method, header};
+use axum::http::HeaderValue;
 use axum::routing::MethodRouter;
-use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 
 /// Serve `/static/...` through `assets` under the anonymous asset policy, and
 /// everything in `application` (its routes and fallback) under the
@@ -48,29 +48,14 @@ fn credentialed(base_url: &str, bind: &str, port: u16) -> CorsLayer {
     } else {
         AllowOrigin::exact(HeaderValue::from_str(trimmed).unwrap_or_else(|_| local()))
     };
-    CorsLayer::new()
-        .allow_origin(origin)
-        .allow_methods(AllowMethods::list([
-            Method::GET,
-            Method::POST,
-            Method::PUT,
-            Method::DELETE,
-            Method::OPTIONS,
-        ]))
-        .allow_headers(AllowHeaders::list([
-            header::CONTENT_TYPE,
-            header::AUTHORIZATION,
-        ]))
-        .allow_credentials(true)
+    app_web::cors::credentialed_with_origin(origin)
 }
 
 /// Any origin, never credentials. Browsers refuse a `*` answer to a request
 /// that carries cookies, so a cross-origin reader gets exactly what an
 /// anonymous request already gets.
 fn anonymous() -> CorsLayer {
-    CorsLayer::new()
-        .allow_origin(AllowOrigin::any())
-        .allow_methods(AllowMethods::list([Method::GET, Method::HEAD]))
+    app_web::cors::anonymous()
 }
 
 #[cfg(test)]

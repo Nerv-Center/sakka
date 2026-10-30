@@ -12,6 +12,7 @@ name = "sakka_db"
 path = "src/lib.rs"
 
 [dependencies]
+shared-security = { workspace = true }
 sakka-auth    = { path = "../sakka-auth" }
 sakka-content = { path = "../sakka-content" }
 sakka-git     = { path = "../sakka-git" }

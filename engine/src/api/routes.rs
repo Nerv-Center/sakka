@@ -44,7 +44,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
     // rate-limited IP is denied the public reader site and /media too.
     let auth_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
+            .key_extractor(RealClientIp(state.trusted_proxies.clone()))
             .per_second(90) // 1 token / 90s = ~10 / 15min sustained
             .burst_size(effective_burst(dev_mode, AUTH_BURST))
             .finish()
@@ -52,7 +52,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
     );
     let write_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
+            .key_extractor(RealClientIp(state.trusted_proxies.clone()))
             .per_second(1) // 60/min sustained
             .burst_size(effective_burst(dev_mode, WRITE_BURST))
             .methods(vec![

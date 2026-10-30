@@ -166,7 +166,6 @@ pub fn run(
                 if config.trusted_proxies.len() == 1 { "y" } else { "ies" },
             );
         }
-        crate::api::client_ip::set_trusted_proxies(trusted_proxies);
 
         let media_backends = media::create_backends(&config.media, &project_dir)?;
         let default_backend = config.media.default_backend_name().to_string();
@@ -497,6 +496,7 @@ pub fn run(
         );
 
         let state = Arc::new(AppState {
+            trusted_proxies: Arc::new(trusted_proxies),
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
@@ -649,7 +649,7 @@ pub fn run(
                 permissions_policy: config.headers.permissions_policy.clone(),
             },
             &config.base_url,
-        ));
+        ).into_iter().collect::<axum::http::HeaderMap>());
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))

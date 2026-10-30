@@ -203,7 +203,7 @@ pub(super) async fn auth_middleware(
                 .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
             // Key on the resolved client IP (XFF-aware) so the per-IP limit isn't
             // shared across every client behind a reverse proxy.
-            let ip = client_ip::resolve(peer, req.headers());
+            let ip = client_ip::resolve(peer, req.headers(), &state.trusted_proxies);
 
             if !state.auth_rate_limiter.check(ip) {
                 return unauthorized_response();

@@ -11,6 +11,7 @@ workspace = true
 ignored = ["rquickjs", "sakka-monitor"]
 
 [dependencies]
+app-web = { workspace = true, features = ["http"], optional = true }
 # Always present — needed by CLI commands and build pipeline
 sakka-content = { path = "crates/sakka-content" }
 sakka-git     = { path = "crates/sakka-git" }
@@ -115,6 +116,7 @@ default = ["serve", "sqlite"]
 sqlite = ["sakka-db?/sqlite"]
 postgres = ["sakka-db?/postgres"]
 serve = [
+    "dep:app-web",
     "dep:sakka-db",
     "dep:sakka-media",
     "dep:baitai-types",

@@ -282,6 +282,8 @@ impl SessionCache {
 }
 
 pub struct AppState {
+    /// Reverse-proxy trust owned by this server, never shared through a global.
+    pub trusted_proxies: Arc<crate::api::client_ip::TrustedProxies>,
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
@@ -544,6 +546,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
     };
 
     AppState {
+        trusted_proxies: Arc::new(crate::api::client_ip::TrustedProxies::default()),
         project_dir: project_dir.to_path_buf(),
         output_dir,
         api_token_hash: None,

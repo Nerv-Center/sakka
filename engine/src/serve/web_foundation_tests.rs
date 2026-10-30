@@ -183,7 +183,9 @@ fn handler_csp_is_preserved_on_outer_response() {
                 HeaderName::from_static("x-content-type-options"),
                 HeaderValue::from_static("nosniff"),
             ),
-        ],
+        ]
+        .into_iter()
+        .collect(),
     );
     assert_eq!(
         response.headers()[header::CONTENT_SECURITY_POLICY],
@@ -230,4 +232,55 @@ async fn cookie_identity_takes_precedence_over_bearer_identity() {
         .unwrap();
     let user: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(user["username"], "boundary-user");
+}
+
+#[tokio::test]
+async fn two_server_instances_keep_their_proxy_identity_separate() {
+    use axum::{Extension, Router, extract::ConnectInfo, routing::get};
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    for (rows, expected) in [
+        (vec!["10.0.0.0/8".into()], "192.0.2.7"),
+        (vec![], "10.0.0.1"),
+    ] {
+        let state = Arc::new(AppState {
+            trusted_proxies: Arc::new(TrustedProxies::from_strings(&rows)),
+            ..test_app_state(tmp.path(), pool.clone()).await
+        });
+        let app = crate::api::apply_global_limits(
+            Router::new().route(
+                "/ip",
+                get(|Extension(ip): Extension<crate::api::ClientIp>| async move { ip.0.unwrap() }),
+            ),
+            state,
+        );
+        let mut request = Request::builder()
+            .uri("/ip")
+            .header("x-forwarded-for", "192.0.2.7")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(ConnectInfo(
+            "10.0.0.1:8123".parse::<std::net::SocketAddr>().unwrap(),
+        ));
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 256)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn originless_cookie_script_does_not_require_a_configured_browser_origin() {
+    let (mut state, token, _, _tmp) = fixture().await;
+    Arc::get_mut(&mut state).unwrap().public_base_url.clear();
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/auth/logout")
+        .header("cookie", format!("sakka_session={token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = crate::api::router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }

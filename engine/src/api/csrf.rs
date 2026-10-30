@@ -1,13 +1,14 @@
-//! Rejects browser writes made with ambient session authority from another origin.
-//!
-//! Bearer clients are not ambiently authenticated, and originless scripts can
-//! continue to use sessions. Browser Origin and Fetch Metadata must agree with
-//! the configured site origin before a cookie-authenticated write is admitted.
-
-use axum::body::Body;
-use axum::http::{Method, Request, header};
-
+//! Adapt Sakka's ambient credential and development rules to shared browser checks.
 use crate::serve::AppState;
+use app_web::{
+    config::OriginPolicy,
+    credentials::CredentialSource,
+    csrf::{CsrfDecision, check_browser_metadata, check_browser_write},
+};
+use axum::{
+    body::Body,
+    http::{Method, Request, header},
+};
 
 pub(super) fn reject_unsafe_cookie_request(req: &Request<Body>, state: &AppState) -> bool {
     if matches!(
@@ -16,44 +17,16 @@ pub(super) fn reject_unsafe_cookie_request(req: &Request<Body>, state: &AppState
     ) {
         return false;
     }
-
-    // With no global token, the local development fallback acts as admin even
-    // without a cookie. The same browser-origin boundary applies there.
     if super::auth::extract_cookie_token(req.headers(), state.is_https).is_none()
         && state.api_token_hash.is_some()
     {
         return false;
     }
-
-    let origin = match req.headers().get(header::ORIGIN) {
-        Some(value) => match value.to_str().ok().and_then(|s| url::Url::parse(s).ok()) {
-            Some(origin) => Some(origin),
-            None => return true,
-        },
-        None => None,
-    };
-    let vite_origin = state.dev_mode
-        && state.public_base_url.is_empty()
-        && origin.as_ref().is_some_and(|origin| {
-            origin.scheme() == "http"
-                && origin.host_str() == Some("localhost")
-                && origin.port() == Some(5173)
-        });
-    if let Some(site) = req
-        .headers()
-        .get("sec-fetch-site")
-        .and_then(|value| value.to_str().ok())
-        && site != "same-origin"
-        && site != "none"
-        && !vite_origin
+    if let Some(decision) =
+        check_browser_metadata(req.method(), req.headers(), CredentialSource::Cookie)
     {
-        return true;
+        return decision == CsrfDecision::Deny;
     }
-    let Some(origin) = origin else {
-        // Scripts using a cookie without browser headers remain supported.
-        return false;
-    };
-
     let expected = if state.public_base_url.is_empty() {
         let Some(host) = req
             .headers()
@@ -67,14 +40,22 @@ pub(super) fn reject_unsafe_cookie_request(req: &Request<Body>, state: &AppState
     } else {
         state.public_base_url.clone()
     };
+    // Sakka historically compares URL origins even when its base URL has a path.
     let Ok(expected) = url::Url::parse(&expected) else {
         return true;
     };
-    if origin.origin() == expected.origin() {
-        return false;
+    let Ok(mut policy) = OriginPolicy::parse(&expected.origin().ascii_serialization()) else {
+        return true;
+    };
+    if state.dev_mode && state.public_base_url.is_empty() {
+        policy = policy
+            .with_development_origin("http://localhost:5173")
+            .expect("static Vite origin");
     }
-
-    // Vite's separate origin is an explicit development-only exception and
-    // matches the existing credentialed CORS policy for an unset base_url.
-    !vite_origin
+    check_browser_write(
+        req.method(),
+        req.headers(),
+        CredentialSource::Cookie,
+        &policy,
+    ) == CsrfDecision::Deny
 }

@@ -24,8 +24,11 @@ use request_auth::token_authenticates_user_routes;
 use request_auth::{auth_middleware, unauthorized_response};
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
 use request_policy::enforce_policy;
+// Preserve the existing role-guard entry point for API handlers.
+#[allow(unused_imports)]
+pub(crate) use request_policy::require_admin;
 pub(crate) use request_policy::{
-    begin_content_write, begin_content_write_for_spaces, require_admin, require_any_space_writer,
+    begin_content_write, begin_content_write_for_spaces, require_any_space_writer,
     require_content_creator, require_owner_or_admin, require_space_admin, require_space_write,
 };
 

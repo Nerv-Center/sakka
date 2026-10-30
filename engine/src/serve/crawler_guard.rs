@@ -11,13 +11,13 @@ use sakka_security::crawlers::{self, CrawlerFlags};
 
 use super::AppState;
 
-fn client_ip(req: &Request) -> String {
+fn client_ip(state: &AppState, req: &Request) -> String {
     let peer = req
         .extensions()
         .get::<ConnectInfo<std::net::SocketAddr>>()
         .map(|info| info.0.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    crate::api::client_ip::resolve(peer, req.headers()).to_string()
+    crate::api::client_ip::resolve(peer, req.headers(), &state.trusted_proxies).to_string()
 }
 
 fn user_agent(req: &Request) -> &str {
@@ -58,7 +58,7 @@ pub(crate) async fn api_middleware(
     req: Request,
     next: Next,
 ) -> Response {
-    let ip = client_ip(&req);
+    let ip = client_ip(&state, &req);
     let ua = user_agent(&req).to_owned();
     let (flags, blocked) = decision(&state, &ip, &ua).await;
     if blocked
@@ -107,7 +107,7 @@ pub(crate) async fn reader_middleware(
         return next.run(req).await;
     }
 
-    let ip = client_ip(&req);
+    let ip = client_ip(&state, &req);
     let ua = user_agent(&req).to_owned();
     let (flags, blocked) = decision(&state, &ip, &ua).await;
     if blocked {

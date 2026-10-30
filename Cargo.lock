@@ -153,6 +153,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 
 [[package]]
+name = "app-web"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=e5815e31f15f270cf1178cb3602c5bdbb931f6fa#e5815e31f15f270cf1178cb3602c5bdbb931f6fa"
+dependencies = [
+ "axum",
+ "sakka-security 0.1.0",
+ "tower-http 0.7.0",
+ "url",
+]
+
+[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3122,6 +3133,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "maxminddb"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b43d2458d977b610b04a3858e6504f06133663d303a1a0606601b530bfc9bc6"
+dependencies = [
+ "ipnetwork",
+ "memchr",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "maybe-async"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5311,6 +5334,7 @@ name = "sakka"
 version = "1.0.0-rc.26"
 dependencies = [
  "anyhow",
+ "app-web",
  "async-trait",
  "axum",
  "baitai-hub",
@@ -5350,7 +5374,7 @@ dependencies = [
  "sakka-git",
  "sakka-media",
  "sakka-monitor",
- "sakka-security",
+ "sakka-security 1.0.0-rc.26",
  "schemars",
  "serde",
  "serde_json",
@@ -5453,6 +5477,7 @@ dependencies = [
  "sakka-auth",
  "sakka-content",
  "sakka-git",
+ "sakka-security 0.1.0",
  "schemars",
  "serde",
  "serde_json",
@@ -5517,13 +5542,32 @@ dependencies = [
 
 [[package]]
 name = "sakka-security"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=e5815e31f15f270cf1178cb3602c5bdbb931f6fa#e5815e31f15f270cf1178cb3602c5bdbb931f6fa"
+dependencies = [
+ "chrono",
+ "hmac 0.13.0",
+ "http",
+ "maxminddb 0.32.0",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tracing",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "sakka-security"
 version = "1.0.0-rc.26"
 dependencies = [
  "chrono",
  "criterion",
  "hmac 0.13.0",
  "http",
- "maxminddb",
+ "maxminddb 0.29.0",
  "proptest",
  "schemars",
  "serde",

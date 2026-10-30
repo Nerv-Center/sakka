@@ -10,7 +10,9 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use axum::Router;
 use axum::extract::Request;
-use axum::http::{HeaderName, HeaderValue, StatusCode, Uri, header};
+#[cfg(test)]
+use axum::http::HeaderName;
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use rust_embed::Embed;

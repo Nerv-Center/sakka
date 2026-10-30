@@ -1,156 +1,12 @@
-//! Real client IP resolution behind trusted reverse proxies.
-//!
-//! The firewall and audit log must act on the **client's** IP, not the TCP
-//! peer. When Sakka runs behind a reverse proxy — the usual TLS-termination
-//! setup — every request's peer address is the proxy. A naive peer-IP read then
-//! makes the firewall act on the proxy: it blocks nobody (every request shares
-//! one IP) or, when the proxy is on loopback, bypasses the firewall entirely via
-//! the loopback shortcut. The real client lives in `X-Forwarded-For`.
-//!
-//! But `X-Forwarded-For` is attacker-controlled, so it may be honoured **only**
-//! when the immediate peer is a configured trusted proxy. A direct, possibly
-//! hostile, client cannot spoof its address simply by sending the header. The
-//! trust list is deployment config (`trusted_proxies` in `sakka.toml`), set once
-//! at startup and immutable for the life of the process.
-
-use std::collections::HashSet;
-use std::net::{IpAddr, SocketAddr};
-use std::sync::OnceLock;
-
-use axum::http::HeaderMap;
-
-use sakka_db::firewall::{cidr_match, parse_ip_list};
-
-/// The `X-Forwarded-For` header name (lowercased for `HeaderMap` lookup).
-const X_FORWARDED_FOR: &str = "x-forwarded-for";
-
-/// Dual-stack sockets and proxies may represent an IPv4 client as
-/// `::ffff:a.b.c.d`. It must have the same firewall identity as `a.b.c.d`.
-fn canonical_ip(addr: IpAddr) -> IpAddr {
-    match addr {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(addr, IpAddr::V4),
-        IpAddr::V4(_) => addr,
-    }
-}
-
-/// A parsed set of trusted reverse-proxy addresses (exact IPs + CIDR ranges).
-#[derive(Debug, Default)]
-pub struct TrustedProxies {
-    exact: HashSet<IpAddr>,
-    cidrs: Vec<(IpAddr, u32)>,
-}
-
-impl TrustedProxies {
-    /// Parse the `trusted_proxies` config (a list of `"1.2.3.4"` /
-    /// `"10.0.0.0/8"` strings). Unparseable entries are dropped.
-    pub fn from_strings(rows: &[String]) -> Self {
-        let (exact, cidrs) = parse_ip_list(rows);
-        Self { exact, cidrs }
-    }
-
-    /// Whether `addr` is one of the trusted proxies.
-    pub fn contains(&self, addr: IpAddr) -> bool {
-        let canonical = canonical_ip(addr);
-        self.exact.contains(&addr)
-            || self.exact.contains(&canonical)
-            || self.cidrs.iter().any(|&(net, prefix)| {
-                cidr_match(net, prefix, addr) || cidr_match(net, prefix, canonical)
-            })
-    }
-
-    /// Whether no proxies are trusted — the default. In this mode
-    /// `X-Forwarded-For` is never honoured and the peer is always the client.
-    pub fn is_empty(&self) -> bool {
-        self.exact.is_empty() && self.cidrs.is_empty()
-    }
-
-    /// Resolve the real client IP from the TCP `peer` and the request's
-    /// `X-Forwarded-For` value (the raw header string, or `None`).
-    ///
-    /// Security model:
-    /// - If the peer is **not** a trusted proxy, the peer *is* the client. A
-    ///   direct connection cannot spoof its IP by sending `X-Forwarded-For`, so
-    ///   the header is ignored entirely.
-    /// - If the peer **is** a trusted proxy, the real client is the right-most
-    ///   `X-Forwarded-For` entry that is not itself a trusted proxy — the
-    ///   address the outermost trusted proxy actually observed. Each proxy
-    ///   *appends* the peer it saw, so walking from the right past trusted hops
-    ///   lands on the genuine client and defeats any entries a hostile client
-    ///   prepended.
-    /// - With no usable `X-Forwarded-For` (absent, empty, or all hops trusted),
-    ///   fall back to the peer.
-    pub fn real_client_ip(&self, peer: IpAddr, xff: Option<&str>) -> IpAddr {
-        if !self.contains(peer) {
-            return canonical_ip(peer);
-        }
-        if let Some(xff) = xff {
-            for part in xff.rsplit(',') {
-                // Some proxies append the source port as IPv4:port or
-                // [IPv6]:port. The port is not part of the client identity.
-                let hop = part.trim();
-                let parsed = hop
-                    .parse::<IpAddr>()
-                    .ok()
-                    .or_else(|| hop.parse::<SocketAddr>().ok().map(|address| address.ip()));
-                if let Some(ip) = parsed
-                    && !self.contains(ip)
-                {
-                    return canonical_ip(ip);
-                }
-            }
-        }
-        canonical_ip(peer)
-    }
-
-    fn real_client_ip_from_headers(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-        if !self.contains(peer) {
-            return canonical_ip(peer);
-        }
-        let canonical_peer = canonical_ip(peer);
-        // Multiple field lines are one ordered XFF list. A proxy can append
-        // its observed client as a new field line, leaving any client-supplied
-        // line before it. Inspect the last line first, then each comma list.
-        let lines: Vec<_> = headers.get_all(X_FORWARDED_FOR).iter().collect();
-        for line in lines.into_iter().rev() {
-            if let Ok(value) = line.to_str() {
-                let candidate = self.real_client_ip(peer, Some(value));
-                if candidate != canonical_peer {
-                    return candidate;
-                }
-            }
-        }
-        canonical_peer
-    }
-}
-
-/// Process-wide trusted-proxy set, installed once from config at startup.
-static TRUSTED_PROXIES: OnceLock<TrustedProxies> = OnceLock::new();
-
-/// Install the trusted-proxy set. Called once during server startup; a second
-/// call is ignored (the first wins) — the set is immutable for the process.
-pub fn set_trusted_proxies(tp: TrustedProxies) {
-    let _ = TRUSTED_PROXIES.set(tp);
-}
-
-/// The installed trusted-proxy set, or an empty set ("trust nothing") when
-/// unset — the safe default for tests and no-proxy deployments.
-fn trusted() -> &'static TrustedProxies {
-    static EMPTY: OnceLock<TrustedProxies> = OnceLock::new();
-    TRUSTED_PROXIES
-        .get()
-        .unwrap_or_else(|| EMPTY.get_or_init(TrustedProxies::default))
-}
-
-/// Resolve the real client IP for a request from its TCP `peer` and headers,
-/// using the process trusted-proxy set. This is what the request middleware
-/// calls; the trust decision lives in [`TrustedProxies::real_client_ip`].
-pub fn resolve(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-    trusted().real_client_ip_from_headers(peer, headers)
-}
+//! Sakka's client-IP entry points backed by instance-owned shared resolution.
+pub use app_web::proxy::{TrustedProxies, resolve};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderMap;
+    use std::net::IpAddr;
+    const X_FORWARDED_FOR: &str = "x-forwarded-for";
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
@@ -229,7 +85,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.append(X_FORWARDED_FOR, "127.0.0.1".parse().unwrap());
         headers.append(X_FORWARDED_FOR, "203.0.113.77".parse().unwrap());
-        let resolved = proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers);
+        let resolved = resolve(ip("127.0.0.1"), &headers, &proxies);
         eprintln!("duplicate XFF resolved client: {resolved}");
         assert_eq!(resolved, ip("203.0.113.77"));
         assert!(!crate::api::is_local_bypass(ip("127.0.0.1"), resolved));
@@ -240,7 +96,7 @@ mod tests {
         let proxies = tp(&["127.0.0.1"]);
         let mut headers = HeaderMap::new();
         headers.insert(X_FORWARDED_FOR, "::ffff:203.0.113.77".parse().unwrap());
-        let resolved = proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers);
+        let resolved = resolve(ip("127.0.0.1"), &headers, &proxies);
         eprintln!("mapped IPv4 resolved client: {resolved}");
         assert_eq!(resolved, ip("203.0.113.77"));
         let blocked =
@@ -258,13 +114,13 @@ mod tests {
         let proxies = tp(&["127.0.0.1"]);
         let mut headers = HeaderMap::new();
         headers.insert(X_FORWARDED_FOR, "203.0.113.77:49152".parse().unwrap());
-        let resolved = proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers);
+        let resolved = resolve(ip("127.0.0.1"), &headers, &proxies);
         eprintln!("XFF with client port resolved to: {resolved}");
         assert_eq!(resolved, ip("203.0.113.77"));
 
         headers.insert(X_FORWARDED_FOR, "[2001:db8::42]:49152".parse().unwrap());
         assert_eq!(
-            proxies.real_client_ip_from_headers(ip("127.0.0.1"), &headers),
+            resolve(ip("127.0.0.1"), &headers, &proxies),
             ip("2001:db8::42"),
         );
     }
@@ -318,11 +174,14 @@ mod tests {
     }
 
     /// The header-driven entry point reads `X-Forwarded-For` and applies the
-    /// same trust rule. Without an installed set (tests), it returns the peer.
+    /// same trust rule. With no trusted proxies, it returns the peer.
     #[test]
-    fn resolve_without_installed_set_returns_peer() {
+    fn resolve_with_empty_configuration_returns_peer() {
         let mut headers = HeaderMap::new();
         headers.insert(X_FORWARDED_FOR, "1.2.3.4".parse().unwrap());
-        assert_eq!(resolve(ip("203.0.113.9"), &headers), ip("203.0.113.9"));
+        assert_eq!(
+            resolve(ip("203.0.113.9"), &headers, &TrustedProxies::default()),
+            ip("203.0.113.9")
+        );
     }
 }

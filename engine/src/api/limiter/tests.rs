@@ -77,7 +77,7 @@ async fn maintenance_runs_periodically_without_overlapping() {
 #[test]
 fn eviction_preserves_exhausted_active_budgets() {
     let config = GovernorConfigBuilder::default()
-        .key_extractor(RealClientIp)
+        .key_extractor(RealClientIp::default())
         .per_second(60)
         .burst_size(1)
         .finish()
@@ -97,7 +97,7 @@ fn eviction_preserves_exhausted_active_budgets() {
 async fn periodic_eviction_prunes_stale_keys() {
     let config = Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
+            .key_extractor(RealClientIp::default())
             .per_millisecond(1)
             .burst_size(1)
             .finish()

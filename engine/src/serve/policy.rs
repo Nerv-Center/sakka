@@ -51,35 +51,7 @@ pub(super) fn apply_cache_headers(path: &str, res: &mut axum::response::Response
         .insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
 }
 
-/// Apply the resolved site security headers to `res`, but never overwrite a
-/// `Content-Security-Policy` the handler already set. The preview surfaces — the
-/// token preview (`/api/preview/*`) and the card / card-style / home-spaces
-/// previews — inline untrusted CSS+HTML into a self-contained page and ship their
-/// own strict `default-src 'none'` CSP; the site-wide default would weaken it to
-/// `script-src 'self'`. Keying on "did the handler set a CSP?" rather than a URL
-/// prefix means every CSP-setting route is honored — the prior `/api/preview/`
-/// prefix check silently downgraded the card-preview endpoints, whose paths
-/// (`/api/themes/.../card-preview`, `.../preview`) don't start with that prefix.
-pub(super) fn apply_security_headers(
-    res: &mut axum::response::Response,
-    hdrs: &[(HeaderName, HeaderValue)],
-) {
-    let handler_set_csp = res.headers().contains_key(header::CONTENT_SECURITY_POLICY);
-    for (name, value) in hdrs {
-        if handler_set_csp && name == header::CONTENT_SECURITY_POLICY {
-            continue;
-        }
-        if name.as_str() == "referrer-policy"
-            && res
-                .headers()
-                .get(name)
-                .is_some_and(|value| value == "no-referrer")
-        {
-            continue;
-        }
-        res.headers_mut().insert(name.clone(), value.clone());
-    }
-}
+pub(super) use app_web::headers::merge_security_headers as apply_security_headers;
 
 /// Load the IP-reputation config from DB settings, or `None` when the master
 /// switch (`security.ip_reputation_enabled`) is off. Split out from

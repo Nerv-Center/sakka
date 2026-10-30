@@ -1,6 +1,8 @@
 //! Client IP resolution, firewall/reputation admission and global rate limits.
 //! Host persistence and the existing limiter behavior remain unchanged.
 
+use std::sync::Arc;
+
 use crate::api::{ApiState, client_ip, limiter::spawn_limiter_eviction};
 use axum::{
     Router,
@@ -24,8 +26,8 @@ use tower_governor::{
 /// `X-Forwarded-For`. Falls back to `127.0.0.1` when `ConnectInfo` is absent
 /// (tests using `app.oneshot(req)`), which historically shared a loopback bucket
 /// anyway.
-#[derive(Clone, Debug)]
-pub(super) struct RealClientIp;
+#[derive(Clone, Debug, Default)]
+pub(super) struct RealClientIp(pub(super) Arc<client_ip::TrustedProxies>);
 
 impl KeyExtractor for RealClientIp {
     type Key = std::net::IpAddr;
@@ -35,7 +37,7 @@ impl KeyExtractor for RealClientIp {
             .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
             .map(|ci| ci.0.ip())
             .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
-        Ok(client_ip::resolve(peer, req.headers()))
+        Ok(client_ip::resolve(peer, req.headers(), &self.0))
     }
 }
 
@@ -116,7 +118,7 @@ async fn rate_limit_middleware(
         .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
         .map(|ci| ci.0.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    let ip = client_ip::resolve(peer, req.headers());
+    let ip = client_ip::resolve(peer, req.headers(), &state.trusted_proxies);
 
     // Inject ClientIp for handlers that need it (e.g. audit logging).
     // Store None for the unspecified sentinel so handlers don't log a
@@ -260,7 +262,7 @@ fn firewall_unavailable_response() -> axum::response::Response {
 pub(crate) fn apply_global_limits(app: Router, state: ApiState) -> Router {
     let general_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
+            .key_extractor(RealClientIp(state.trusted_proxies.clone()))
             .per_millisecond(100) // 10 tokens/sec replenish
             .burst_size(effective_burst(state.dev_mode, GENERAL_BURST))
             .finish()
