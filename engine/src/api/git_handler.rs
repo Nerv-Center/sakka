@@ -6,6 +6,9 @@ mod restore_source;
 mod restore_tests;
 
 #[cfg(test)]
+mod restore_authority_tests;
+
+#[cfg(test)]
 mod config_revocation_tests;
 
 use axum::Extension;
@@ -337,6 +340,7 @@ pub async fn get_diff(
 pub async fn restore(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, ApiError> {
     validate_slug(&payload.space)?;
@@ -390,7 +394,15 @@ pub async fn restore(
         require_history_version(&auth_user, &entries, &payload.version_id)?;
     }
 
-    restore_source::restore_snapshot(state, payload.clone(), codename, rel_path).await?;
+    restore_source::restore_snapshot(
+        state,
+        auth_user,
+        headers,
+        payload.clone(),
+        codename,
+        rel_path,
+    )
+    .await?;
 
     Ok(Json(RestoreResponse {
         restored: true,

@@ -1,18 +1,30 @@
 //! Fence source restoration with its database revision and investigation end
 //! event. Accepted work finishes even if the initiating request disconnects.
-use crate::api::{ApiError, git_handler::RestoreRequest};
+use crate::api::{ApiError, auth::AuthUser, git_handler::RestoreRequest};
 use crate::serve::AppState;
+use axum::http::HeaderMap;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(super) async fn restore_snapshot(
     state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
     request: RestoreRequest,
     codename: Option<String>,
     relative: String,
 ) -> Result<(), ApiError> {
     tokio::spawn(async move {
+        let mut tx = crate::api::begin_content_write(
+            &state.pool,
+            &headers,
+            state.is_https,
+            &auth_user,
+            &request.space,
+            Some((&request.category, &request.slug)),
+        )
+        .await?;
         let inner = relative.strip_prefix("content/").unwrap_or(&relative);
         let raw = match &codename {
             Some(name) => sakka_git::codename_file_at_version(
@@ -26,7 +38,6 @@ pub(super) async fn restore_snapshot(
         .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
         let (fm, _) = parse_frontmatter(&raw)
             .map_err(|error| ApiError::bad_request(format!("Failed to parse version: {error}")))?;
-        let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
         let path = state.project_dir.join(&relative);
         let mut sources = vec![backup(path.clone())?];
         if let Some(name) = &codename {

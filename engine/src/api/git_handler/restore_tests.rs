@@ -5,12 +5,22 @@ use crate::api::rbac_http_test::{
 };
 use sakka_db::investigations::{ContentReference, NewGrant};
 
+fn session_headers(session: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "cookie",
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    headers
+}
+
 #[tokio::test]
 async fn restore_audit_failure_preserves_source_and_reports_failure() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "vault", "private").await;
-    let (actor, _) = create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
     grant_space_role(&state.pool, actor, "vault", "author").await;
     seed_post_with_file(
         &state.pool,
@@ -90,6 +100,7 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
     let result = restore(
         State(state.clone()),
         Extension(auth.clone()),
+        session_headers(&session),
         Json(payload()),
     )
     .await;
@@ -115,9 +126,14 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
         .execute(&state.pool)
         .await
         .unwrap();
-    let result = restore(State(state.clone()), Extension(auth), Json(payload()))
-        .await
-        .unwrap();
+    let result = restore(
+        State(state.clone()),
+        Extension(auth),
+        session_headers(&session),
+        Json(payload()),
+    )
+    .await
+    .unwrap();
     assert!(result.0.restored);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     assert_eq!(
@@ -136,7 +152,8 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "blog", "public").await;
-    let (actor, _) = create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
     grant_space_role(&state.pool, actor, "blog", "author").await;
     seed_post_with_file(
         &state.pool,
@@ -192,6 +209,7 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
             username: "restorer".into(),
             role: "admin".into(),
         }),
+        session_headers(&session),
         Json(RestoreRequest {
             space: "blog".into(),
             category: "general".into(),
