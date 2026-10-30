@@ -199,3 +199,138 @@ async fn current_admin_and_global_token_can_still_mint_share_links() {
         .unwrap();
     assert_eq!(global.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn revoked_admin_session_cannot_grant_private_post_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (_, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "grant-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let (reader_id, _) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "grant-reader",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    seed_private_post(&state.pool).await;
+    let app = crate::api::router(state.clone());
+    let payload = json!({"user_id":reader_id}).to_string().into_bytes();
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    tx.send(Ok(Bytes::copy_from_slice(&payload[..1])))
+        .await
+        .unwrap();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let held_request = Request::builder()
+        .method("POST")
+        .uri("/admin/posts/example/general/private-post/access")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::from_stream(ObservedBody {
+            rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(held_request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .expect("grant reached body extraction");
+
+    let changed = app
+        .clone()
+        .oneshot(crate::api::rbac_http_test::put_request(
+            "/auth/password",
+            Some(&session),
+            json!({"current":"test-password-xyz", "new":"Synthetic-New-Grant-Password-2814!"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), StatusCode::OK);
+    let fresh = app
+        .oneshot(crate::api::rbac_http_test::post_request(
+            "/admin/posts/example/general/private-post/access",
+            Some(&session),
+            json!({"user_id":reader_id}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), StatusCode::UNAUTHORIZED);
+
+    tx.send(Ok(Bytes::copy_from_slice(&payload[1..])))
+        .await
+        .unwrap();
+    drop(tx);
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::post_access::get_bit_index(&state.pool, "example", "general", "private-post",)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        sakka_db::post_access::get_user_mask(&state.pool, reader_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn current_admin_and_global_token_can_still_grant_private_post_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (_, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "grant-admin-control",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let (reader_id, _) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "grant-reader-control",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    seed_private_post(&state.pool).await;
+    let app = crate::api::router(state.clone());
+    let path = "/admin/posts/example/general/private-post/access";
+    let personal = app
+        .clone()
+        .oneshot(crate::api::rbac_http_test::post_request(
+            path,
+            Some(&session),
+            json!({"user_id":reader_id}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(personal.status(), StatusCode::OK);
+    let global = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"user_id":reader_id}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(global.status(), StatusCode::OK);
+    let bit_index =
+        sakka_db::post_access::get_bit_index(&state.pool, "example", "general", "private-post")
+            .await
+            .unwrap()
+            .unwrap();
+    assert!(
+        sakka_db::post_access::has_access(&state.pool, reader_id, bit_index)
+            .await
+            .unwrap()
+    );
+}

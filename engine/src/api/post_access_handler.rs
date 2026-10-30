@@ -62,12 +62,47 @@ pub struct RevokeShareResponse {
 /// Grant a user access to a private post.
 pub async fn grant_access(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<GrantRequest>,
 ) -> Result<Json<GrantResponse>, ApiError> {
-    let bit_index =
-        sakka_db::post_access::ensure_bit_index(&state.pool, &space, &category, &slug).await?;
-    sakka_db::post_access::grant(&state.pool, body.user_id, bit_index).await?;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    let bit_index = match sakka_db::post_access::grant_access_authorized(
+        &state.pool,
+        actor,
+        &space,
+        &category,
+        &slug,
+        body.user_id,
+    )
+    .await?
+    {
+        sakka_db::post_access::AccessGrantAdmission::Current(bit_index) => bit_index,
+        sakka_db::post_access::AccessGrantAdmission::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::post_access::AccessGrantAdmission::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    };
 
     Ok(Json(GrantResponse {
         bit_index,
@@ -203,6 +238,25 @@ mod tests {
     use axum::extract::State;
     use axum::http::StatusCode;
     use tempfile::TempDir;
+
+    async fn grant_access(
+        state: State<Arc<AppState>>,
+        path: Path<(String, String, String)>,
+        body: Json<GrantRequest>,
+    ) -> Result<Json<GrantResponse>, ApiError> {
+        super::grant_access(
+            state,
+            Extension(crate::api::auth::AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            HeaderMap::new(),
+            path,
+            body,
+        )
+        .await
+    }
 
     async fn create_share_link(
         state: State<Arc<AppState>>,

@@ -2,6 +2,49 @@
 
 use super::Pool;
 
+/// Result of admitting a post access grant under current administrator authority.
+pub enum AccessGrantAdmission {
+    Current(u32),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Assign the post bit and grant a reader access in one current-authority
+/// transaction. Password and role changes serialize with the actor user lock.
+pub async fn grant_access_authorized(
+    pool: &Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+    space: &str,
+    category: &str,
+    slug: &str,
+    user_id: i64,
+) -> anyhow::Result<AccessGrantAdmission> {
+    use crate::grant_authority::GrantStatus;
+
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        GrantStatus::CredentialRevoked => return Ok(AccessGrantAdmission::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => return Ok(AccessGrantAdmission::AuthorityRevoked),
+        GrantStatus::Current => {}
+    }
+    let bit_index = ensure_bit_index_in(&mut tx, space, category, slug).await?;
+    crate::grant_authority::lock_user(&mut tx, user_id).await?;
+    let mask: Option<Vec<u8>> =
+        sqlx::query_scalar(crate::sq("SELECT post_access FROM users WHERE id = $1"))
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    let new_mask = sakka_auth::bitfield::set_bit(mask.as_deref().unwrap_or_default(), bit_index);
+    sqlx::query(crate::sq("UPDATE users SET post_access = $1 WHERE id = $2"))
+        .bind(&new_mask)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(AccessGrantAdmission::Current(bit_index))
+}
+
 /// Result of admitting a private-post link under current administrator authority.
 pub enum ShareNonceAdmission {
     Current(String),
@@ -44,24 +87,32 @@ pub async fn ensure_bit_index(
     slug: &str,
 ) -> Result<u32, sqlx::Error> {
     let mut tx = crate::content_references::begin_write(pool).await?;
+    let bit_index = ensure_bit_index_in(&mut tx, space, category, slug).await?;
+    tx.commit().await?;
+    Ok(bit_index)
+}
 
+async fn ensure_bit_index_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<u32, sqlx::Error> {
     // Check if already assigned
     let existing: Option<(i64,)> = sqlx::query_as(
         crate::sq("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3 AND bit_index IS NOT NULL"),
     )
     .bind(space).bind(category).bind(slug)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
 
     if let Some((idx,)) = existing {
-        // Already assigned — no write needed, commit is a no-op.
-        tx.commit().await?;
         return Ok(idx as u32);
     }
 
     // Assign next available index (atomic within this transaction)
     let max: (Option<i64>,) = sqlx::query_as(crate::sq("SELECT MAX(bit_index) FROM posts"))
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
     let next = max.0.map_or(0, |m| m + 1);
 
@@ -72,10 +123,9 @@ pub async fn ensure_bit_index(
     .bind(space)
     .bind(category)
     .bind(slug)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
 
-    tx.commit().await?;
     Ok(next as u32)
 }
 
