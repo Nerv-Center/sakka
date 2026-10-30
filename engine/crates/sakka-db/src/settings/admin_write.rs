@@ -27,24 +27,15 @@ pub async fn begin(
     require_operator: bool,
 ) -> Result<BeginAdminWrite> {
     let mut tx = crate::begin_write(pool).await?;
-    match crate::grant_authority::current(&mut tx, actor, None).await? {
+    let status = if require_operator {
+        crate::grant_authority::current_operator(&mut tx, actor).await?
+    } else {
+        crate::grant_authority::current(&mut tx, actor, None).await?
+    };
+    match status {
         GrantStatus::CredentialRevoked => return Ok(BeginAdminWrite::CredentialRevoked),
         GrantStatus::AuthorityRevoked => return Ok(BeginAdminWrite::AuthorityRevoked),
         GrantStatus::Current => {}
-    }
-    if require_operator {
-        let GrantActor::Personal { user_id, .. } = actor else {
-            return Ok(BeginAdminWrite::AuthorityRevoked);
-        };
-        let assigned: bool = sqlx::query_scalar(sq(
-            "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id=$1)",
-        ))
-        .bind(user_id)
-        .fetch_one(&mut **tx)
-        .await?;
-        if !assigned {
-            return Ok(BeginAdminWrite::AuthorityRevoked);
-        }
     }
     Ok(BeginAdminWrite::Granted(AdminWrite { tx }))
 }

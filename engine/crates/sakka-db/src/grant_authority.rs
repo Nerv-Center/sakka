@@ -129,3 +129,30 @@ pub(crate) async fn current(
         GrantStatus::AuthorityRevoked
     })
 }
+
+/// Check current site administrator and explicit operator authority while the
+/// presenting user's row remains locked for the caller's write transaction.
+/// The global API token has no operator assignment.
+pub(crate) async fn current_operator(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: GrantActor<'_>,
+) -> Result<GrantStatus> {
+    match current(tx, actor, None).await? {
+        GrantStatus::Current => {}
+        revoked => return Ok(revoked),
+    }
+    let GrantActor::Personal { user_id, .. } = actor else {
+        return Ok(GrantStatus::AuthorityRevoked);
+    };
+    let assigned: bool = sqlx::query_scalar(sq(
+        "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id=$1)",
+    ))
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(if assigned {
+        GrantStatus::Current
+    } else {
+        GrantStatus::AuthorityRevoked
+    })
+}

@@ -1,4 +1,53 @@
-use super::Pool;
+//! Stored Git remotes and transaction-scoped operator mutations.
+//!
+//! A remote row write holds the presenting operator's current credential and
+//! assignment through commit. Git transport and network operations live above
+//! this database module.
+
+use super::{Db, Pool};
+use crate::grant_authority::{GrantActor, GrantStatus};
+
+/// Result of acquiring current operator authority for a remote row write.
+pub enum BeginOperatorWrite {
+    Granted(GitRemoteWrite),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// An operator-authorized remote writer that owns the write transaction.
+pub struct GitRemoteWrite {
+    tx: crate::WriteTransaction,
+}
+
+/// Lock and verify the operator before changing a remote row.
+pub async fn begin_operator_write(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+) -> anyhow::Result<BeginOperatorWrite> {
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current_operator(&mut tx, actor).await? {
+        GrantStatus::Current => Ok(BeginOperatorWrite::Granted(GitRemoteWrite { tx })),
+        GrantStatus::CredentialRevoked => Ok(BeginOperatorWrite::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => Ok(BeginOperatorWrite::AuthorityRevoked),
+    }
+}
+
+impl GitRemoteWrite {
+    /// Insert a remote while the operator authority lock is held.
+    pub async fn insert(&mut self, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
+        insert_in(&mut self.tx, row).await
+    }
+
+    /// Update a remote while the operator authority lock is held.
+    pub async fn update(&mut self, codename: &str, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
+        update_in(&mut self.tx, codename, row).await
+    }
+
+    /// Publish the remote row write and release the operator lock.
+    pub async fn commit(self) -> Result<(), sqlx::Error> {
+        self.tx.commit().await
+    }
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct GitRemoteRow {
@@ -33,6 +82,15 @@ pub async fn get(pool: &Pool, codename: &str) -> Result<Option<GitRemoteRow>, sq
 }
 
 pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    insert_in(&mut tx, row).await?;
+    tx.commit().await
+}
+
+async fn insert_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    row: &GitRemoteRow,
+) -> Result<(), sqlx::Error> {
     sqlx::query(crate::sq(
         "INSERT INTO git_remotes (codename, remote_url, auth_method, username, token,
                 created_at, updated_at)
@@ -45,12 +103,22 @@ pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> 
     .bind(&row.token)
     .bind(row.created_at)
     .bind(row.updated_at)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
 
 pub async fn update(pool: &Pool, codename: &str, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    update_in(&mut tx, codename, row).await?;
+    tx.commit().await
+}
+
+async fn update_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    codename: &str,
+    row: &GitRemoteRow,
+) -> Result<(), sqlx::Error> {
     sqlx::query(crate::sq(
         "UPDATE git_remotes SET remote_url = $1, auth_method = $2,
                 username = $3, token = $4, updated_at = $5
@@ -62,7 +130,7 @@ pub async fn update(pool: &Pool, codename: &str, row: &GitRemoteRow) -> Result<(
     .bind(&row.token)
     .bind(row.updated_at)
     .bind(codename)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
@@ -397,3 +465,6 @@ mod tests {
         assert_eq!(results[1].1, 0); // 0 spaces assigned
     }
 }
+
+#[cfg(test)]
+mod authority_tests;

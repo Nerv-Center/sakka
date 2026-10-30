@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -88,6 +89,41 @@ fn validate_codename(name: &str) -> Result<(), ApiError> {
 
 // --- Handlers ---
 
+async fn begin_remote_write(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<sakka_db::git_remotes::GitRemoteWrite, ApiError> {
+    use sakka_db::git_remotes::BeginOperatorWrite;
+    use sakka_db::grant_authority::GrantActor;
+
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    match sakka_db::git_remotes::begin_operator_write(&state.pool, actor).await? {
+        BeginOperatorWrite::Granted(writer) => Ok(writer),
+        BeginOperatorWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginOperatorWrite::AuthorityRevoked => {
+            Err(ApiError::forbidden("Operator permission required"))
+        }
+    }
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<GitRemoteInfo>>, ApiError> {
@@ -113,6 +149,7 @@ pub async fn list(
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateGitRemote>,
 ) -> Result<Json<GitRemoteInfo>, ApiError> {
     validate_codename(&payload.codename)?;
@@ -138,7 +175,9 @@ pub async fn create(
         created_at: now,
         updated_at: now,
     };
-    sakka_db::git_remotes::insert(&state.pool, &row).await?;
+    let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
+    writer.insert(&row).await?;
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -172,6 +211,7 @@ pub async fn update(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(codename): Path<String>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateGitRemote>,
 ) -> Result<Json<GitRemoteInfo>, ApiError> {
     let mut row = sakka_db::git_remotes::get(&state.pool, &codename)
@@ -197,7 +237,9 @@ pub async fn update(
     }
     row.updated_at = chrono::Utc::now().timestamp();
 
-    sakka_db::git_remotes::update(&state.pool, &codename, &row).await?;
+    let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
+    writer.update(&codename, &row).await?;
+    writer.commit().await?;
 
     let count = sakka_db::git_remotes::assigned_space_count(&state.pool, &codename).await?;
 
@@ -371,3 +413,6 @@ mod tests {
         assert!(validate_codename(&"a".repeat(65)).is_err());
     }
 }
+
+#[cfg(test)]
+mod inflight_tests;
