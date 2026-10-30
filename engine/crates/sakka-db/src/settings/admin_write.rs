@@ -138,6 +138,17 @@ impl AdminWrite {
         Ok(result.rows_affected())
     }
 
+    /// Place an addon while current operator authority is held.
+    pub async fn place_addon(
+        &mut self,
+        scope: &str,
+        slot_id: &str,
+        addon_id: &str,
+        params: &serde_json::Value,
+    ) -> Result<()> {
+        crate::addon_placements::place_in(&mut self.tx, scope, slot_id, addon_id, params).await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,

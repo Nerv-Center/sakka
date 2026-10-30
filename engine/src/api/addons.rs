@@ -8,10 +8,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Query, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::response::IntoResponse;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -20,8 +20,8 @@ use sakka_content::css_slots::{self, scan_placement};
 use sakka_content::render::manifest::ThemeManifest;
 use sakka_content::sakka_css::{Finding, Severity};
 
-use crate::api::ApiError;
 use crate::api::responses::{OkResponse, RemovedResponse};
+use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 
 #[derive(Deserialize)]
@@ -389,6 +389,8 @@ async fn check_placement_scope(pool: &sakka_db::Pool, scope: &str) -> Result<(),
 /// `PUT /api/addon-placements` — place / update an addon on a slot. Admin.
 pub async fn put_placement(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<PutPlacement>,
 ) -> Result<Json<OkResponse>, ApiError> {
     check_placement_scope(&state.pool, &body.scope).await?;
@@ -403,15 +405,14 @@ pub async fn put_placement(
     } else {
         body.params
     };
-    sakka_db::addon_placements::place(
-        &state.pool,
-        &body.scope,
-        &body.slot_id,
-        &body.addon_id,
-        &params,
-    )
-    .await
-    .map_err(|e| ApiError::internal(format!("place addon: {e}")))?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+            .await?;
+    writer
+        .place_addon(&body.scope, &body.slot_id, &body.addon_id, &params)
+        .await
+        .map_err(|e| ApiError::internal(format!("place addon: {e}")))?;
+    writer.commit().await?;
     Ok(Json(OkResponse { ok: true }))
 }
 
@@ -434,6 +435,9 @@ pub async fn delete_placement(
             .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
     Ok(Json(RemovedResponse { removed }))
 }
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[cfg(test)]
 mod tests {
@@ -560,6 +564,8 @@ mod tests {
     async fn placements_accept_only_scopes_pages_render() {
         let tmp = TempDir::new().unwrap();
         let state = state_with_space(tmp.path(), "blog").await;
+        let headers = crate::api::settings_scoped::test_headers_for(&state, 1).await;
+        sakka_db::operators::grant(&state.pool, 1).await.unwrap();
 
         const NOT_A_SCOPE: &str = "Addon scope must be default, homepage or space.<slug>";
         let refused = [
@@ -571,7 +577,14 @@ mod tests {
         ];
         let mut accepted = Vec::new();
         for (scope, message) in refused {
-            match put_placement(State(state.clone()), placement(scope)).await {
+            match put_placement(
+                State(state.clone()),
+                Extension(crate::api::settings::tests_support::admin_auth()),
+                headers.clone(),
+                placement(scope),
+            )
+            .await
+            {
                 Ok(_) => accepted.push(scope),
                 Err(error) => {
                     assert_eq!(error.0, axum::http::StatusCode::BAD_REQUEST, "{scope:?}");
@@ -588,9 +601,14 @@ mod tests {
         }
 
         for scope in ["default", "homepage", "space.blog"] {
-            let Json(response) = put_placement(State(state.clone()), placement(scope))
-                .await
-                .unwrap();
+            let Json(response) = put_placement(
+                State(state.clone()),
+                Extension(crate::api::settings::tests_support::admin_auth()),
+                headers.clone(),
+                placement(scope),
+            )
+            .await
+            .unwrap();
             assert!(response.ok, "{scope}");
             let stored = sakka_db::addon_placements::list_for_scope(&state.pool, scope)
                 .await

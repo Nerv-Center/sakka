@@ -33,6 +33,20 @@ pub async fn place(
     addon_id: &str,
     params: &Value,
 ) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    place_in(&mut tx, scope, slot_id, addon_id, params).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Place an addon inside the caller's authorized write transaction.
+pub(crate) async fn place_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    scope: &str,
+    slot_id: &str,
+    addon_id: &str,
+    params: &Value,
+) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let params_json = serde_json::to_string(params)?;
     sqlx::query(crate::sq(
@@ -46,7 +60,7 @@ pub async fn place(
     .bind(addon_id)
     .bind(&params_json)
     .bind(now)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
