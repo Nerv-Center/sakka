@@ -295,7 +295,8 @@ async fn saved_theme_creation_succeeds_when_optional_palette_lookup_fails() {
     write_theme(&root.path().join("themes"), "base", "", &tokens());
     let pool = sakka_db::test_support::pool().await;
     let state = Arc::new(crate::serve::test_app_state(root.path(), pool).await);
-    state.pool.close().await;
+    let headers = catalog::tests::operator_headers(&state).await;
+    fs::write(root.path().join("themes/base/tokens.json"), "{").unwrap();
     let payload = serde_json::from_value(json!({"name":"Created", "from":"base"})).unwrap();
     let result = catalog::create(
         State(state),
@@ -304,6 +305,7 @@ async fn saved_theme_creation_succeeds_when_optional_palette_lookup_fails() {
             username: "tester".into(),
             role: "admin".into(),
         }),
+        headers,
         Json(payload),
     )
     .await;

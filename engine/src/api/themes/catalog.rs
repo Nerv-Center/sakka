@@ -7,6 +7,7 @@ use crate::serve::AppState;
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -56,6 +57,7 @@ pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<ThemeIn
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateTheme>,
 ) -> Result<Json<ThemeInfo>, ApiError> {
     let slug = slug::slugify(&payload.name);
@@ -85,11 +87,18 @@ pub async fn create(
     }
 
     let theme_type = payload.theme_type.as_deref().unwrap_or("full");
+    let mut authority =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
     copy_theme_filtered(&source, &target, theme_type).map_err(ApiError::from)?;
     if payload.copy_settings
-        && let Err(error) = sakka_db::theme_configs::copy_theme(&state.pool, base, &slug).await
+        && let Err(error) = authority.copy_theme_configs(base, &slug).await
     {
         // Don't leave a copy that looks like the base but lost its settings.
+        let _ = std::fs::remove_dir_all(&target);
+        return Err(error.into());
+    }
+    if let Err(error) = authority.commit().await {
         let _ = std::fs::remove_dir_all(&target);
         return Err(error.into());
     }
@@ -307,6 +316,12 @@ pub(super) mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool).await)
     }
 
+    pub(in crate::api::themes) async fn operator_headers(state: &AppState) -> HeaderMap {
+        let headers = crate::api::settings_scoped::test_headers_for(state, 1).await;
+        sakka_db::operators::grant(&state.pool, 1).await.unwrap();
+        headers
+    }
+
     /// Follow a rebuild the server started until it finishes.
     pub(in crate::api::themes) async fn finish_build(
         state: &AppState,
@@ -342,6 +357,7 @@ pub(super) mod tests {
             create(
                 State(state.clone()),
                 Extension(admin_auth()),
+                operator_headers(&state).await,
                 Json(CreateTheme {
                     name: "Harbour Light".into(),
                     from: Some("vanilla-base".into()),
@@ -384,6 +400,7 @@ pub(super) mod tests {
         let _ = create(
             State(state.clone()),
             Extension(admin_auth()),
+            operator_headers(state).await,
             Json(CreateTheme {
                 name: name.into(),
                 from: Some("vanilla-base".into()),
@@ -458,6 +475,7 @@ pub(super) mod tests {
         let Json(theme) = create(
             State(state.clone()),
             Extension(admin_auth()),
+            operator_headers(&state).await,
             Json(CreateTheme {
                 name: "Harbour Night".into(),
                 from: Some("vanilla-base".into()),

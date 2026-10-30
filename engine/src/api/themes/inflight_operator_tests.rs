@@ -217,3 +217,175 @@ async fn theme_file_write_requires_current_operator_grant() {
     assert_eq!(error.status(), StatusCode::FORBIDDEN);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "before revocation");
 }
+
+async fn held_theme_create_after_revocation(password: bool, copy_settings: bool) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source = tmp.path().join("themes/base-theme");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("theme.toml"), "name = 'Base theme'\n").unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    if copy_settings {
+        sakka_db::theme_configs::set(
+            &state.pool,
+            "base-theme",
+            "default",
+            "synthetic",
+            &serde_json::json!({"marker":"CTF{theme_settings_after_password_revocation}"}),
+        )
+        .await
+        .unwrap();
+    }
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-theme-create-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+
+    let body = serde_json::to_vec(&serde_json::json!({
+        "name":"ctf-theme-after-revocation",
+        "from":"base-theme",
+        "copy_settings":copy_settings
+    }))
+    .unwrap();
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[..1])))
+        .await
+        .unwrap();
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/themes")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::from_stream(ObservedBody {
+            rx: body_rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let in_flight = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .expect("theme create reached JSON extraction");
+
+    if password {
+        let changed = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::put_request(
+                "/auth/password",
+                Some(&session),
+                serde_json::json!({
+                    "current":"test-password-xyz",
+                    "new":"Synthetic-New-Theme-Password-2855!"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+    } else {
+        assert!(
+            sakka_db::operators::revoke(&state.pool, user_id)
+                .await
+                .unwrap()
+        );
+    }
+    let expected = if password {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    let fresh = app
+        .oneshot(crate::api::rbac_http_test::post_request(
+            "/themes",
+            Some(&session),
+            serde_json::json!({"name":"fresh-denied","from":"base-theme"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), expected);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[1..])))
+        .await
+        .unwrap();
+    drop(body_tx);
+    assert_eq!(in_flight.await.unwrap().status(), expected);
+    assert!(
+        !tmp.path()
+            .join("themes/ctf-theme-after-revocation")
+            .exists()
+    );
+    assert!(
+        sakka_db::theme_configs::get(
+            &state.pool,
+            "ctf-theme-after-revocation",
+            "default",
+            "synthetic"
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+}
+
+#[tokio::test]
+async fn held_theme_create_cannot_finish_after_password_change() {
+    held_theme_create_after_revocation(true, true).await;
+}
+
+#[tokio::test]
+async fn held_theme_create_cannot_finish_after_operator_removal() {
+    held_theme_create_after_revocation(false, false).await;
+}
+
+#[tokio::test]
+async fn current_operator_can_create_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source = tmp.path().join("themes/base-theme");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("theme.toml"), "name = 'Base theme'\n").unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    sakka_db::theme_configs::set(
+        &state.pool,
+        "base-theme",
+        "default",
+        "synthetic",
+        &serde_json::json!({"marker":"copied"}),
+    )
+    .await
+    .unwrap();
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "current-theme-create-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let created = crate::api::router(state.clone())
+        .oneshot(crate::api::rbac_http_test::post_request(
+            "/themes",
+            Some(&session),
+            serde_json::json!({
+                "name":"current-theme","from":"base-theme","copy_settings":true
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    assert!(tmp.path().join("themes/current-theme/theme.toml").is_file());
+    assert_eq!(
+        sakka_db::theme_configs::get(&state.pool, "current-theme", "default", "synthetic")
+            .await
+            .unwrap(),
+        Some(serde_json::json!({"marker":"copied"}))
+    );
+}

@@ -115,6 +115,11 @@ impl AdminWrite {
         Ok(())
     }
 
+    /// Copy a theme's settings while current operator authority is held.
+    pub async fn copy_theme_configs(&mut self, from: &str, to: &str) -> Result<u64> {
+        crate::theme_configs::copy_theme_in(&mut self.tx, from, to).await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,

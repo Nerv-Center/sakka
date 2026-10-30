@@ -130,8 +130,19 @@ pub type ThemeConfigRow = (String, String, Value);
 /// Replace every config entry of `theme` (all scopes) with `rows`, in one write
 /// transaction, so the theme ends up with exactly `rows` and never with a mix.
 pub async fn replace_theme(pool: &Pool, theme: &str, rows: &[ThemeConfigRow]) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
     let mut tx = crate::begin_write(pool).await?;
+    replace_theme_in(&mut tx, theme, rows).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Replace a theme's settings inside an existing authorized write transaction.
+pub(crate) async fn replace_theme_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    theme: &str,
+    rows: &[ThemeConfigRow],
+) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
     sqlx::query(crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1"))
         .bind(theme)
         .execute(&mut **tx)
@@ -149,15 +160,35 @@ pub async fn replace_theme(pool: &Pool, theme: &str, rows: &[ThemeConfigRow]) ->
         .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
     Ok(())
 }
 
 /// Make `to`'s config entries (all scopes) a copy of `from`'s, replacing any
 /// `to` already had. Returns the number of entries copied.
 pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
-    let rows = get_all(pool, from).await?;
-    replace_theme(pool, to, &rows).await?;
+    let mut tx = crate::begin_write(pool).await?;
+    let count = copy_theme_in(&mut tx, from, to).await?;
+    tx.commit().await?;
+    Ok(count)
+}
+
+/// Copy source settings to a theme within the caller's write transaction.
+pub(crate) async fn copy_theme_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    from: &str,
+    to: &str,
+) -> Result<u64> {
+    let encoded: Vec<(String, String, String)> = sqlx::query_as(crate::sq(
+        "SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1 ORDER BY scope, key",
+    ))
+    .bind(from)
+    .fetch_all(&mut **tx)
+    .await?;
+    let rows: Vec<ThemeConfigRow> = encoded
+        .into_iter()
+        .map(|(scope, key, json)| Ok((scope, key, serde_json::from_str(&json)?)))
+        .collect::<Result<_>>()?;
+    replace_theme_in(tx, to, &rows).await?;
     Ok(rows.len() as u64)
 }
 
