@@ -43,6 +43,22 @@ impl GitRemoteWrite {
         update_in(&mut self.tx, codename, row).await
     }
 
+    /// Clear space assignments and remove a remote in one authorized write.
+    pub async fn delete_and_unassign(&mut self, codename: &str) -> Result<u64, sqlx::Error> {
+        let cleared = sqlx::query(crate::sq(
+            "UPDATE spaces SET git_remote = NULL WHERE git_remote = $1",
+        ))
+        .bind(codename)
+        .execute(&mut **self.tx)
+        .await?
+        .rows_affected();
+        sqlx::query(crate::sq("DELETE FROM git_remotes WHERE codename = $1"))
+            .bind(codename)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(cleared)
+    }
+
     /// Publish the remote row write and release the operator lock.
     pub async fn commit(self) -> Result<(), sqlx::Error> {
         self.tx.commit().await

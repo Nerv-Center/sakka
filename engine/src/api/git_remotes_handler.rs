@@ -274,6 +274,7 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(codename): Path<String>,
 ) -> Result<Json<RemoteDeleteResponse>, ApiError> {
     if sakka_db::git_remotes::get(&state.pool, &codename)
@@ -286,8 +287,11 @@ pub async fn delete(
         )));
     }
 
-    let cleared = sakka_db::git_remotes::unassign_spaces(&state.pool, &codename).await?;
-    sakka_db::git_remotes::delete(&state.pool, &codename).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("git-remote-delete", &auth_user.username).await;
+    let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
+    let cleared = writer.delete_and_unassign(&codename).await?;
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;

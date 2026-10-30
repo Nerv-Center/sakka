@@ -28,11 +28,17 @@ impl tokio_stream::Stream for ObservedBody {
 }
 
 async fn fixture() -> (tempfile::TempDir, Arc<crate::serve::AppState>, i64, String) {
+    fixture_for("git-remote-operator").await
+}
+
+async fn fixture_for(
+    username: &str,
+) -> (tempfile::TempDir, Arc<crate::serve::AppState>, i64, String) {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
     let (user_id, session) = crate::api::rbac_http_test::create_test_user(
         &state.pool,
-        "git-remote-operator",
+        username,
         sakka_db::users::Role::Admin,
     )
     .await;
@@ -242,5 +248,101 @@ async fn invalid_remote_inputs_do_not_mutate_rows() {
             .unwrap()
             .username,
         "original"
+    );
+}
+
+async fn held_delete_cannot_finish_after_revocation(password: bool) {
+    let username = if password {
+        "git-remote-delete-password"
+    } else {
+        "git-remote-delete-operator"
+    };
+    let (_tmp, state, user_id, session) = fixture_for(username).await;
+    seed_remote(&state).await;
+    let app = crate::api::router(state.clone());
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("git-remote-delete", username);
+    let held_request = Request::builder()
+        .method("DELETE")
+        .uri("/admin/git-remotes/synthetic-remote")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(held_request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held request must reach remote deletion")
+        .unwrap();
+    if password {
+        let changed = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::put_request(
+                "/auth/password",
+                Some(&session),
+                serde_json::json!({
+                    "current": "test-password-xyz",
+                    "new": "Synthetic-New-Remote-Delete-4912!"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+    } else {
+        assert!(
+            sakka_db::operators::revoke(&state.pool, user_id)
+                .await
+                .unwrap()
+        );
+    }
+    resume.send(()).unwrap();
+    let expected = if password {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    assert_eq!(held.await.unwrap().status(), expected);
+    assert!(
+        sakka_db::git_remotes::get(&state.pool, "synthetic-remote")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn held_delete_cannot_finish_after_password_change() {
+    held_delete_cannot_finish_after_revocation(true).await;
+}
+
+#[tokio::test]
+async fn held_delete_cannot_finish_after_operator_removal() {
+    held_delete_cannot_finish_after_revocation(false).await;
+}
+
+#[tokio::test]
+async fn current_operator_can_delete_remote() {
+    let (_tmp, state, _, session) = fixture_for("git-remote-delete-current").await;
+    seed_remote(&state).await;
+    let app = crate::api::router(state.clone());
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/admin/git-remotes/synthetic-remote")
+                .header(header::COOKIE, format!("sakka_session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        sakka_db::git_remotes::get(&state.pool, "synthetic-remote")
+            .await
+            .unwrap()
+            .is_none()
     );
 }
