@@ -2,6 +2,36 @@
 
 use super::Pool;
 
+/// Result of admitting a private-post link under current administrator authority.
+pub enum ShareNonceAdmission {
+    Current(String),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Ensure a share nonce in the same transaction that checks the presenting
+/// credential and current administrator role. The transaction serializes with
+/// password and role changes through the user's row lock.
+pub async fn ensure_share_nonce_authorized(
+    pool: &Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> anyhow::Result<ShareNonceAdmission> {
+    use crate::grant_authority::GrantStatus;
+
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        GrantStatus::CredentialRevoked => return Ok(ShareNonceAdmission::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => return Ok(ShareNonceAdmission::AuthorityRevoked),
+        GrantStatus::Current => {}
+    }
+    let nonce = ensure_share_nonce_in(&mut tx, space, category, slug).await?;
+    tx.commit().await?;
+    Ok(ShareNonceAdmission::Current(nonce))
+}
+
 /// Assign a `bit_index` to a post if it doesn't already have one.
 /// Returns the (possibly pre-existing) bit_index.
 ///
@@ -75,13 +105,25 @@ pub async fn ensure_share_nonce(
     category: &str,
     slug: &str,
 ) -> Result<String, sqlx::Error> {
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    let nonce = ensure_share_nonce_in(&mut tx, space, category, slug).await?;
+    tx.commit().await?;
+    Ok(nonce)
+}
+
+async fn ensure_share_nonce_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<String, sqlx::Error> {
     let existing: Option<(Option<String>,)> = sqlx::query_as(crate::sq(
         "SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
     ))
     .bind(space)
     .bind(category)
     .bind(slug)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?;
 
     if let Some((Some(nonce),)) = existing {
@@ -96,7 +138,7 @@ pub async fn ensure_share_nonce(
     .bind(space)
     .bind(category)
     .bind(slug)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
 
     Ok(nonce)
