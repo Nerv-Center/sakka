@@ -2,17 +2,20 @@
 
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::api::ApiError;
+use crate::api::{ApiError, auth::AuthUser};
 use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
 use crate::serve::AppState;
 use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
+
+#[cfg(test)]
+mod inflight_write_tests;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct FirewallStatus {
@@ -161,10 +164,16 @@ pub async fn get_connection_log(
 /// `POST /api/admin/firewall/move-to-allow` — move a blocked IP to the allowlist.
 pub async fn move_to_allow(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip).await?;
     refresh_firewall_snapshot(&state).await?;
+    writer.commit().await?;
     Ok((StatusCode::OK, Json(entry)))
 }
 
@@ -223,11 +232,17 @@ pub async fn list_allowlist(
 /// `POST /api/admin/firewall/allowlist`
 pub async fn add_allowlist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let entry =
         sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
     refresh_firewall_snapshot(&state).await?;
+    writer.commit().await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -262,11 +277,17 @@ pub async fn list_blocklist(
 /// `POST /api/admin/firewall/blocklist`
 pub async fn add_blocklist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let entry =
         sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
     refresh_firewall_snapshot(&state).await?;
+    writer.commit().await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -286,6 +307,35 @@ pub async fn remove_blocklist(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    fn global_admin() -> Extension<AuthUser> {
+        Extension(AuthUser {
+            id: 0,
+            username: "test-global-token".into(),
+            role: "admin".into(),
+        })
+    }
+
+    async fn add_allowlist(
+        state: State<Arc<AppState>>,
+        payload: Json<AddIpPayload>,
+    ) -> Result<impl IntoResponse, ApiError> {
+        super::add_allowlist(state, global_admin(), HeaderMap::new(), payload).await
+    }
+
+    async fn add_blocklist(
+        state: State<Arc<AppState>>,
+        payload: Json<AddIpPayload>,
+    ) -> Result<impl IntoResponse, ApiError> {
+        super::add_blocklist(state, global_admin(), HeaderMap::new(), payload).await
+    }
+
+    async fn move_to_allow(
+        state: State<Arc<AppState>>,
+        payload: Json<AddIpPayload>,
+    ) -> Result<impl IntoResponse, ApiError> {
+        super::move_to_allow(state, global_admin(), HeaderMap::new(), payload).await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;

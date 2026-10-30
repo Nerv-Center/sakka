@@ -126,6 +126,12 @@ async fn another_server_applies_a_committed_firewall_block_before_its_next_reque
 
     let result = firewall_handler::add_blocklist(
         axum::extract::State(server_a.clone()),
+        axum::Extension(crate::api::auth::AuthUser {
+            id: 0,
+            username: "test-global-token".into(),
+            role: "admin".into(),
+        }),
+        axum::http::HeaderMap::new(),
         axum::Json(firewall_handler::AddIpPayload {
             ip: blocked_ip.into(),
             note: "synthetic cross-process block".into(),
