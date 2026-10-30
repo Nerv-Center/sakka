@@ -334,3 +334,124 @@ async fn current_admin_and_global_token_can_still_grant_private_post_access() {
             .unwrap()
     );
 }
+
+#[tokio::test]
+async fn revoked_admin_session_cannot_revoke_private_reader_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "revoke-access-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let (reader_id, _) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "revoke-access-reader",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    seed_private_post(&state.pool).await;
+    let index =
+        sakka_db::post_access::ensure_bit_index(&state.pool, "example", "general", "private-post")
+            .await
+            .unwrap();
+    sakka_db::post_access::grant(&state.pool, reader_id, index)
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let path = format!("/admin/posts/example/general/private-post/access/{reader_id}");
+    let (started, resume) = crate::api::auth::credential_race_tests::install(
+        "private-access-revoke",
+        "revoke-access-admin",
+    );
+    let held = tokio::spawn({
+        let app = app.clone();
+        let path = path.clone();
+        let session = session.clone();
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(path)
+                    .header(header::COOKIE, format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held access revoke must pass route admission")
+        .unwrap();
+    sakka_db::users::update_password_by_id(&state.pool, admin_id, "new-hash")
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::post_access::has_access(&state.pool, reader_id, index)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn revoked_admin_session_cannot_revoke_private_share_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "revoke-share-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    seed_private_post(&state.pool).await;
+    let nonce = sakka_db::post_access::ensure_share_nonce(
+        &state.pool,
+        "example",
+        "general",
+        "private-post",
+    )
+    .await
+    .unwrap();
+    let app = crate::api::router(state.clone());
+    let path = "/admin/posts/example/general/private-post/share/revoke";
+    let (started, resume) = crate::api::auth::credential_race_tests::install(
+        "private-share-revoke",
+        "revoke-share-admin",
+    );
+    let held = tokio::spawn({
+        let app = app.clone();
+        let session = session.clone();
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(header::COOKIE, format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held share revoke must pass route admission")
+        .unwrap();
+    sakka_db::users::update_password_by_id(&state.pool, admin_id, "new-hash")
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        sakka_db::post_access::get_share_nonce(&state.pool, "example", "general", "private-post")
+            .await
+            .unwrap(),
+        Some(nonce)
+    );
+}
