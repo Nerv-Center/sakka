@@ -1,4 +1,4 @@
-//! Router proof for a theme file PUT completed after operator demotion.
+//! Router proofs for theme writes held across credential or operator revocation.
 
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
@@ -387,5 +387,481 @@ async fn current_operator_can_create_theme() {
             .await
             .unwrap(),
         Some(serde_json::json!({"marker":"copied"}))
+    );
+}
+
+async fn held_theme_setting_after_revocation(
+    route: &str,
+    key: &str,
+    before: serde_json::Value,
+    change: serde_json::Value,
+    password: bool,
+) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    sakka_db::theme_configs::set(&state.pool, "vanilla-base", "default", key, &before)
+        .await
+        .unwrap();
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-theme-setting-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let body = serde_json::to_vec(&change).unwrap();
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[..1])))
+        .await
+        .unwrap();
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let request = Request::builder()
+        .method(Method::PUT)
+        .uri(route)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::from_stream(ObservedBody {
+            rx: body_rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let in_flight = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .expect("theme setting write reached JSON extraction");
+
+    if password {
+        let changed = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::put_request(
+                "/auth/password",
+                Some(&session),
+                serde_json::json!({
+                    "current":"test-password-xyz",
+                    "new":"Synthetic-New-Theme-Setting-Password-2856!"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+    } else {
+        assert!(
+            sakka_db::operators::revoke(&state.pool, user_id)
+                .await
+                .unwrap()
+        );
+    }
+    let expected = if password {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    let fresh = app
+        .oneshot(crate::api::rbac_http_test::put_request(
+            route,
+            Some(&session),
+            change,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), expected);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[1..])))
+        .await
+        .unwrap();
+    drop(body_tx);
+    assert_eq!(in_flight.await.unwrap().status(), expected);
+    assert_eq!(
+        sakka_db::theme_configs::get(&state.pool, "vanilla-base", "default", key)
+            .await
+            .unwrap(),
+        Some(before)
+    );
+}
+
+#[tokio::test]
+async fn held_theme_tokens_cannot_write_after_password_change() {
+    held_theme_setting_after_revocation(
+        "/themes/vanilla-base/tokens?scope=default",
+        "tokens",
+        serde_json::json!({"ornament.glyph":"before"}),
+        serde_json::json!({"light":{"ornament.glyph":"after"},"dark":{}}),
+        true,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn held_theme_tokens_cannot_write_after_operator_removal() {
+    held_theme_setting_after_revocation(
+        "/themes/vanilla-base/tokens?scope=default",
+        "tokens",
+        serde_json::json!({"ornament.glyph":"before"}),
+        serde_json::json!({"light":{"ornament.glyph":"after"},"dark":{}}),
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn held_theme_structure_cannot_write_after_password_change() {
+    held_theme_setting_after_revocation(
+        "/themes/vanilla-base/structure?scope=default",
+        "structure",
+        serde_json::json!({"density":"comfy"}),
+        serde_json::json!({"density":"compact"}),
+        true,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn held_theme_structure_cannot_write_after_operator_removal() {
+    held_theme_setting_after_revocation(
+        "/themes/vanilla-base/structure?scope=default",
+        "structure",
+        serde_json::json!({"density":"comfy"}),
+        serde_json::json!({"density":"compact"}),
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn current_operator_can_update_theme_tokens_and_structure() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "current-theme-settings-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    for (route, body, key, expected) in [
+        (
+            "/themes/vanilla-base/tokens?scope=default",
+            serde_json::json!({"light":{"ornament.glyph":"current"},"dark":{}}),
+            "tokens",
+            serde_json::json!({"ornament.glyph":"current"}),
+        ),
+        (
+            "/themes/vanilla-base/structure?scope=default",
+            serde_json::json!({"density":"compact"}),
+            "structure",
+            serde_json::json!({"density":"compact"}),
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::put_request(
+                route,
+                Some(&session),
+                body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{route}");
+        assert_eq!(
+            sakka_db::theme_configs::get(&state.pool, "vanilla-base", "default", key)
+                .await
+                .unwrap(),
+            Some(expected),
+            "{route}"
+        );
+    }
+}
+
+async fn held_theme_style_after_revocation(style_kind: &str, password: bool) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let theme = tmp.path().join("themes/style-theme");
+    std::fs::create_dir_all(theme.join("static")).unwrap();
+    let manifest = theme.join("theme.toml");
+    let stylesheet = theme.join("static/style.css");
+    std::fs::write(&manifest, "name = 'Style theme'\n").unwrap();
+    std::fs::write(&stylesheet, "/* base */\n").unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-theme-style-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let (style_key, source, css) = if style_kind == "cards" {
+        (
+            "ctf-card",
+            "name",
+            ".space-card--ctf-card { color: red; } /* CTF{theme_card_after_password_revocation} */",
+        )
+    } else {
+        (
+            "ctf-section",
+            "title",
+            ".section--ctf-section { color: red; } /* CTF{theme_section_after_password_revocation} */",
+        )
+    };
+    let route = format!("/themes/style-theme/{style_kind}/{style_key}");
+    let payload = serde_json::json!({
+        "spec": {"style": style_key, "slots": [{"region": "title", "source": source}]},
+        "css": css
+    });
+    let body = serde_json::to_vec(&payload).unwrap();
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[..1])))
+        .await
+        .unwrap();
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let request = Request::builder()
+        .method(Method::PUT)
+        .uri(route.as_str())
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::from_stream(ObservedBody {
+            rx: body_rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let in_flight = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .expect("style write reached JSON extraction");
+
+    if password {
+        let changed = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::put_request(
+                "/auth/password",
+                Some(&session),
+                serde_json::json!({
+                    "current":"test-password-xyz",
+                    "new":"Synthetic-New-Style-Password-2857!"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+    } else {
+        assert!(
+            sakka_db::operators::revoke(&state.pool, user_id)
+                .await
+                .unwrap()
+        );
+    }
+    let expected = if password {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    let fresh = app
+        .oneshot(crate::api::rbac_http_test::put_request(
+            &route,
+            Some(&session),
+            payload,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), expected);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[1..])))
+        .await
+        .unwrap();
+    drop(body_tx);
+    assert_eq!(in_flight.await.unwrap().status(), expected);
+    assert_eq!(
+        std::fs::read_to_string(manifest).unwrap(),
+        "name = 'Style theme'\n"
+    );
+    assert_eq!(std::fs::read_to_string(stylesheet).unwrap(), "/* base */\n");
+}
+
+#[tokio::test]
+async fn held_card_style_cannot_write_after_password_change() {
+    held_theme_style_after_revocation("cards", true).await;
+}
+
+#[tokio::test]
+async fn held_card_style_cannot_write_after_operator_removal() {
+    held_theme_style_after_revocation("cards", false).await;
+}
+
+#[tokio::test]
+async fn held_section_style_cannot_write_after_password_change() {
+    held_theme_style_after_revocation("sections", true).await;
+}
+
+#[tokio::test]
+async fn held_section_style_cannot_write_after_operator_removal() {
+    held_theme_style_after_revocation("sections", false).await;
+}
+
+fn synthetic_font_upload() -> Vec<u8> {
+    let marker = b"CTF{theme_font_after_password_revocation}";
+    let mut font = vec![0; 48];
+    font[..4].copy_from_slice(b"wOF2");
+    font[4..8].copy_from_slice(b"\0\x01\0\0");
+    font[12..14].copy_from_slice(&1u16.to_be_bytes());
+    font.extend_from_slice(marker);
+    let len = font.len() as u32;
+    font[8..12].copy_from_slice(&len.to_be_bytes());
+    let mut body = b"--sakka-ctf-font-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ctf_font_after_revocation.woff2\"\r\nContent-Type: font/woff2\r\n\r\n".to_vec();
+    body.extend_from_slice(&font);
+    body.extend_from_slice(b"\r\n--sakka-ctf-font-boundary--\r\n");
+    body
+}
+
+async fn held_font_upload_after_revocation(password: bool) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let theme = tmp.path().join("themes/font-theme");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), "name = 'Font theme'\n").unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-font-upload-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let body = synthetic_font_upload();
+    let request = |payload: Body| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/themes/font-theme/fonts")
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=sakka-ctf-font-boundary",
+            )
+            .header(header::COOKIE, format!("sakka_session={session}"))
+            .body(payload)
+            .unwrap()
+    };
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[..1])))
+        .await
+        .unwrap();
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let in_flight = tokio::spawn({
+        let app = app.clone();
+        let held = request(Body::from_stream(ObservedBody {
+            rx: body_rx,
+            started: started.clone(),
+        }));
+        async move { app.oneshot(held).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .expect("font upload reached multipart extraction");
+
+    if password {
+        let changed = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::put_request(
+                "/auth/password",
+                Some(&session),
+                serde_json::json!({
+                    "current":"test-password-xyz",
+                    "new":"Synthetic-New-Font-Password-2858!"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+    } else {
+        assert!(
+            sakka_db::operators::revoke(&state.pool, user_id)
+                .await
+                .unwrap()
+        );
+    }
+    let expected = if password {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    let fresh = app
+        .oneshot(request(Body::from(body.clone())))
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), expected);
+    body_tx
+        .send(Ok(Bytes::copy_from_slice(&body[1..])))
+        .await
+        .unwrap();
+    drop(body_tx);
+    assert_eq!(in_flight.await.unwrap().status(), expected);
+    assert!(
+        !theme
+            .join("static/fonts/ctf_font_after_revocation.woff2")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn held_font_upload_cannot_write_after_password_change() {
+    held_font_upload_after_revocation(true).await;
+}
+
+#[tokio::test]
+async fn held_font_upload_cannot_write_after_operator_removal() {
+    held_font_upload_after_revocation(false).await;
+}
+
+#[tokio::test]
+async fn current_operator_can_upload_font() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let theme = tmp.path().join("themes/font-theme");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), "name = 'Font theme'\n").unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "current-font-upload-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/themes/font-theme/fonts")
+        .header(
+            header::CONTENT_TYPE,
+            "multipart/form-data; boundary=sakka-ctf-font-boundary",
+        )
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::from(synthetic_font_upload()))
+        .unwrap();
+    let response = crate::api::router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let stored = std::fs::read(theme.join("static/fonts/ctf_font_after_revocation.woff2")).unwrap();
+    assert!(
+        stored
+            .windows(b"CTF{theme_font_after_password_revocation}".len())
+            .any(|bytes| bytes == b"CTF{theme_font_after_password_revocation}")
     );
 }

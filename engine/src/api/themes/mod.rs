@@ -140,6 +140,8 @@ pub struct OkKeyResponse {
 /// structure (`[cards.<key>]`) + CSS (`.space-card--<key>`) as marker blocks.
 pub async fn put_card(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<CardWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
@@ -158,6 +160,10 @@ pub async fn put_card(
 
     let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
         .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
+
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     // Ensure static/ exists before resolving its child path (resolve_theme_file
     // canonicalizes the parent directory and fails if it is absent).
@@ -188,6 +194,7 @@ pub async fn put_card(
     // than a broken reference.
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
+    writer.commit().await?;
 
     state
         .commit_queue
@@ -483,6 +490,8 @@ pub struct SectionWrite {
 /// structure (`[sections.<key>]`) + CSS (`.section--<key>`) as marker blocks.
 pub async fn put_section(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<SectionWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
@@ -501,6 +510,10 @@ pub async fn put_section(
 
     let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
         .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
+
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     let static_dir = state.project_dir.join("themes").join(&name).join("static");
     std::fs::create_dir_all(&static_dir)?;
@@ -525,6 +538,7 @@ pub async fn put_section(
     // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
+    writer.commit().await?;
 
     state
         .commit_queue

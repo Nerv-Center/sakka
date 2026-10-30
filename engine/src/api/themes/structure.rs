@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::HeaderMap;
 use axum::{Extension, Json};
 use serde::Serialize;
 
@@ -96,6 +97,7 @@ pub async fn get_structure(
 pub async fn put_structure(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(overrides): Json<BTreeMap<String, String>>,
@@ -113,12 +115,20 @@ pub async fn put_structure(
 
     validate_structure_overrides(&manifest, &overrides).map_err(ApiError::bad_request)?;
 
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
     if overrides.is_empty() {
-        sakka_db::theme_configs::delete(&state.pool, &name, &q.scope, STRUCTURE_KEY).await?;
+        writer
+            .delete_theme_config(&name, &q.scope, STRUCTURE_KEY)
+            .await?;
     } else {
         let value = serde_json::to_value(&overrides).expect("string map always serializes");
-        sakka_db::theme_configs::set(&state.pool, &name, &q.scope, STRUCTURE_KEY, &value).await?;
+        writer
+            .set_theme_config(&name, &q.scope, STRUCTURE_KEY, &value)
+            .await?;
     }
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;

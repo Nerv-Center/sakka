@@ -18,7 +18,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
@@ -217,6 +217,7 @@ pub async fn get_tokens(
 pub async fn put_tokens(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(body): Json<TokenOverridesBody>,
@@ -233,8 +234,12 @@ pub async fn put_tokens(
     validate_overrides(&base, delta.as_deref(), &body.light).map_err(ApiError::bad_request)?;
     validate_overrides(&base, delta.as_deref(), &body.dark).map_err(ApiError::bad_request)?;
 
-    store_or_clear(&state.pool, &name, &q.scope, TOKENS_KEY, &body.light).await?;
-    store_or_clear(&state.pool, &name, &q.scope, TOKENS_DARK_KEY, &body.dark).await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    store_or_clear(&mut writer, &name, &q.scope, TOKENS_KEY, &body.light).await?;
+    store_or_clear(&mut writer, &name, &q.scope, TOKENS_DARK_KEY, &body.dark).await?;
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -417,17 +422,17 @@ async fn load_scope_delta(
 
 /// Replace (or clear, when empty) a scope's override map under `key`.
 async fn store_or_clear(
-    pool: &sakka_db::Pool,
+    writer: &mut sakka_db::settings::admin_write::AdminWrite,
     theme: &str,
     scope: &str,
     key: &str,
     overrides: &BTreeMap<String, String>,
 ) -> Result<(), ApiError> {
     if overrides.is_empty() {
-        sakka_db::theme_configs::delete(pool, theme, scope, key).await?;
+        writer.delete_theme_config(theme, scope, key).await?;
     } else {
         let value = serde_json::to_value(overrides).expect("string map always serializes");
-        sakka_db::theme_configs::set(pool, theme, scope, key, &value).await?;
+        writer.set_theme_config(theme, scope, key, &value).await?;
     }
     Ok(())
 }
