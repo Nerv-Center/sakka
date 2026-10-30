@@ -259,6 +259,7 @@ pub(crate) async fn submit_key(
     params_json: Option<&str>,
     key_id: i64,
     key_hash: &str,
+    max_pending: i64,
 ) -> Result<anyhow::Result<i64>, ApiError> {
     use sakka_db::baitai_api_keys::BeginSubmitWrite;
 
@@ -276,6 +277,9 @@ pub(crate) async fn submit_key(
                 ));
             }
         };
+    if writer.count_pending().await? >= max_pending {
+        return Err(ApiError::too_many_requests());
+    }
     let result = submit_prepared(
         state,
         media_row,
@@ -399,8 +403,6 @@ async fn submit_prepared(
                     kind.as_str(),
                     quality,
                     params_json,
-                    created_by,
-                    created_by_key,
                     Some(&download_url),
                     outputs_json.as_deref(),
                 )

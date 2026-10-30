@@ -16,6 +16,7 @@ pub enum BeginSubmitWrite {
 /// Submit-key authority held through local insertion or remote acceptance.
 pub struct SubmitWrite {
     tx: crate::WriteTransaction,
+    key_id: i64,
 }
 
 /// Recheck the exact key under a write transaction. A concurrent revocation
@@ -38,10 +39,15 @@ pub async fn begin_submit_write(
     if current.is_none() {
         return Ok(BeginSubmitWrite::Revoked);
     }
-    Ok(BeginSubmitWrite::Granted(SubmitWrite { tx }))
+    Ok(BeginSubmitWrite::Granted(SubmitWrite { tx, key_id }))
 }
 
 impl SubmitWrite {
+    /// Read this key's pending and processing job count under its row lock.
+    pub async fn count_pending(&mut self) -> Result<i64> {
+        crate::baitai_jobs::count_pending_for_creator_key_in(&mut self.tx, self.key_id).await
+    }
+
     /// Insert a job in the same transaction that holds the key's row lock.
     #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_job(
@@ -52,8 +58,6 @@ impl SubmitWrite {
         kind: &str,
         quality: i64,
         params_json: Option<&str>,
-        created_by: Option<i64>,
-        created_by_key: Option<i64>,
         download_url: Option<&str>,
         outputs_json: Option<&str>,
     ) -> Result<i64> {
@@ -65,8 +69,8 @@ impl SubmitWrite {
             kind,
             quality,
             params_json,
-            created_by,
-            created_by_key,
+            None,
+            Some(self.key_id),
             download_url,
             outputs_json,
         )
@@ -208,18 +212,7 @@ mod tests {
             panic!("current submit key was rejected");
         };
         let job_id = writer
-            .enqueue_job(
-                "synthetic.png",
-                None,
-                "local",
-                "avif",
-                80,
-                None,
-                None,
-                Some(submit_id),
-                None,
-                None,
-            )
+            .enqueue_job("synthetic.png", None, "local", "avif", 80, None, None, None)
             .await
             .unwrap();
         writer.commit().await.unwrap();

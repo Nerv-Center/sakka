@@ -224,19 +224,30 @@ pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
     Ok(n)
 }
 
+const COUNT_PENDING_FOR_CREATOR_KEY: &str = "SELECT COUNT(*) FROM baitai_jobs WHERE created_by_key = $1 AND status IN ('pending', 'processing')";
+
 /// Count a submit KEY's not-yet-finished jobs (pending or processing). Basis for
 /// the per-submit-key control-plane ceiling that bounds queue/disk growth from a
 /// single (possibly leaked) key. `key_id` is a `baitai_api_keys` id — a separate
 /// id space from `created_by` (a Sakka user id), so this never cross-counts with
 /// [`count_pending_for_user`]. Backed by the `(created_by_key, status)` index.
 pub async fn count_pending_for_creator_key(pool: &Pool, key_id: i64) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(crate::sq(
-        "SELECT COUNT(*) FROM baitai_jobs \
-         WHERE created_by_key = $1 AND status IN ('pending', 'processing')",
-    ))
-    .bind(key_id)
-    .fetch_one(pool)
-    .await?;
+    let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
+        .bind(key_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(n)
+}
+
+/// Count a key's pending jobs under the key-locked acceptance transaction.
+pub(crate) async fn count_pending_for_creator_key_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    key_id: i64,
+) -> Result<i64> {
+    let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
+        .bind(key_id)
+        .fetch_one(&mut **tx)
+        .await?;
     Ok(n)
 }
 
