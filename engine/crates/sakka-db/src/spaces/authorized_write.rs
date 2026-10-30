@@ -132,6 +132,19 @@ impl SpaceWrite {
         .map_err(Into::into)
     }
 
+    /// Save a navigation draft while current space authority remains locked.
+    pub async fn save_navigation(
+        mut self,
+        draft: &sakka_content::navigation::NavigationDraft,
+        expected: i64,
+    ) -> Result<Option<crate::space_navigation::StoredNavigation>> {
+        let saved =
+            crate::space_navigation::save_state_in(&mut self.tx, &self.row.slug, draft, expected)
+                .await?;
+        self.tx.commit().await?;
+        Ok(saved)
+    }
+
     /// Persist the current-row edit and optional theme assignment atomically.
     pub async fn save(mut self, row: &SpaceRow, theme: ThemeChange) -> Result<()> {
         super::update_in(&mut self.tx, &self.row.slug, row).await?;
