@@ -97,3 +97,6 @@ pub use state::{
 mod serve_media_gate_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod web_foundation_tests;
