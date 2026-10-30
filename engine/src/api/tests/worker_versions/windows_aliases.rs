@@ -12,10 +12,12 @@ async fn alias_reuse(operation: &str) {
         "this regression requires Windows case-insensitive storage"
     );
     let job = submit(&state, &row).await;
+    let headers = media::test_session_headers(&state.pool, user.id).await;
     let result = match operation {
         "delete" => media::delete(
             State(state.clone()),
             Extension(user.clone()),
+            headers.clone(),
             Path("photo.png".into()),
         )
         .await
@@ -23,6 +25,7 @@ async fn alias_reuse(operation: &str) {
         "move" => media::move_file(
             State(state.clone()),
             Extension(user.clone()),
+            headers,
             Json(media::move_ops::MoveMediaRequest {
                 from: "photo.png".into(),
                 to: "moved.png".into(),

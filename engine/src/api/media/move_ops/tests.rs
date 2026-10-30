@@ -516,9 +516,19 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             assert_eq!(result.moved.len(), 1);
             assert!(result.failed.is_empty());
         } else {
+            let token = sakka_auth::generate_token();
+            sakka_db::sessions::create(&pool, &token, admin, 604_800)
+                .await
+                .unwrap();
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert(
+                axum::http::header::COOKIE,
+                format!("sakka_session={token}").parse().unwrap(),
+            );
             let _ = move_file(
                 State(state.clone()),
                 Extension(user),
+                headers,
                 Json(MoveMediaRequest {
                     from: "private.png".into(),
                     to: "destination/private.png".into(),

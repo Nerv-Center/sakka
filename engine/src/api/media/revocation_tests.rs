@@ -4,7 +4,7 @@ use super::delete;
 use crate::api::auth::AuthUser;
 use axum::Extension;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 
 #[tokio::test]
 async fn revoked_space_writer_cannot_delete_own_scoped_private_media() {
@@ -57,6 +57,7 @@ async fn revoked_space_writer_cannot_delete_own_scoped_private_media() {
     let error = delete(
         State(state.clone()),
         Extension(auth_user),
+        HeaderMap::new(),
         Path(filename.into()),
     )
     .await

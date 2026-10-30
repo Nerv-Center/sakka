@@ -141,6 +141,7 @@ async fn uncertain_filename_cannot_be_made_public_after_a_successful_retry() {
     let error = media::set_visibility(
         axum::extract::State(state),
         Extension(AuthUser { id, username: "uploader".into(), role: "user".into() }),
+        media::test_session_headers(&pool, id).await,
         axum::extract::Path(row.filename.clone()),
         axum::Json(media::SetVisibilityRequest { is_private: false }),
     ).await.expect_err("an old remote completion must never gain public authority through a later visibility update");

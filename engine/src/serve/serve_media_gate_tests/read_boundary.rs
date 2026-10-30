@@ -158,6 +158,7 @@ async fn authorized_public_read_cannot_read_a_new_private_upload_at_the_same_nam
     let _ = crate::api::media::delete(
         axum::extract::State(state.clone()),
         axum::Extension(user),
+        crate::api::media::test_session_headers(&state.pool, original.uploaded_by.unwrap()).await,
         axum::extract::Path(original.filename.clone()),
     )
     .await

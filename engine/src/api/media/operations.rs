@@ -2,6 +2,7 @@
 
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
+use axum::http::{HeaderMap, StatusCode};
 
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
@@ -49,16 +50,50 @@ pub(super) async fn claim(
     names: &[String],
     recovery: bool,
 ) -> Result<sakka_db::media::uploads::Claim, ApiError> {
-    claim_with_authority(state, user, names, recovery, user.role == "admin").await
+    claim_inner(state, user, names, recovery, user.role == "admin", None).await
 }
 
-pub(super) async fn claim_with_authority(
+/// Reserve a filename only while the request's credential and current media
+/// policy remain valid in the same database transaction.
+pub(super) async fn claim_current(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+    names: &[String],
+    recovery: bool,
+    purpose: sakka_db::media::uploads::MutationPurpose<'_>,
+) -> Result<sakka_db::media::uploads::Claim, ApiError> {
+    let presenting_hash = if user.id == 0 {
+        None
+    } else {
+        Some(
+            super::super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    claim_inner(state, user, names, recovery, false, Some((actor, purpose))).await
+}
+
+async fn claim_inner(
     state: &AppState,
     user: &AuthUser,
     names: &[String],
     recovery: bool,
     authorized: bool,
+    mutation: Option<(
+        sakka_db::grant_authority::GrantActor<'_>,
+        sakka_db::media::uploads::MutationPurpose<'_>,
+    )>,
 ) -> Result<sakka_db::media::uploads::Claim, ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-claim", &user.username).await;
     let mut source_backend = state.default_backend.clone();
     for (index, name) in names.iter().enumerate() {
         let row = sakka_db::media::find(&state.pool, name).await?;
@@ -95,14 +130,42 @@ pub(super) async fn claim_with_authority(
             .await
             .map_err(|_| ApiError::bad_request("invalid local media filename"))?;
     }
-    sakka_db::media::uploads::acquire(
-        &state.pool,
-        names,
-        Some(user.id).filter(|id| *id != 0),
-        authorized || user.role == "admin",
-        recovery,
-        false,
-    )
-    .await?
-    .ok_or_else(|| ApiError::conflict("file has an active operation or another owner"))
+    let claim = if let Some((actor, purpose)) = mutation {
+        use sakka_db::media::uploads::AuthorizedMutation;
+        match sakka_db::media::uploads::acquire_mutation_authorized(
+            &state.pool,
+            names,
+            actor,
+            purpose,
+            recovery,
+        )
+        .await?
+        {
+            AuthorizedMutation::Claimed(claim) => Some(claim),
+            AuthorizedMutation::Conflict => None,
+            AuthorizedMutation::CredentialRevoked => {
+                return Err(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "Credential revoked".into(),
+                ));
+            }
+            AuthorizedMutation::ScopeDenied => {
+                return Err(ApiError::forbidden("Media permission revoked"));
+            }
+            AuthorizedMutation::ScopeHidden => {
+                return Err(ApiError::not_found("Media file not found"));
+            }
+        }
+    } else {
+        sakka_db::media::uploads::acquire(
+            &state.pool,
+            names,
+            Some(user.id).filter(|id| *id != 0),
+            authorized || user.role == "admin",
+            recovery,
+            false,
+        )
+        .await?
+    };
+    claim.ok_or_else(|| ApiError::conflict("file has an active operation or another owner"))
 }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use sha2::{Digest, Sha256};
@@ -220,6 +221,7 @@ fn bulk_update_media_references(
 pub async fn move_file(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
     if body.from == body.to {
@@ -230,11 +232,15 @@ pub async fn move_file(
 
     let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
 
-    let mut claim = super::operations::claim(
+    let mut claim = super::operations::claim_current(
         &state,
         &auth_user,
+        &headers,
         &[body.from.clone(), body.to.clone()],
         false,
+        sakka_db::media::uploads::MutationPurpose::Move {
+            destination: &body.to,
+        },
     )
     .await?;
     // Check the current source under the held filename claim. Admin status

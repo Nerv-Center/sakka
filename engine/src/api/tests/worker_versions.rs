@@ -89,6 +89,7 @@ async fn replace(
     let Json(deleted) = media::delete(
         State(state.clone()),
         Extension(user.clone()),
+        media::test_session_headers(&state.pool, user.id).await,
         Path(old.filename.clone()),
     )
     .await

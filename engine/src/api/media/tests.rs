@@ -1,5 +1,6 @@
 use super::*;
 
+mod revocation;
 mod usage_access;
 mod zip_access;
 
@@ -428,9 +429,19 @@ async fn set_visibility_endpoint_toggles_to_private() {
         username: "alice".into(),
         role: "admin".into(),
     };
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user_id, 604_800)
+        .await
+        .unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
     let res = set_visibility(
         axum::extract::State(state.clone()),
         axum::Extension(auth),
+        headers,
         axum::extract::Path("blog/photo.png".into()),
         axum::Json(SetVisibilityRequest { is_private: true }),
     )
@@ -474,6 +485,7 @@ async fn set_visibility_endpoint_rejects_unauthenticated() {
     let err = set_visibility(
         axum::extract::State(state.clone()),
         axum::Extension(anon),
+        axum::http::HeaderMap::new(),
         axum::extract::Path("test.png".into()),
         axum::Json(SetVisibilityRequest { is_private: true }),
     )
@@ -558,6 +570,7 @@ async fn set_visibility_endpoint_rejects_non_space_writer() {
     let err = set_visibility(
         axum::extract::State(state.clone()),
         axum::Extension(bob_auth),
+        axum::http::HeaderMap::new(),
         axum::extract::Path("blog/photo.png".into()),
         axum::Json(SetVisibilityRequest { is_private: true }),
     )
@@ -587,6 +600,7 @@ async fn set_visibility_endpoint_returns_404_for_missing_file() {
     let err = set_visibility(
         axum::extract::State(state.clone()),
         axum::Extension(auth),
+        axum::http::HeaderMap::new(),
         axum::extract::Path("nonexistent.png".into()),
         axum::Json(SetVisibilityRequest { is_private: true }),
     )

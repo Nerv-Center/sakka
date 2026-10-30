@@ -57,6 +57,61 @@ pub enum AuthorizedReserve {
     ScopeHidden,
 }
 
+/// Route policy applied when a user reserves filenames for a media mutation.
+#[derive(Clone, Copy)]
+pub enum MutationPurpose<'a> {
+    /// Delete one file as its uploader or as a current administrator.
+    Delete,
+    /// An administrator-only batch delete.
+    BulkDelete,
+    /// Change one file's public/private flag.
+    Visibility,
+    /// Move one file; the destination always needs an explicit space writer.
+    Move { destination: &'a str },
+}
+
+/// Result of reserving media filenames under current request authority.
+pub enum AuthorizedMutation {
+    Claimed(Claim),
+    Conflict,
+    CredentialRevoked,
+    ScopeDenied,
+    ScopeHidden,
+}
+
+/// Current permission to finalize a visibility change in a write transaction.
+pub enum VisibilityAuthority {
+    Allowed,
+    CredentialRevoked,
+    ScopeDenied,
+    ScopeHidden,
+}
+
+/// Recheck both the presenting credential and space policy at the final
+/// metadata write, after the filename claim has been reserved.
+pub async fn authorize_visibility(
+    tx: &mut Transaction<'_, Db>,
+    actor: crate::grant_authority::GrantActor<'_>,
+    filename: &str,
+) -> Result<VisibilityAuthority> {
+    Ok(
+        match current_mutator(
+            tx,
+            actor,
+            MutationPurpose::Visibility,
+            &[filename.to_owned()],
+        )
+        .await?
+        {
+            Ok(_) => VisibilityAuthority::Allowed,
+            Err(ClaimAdmission::CredentialRevoked) => VisibilityAuthority::CredentialRevoked,
+            Err(ClaimAdmission::ScopeDenied) => VisibilityAuthority::ScopeDenied,
+            Err(ClaimAdmission::ScopeHidden) => VisibilityAuthority::ScopeHidden,
+            Err(_) => unreachable!("current policy check cannot reserve a claim"),
+        },
+    )
+}
+
 enum ClaimAdmission {
     Claimed(Claim, bool),
     Conflict,
@@ -155,6 +210,117 @@ async fn current_uploader(
     }))
 }
 
+/// Recheck the actor and every affected scope before a durable media claim is
+/// reserved. The caller has already performed friendly handler-level checks;
+/// this check decides whether the mutation may cross the persistence boundary.
+async fn current_mutator(
+    tx: &mut Transaction<'_, Db>,
+    actor: crate::grant_authority::GrantActor<'_>,
+    purpose: MutationPurpose<'_>,
+    names: &[String],
+) -> Result<std::result::Result<(Option<i64>, bool), ClaimAdmission>> {
+    let actor_id = match actor {
+        crate::grant_authority::GrantActor::GlobalToken => None,
+        crate::grant_authority::GrantActor::Personal {
+            user_id,
+            presenting_hash,
+        } => {
+            if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
+                return Ok(Err(ClaimAdmission::CredentialRevoked));
+            }
+            Some(user_id)
+        }
+    };
+    let is_admin = if let Some(user_id) = actor_id {
+        let role: String = sqlx::query_scalar(crate::sq("SELECT role FROM users WHERE id=$1"))
+            .bind(user_id)
+            .fetch_one(&mut **tx)
+            .await?;
+        role == "admin"
+    } else {
+        true
+    };
+    if matches!(
+        purpose,
+        MutationPurpose::BulkDelete | MutationPurpose::Move { .. }
+    ) && !is_admin
+    {
+        return Ok(Err(ClaimAdmission::ScopeDenied));
+    }
+    if matches!(purpose, MutationPurpose::Visibility) && actor_id.is_none() {
+        return Ok(Err(ClaimAdmission::CredentialRevoked));
+    }
+
+    let mut bypass_owner = is_admin;
+    for name in names {
+        if let Some((space, _)) = name.split_once('/') {
+            let Some(visibility) = crate::grant_authority::lock_space(tx, space).await? else {
+                return Ok(Err(ClaimAdmission::ScopeHidden));
+            };
+            let private_space = !matches!(visibility.as_str(), "public" | "unlisted");
+            let private_media: Option<bool> =
+                sqlx::query_scalar(crate::sq("SELECT is_private FROM media WHERE filename=$1"))
+                    .bind(name)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            let destination =
+                matches!(purpose, MutationPurpose::Move { destination } if name == destination);
+            let needs_writer = matches!(purpose, MutationPurpose::Visibility)
+                || destination
+                || !is_admin
+                || private_space
+                || private_media.unwrap_or(false);
+            if needs_writer {
+                let Some(user_id) = actor_id else {
+                    return Ok(Err(if private_space {
+                        ClaimAdmission::ScopeHidden
+                    } else {
+                        ClaimAdmission::ScopeDenied
+                    }));
+                };
+                let permission: Option<String> = sqlx::query_scalar(crate::sq(
+                    "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
+                ))
+                .bind(user_id)
+                .bind(space)
+                .fetch_optional(&mut **tx)
+                .await?;
+                if private_space
+                    && !permission.as_deref().is_some_and(|role| {
+                        matches!(
+                            role,
+                            "reader" | "author" | "editor" | "space-admin" | "admin"
+                        )
+                    })
+                {
+                    return Ok(Err(ClaimAdmission::ScopeHidden));
+                }
+                if !permission
+                    .as_deref()
+                    .is_some_and(crate::permissions::is_write_role)
+                {
+                    return Ok(Err(ClaimAdmission::ScopeDenied));
+                }
+            }
+            if matches!(purpose, MutationPurpose::Visibility) {
+                bypass_owner = true;
+            }
+        } else if matches!(purpose, MutationPurpose::Visibility) {
+            let owner: Option<i64> =
+                sqlx::query_scalar(crate::sq("SELECT uploaded_by FROM media WHERE filename=$1"))
+                    .bind(name)
+                    .fetch_optional(&mut **tx)
+                    .await?
+                    .flatten();
+            if owner != actor_id {
+                return Ok(Err(ClaimAdmission::ScopeDenied));
+            }
+            bypass_owner = false;
+        }
+    }
+    Ok(Ok((actor_id, bypass_owner)))
+}
+
 /// Claim all names atomically. Recovery may supersede a pending operation;
 /// its late completion cannot update metadata using the superseded token.
 pub async fn acquire(
@@ -165,11 +331,47 @@ pub async fn acquire(
     recovery: bool,
     upload: bool,
 ) -> Result<Option<Claim>> {
-    match acquire_inner(pool, names, actor, admin, recovery, upload, None, None).await? {
+    match acquire_inner(
+        pool, names, actor, admin, recovery, upload, None, None, None,
+    )
+    .await?
+    {
         ClaimAdmission::Claimed(claim, _) => Ok(Some(claim)),
         ClaimAdmission::Conflict => Ok(None),
         _ => unreachable!("ordinary claim has no upload authority check"),
     }
+}
+
+/// Reserve filenames only while the presenting media actor's credential,
+/// role, ownership and affected space grants remain current.
+pub async fn acquire_mutation_authorized(
+    pool: &Pool,
+    names: &[String],
+    actor: crate::grant_authority::GrantActor<'_>,
+    purpose: MutationPurpose<'_>,
+    recovery: bool,
+) -> Result<AuthorizedMutation> {
+    Ok(
+        match acquire_inner(
+            pool,
+            names,
+            None,
+            false,
+            recovery,
+            false,
+            None,
+            None,
+            Some((actor, purpose)),
+        )
+        .await?
+        {
+            ClaimAdmission::Claimed(claim, _) => AuthorizedMutation::Claimed(claim),
+            ClaimAdmission::Conflict => AuthorizedMutation::Conflict,
+            ClaimAdmission::CredentialRevoked => AuthorizedMutation::CredentialRevoked,
+            ClaimAdmission::ScopeDenied => AuthorizedMutation::ScopeDenied,
+            ClaimAdmission::ScopeHidden => AuthorizedMutation::ScopeHidden,
+        },
+    )
 }
 
 /// Claim derivative work only for the current source revision, without
@@ -189,6 +391,7 @@ pub async fn acquire_for_version(
         false,
         Some((expected, backend)),
         None,
+        None,
     )
     .await?
     {
@@ -207,6 +410,7 @@ async fn acquire_inner(
     upload: bool,
     expected: Option<(&str, &str)>,
     upload_actor: Option<UploadActor<'_>>,
+    mutation_actor: Option<(crate::grant_authority::GrantActor<'_>, MutationPurpose<'_>)>,
 ) -> Result<ClaimAdmission> {
     let token = uuid::Uuid::new_v4().to_string();
     let mut names = names.to_vec();
@@ -223,6 +427,11 @@ async fn acquire_inner(
         let filename = &names[0];
         match current_uploader(&mut tx, upload_actor, filename).await? {
             Ok(current) => (current.actor, current.admin, current.scoped_private),
+            Err(denied) => return Ok(denied),
+        }
+    } else if let Some((mutation_actor, purpose)) = mutation_actor {
+        match current_mutator(&mut tx, mutation_actor, purpose, &names).await? {
+            Ok((actor, bypass_owner)) => (actor, bypass_owner, false),
             Err(denied) => return Ok(denied),
         }
     } else {
@@ -528,6 +737,7 @@ pub async fn reserve_authorized(
         true,
         None,
         Some(actor),
+        None,
     )
     .await?
     {
