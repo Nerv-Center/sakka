@@ -111,11 +111,34 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<bool, sqlx::Error> {
     Ok(result.rows_affected() > 0)
 }
 
+/// Delete a preset within an authorized write transaction.
+pub(crate) async fn delete_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    id: i64,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(crate::sq("DELETE FROM encoding_presets WHERE id = $1"))
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 pub async fn list_defaults(pool: &Pool) -> Result<Vec<(String, i64)>, sqlx::Error> {
     sqlx::query_as::<_, (String, i64)>(crate::sq(
         "SELECT kind, preset_id FROM encoding_defaults ORDER BY kind ASC",
     ))
     .fetch_all(pool)
+    .await
+}
+
+/// Read current default references inside the same transaction as deletion.
+pub(crate) async fn list_defaults_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+) -> Result<Vec<(String, i64)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, i64)>(crate::sq(
+        "SELECT kind, preset_id FROM encoding_defaults ORDER BY kind ASC",
+    ))
+    .fetch_all(&mut **tx)
     .await
 }
 

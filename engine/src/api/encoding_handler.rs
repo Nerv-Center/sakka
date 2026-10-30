@@ -199,9 +199,17 @@ pub async fn update_preset(
 
 pub async fn delete_preset(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    if store::list_defaults(&state.pool)
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("encoding-delete", &auth_user.username).await;
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    if writer
+        .list_encoding_defaults()
         .await?
         .iter()
         .any(|(_, used)| *used == id)
@@ -211,8 +219,11 @@ pub async fn delete_preset(
         ));
     }
     // A racing default selection is still protected by the FK restriction.
-    match store::delete(&state.pool, id).await {
-        Ok(true) => Ok(Json(OkResponse { ok: true })),
+    match writer.delete_encoding_preset(id).await {
+        Ok(true) => {
+            writer.commit().await?;
+            Ok(Json(OkResponse { ok: true }))
+        }
         Ok(false) => Err(ApiError::not_found("No such encoding preset")),
         Err(error)
             if error

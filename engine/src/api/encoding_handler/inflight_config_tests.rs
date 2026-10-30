@@ -31,7 +31,9 @@ fn recipe() -> Value {
     },"blender":null})
 }
 
-async fn fixture() -> (
+async fn fixture_with_username(
+    username: &str,
+) -> (
     tempfile::TempDir,
     std::sync::Arc<crate::serve::AppState>,
     i64,
@@ -41,7 +43,7 @@ async fn fixture() -> (
     let pool = sakka_db::test_support::pool().await;
     let actor = sakka_db::users::create(
         &pool,
-        "held-encoding-admin",
+        username,
         "synthetic-old-hash",
         sakka_db::users::Role::Admin,
     )
@@ -53,6 +55,15 @@ async fn fixture() -> (
         .unwrap();
     let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
     (tmp, state, actor, session)
+}
+
+async fn fixture() -> (
+    tempfile::TempDir,
+    std::sync::Arc<crate::serve::AppState>,
+    i64,
+    String,
+) {
+    fixture_with_username("held-encoding-admin").await
 }
 
 fn request(method: Method, path: &str, session: &str, body: Body) -> Request<Body> {
@@ -177,6 +188,151 @@ async fn held_write(mode: &str, demote: bool) {
 #[tokio::test]
 async fn held_preset_create_cannot_finish_after_password_change() {
     held_write("create", false).await;
+}
+
+#[tokio::test]
+async fn held_preset_delete_cannot_finish_after_password_change() {
+    let (_tmp, state, actor, session) = fixture().await;
+    let preset = sakka_db::encoding_presets::create(
+        &state.pool,
+        "CTF{encoding_preset_deleted_after_password_revocation}",
+        &recipe().to_string(),
+    )
+    .await
+    .unwrap();
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("encoding-delete", "held-encoding-admin");
+    let app = crate::api::router(state.clone());
+    let held = request(
+        Method::DELETE,
+        &format!("/admin/encoding/presets/{}", preset.id),
+        &session,
+        Body::empty(),
+    );
+    let in_flight = tokio::spawn(async move { app.oneshot(held).await.unwrap() });
+    tokio::time::timeout(std::time::Duration::from_secs(2), started)
+        .await
+        .unwrap()
+        .unwrap();
+    sakka_db::users::update_password_by_id(&state.pool, actor, "synthetic-new-hash")
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(in_flight.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::encoding_presets::get(&state.pool, preset.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn held_preset_delete_cannot_finish_after_admin_demotion() {
+    let (_tmp, state, actor, session) = fixture_with_username("held-encoding-demoted-admin").await;
+    let preset = sakka_db::encoding_presets::create(
+        &state.pool,
+        "Demoted administrator preset",
+        &recipe().to_string(),
+    )
+    .await
+    .unwrap();
+    let (started, resume) = crate::api::auth::credential_race_tests::install(
+        "encoding-delete",
+        "held-encoding-demoted-admin",
+    );
+    let app = crate::api::router(state.clone());
+    let held = request(
+        Method::DELETE,
+        &format!("/admin/encoding/presets/{}", preset.id),
+        &session,
+        Body::empty(),
+    );
+    let in_flight = tokio::spawn(async move { app.oneshot(held).await.unwrap() });
+    tokio::time::timeout(std::time::Duration::from_secs(2), started)
+        .await
+        .unwrap()
+        .unwrap();
+    sakka_db::users::create(
+        &state.pool,
+        "remaining-encoding-admin",
+        "synthetic-other-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    assert!(
+        sakka_db::users::update_role(&state.pool, actor, sakka_db::users::Role::User)
+            .await
+            .unwrap()
+    );
+    resume.send(()).unwrap();
+    assert_eq!(in_flight.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::encoding_presets::get(&state.pool, preset.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn current_admin_can_delete_non_default_preset() {
+    let (_tmp, state, _, session) = fixture().await;
+    let preset = sakka_db::encoding_presets::create(
+        &state.pool,
+        "Current administrator preset",
+        &recipe().to_string(),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request(
+            Method::DELETE,
+            &format!("/admin/encoding/presets/{}", preset.id),
+            &session,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        sakka_db::encoding_presets::get(&state.pool, preset.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn current_admin_cannot_delete_automatic_default() {
+    let (_tmp, state, _, session) = fixture().await;
+    let preset = sakka_db::encoding_presets::create(
+        &state.pool,
+        "Automatic default preset",
+        &recipe().to_string(),
+    )
+    .await
+    .unwrap();
+    sakka_db::encoding_presets::set_default(&state.pool, "video", Some(preset.id))
+        .await
+        .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request(
+            Method::DELETE,
+            &format!("/admin/encoding/presets/{}", preset.id),
+            &session,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert!(
+        sakka_db::encoding_presets::get(&state.pool, preset.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]

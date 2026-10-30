@@ -176,6 +176,21 @@ impl AdminWrite {
         .await?)
     }
 
+    /// Read default references while the preset deletion transaction is held.
+    pub async fn list_encoding_defaults(
+        &mut self,
+    ) -> std::result::Result<Vec<(String, i64)>, sqlx::Error> {
+        crate::encoding_presets::list_defaults_in(&mut self.tx).await
+    }
+
+    /// Delete an encoding preset while current administrator authority is held.
+    pub async fn delete_encoding_preset(
+        &mut self,
+        id: i64,
+    ) -> std::result::Result<bool, sqlx::Error> {
+        crate::encoding_presets::delete_in(&mut self.tx, id).await
+    }
+
     /// Assign an encoding default while current administrator authority is held.
     pub async fn set_encoding_default_if_present(
         &mut self,
