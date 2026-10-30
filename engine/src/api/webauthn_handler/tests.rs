@@ -6,6 +6,7 @@ use axum::http::Request;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod delete_revocation;
 mod enrollment_revocation;
 mod session_admission;
 
@@ -467,11 +468,29 @@ async fn test_list_passkeys_empty_for_new_user() {
 async fn test_delete_nonexistent_passkey() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "alice",
+        "test-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let session = "synthetic-nonexistent-passkey-session";
+    sakka_db::sessions::create(&state.pool, session, user_id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
 
     let err = delete_passkey(
         State(state),
-        Extension(make_auth_user(1, "alice")),
+        Extension(make_auth_user(user_id, "alice")),
         Path(999_i64),
+        headers,
     )
     .await
     .unwrap_err();

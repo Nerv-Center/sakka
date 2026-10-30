@@ -549,8 +549,20 @@ pub async fn delete_passkey(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedId>, ApiError> {
-    let deleted = sakka_db::passkeys::delete(&state.pool, id, auth_user.id).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("passkey-delete", &auth_user.username).await;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))?;
+    let deleted = sakka_db::passkeys::delete_if_credential_active(
+        &state.pool,
+        id,
+        auth_user.id,
+        &presenting_hash,
+    )
+    .await?
+    .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))?;
     if !deleted {
         return Err(ApiError::not_found("passkey not found"));
     }
