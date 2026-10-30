@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::HeaderMap;
 use axum::{Extension, Json};
 use serde_json::Value;
 
@@ -390,6 +391,7 @@ async fn get_appearance(
 async fn put_appearance(
     state: &Arc<AppState>,
     auth: &AuthUser,
+    headers: &HeaderMap,
     name: &str,
     scope: &str,
     key: &str,
@@ -432,11 +434,14 @@ async fn put_appearance(
             ));
         }
     }
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(state, auth, headers, true).await?;
     if cleared {
-        sakka_db::theme_configs::delete(&state.pool, name, scope, key).await?;
+        writer.delete_theme_config(name, scope, key).await?;
     } else {
-        sakka_db::theme_configs::set(&state.pool, name, scope, key, &body).await?;
+        writer.set_theme_config(name, scope, key, &body).await?;
     }
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth.id;
@@ -464,7 +469,7 @@ async fn put_appearance(
 // ── Axum handlers ──────────────────────────────────────────────────────────
 
 /// `GET /api/themes/{name}/background?scope=…` — resolved background value
-/// plus this scope's own override (if any). **Public**.
+/// plus this scope's own override (if any). **Admin**.
 pub async fn get_background(
     State(s): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
@@ -478,15 +483,16 @@ pub async fn get_background(
 pub async fn put_background(
     State(s): State<Arc<AppState>>,
     Extension(a): Extension<AuthUser>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(b): Json<Value>,
 ) -> Result<Json<SavedFlagScope>, ApiError> {
-    put_appearance(&s, &a, &name, &q.scope, BACKGROUND_KEY, b).await
+    put_appearance(&s, &a, &headers, &name, &q.scope, BACKGROUND_KEY, b).await
 }
 
 /// `GET /api/themes/{name}/decoration?scope=…` — resolved decoration value
-/// plus this scope's own override (if any). **Public**.
+/// plus this scope's own override (if any). **Admin**.
 pub async fn get_decoration(
     State(s): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
@@ -500,11 +506,12 @@ pub async fn get_decoration(
 pub async fn put_decoration(
     State(s): State<Arc<AppState>>,
     Extension(a): Extension<AuthUser>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(b): Json<Value>,
 ) -> Result<Json<SavedFlagScope>, ApiError> {
-    put_appearance(&s, &a, &name, &q.scope, DECORATION_KEY, b).await
+    put_appearance(&s, &a, &headers, &name, &q.scope, DECORATION_KEY, b).await
 }
 
 /// Build a scope-keyed, theme-aware map for the static build.
@@ -616,3 +623,6 @@ pub(crate) async fn resolve_scope_map(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod inflight_tests;

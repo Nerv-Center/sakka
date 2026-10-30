@@ -26,7 +26,7 @@ pub(crate) fn serving(project: &Path) -> Result<File> {
 pub(crate) fn exclusive(project: &Path) -> Result<File> {
     let file = open(project)?;
     fs2::FileExt::try_lock_exclusive(&file)
-        .context("stop all servers for this project before resetting a password")?;
+        .context("stop all servers for this project before account maintenance")?;
     Ok(file)
 }
 

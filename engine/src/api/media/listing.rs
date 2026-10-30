@@ -10,7 +10,8 @@ use crate::api::media::*;
 ///
 /// Items present on the filesystem but absent from the DB (e.g. theme
 /// scaffolding assets, files restored out-of-band) inherit their space's
-/// privacy. Unscoped files and public-space files remain public.
+/// privacy. Files scoped to a missing space are hidden. Unscoped files and
+/// public-space files remain public.
 ///
 /// Prior bug: this endpoint was on the public sub-router and returned
 /// every filesystem entry to anonymous callers, leaking private filenames.
@@ -52,7 +53,8 @@ pub async fn list(
                 sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, slug)
                     .await?,
             ),
-            None => (false, false),
+            // No space can authorize disclosure of this scoped file.
+            None => (true, false),
         };
         space_visible.insert(slug.to_string(), decision);
     }
@@ -192,6 +194,64 @@ pub struct AdminMediaQuery {
     pub offset: Option<i64>,
 }
 
+#[derive(Clone, Copy)]
+struct ScopeRead {
+    is_private: bool,
+    can_read: bool,
+    can_read_private_file: bool,
+}
+
+/// Resolve a row's visibility before exposing metadata or signing its URL.
+/// Cache per-space decisions so a page with many files in one space needs only
+/// one space lookup and one permission lookup.
+async fn admin_media_visibility(
+    state: &AppState,
+    user: &AuthUser,
+    row: &sakka_db::media::MediaRow,
+    scopes: &mut std::collections::HashMap<String, ScopeRead>,
+) -> Result<Option<bool>, ApiError> {
+    let Some(slug) = media::scoped_prefix(&row.filename) else {
+        return Ok((!row.is_private || row.uploaded_by == Some(user.id)).then_some(row.is_private));
+    };
+    let decision = if let Some(decision) = scopes.get(slug).copied() {
+        decision
+    } else {
+        let decision = match sakka_db::spaces::get(&state.pool, slug).await? {
+            None => ScopeRead {
+                is_private: true,
+                can_read: false,
+                can_read_private_file: false,
+            },
+            Some(space) if !space.visibility.is_readable_without_role() => {
+                let allowed =
+                    sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, slug)
+                        .await?;
+                ScopeRead {
+                    is_private: true,
+                    can_read: allowed,
+                    can_read_private_file: allowed,
+                }
+            }
+            Some(_) => ScopeRead {
+                is_private: false,
+                can_read: true,
+                can_read_private_file: sakka_db::permissions::has_write_role_in_space(
+                    &state.pool,
+                    user.id,
+                    slug,
+                )
+                .await?,
+            },
+        };
+        scopes.insert(slug.to_owned(), decision);
+        decision
+    };
+    if !decision.can_read || (row.is_private && !decision.can_read_private_file) {
+        return Ok(None);
+    }
+    Ok(Some(decision.is_private || row.is_private))
+}
+
 /// `GET /api/admin/media[?uploader=<user_id>&limit=100&offset=0]`
 ///
 /// Returns media metadata from the DB index, optionally filtered by uploader.
@@ -199,49 +259,81 @@ pub struct AdminMediaQuery {
 /// this returns richer metadata including uploader, sha256, url, and uploader name.
 pub async fn list_admin(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<AdminMediaQuery>,
 ) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
     let (limit, offset) = clamp_page(query.limit, query.offset, DEFAULT_PAGE_SIZE, 500);
 
     let config = SiteConfig::load(&state.project_dir)?;
 
-    let rows = sakka_db::media::list_filtered(
-        &state.pool,
-        query.uploader,
-        query.space.as_deref(),
-        query.backend.as_deref(),
-        limit,
-        offset,
-    )
-    .await?;
     let blocked = sakka_db::media::uploads::blocked_names(&state.pool).await?;
-    let mut entries = Vec::with_capacity(rows.len());
-    for row in rows {
-        let r = row.row;
-        // Keep failed uploads available for administrative removal without
-        // issuing a direct object-store URL for bytes that remain unverified.
-        let url = if blocked.contains(&r.filename) {
-            format!("/media/{}", r.filename)
-        } else {
-            resolve_media_url(&state, &config.media, &r.backend, &r.filename, r.is_private).await
-        };
-        entries.push(AdminMediaEntry {
-            url,
-            backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.backend),
-            backend: r.backend,
-            filename: r.filename,
-            content_type: r.content_type,
-            size: r.size,
-            sha256: r.sha256,
-            uploaded_at: r.uploaded_at,
-            uploaded_by: r.uploaded_by,
-            uploaded_by_name: if query.uploader.is_some() {
-                None
+    let mut entries = Vec::with_capacity(limit as usize);
+    let mut scopes = std::collections::HashMap::new();
+    let mut raw_offset = 0_i64;
+    let mut visible_before_page = 0_i64;
+    // Apply the requested offset to visible rows. Filtering only after SQL's
+    // LIMIT/OFFSET would leave pages short and hide later authorized files.
+    loop {
+        let rows = sakka_db::media::list_filtered(
+            &state.pool,
+            query.uploader,
+            query.space.as_deref(),
+            query.backend.as_deref(),
+            500,
+            raw_offset,
+        )
+        .await?;
+        let batch_len = rows.len();
+        for row in rows {
+            let r = row.row;
+            let Some(effective_private) =
+                admin_media_visibility(&state, &auth_user, &r, &mut scopes).await?
+            else {
+                continue;
+            };
+            if visible_before_page < offset {
+                visible_before_page += 1;
+                continue;
+            }
+            // Failed uploads remain removable without issuing a direct URL to
+            // bytes whose storage outcome has not been verified.
+            let url = if blocked.contains(&r.filename) {
+                format!("/media/{}", r.filename)
             } else {
-                row.uploaded_by_name
-            },
-            is_private: r.is_private,
-        });
+                resolve_media_url(
+                    &state,
+                    &config.media,
+                    &r.backend,
+                    &r.filename,
+                    effective_private,
+                )
+                .await
+            };
+            entries.push(AdminMediaEntry {
+                url,
+                backend_kind: sakka_media::backend_kind_for_name(&config.media, &r.backend),
+                backend: r.backend,
+                filename: r.filename,
+                content_type: r.content_type,
+                size: r.size,
+                sha256: r.sha256,
+                uploaded_at: r.uploaded_at,
+                uploaded_by: r.uploaded_by,
+                uploaded_by_name: if query.uploader.is_some() {
+                    None
+                } else {
+                    row.uploaded_by_name
+                },
+                is_private: effective_private,
+            });
+            if entries.len() == limit as usize {
+                return Ok(Json(entries));
+            }
+        }
+        if batch_len < 500 {
+            break;
+        }
+        raw_offset = raw_offset.saturating_add(batch_len as i64);
     }
 
     Ok(Json(entries))

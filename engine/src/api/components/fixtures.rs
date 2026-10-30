@@ -1,4 +1,4 @@
-//! Public component fixture pages with live theme settings and optional demo assets.
+//! Editor component fixture pages with live theme settings and optional demo assets.
 //! Renders previews without persisting configuration.
 
 use std::collections::HashMap;
@@ -33,7 +33,7 @@ fn html_escape(s: &str) -> String {
 
 /// `GET /api/components/:name/fixture` — minimal HTML preview page.
 ///
-/// Served public (no auth) so it can load in an iframe.
+/// Served to authenticated admins so it can load in the editor iframe.
 /// Inlines current DB values so the preview reflects live config without a build.
 ///
 /// Adding component #2: add a match arm here pointing to its fixture function.

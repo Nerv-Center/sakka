@@ -32,6 +32,7 @@ async fn admin_with_space(state: &Arc<AppState>) -> AuthUser {
     let Json(space) = create(
         State(state.clone()),
         Extension(admin.clone()),
+        creation_headers(&state.pool, id).await,
         Json(serde_json::from_value(serde_json::json!({ "name": "Docs" })).unwrap()),
     )
     .await

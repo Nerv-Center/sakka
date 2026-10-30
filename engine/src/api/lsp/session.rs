@@ -1,6 +1,7 @@
 //! Connects the authenticated editor to confined, bounded language-server IO.
 
 use crate::api::lsp::{
+    LspAuth,
     framing::MAX_FRAME,
     messages::Bridge,
     transport::{self, Channels, Packet},
@@ -24,6 +25,8 @@ pub(super) async fn proxy_lsp(
     image: PathBuf,
     root: PathBuf,
     project: PathBuf,
+    scope: LspAuth,
+    pool: sakka_db::Pool,
     permit: OwnedSemaphorePermit,
 ) {
     let cancel = CancelSignal::default();
@@ -68,10 +71,23 @@ pub(super) async fn proxy_lsp(
     };
     let mut bridge = Bridge::new(workspace, &ready.workspace);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
+    let mut access_tick = tokio::time::interval(Duration::from_secs(1));
+    access_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut access_revoked = false;
     loop {
         tokio::select! {
+            _ = access_tick.tick() => {
+                if !scope.currently_allowed(&pool).await {
+                    access_revoked = true;
+                    break;
+                }
+            },
             _ = tick.tick() => { if cancel.is_cancelled() { break; } },
             message = socket.recv() => {
+                if !scope.currently_allowed(&pool).await {
+                    access_revoked = true;
+                    break;
+                }
                 let bytes = match message {
                     Some(Ok(Message::Text(text))) => text.as_bytes().to_vec(),
                     Some(Ok(Message::Binary(bytes))) => bytes.to_vec(),
@@ -86,6 +102,10 @@ pub(super) async fn proxy_lsp(
                 }
             },
             packet = output.recv() => {
+                if !scope.currently_allowed(&pool).await {
+                    access_revoked = true;
+                    break;
+                }
                 let Some(packet) = packet else { break; };
                 let Ok(message) = serde_json::from_slice(&packet.bytes) else { break; };
                 match bridge.outgoing(message) {
@@ -111,7 +131,11 @@ pub(super) async fn proxy_lsp(
     drop(input);
     drop(output);
     let _ = supervisor.await;
-    close(&mut socket, "Language server stopped").await;
+    if access_revoked {
+        close_with_code(&mut socket, 1008, "LSP access revoked").await;
+    } else {
+        close(&mut socket, "Language server stopped").await;
+    }
 }
 
 async fn send_values(
@@ -131,10 +155,14 @@ async fn send_values(
 }
 
 async fn close(socket: &mut WebSocket, reason: &'static str) {
+    close_with_code(socket, 1011, reason).await;
+}
+
+async fn close_with_code(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let _ = tokio::time::timeout(
         Duration::from_secs(1),
         socket.send(Message::Close(Some(CloseFrame {
-            code: 1011,
+            code,
             reason: reason.into(),
         }))),
     )

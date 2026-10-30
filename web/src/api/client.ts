@@ -50,7 +50,7 @@ import type {
   EncodingCatalog, EncodingPreset, EncodingBatchResponse, EncodingRecipe,
 } from './types'
 import type {
-  SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
+  SpaceInfo, PostLight, PostFull, UserProfileResponse,
 } from './types'
 import { removeToken } from '@/utils/auth'
 import { Type, type Static } from '@sinclair/typebox'
@@ -67,8 +67,6 @@ import {
   PostFull as PostFullSchema,
   UserProfileResponse as UserProfileResponseSchema,
   UpdateProfileResponse as UpdateProfileResponseSchema,
-  UserListResponse as UserListResponseSchema,
-  UserEntry as UserEntrySchema,
   SectionTypeDef as SectionTypeDefSchema,
   HomeSectionsResponse as HomeSectionsResponseSchema,
   PortalConfig as PortalConfigSchema,
@@ -1239,39 +1237,8 @@ export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
-// --- Users ---
-
-export async function listUsers(): Promise<UserEntry[]> {
-  const res = await request('/admin/users', {}, UserListResponseSchema)
-  return res.users
-}
-
-export function updateUserRole(id: number, role: string): Promise<UserEntry> {
-  return request(`/admin/users/${id}/role`, {
-    method: 'PATCH',
-    body: JSON.stringify({ role }),
-  }, UserEntrySchema)
-}
-
-/** The engine returns `{ deleted: <user id> }`, not a flag — the deleted
- *  user's own id echoed back, same shape as `DeletedId` elsewhere. */
-export function deleteUser(id: number): Promise<{ deleted: number }> {
-  return request(`/admin/users/${id}`, { method: 'DELETE' }, DeletedIdSchema)
-}
-
-export function changePassword(current: string, newPassword: string): Promise<void> {
-  return request('/auth/password', {
-    method: 'PUT',
-    body: JSON.stringify({ current, new: newPassword }),
-  }, noContent)
-}
-
-export function resetUserPassword(userId: number, newPassword: string): Promise<void> {
-  return request(`/admin/users/${userId}/reset_password`, {
-    method: 'PUT',
-    body: JSON.stringify({ new: newPassword }),
-  }, noContent)
-}
+// User account API compatibility exports.
+export { listUsers, updateUserRole, deleteUser, changePassword } from './users'
 
 // --- Audit ---
 

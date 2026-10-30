@@ -7,6 +7,7 @@ use crate::serve::AppState;
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -56,6 +57,7 @@ pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<ThemeIn
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateTheme>,
 ) -> Result<Json<ThemeInfo>, ApiError> {
     let slug = slug::slugify(&payload.name);
@@ -85,11 +87,18 @@ pub async fn create(
     }
 
     let theme_type = payload.theme_type.as_deref().unwrap_or("full");
+    let mut authority =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
     copy_theme_filtered(&source, &target, theme_type).map_err(ApiError::from)?;
     if payload.copy_settings
-        && let Err(error) = sakka_db::theme_configs::copy_theme(&state.pool, base, &slug).await
+        && let Err(error) = authority.copy_theme_configs(base, &slug).await
     {
         // Don't leave a copy that looks like the base but lost its settings.
+        let _ = std::fs::remove_dir_all(&target);
+        return Err(error.into());
+    }
+    if let Err(error) = authority.commit().await {
         let _ = std::fs::remove_dir_all(&target);
         return Err(error.into());
     }
@@ -138,6 +147,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&name)?;
 
@@ -199,6 +209,10 @@ pub async fn delete(
         }
     }
 
+    let mut authority =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+
     // The stored settings go with the folder, so a later theme with this
     // name doesn't inherit them. Move the folder aside first (a rename on the
     // same volume), then delete the rows; if that fails, put the folder back.
@@ -212,10 +226,19 @@ pub async fn delete(
         tokio::fs::create_dir_all(parent).await?;
     }
     tokio::fs::rename(&target, &trash).await?;
-    if let Err(error) = sakka_db::theme_configs::delete_theme(&state.pool, &name).await {
+    if let Err(error) = authority.delete_theme_configs(&name).await {
         if let Err(restore) = tokio::fs::rename(&trash, &target).await {
             tracing::error!(
                 "Theme '{name}' kept its settings but its folder is at {}: {restore}",
+                trash.display()
+            );
+        }
+        return Err(error.into());
+    }
+    if let Err(error) = authority.commit().await {
+        if let Err(restore) = tokio::fs::rename(&trash, &target).await {
+            tracing::error!(
+                "Theme '{name}' commit failed; its folder is at {}: {restore}",
                 trash.display()
             );
         }
@@ -307,6 +330,12 @@ pub(super) mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool).await)
     }
 
+    pub(in crate::api::themes) async fn operator_headers(state: &AppState) -> HeaderMap {
+        let headers = crate::api::settings_scoped::test_headers_for(state, 1).await;
+        sakka_db::operators::grant(&state.pool, 1).await.unwrap();
+        headers
+    }
+
     /// Follow a rebuild the server started until it finishes.
     pub(in crate::api::themes) async fn finish_build(
         state: &AppState,
@@ -326,8 +355,8 @@ pub(super) mod tests {
         .expect("the build finishes")
     }
 
-    /// The editor previews a theme with `/static/themes/<slug>/style.css`, so a
-    /// new theme needs the rebuild that publishes it. Create must not wait for
+    /// Theme creation still starts a build, but an unassigned theme stays out of
+    /// the public output. Create must not wait for
     /// that build inside the request: `/api` requests time out after 30 s, and a
     /// build queued behind a running one can take longer.
     #[tokio::test]
@@ -342,6 +371,7 @@ pub(super) mod tests {
             create(
                 State(state.clone()),
                 Extension(admin_auth()),
+                operator_headers(&state).await,
                 Json(CreateTheme {
                     name: "Harbour Light".into(),
                     from: Some("vanilla-base".into()),
@@ -363,8 +393,8 @@ pub(super) mod tests {
             crate::builder::BuildStatus::Succeeded
         );
         assert!(
-            serves_stylesheet(&state, "harbour-light"),
-            "the live site must serve the stylesheet once that build finishes"
+            !serves_stylesheet(&state, "harbour-light"),
+            "an unassigned theme must stay out of the public build"
         );
     }
 
@@ -384,6 +414,7 @@ pub(super) mod tests {
         let _ = create(
             State(state.clone()),
             Extension(admin_auth()),
+            operator_headers(state).await,
             Json(CreateTheme {
                 name: name.into(),
                 from: Some("vanilla-base".into()),
@@ -444,8 +475,8 @@ pub(super) mod tests {
         assert_eq!(scopes, ["default", "homepage", "space.example"]);
     }
 
-    /// The editor previews an unassigned theme with its built stylesheet, so
-    /// that stylesheet must carry the theme's component settings too.
+    /// The tokenized editor preview builds an unassigned theme separately, with
+    /// its copied component settings, outside the public output.
     #[tokio::test]
     async fn an_unassigned_duplicate_has_its_component_settings_built() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -458,6 +489,7 @@ pub(super) mod tests {
         let Json(theme) = create(
             State(state.clone()),
             Extension(admin_auth()),
+            operator_headers(&state).await,
             Json(CreateTheme {
                 name: "Harbour Night".into(),
                 from: Some("vanilla-base".into()),
@@ -469,9 +501,18 @@ pub(super) mod tests {
         .unwrap();
         finish_build(&state, &theme.build_id.unwrap()).await;
 
-        let site = crate::publication::Snapshot::open(&state.output_dir).unwrap();
+        assert!(!serves_stylesheet(&state, "harbour-night"));
+        let preview = tempfile::TempDir::new().unwrap();
+        crate::builder::build_preview_theme_assets(
+            &state.project_dir,
+            &state.pool,
+            "harbour-night",
+            preview.path(),
+        )
+        .await
+        .unwrap();
         let css =
-            std::fs::read_to_string(site.path().join("static/themes/harbour-night/style.css"))
+            std::fs::read_to_string(preview.path().join("static/themes/harbour-night/style.css"))
                 .unwrap();
         assert!(css.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 18%);"));
     }
@@ -507,3 +548,6 @@ pub(super) mod tests {
         assert!(settings.is_empty(), "{settings:?}");
     }
 }
+
+#[cfg(test)]
+mod inflight_delete_tests;

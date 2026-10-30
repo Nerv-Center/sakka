@@ -3,6 +3,8 @@
 mod listing;
 pub mod move_ops;
 mod operations;
+#[cfg(test)]
+mod revocation_tests;
 mod upload;
 pub mod validation;
 
@@ -12,6 +14,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +26,7 @@ use sakka_content::config::SiteConfig;
 use sakka_media as media;
 use sakka_media::MediaEntry;
 
-use super::{ApiError, require_content_creator, require_owner_or_admin, require_space_write};
+use super::{ApiError, require_owner_or_admin, require_space_write};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///
@@ -365,11 +368,13 @@ async fn insert_uploaded_media_row(
 }
 
 pub use move_ops::{bulk_move, migrate, move_file};
-use validation::{MAX_FILE_SIZE, has_allowed_extension, sanitize_filename};
+use validation::has_allowed_extension;
+pub(crate) use validation::{MAX_FILE_SIZE, sanitize_filename};
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(filename): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
     // RBAC: system admins can delete anything; everyone else only their own
@@ -381,8 +386,21 @@ pub async fn delete(
         None => sakka_db::media::uploads::owner(&state.pool, &filename).await?,
     };
     require_owner_or_admin(&auth_user, uploaded_by)?;
-    let mut claim =
-        operations::claim(&state, &auth_user, std::slice::from_ref(&filename), true).await?;
+    // Private-space authority is checked again by the shared filename claim.
+    if auth_user.role != "admin"
+        && let Some(space) = media::scoped_prefix(&filename)
+    {
+        require_space_write(&state.pool, &auth_user, space).await?;
+    }
+    let mut claim = operations::claim_current(
+        &state,
+        &auth_user,
+        &headers,
+        std::slice::from_ref(&filename),
+        true,
+        sakka_db::media::uploads::MutationPurpose::Delete,
+    )
+    .await?;
     // Re-read after claiming: the earlier row was only an authorization hint.
     let db_row = sakka_db::media::find(&state.pool, &filename).await?;
 
@@ -426,6 +444,7 @@ pub async fn delete(
 pub async fn bulk_delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<BulkDeleteRequest>,
 ) -> Result<Json<BulkDeleteResponse>, ApiError> {
     if body.filenames.is_empty() {
@@ -443,18 +462,25 @@ pub async fn bulk_delete(
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
-        let mut claim =
-            match operations::claim(&state, &auth_user, std::slice::from_ref(filename), true).await
-            {
-                Ok(claim) => claim,
-                Err(error) => {
-                    failed.push(BulkDeleteFailure {
-                        filename: filename.clone(),
-                        error: error.1,
-                    });
-                    continue;
-                }
-            };
+        let mut claim = match operations::claim_current(
+            &state,
+            &auth_user,
+            &headers,
+            std::slice::from_ref(filename),
+            true,
+            sakka_db::media::uploads::MutationPurpose::BulkDelete,
+        )
+        .await
+        {
+            Ok(claim) => claim,
+            Err(error) => {
+                failed.push(BulkDeleteFailure {
+                    filename: filename.clone(),
+                    error: error.1,
+                });
+                continue;
+            }
+        };
         let current = sakka_db::media::find(&state.pool, filename).await?;
         // Look up which backend holds this file
         let backend_name = current
@@ -525,6 +551,7 @@ pub async fn bulk_delete(
 /// Requires admin role. Maximum 100 files per request.
 pub async fn download_zip(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkDownloadRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     if body.filenames.is_empty() {
@@ -543,9 +570,19 @@ pub async fn download_zip(
         .compression_method(zip::CompressionMethod::Deflated);
 
     // Resolve every file's backend in one query instead of a `find` per file.
-    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
-        .await
-        .unwrap_or_default();
+    let rows = sakka_db::media::find_many(&state.pool, &body.filenames).await?;
+
+    // A ZIP must not become an alternate read path around /media. Check the
+    // whole request before fetching any bytes, including legacy scoped files.
+    for filename in &body.filenames {
+        crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            filename,
+            rows.get(filename),
+        )
+        .await?;
+    }
 
     for filename in &body.filenames {
         let backend_name = rows
@@ -622,6 +659,7 @@ pub struct MediaUsage {
 /// catches all Typst helpers (`#media`, `#web-img`, `#carousel`, `#compare`).
 pub async fn usage(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<Vec<MediaUsage>>, ApiError> {
     let content_dir = state.project_dir.join("content");
@@ -685,7 +723,61 @@ pub async fn usage(
     .await
     .map_err(|e| ApiError::internal(format!("usage scan failed: {}", e)))?;
 
-    Ok(Json(results))
+    // The raw content scan sees private spaces and drafts. Match the post
+    // listing's discovery policy before returning filenames or titles.
+    let keys: Vec<_> = results
+        .iter()
+        .map(|item| (item.space.clone(), item.category.clone(), item.slug.clone()))
+        .collect();
+    let metadata = sakka_db::posts::find_post_metadata_many(&state.pool, &keys).await?;
+    let mut space_access = std::collections::HashMap::new();
+    let mut candidates: std::collections::HashMap<String, Vec<_>> =
+        std::collections::HashMap::new();
+    for item in &results {
+        let key = (item.space.clone(), item.category.clone(), item.slug.clone());
+        let Some(meta) = metadata.get(&key) else {
+            continue;
+        };
+        let allowed = match space_access.get(&item.space) {
+            Some(allowed) => *allowed,
+            None => {
+                let allowed =
+                    crate::api::access::can_read_space(&state, Some(&auth_user), &item.space)
+                        .await?;
+                space_access.insert(item.space.clone(), allowed);
+                allowed
+            }
+        };
+        if allowed {
+            candidates.entry(item.space.clone()).or_default().push((
+                item.category.clone(),
+                item.slug.clone(),
+                meta.visibility,
+                meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()),
+            ));
+        }
+    }
+    let mut visible = std::collections::HashSet::new();
+    for (space, posts) in candidates {
+        for (category, slug) in crate::api::access::discoverable_post_keys_in_space(
+            &state,
+            Some(&auth_user),
+            &space,
+            &posts,
+        )
+        .await?
+        {
+            visible.insert((space.clone(), category, slug));
+        }
+    }
+    Ok(Json(
+        results
+            .into_iter()
+            .filter(|item| {
+                visible.contains(&(item.space.clone(), item.category.clone(), item.slug.clone()))
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -709,6 +801,7 @@ pub struct SetVisibilityResponse {
 pub async fn set_visibility(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(path): Path<String>,
     Json(payload): Json<SetVisibilityRequest>,
 ) -> Result<Json<SetVisibilityResponse>, ApiError> {
@@ -738,13 +831,15 @@ pub async fn set_visibility(
         ));
     }
 
-    let scoped_authority = media::scoped_prefix(&path).is_some();
-    let mut claim = operations::claim_with_authority(
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
+    let mut claim = operations::claim_current(
         &state,
         &auth_user,
+        &headers,
         std::slice::from_ref(&path),
         false,
-        scoped_authority,
+        sakka_db::media::uploads::MutationPurpose::Visibility,
     )
     .await?;
     if !payload.is_private && claim.retained() {
@@ -753,7 +848,40 @@ pub async fn set_visibility(
             "file has an uncertain storage history; use another filename to make it public",
         ));
     }
-    let mut tx = claim.transaction().await?;
+    // Visibility only changes database metadata. A failed final check must
+    // never turn this filename into an uncertain storage operation.
+    claim.storage_confirmed();
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-visibility-final", &auth_user.username)
+        .await;
+    // The public flag is the final security boundary, so recheck the
+    // credential under its row lock before verifying and releasing the claim.
+    let mut tx = sakka_db::begin_write(&state.pool).await?;
+    use sakka_db::media::uploads::VisibilityAuthority;
+    let rejection = match sakka_db::media::uploads::authorize_visibility(
+        &mut tx,
+        sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: &presenting_hash,
+        },
+        &path,
+    )
+    .await?
+    {
+        VisibilityAuthority::Allowed => None,
+        VisibilityAuthority::CredentialRevoked => Some(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        VisibilityAuthority::ScopeDenied => Some(ApiError::forbidden("Media permission revoked")),
+        VisibilityAuthority::ScopeHidden => Some(ApiError::not_found("Media file not found")),
+    };
+    if let Some(error) = rejection {
+        drop(tx);
+        claim.finish().await?;
+        return Err(error);
+    }
+    claim.verify(&mut tx).await?;
     sakka_db::media::set_visibility(&mut **tx, &path, payload.is_private).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
@@ -766,6 +894,20 @@ pub async fn set_visibility(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) async fn test_session_headers(pool: &sakka_db::Pool, user_id: i64) -> HeaderMap {
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(pool, &token, user_id, 604_800)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
+    headers
+}
 
 #[cfg(test)]
 use listing::apply_presigned_url;

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use axum::Json;
+use crate::api::auth::AuthUser;
 use axum::extract::{Path, Query, State};
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::api::pagination::clamp_page;
@@ -51,23 +52,34 @@ impl From<sakka_db::audit::AuditRow> for AuditEntry {
 /// Max page size is 200 entries regardless of the `limit` parameter.
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     let (limit, offset) = clamp_page(query.limit, query.offset, 50, 200);
 
-    let rows = sakka_db::audit::list(&state.pool, limit, offset).await?;
+    let rows =
+        sakka_db::audit::visibility::list(&state.pool, actor.id, None, None, limit, offset).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }
 
 /// `GET /api/admin/audit/user/:id?limit=50&offset=0`
 pub async fn list_for_user(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
     Path(user_id): Path<i64>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     let (limit, offset) = clamp_page(query.limit, query.offset, 50, 200);
 
-    let rows = sakka_db::audit::list_for_user(&state.pool, user_id, limit, offset).await?;
+    let rows = sakka_db::audit::visibility::list(
+        &state.pool,
+        actor.id,
+        Some(user_id),
+        None,
+        limit,
+        offset,
+    )
+    .await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }
 
@@ -80,8 +92,17 @@ pub struct AuditResourceQuery {
 /// `GET /api/admin/audit/resource?type=post&id=space/category/slug`
 pub async fn list_for_resource(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
     Query(query): Query<AuditResourceQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
-    let rows = sakka_db::audit::list_for_resource(&state.pool, &query.r#type, &query.id).await?;
+    let rows = sakka_db::audit::visibility::list(
+        &state.pool,
+        actor.id,
+        None,
+        Some((&query.r#type, &query.id)),
+        200,
+        0,
+    )
+    .await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }

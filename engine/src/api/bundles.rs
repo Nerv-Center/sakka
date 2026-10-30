@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use super::packages::compare_versions;
@@ -218,10 +219,16 @@ pub struct FrozenResponse {
 /// PUT /api/bundles/{slug}/freeze — toggle freeze on an installed bundle.
 pub async fn freeze_bundle(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
     Json(body): Json<FreezeRequest>,
 ) -> Result<Json<FrozenResponse>, ApiError> {
     validate_slug(&slug)?;
+
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
 
     let file_path = state.project_dir.join("lib").join(format!("{}.typ", slug));
     if !file_path.exists() {
@@ -244,6 +251,7 @@ pub async fn freeze_bundle(
             + "\n"
     } else {
         // Already in the desired state
+        writer.commit().await?;
         return Ok(Json(FrozenResponse {
             frozen: body.frozen,
         }));
@@ -251,11 +259,15 @@ pub async fn freeze_bundle(
 
     std::fs::write(&file_path, new_content)
         .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
+    writer.commit().await?;
 
     Ok(Json(FrozenResponse {
         frozen: body.frozen,
     }))
 }
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[cfg(test)]
 mod tests {

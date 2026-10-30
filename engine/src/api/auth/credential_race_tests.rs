@@ -1,9 +1,7 @@
 //! Deterministic credential-revocation races against the real HTTP handlers.
 
 use super::*;
-use crate::api::password_handler::{
-    ChangePasswordRequest, ResetPasswordRequest, change_password_handler, reset_password_handler,
-};
+use crate::api::password_handler::{ChangePasswordRequest, change_password_handler};
 use axum::extract::Path;
 use std::{
     collections::HashMap,
@@ -19,7 +17,10 @@ struct Gate {
 type GateKey = (&'static str, String);
 static GATES: OnceLock<Mutex<HashMap<GateKey, Gate>>> = OnceLock::new();
 
-fn install(flow: &'static str, username: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+pub(crate) fn install(
+    flow: &'static str,
+    username: &str,
+) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
     let (started_tx, started_rx) = oneshot::channel();
     let (resume_tx, resume_rx) = oneshot::channel();
     GATES.get_or_init(Mutex::default).lock().unwrap().insert(
@@ -58,21 +59,20 @@ async fn fixture(username: &str) -> (tempfile::TempDir, Arc<AppState>, i64) {
     (tmp, state, id)
 }
 
+// Model local operator recovery while an in-flight request still holds old credentials.
 async fn reset(state: Arc<AppState>, id: i64) {
-    let _ = reset_password_handler(
-        State(state),
-        Extension(AuthUser {
-            id: 0,
-            username: "operator".into(),
-            role: "admin".into(),
-        }),
-        Path(id),
-        Json(ResetPasswordRequest {
-            new: "admin-reset123".into(),
-        }),
-    )
-    .await
-    .unwrap();
+    let hash = tokio::task::spawn_blocking(|| hash_password("admin-reset123"))
+        .await
+        .unwrap()
+        .unwrap();
+    let pool = state.pool.clone();
+    state
+        .session_cache
+        .revoke_user_after(id, async move {
+            sakka_db::users::update_password_by_id(&pool, id, &hash).await
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -141,6 +141,7 @@ async fn credential_role_promotion_revokes_preexisting_login_session() {
             role: "admin".into(),
         }),
         Path(id),
+        axum::http::HeaderMap::new(),
         Json(crate::api::users_handler::UpdateRole {
             role: "admin".into(),
         }),
@@ -186,7 +187,7 @@ async fn credential_race_old_password_login_cannot_mint_a_session_after_reset() 
 }
 
 #[tokio::test]
-async fn credential_race_self_change_cannot_overwrite_a_completed_admin_reset() {
+async fn credential_race_self_change_cannot_overwrite_a_completed_local_reset() {
     let (_tmp, state, id) = fixture("raced-change").await;
     let (started, resume) = install("change", "raced-change");
     let changing_state = state.clone();

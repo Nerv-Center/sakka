@@ -1,7 +1,7 @@
 //! Section-page snapshots. Compare-and-swap revisions prevent stale drafts
 //! overwriting edits; public builds consume published snapshots in one batch.
 
-use crate::Pool;
+use crate::{Db, Pool};
 use anyhow::Result;
 use sakka_content::page_document::{PageDraft, PageEditorState};
 
@@ -41,21 +41,32 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<PageEditorState>> {
 
 /// Create the page and its initial unpublished draft atomically.
 pub async fn create(pool: &Pool, slug: &str, draft: &PageDraft, template: &str) -> Result<i64> {
+    let mut tx = crate::begin_write(pool).await?;
+    let id = create_in(&mut tx, slug, draft, template).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Insert both page and draft rows inside a caller-owned write transaction.
+pub(crate) async fn create_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    slug: &str,
+    draft: &PageDraft,
+    template: &str,
+) -> Result<i64> {
     let json = serde_json::to_string(draft)?;
     let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO pages (slug,title,mode,body,layout,in_nav,nav_order,template,created_at,updated_at) VALUES ($1,$2,'sections','{}','default',$3,$4,$5,$6,$7) RETURNING id"))
         .bind(slug).bind(&draft.title).bind(draft.in_nav).bind(draft.nav_order).bind(template).bind(now).bind(now)
-        .fetch_one(&mut *tx).await?;
+        .fetch_one(&mut **tx).await?;
     sqlx::query(crate::sq(
         "INSERT INTO page_drafts (page_id,draft_json) VALUES ($1,$2)",
     ))
     .bind(id)
     .bind(json)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(id)
 }
 
@@ -72,19 +83,30 @@ pub async fn save_state(
     draft: &PageDraft,
     expected: i64,
 ) -> Result<Option<PageEditorState>> {
-    let json = serde_json::to_string(draft)?;
     let mut tx = pool.begin().await?;
+    let saved = save_state_in(&mut tx, slug, draft, expected).await?;
+    tx.commit().await?;
+    Ok(saved)
+}
+
+/// Save draft and admin-list metadata in a caller-owned transaction.
+pub(crate) async fn save_state_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    slug: &str,
+    draft: &PageDraft,
+    expected: i64,
+) -> Result<Option<PageEditorState>> {
+    let json = serde_json::to_string(draft)?;
     let row: Option<(i64,Option<i64>)> = sqlx::query_as(crate::sq(
         "UPDATE page_drafts SET draft_json=$1, revision=revision+1 WHERE revision=$2 AND page_id=(SELECT id FROM pages WHERE slug=$3 AND mode='sections') RETURNING revision,published_revision"))
-        .bind(json).bind(expected).bind(slug).fetch_optional(&mut *tx).await?;
+        .bind(json).bind(expected).bind(slug).fetch_optional(&mut **tx).await?;
     if row.is_some() {
         // The admin list shows the draft; public builds replace these fields
         // with the published snapshot in list_full.
         sqlx::query(crate::sq("UPDATE pages SET title=$1,in_nav=$2,nav_order=$3,updated_at=$4 WHERE slug=$5 AND mode='sections'"))
             .bind(&draft.title).bind(draft.in_nav).bind(draft.nav_order)
-            .bind(chrono::Utc::now().timestamp()).bind(slug).execute(&mut *tx).await?;
+            .bind(chrono::Utc::now().timestamp()).bind(slug).execute(&mut **tx).await?;
     }
-    tx.commit().await?;
     Ok(row.map(|(revision, published_revision)| PageEditorState {
         slug: slug.into(),
         draft: draft.clone(),

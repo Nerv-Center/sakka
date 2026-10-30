@@ -17,15 +17,22 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 
+use crate::api::ApiError;
+use crate::api::auth::AuthUser;
 use crate::api::auth::{generate_token, sha256_hex};
 use crate::serve::AppState;
 
+mod assets;
+pub use assets::get_preview_asset;
+
 const MAX_ENTRIES: usize = 50;
+const MAX_USER_ENTRIES: usize = 5;
 const TTL: Duration = Duration::from_secs(60);
 
 /// A stored preview and its optional restricted section-page script policy.
@@ -34,7 +41,9 @@ const TTL: Duration = Duration::from_secs(60);
 pub struct PreviewEntry {
     pub html: String,
     pub created_at: Instant,
+    owner_id: Option<i64>,
     script_sources: Option<Vec<String>>,
+    assets: Option<assets::ThemeAssets>,
 }
 
 /// Trusted theme assets allowed in a section-page preview. Exact filenames
@@ -111,34 +120,61 @@ pub(crate) async fn store_section_preview_html(
     state: &Arc<AppState>,
     html: String,
     script_sources: Vec<String>,
-) -> String {
-    store_preview_entry(state, html, Some(script_sources)).await
+    theme: &str,
+    user: &AuthUser,
+) -> Result<String, ApiError> {
+    let assets = assets::build_theme_assets(state, theme).await?;
+    let owner_id = (user.role != "admin").then_some(user.id);
+    store_preview_entry(state, html, Some(script_sources), Some(assets), owner_id).await
 }
 
-/// Insert `html` into the preview store with TTL sweep and MAX_ENTRIES eviction.
+/// Insert `html` into the preview store with TTL sweep and bounded ownership.
 ///
 /// Returns the raw (unhashed) token the caller should hand to the client.
 /// The corresponding hash is what's keyed in the store; the client presents
 /// the raw token to `GET /api/preview/html/{token}`, which re-hashes it.
 pub(crate) async fn store_preview_html(state: &Arc<AppState>, html: String) -> String {
-    store_preview_entry(state, html, None).await
+    store_preview_entry(state, html, None, None, None)
+        .await
+        .expect("trusted preview insertion cannot be rejected")
 }
 
 async fn store_preview_entry(
     state: &Arc<AppState>,
     html: String,
     script_sources: Option<Vec<String>>,
-) -> String {
+    assets: Option<assets::ThemeAssets>,
+    owner_id: Option<i64>,
+) -> Result<String, ApiError> {
     let raw = generate_token();
     let hash = sha256_hex(&raw);
+    let expiry_hash = hash.clone();
     let now = Instant::now();
 
     {
         let mut store = state.preview_store.lock().await;
         // Lazy cleanup: sweep expired entries and cap size
         store.retain(|_, entry| now.duration_since(entry.created_at) < TTL);
-        if store.len() >= MAX_ENTRIES {
-            // Evict oldest entry
+        if let Some(owner_id) = owner_id {
+            let owned = store
+                .values()
+                .filter(|entry| entry.owner_id == Some(owner_id))
+                .count();
+            if owned >= MAX_USER_ENTRIES {
+                // A writer may refresh their own previews, never another user's.
+                if let Some(oldest) = store
+                    .iter()
+                    .filter(|(_, entry)| entry.owner_id == Some(owner_id))
+                    .min_by_key(|(_, entry)| entry.created_at)
+                    .map(|(key, _)| key.clone())
+                {
+                    store.remove(&oldest);
+                }
+            } else if store.len() >= MAX_ENTRIES {
+                return Err(ApiError::too_many_requests());
+            }
+        } else if store.len() >= MAX_ENTRIES {
+            // Trusted server/admin previews retain the existing global cap.
             if let Some(oldest) = store
                 .iter()
                 .min_by_key(|(_, entry)| entry.created_at)
@@ -152,12 +188,24 @@ async fn store_preview_entry(
             PreviewEntry {
                 html,
                 created_at: now,
+                owner_id,
                 script_sources,
+                assets,
             },
         );
     }
 
-    raw
+    // The store's lazy sweep alone can retain copied theme files indefinitely
+    // on an idle server. Expire this entry even if no later request arrives.
+    let preview_store = Arc::downgrade(&state.preview_store);
+    tokio::spawn(async move {
+        tokio::time::sleep(TTL).await;
+        if let Some(store) = preview_store.upgrade() {
+            store.lock().await.remove(&expiry_hash);
+        }
+    });
+
+    Ok(raw)
 }
 
 #[derive(serde::Serialize, schemars::JsonSchema)]
@@ -167,13 +215,23 @@ pub struct StorePreviewResponse {
 
 /// `POST /api/preview/html` — store preview HTML, return a short-lived token.
 ///
-/// Requires authentication (protected router). Accepts JSON `{ "html": "..." }`.
+/// Requires a space write grant (protected router). Accepts JSON `{ "html": "..." }`.
 pub async fn store_preview(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<StorePayload>,
-) -> impl IntoResponse {
-    let raw = store_preview_html(&state, payload.html).await;
-    Json(StorePreviewResponse { token: raw })
+) -> Result<Json<StorePreviewResponse>, ApiError> {
+    // This allocates slots in the shared preview store. Accounts without an
+    // editorial grant must not displace active editor previews.
+    crate::api::require_any_space_writer(&state.pool, &user).await?;
+    let assets = if let Some(theme) = payload.theme.as_deref() {
+        assets::prepare_theme_assets(&state, &user, theme).await?
+    } else {
+        None
+    };
+    let owner_id = (user.role != "admin").then_some(user.id);
+    let raw = store_preview_entry(&state, payload.html, None, assets, owner_id).await?;
+    Ok(Json(StorePreviewResponse { token: raw }))
 }
 
 /// `GET /api/preview/html/{token}` — serve stored HTML while the token lives.
@@ -184,33 +242,19 @@ pub async fn get_preview(
     State(state): State<Arc<AppState>>,
     Path(token): Path<String>,
 ) -> impl IntoResponse {
-    let hash = sha256_hex(&token);
-    let now = Instant::now();
-
-    let entry = {
-        let mut store = state.preview_store.lock().await;
-        match store.get(&hash) {
-            Some(entry) if now.duration_since(entry.created_at) < TTL => Some(entry.clone()),
-            Some(_) => {
-                store.remove(&hash); // expired — sweep it
-                None
-            }
-            None => None,
-        }
-    };
-
-    match entry {
+    match lookup_preview(&state, &token).await {
         Some(entry) => {
             // Generate a per-request nonce for inline scripts instead of
             // blanket 'unsafe-inline'. Inject it into existing <script> tags.
             let nonce = generate_token();
-            let (body, csp) = render_preview_response(entry, &nonce);
+            let (body, csp) = render_preview_response(entry, &nonce, &token);
             (
                 StatusCode::OK,
                 [
                     (header::CONTENT_TYPE.as_str(), "text/html; charset=utf-8"),
                     (header::X_FRAME_OPTIONS.as_str(), "SAMEORIGIN"),
                     (header::CACHE_CONTROL.as_str(), "no-store"),
+                    ("referrer-policy", "no-referrer"),
                     (header::CONTENT_SECURITY_POLICY.as_str(), &csp),
                 ],
                 body,
@@ -221,7 +265,25 @@ pub async fn get_preview(
     }
 }
 
-fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String) {
+async fn lookup_preview(state: &AppState, token: &str) -> Option<PreviewEntry> {
+    if token.len() > 128 {
+        return None;
+    }
+    let hash = sha256_hex(token);
+    let now = Instant::now();
+    let mut store = state.preview_store.lock().await;
+    match store.get(&hash) {
+        Some(entry) if now.duration_since(entry.created_at) < TTL => Some(entry.clone()),
+        Some(_) => {
+            store.remove(&hash);
+            None
+        }
+        None => None,
+    }
+}
+
+fn render_preview_response(entry: PreviewEntry, nonce: &str, token: &str) -> (String, String) {
+    let theme_assets = entry.assets.clone();
     let (mut body, sources) = match entry.script_sources {
         Some(sources) => (
             entry
@@ -234,7 +296,14 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
                     "<script data-sakka-preview-script ",
                     &format!("<script nonce=\"{nonce}\" "),
                 ),
-            sources.join(" "),
+            sources
+                .into_iter()
+                .map(|source| match &theme_assets {
+                    Some(assets) => assets::rewrite_theme_url_value(&source, assets, token),
+                    None => source,
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
         ),
         None => (
             entry
@@ -243,6 +312,9 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
             "'self'".into(),
         ),
     };
+    if let Some(assets) = &theme_assets {
+        body = assets::rewrite_theme_urls(&body, assets, token);
+    }
     // Only successful preview responses can acknowledge this navigation. A
     // failed/expired token also fires iframe load, but has no readiness script.
     // The channel identifies a navigation, never a session or permission.
@@ -271,12 +343,101 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
 #[derive(serde::Deserialize)]
 pub struct StorePayload {
     pub html: String,
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn ordinary_user_cannot_evict_admin_preview() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = 'Security test'\nbase_url = ''\n[server]\ndev_mode = false\n",
+        )
+        .unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let user_id = sakka_db::users::create(
+            &pool,
+            "preview-eviction-attacker",
+            "fake-password-hash",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &session, user_id, 3600)
+            .await
+            .unwrap();
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        let admin_token = store_preview_html(&state, "CTF{admin_preview}".into()).await;
+        let app = crate::api::router(state.clone());
+        let mut accepted = 0;
+        for index in 0..MAX_ENTRIES {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/preview/html")
+                .header("cookie", format!("sakka_session={session}"))
+                .header("content-type", "application/json")
+                .body(Body::from(format!(r#"{{"html":"attacker {index}"}}"#)))
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            if response.status() == StatusCode::OK {
+                accepted += 1;
+            } else {
+                assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            }
+        }
+        let request = Request::builder()
+            .uri(format!("/preview/html/{admin_token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        println!("attacker previews accepted: {accepted}; admin preview: {status}");
+        assert_eq!(accepted, 0);
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8_lossy(&body).contains("CTF{admin_preview}"));
+
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "proof", "public").await;
+        sakka_db::permissions::set(&state.pool, user_id, "proof", "author")
+            .await
+            .unwrap();
+        let mut accepted = 0;
+        for index in 0..MAX_ENTRIES {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/preview/html")
+                .header("cookie", format!("sakka_session={session}"))
+                .header("content-type", "application/json")
+                .body(Body::from(format!(r#"{{"html":"author {index}"}}"#)))
+                .unwrap();
+            if app.clone().oneshot(request).await.unwrap().status() == StatusCode::OK {
+                accepted += 1;
+            }
+        }
+        let request = Request::builder()
+            .uri(format!("/preview/html/{admin_token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        println!(
+            "author previews accepted: {accepted}; admin preview: {}",
+            response.status()
+        );
+        assert!(accepted > 0);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(state.preview_store.lock().await.len(), MAX_USER_ENTRIES + 1);
+    }
 
     #[test]
     fn successful_previews_authorize_readiness_without_widening_script_sources() {
@@ -285,8 +446,10 @@ mod tests {
                 html: "<html><body>Preview</body></html>".into(),
                 created_at: Instant::now(),
                 script_sources,
+                assets: None,
+                owner_id: None,
             };
-            let (body, csp) = render_preview_response(entry, "ready-nonce");
+            let (body, csp) = render_preview_response(entry, "ready-nonce", "test-token");
             assert!(body.contains("sakka:preview-ready"));
             assert!(body.contains("sakka-preview-channel"));
             assert!(body.contains("<script nonce=\"ready-nonce\">"));
@@ -308,8 +471,10 @@ mod tests {
             html,
             created_at: Instant::now(),
             script_sources: Some(vec![]),
+            assets: None,
+            owner_id: None,
         };
-        let (body, csp) = render_preview_response(entry, "test-nonce");
+        let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
         assert!(body.contains("<script nonce=\"test-nonce\" data-editor-root=\"sidebar-news\">"));
         assert!(body.contains("<script>custom()</script>"));
         assert_eq!(body.matches("nonce=").count(), 2);
@@ -337,8 +502,10 @@ mod tests {
             html: "<html></html>".into(),
             created_at: Instant::now(),
             script_sources: Some(vec!["http://localhost/static/components.js".into()]),
+            assets: None,
+            owner_id: None,
         };
-        let (_, csp) = render_preview_response(entry, "nonce");
+        let (_, csp) = render_preview_response(entry, "nonce", "test-token");
         assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com;"));
         assert!(csp.contains("sandbox allow-scripts;"));
         assert!(!csp.contains("allow-same-origin"));
@@ -352,9 +519,9 @@ mod tests {
                 .unwrap();
         let entry = PreviewEntry {
             html: "<script src=\"https://example.com/static/custom.js\" defer></script><script>staleInline()</script><script data-sakka-preview-script>bridge()</script>".into(),
-            created_at: Instant::now(), script_sources: Some(sources),
+            created_at: Instant::now(), script_sources: Some(sources), assets: None, owner_id: None,
         };
-        let (body, csp) = render_preview_response(entry, "test-nonce");
+        let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
         let scripts = csp
             .split(';')
             .find(|directive| directive.trim_start().starts_with("script-src "))
@@ -407,8 +574,10 @@ mod tests {
             html: "<script>themePreview()</script>".into(),
             created_at: Instant::now(),
             script_sources: None,
+            assets: None,
+            owner_id: None,
         };
-        let (body, csp) = render_preview_response(entry, "test-nonce");
+        let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
 
         // The script is still executed (nonce is intact) ...
         assert!(body.contains("<script nonce=\"test-nonce\">themePreview()</script>"));
@@ -436,8 +605,10 @@ mod tests {
             html: "<script data-sakka-preview-script>themePreview()</script>".into(),
             created_at: Instant::now(),
             script_sources: Some(vec!["'self'".to_string()]),
+            assets: None,
+            owner_id: None,
         };
-        let (_body, csp) = render_preview_response(entry, "test-nonce");
+        let (_body, csp) = render_preview_response(entry, "test-nonce", "test-token");
         assert!(csp.contains("sandbox allow-scripts"), "got: {csp}");
         assert!(!csp.contains("allow-same-origin"), "got: {csp}");
     }
@@ -549,6 +720,36 @@ mod tests {
             }
             assert!(map.len() < MAX_ENTRIES);
         }
+    }
+
+    #[tokio::test]
+    async fn expired_preview_releases_theme_files_without_another_request() {
+        let project = tempfile::tempdir().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
+        tokio::time::pause();
+        let directory = tempfile::tempdir().unwrap();
+        let preview_path = directory.path().to_owned();
+        let assets = assets::ThemeAssets {
+            theme: "draft".into(),
+            base_url: "http://localhost".into(),
+            directory: Arc::new(directory),
+        };
+        let token = store_preview_entry(&state, "<html></html>".into(), None, Some(assets), None)
+            .await
+            .unwrap();
+        assert!(preview_path.exists());
+        assert_eq!(state.preview_store.lock().await.len(), 1);
+
+        tokio::task::yield_now().await;
+        tokio::time::advance(TTL + Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            !preview_path.exists(),
+            "expired preview files remain on disk"
+        );
+        assert!(state.preview_store.lock().await.is_empty());
+        assert!(lookup_preview(&state, &token).await.is_none());
     }
 
     // --- Security regression tests ---

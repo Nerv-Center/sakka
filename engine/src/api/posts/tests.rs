@@ -2,6 +2,9 @@ use super::*;
 use crate::api::auth::AuthUser;
 use tempfile::TempDir;
 
+mod direct_auth;
+pub(crate) use direct_auth::{create, headers as current_headers, seed_space, update};
+
 pub(crate) async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
@@ -173,6 +176,7 @@ async fn move_post_bypasses_target_space_write_permission() {
         State(state),
         Extension(user),
         Path(("allowed".into(), "general".into(), "moveme".into())),
+        HeaderMap::new(),
         Json(MovePost {
             target_space: "restricted".into(),
             target_category: "general".into(),
@@ -228,6 +232,7 @@ async fn delete_bypasses_space_write_permission() {
         State(state),
         Extension(user),
         Path(("restricted".into(), "general".into(), "doomed".into())),
+        HeaderMap::new(),
     )
     .await;
 
@@ -658,8 +663,11 @@ async fn bitfield_grant_allows_private_access() {
         .await
         .unwrap();
 
-    // Set up session in cache
+    // Set up a live session and its cached identity.
     let raw_token = "test-viewer-session-token";
+    sakka_db::sessions::create(&state.pool, raw_token, user_id, 3600)
+        .await
+        .unwrap();
     let token_hash = auth::sha256_hex(raw_token);
     state
         .session_cache

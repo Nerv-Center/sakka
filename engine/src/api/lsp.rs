@@ -23,11 +23,12 @@ mod transport;
 mod workspace;
 use session::proxy_lsp;
 
-/// An issued LSP ticket: bound to one space at issuance time so the WebSocket
-/// handler can scope tinymist's root to that space's content dir.
+/// An issued LSP ticket: bound to its user and one space so redemption can
+/// recheck current access before tinymist opens that space's content dir.
 #[derive(Clone)]
 pub struct LspTicket {
     pub expiry: std::time::Instant,
+    pub user_id: i64,
     pub space: String,
 }
 
@@ -131,7 +132,7 @@ pub async fn lsp_ws_handler(
     };
 
     let root = match &scope {
-        LspAuth::Space(slug) => state.project_dir.join("content").join(slug),
+        LspAuth::Space { slug, .. } => state.project_dir.join("content").join(slug),
         LspAuth::Operator => state.project_dir.clone(),
     };
     // The space slug was validate_slug'd at ticket issuance, so it cannot escape
@@ -141,7 +142,7 @@ pub async fn lsp_ws_handler(
         Ok(p) => p,
         Err(_) => {
             let err_msg = match &scope {
-                LspAuth::Space(_) => "space has no content directory yet",
+                LspAuth::Space { .. } => "space has no content directory yet",
                 LspAuth::Operator => "project directory does not exist",
             };
             return (
@@ -159,6 +160,8 @@ pub async fn lsp_ws_handler(
                 tinymist_path,
                 root,
                 state.project_dir.clone(),
+                scope,
+                state.pool.clone(),
                 permit,
             )
             .await;
@@ -169,9 +172,25 @@ pub async fn lsp_ws_handler(
 #[derive(Debug, Clone)]
 pub(crate) enum LspAuth {
     /// A per-space ticket: tinymist root is scoped to this space's content dir.
-    Space(String),
+    Space { user_id: i64, slug: String },
     /// The operator API token (CLI/scripts): project-wide root.
     Operator,
+}
+
+impl LspAuth {
+    /// Fail closed when an account or its space write permission disappears.
+    async fn currently_allowed(&self, pool: &sakka_db::Pool) -> bool {
+        let Self::Space { user_id, slug } = self else {
+            return true;
+        };
+        let Ok(Some(_)) = sakka_db::users::find_by_id(pool, *user_id).await else {
+            return false;
+        };
+        matches!(
+            sakka_db::permissions::has_write_role_in_space(pool, *user_id, slug).await,
+            Ok(true)
+        )
+    }
 }
 
 /// Validate an LSP WebSocket credential and return what it authorizes.
@@ -185,15 +204,19 @@ pub(crate) enum LspAuth {
 /// comment in [`lsp_ws_handler`].
 pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Option<LspAuth> {
     let hash = crate::api::auth::sha256_hex(token);
-    {
+    let ticket = {
         let mut tickets = state.lsp_tickets.lock().await;
-        let now = std::time::Instant::now();
-        if let Some(ticket) = tickets.get(&hash).cloned() {
-            tickets.remove(&hash); // single-use: always discard
-            if ticket.expiry > now {
-                return Some(LspAuth::Space(ticket.space));
-            }
+        tickets.remove(&hash) // single-use, including denied or expired tickets
+    };
+    if let Some(ticket) = ticket {
+        if ticket.expiry <= std::time::Instant::now() {
+            return None;
         }
+        let scope = LspAuth::Space {
+            user_id: ticket.user_id,
+            slug: ticket.space,
+        };
+        return scope.currently_allowed(&state.pool).await.then_some(scope);
     }
     if let Some(hash_pw) = state.api_token_hash.as_deref() {
         let hash_pw = hash_pw.to_owned();
@@ -246,7 +269,7 @@ pub(crate) fn resolve_tinymist() -> Option<(PathBuf, LspBinarySource)> {
     which_tinymist().map(|p| (p, LspBinarySource::Path))
 }
 
-/// `GET /api/lsp/status` — auth-required diagnostic endpoint.
+/// `GET /api/lsp/status` — admin-only diagnostic endpoint.
 ///
 /// Reports whether the LSP is enabled in config and whether the tinymist
 /// binary is actually resolvable, so an admin can see from the settings UI

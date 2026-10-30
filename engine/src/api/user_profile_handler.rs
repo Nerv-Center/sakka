@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::ApiError;
-use super::access::{can_read_space, readable_post_keys_in_space};
+use super::access::{can_read_space, discoverable_post_keys_in_space};
 use super::posts::try_extract_auth;
 use crate::serve::AppState;
 
@@ -87,7 +87,7 @@ pub async fn get_profile(
 
     // Decide local vs non-local + apply the opt-in gate for locals.
     let local_user_id = rows.iter().find_map(|r| r.user_id);
-    let (display_name, member_since) = if let Some(uid) = local_user_id {
+    let (mut display_name, member_since) = if let Some(uid) = local_user_id {
         // Local — gated by `public_contributions`.  When not opted in we
         // 404 (don't reveal the user exists at all).
         let opted_in = sakka_db::users::is_public_contributor(&state.pool, uid)
@@ -106,13 +106,9 @@ pub async fn get_profile(
             .ok_or_else(|| ApiError::not_found(format!("Identity not found: {}", identity)))?;
         (urow.username.clone(), Some(urow.created_at))
     } else {
-        // Non-local — most-recent display_name (rows are last_seen DESC),
-        // falling back to the identity string when no name was captured.
-        let name = rows
-            .first()
-            .and_then(|r| r.display_name.clone())
-            .unwrap_or_else(|| identity.clone());
-        (name, None)
+        // Git-only names come from contribution rows. Choose one only after
+        // the caller's per-space and per-post access has been checked.
+        (identity.clone(), None)
     };
 
     // Bulk-look-up titles for every referenced post (one query per unique
@@ -155,7 +151,7 @@ pub async fn get_profile(
                 category.clone(),
                 slug.clone(),
                 m.visibility,
-                m.draft,
+                m.draft || super::posts::is_future_publish_at(m.publish_at.as_deref()),
             ));
         }
     }
@@ -164,7 +160,7 @@ pub async fn get_profile(
     for (space, candidates) in &by_space {
         // Gate on SPACE visibility first: a public/unlisted post that lives in a
         // PRIVATE space must not leak to a viewer with no per-space role.
-        // `readable_post_keys_in_space` only applies the post-level draft/private
+        // `discoverable_post_keys_in_space` only applies the post-level discovery
         // rule and assumes the space-read gate already passed — so without this a
         // public contribution in a private space would surface in the profile.
         if !can_read_space(&state, auth_user.as_ref(), space)
@@ -173,7 +169,7 @@ pub async fn get_profile(
         {
             continue;
         }
-        let ok = readable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
+        let ok = discoverable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
             .await
             .unwrap_or_default();
         for (category, slug) in ok {
@@ -205,6 +201,16 @@ pub async fn get_profile(
             last_seen: r.last_seen,
             edit_count: r.edit_count,
         });
+    }
+
+    if local_user_id.is_none() {
+        let visible_identity_row = rows
+            .iter()
+            .find(|r| readable.contains(&(r.space.clone(), r.category.clone(), r.slug.clone())));
+        let Some(row) = visible_identity_row else {
+            return Err(ApiError::not_found("Identity not found"));
+        };
+        display_name = row.display_name.clone().unwrap_or_else(|| identity.clone());
     }
 
     Ok(Json(UserProfileResponse {
@@ -248,7 +254,110 @@ mod tests {
     use crate::api::posts::tests::{
         create_post_in_db, create_post_on_disk, create_public_space_in_db, make_state,
     };
+    use axum::body::to_bytes;
+    use axum::http::StatusCode;
     use tempfile::TempDir;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn git_only_profile_does_not_expose_private_contributor_name() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "secret-space", "private")
+            .await;
+        let (owner, owner_token) = crate::api::rbac_http_test::create_test_user(
+            &state.pool,
+            "profile-owner",
+            sakka_db::users::Role::User,
+        )
+        .await;
+        create_post_on_disk(tmp.path(), "secret-space", "general", "secret");
+        create_post_in_db(&state.pool, "secret-space", "general", "secret", owner).await;
+        sakka_db::post_contributors::record_edit_from_git(
+            &state.pool,
+            "secret-space",
+            "general",
+            "secret",
+            "private@example.invalid",
+            Some("CTF{private-profile}"),
+            100,
+            200,
+            1,
+        )
+        .await
+        .unwrap();
+
+        let app = crate::api::router(state.clone());
+        let direct = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::get_request(
+                "/spaces/secret-space/general/posts/secret",
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(direct.status(), StatusCode::NOT_FOUND);
+        let hidden_profile = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::get_request(
+                "/users/private@example.invalid",
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(hidden_profile.status(), StatusCode::NOT_FOUND);
+
+        crate::api::rbac_http_test::grant_space_role(&state.pool, owner, "secret-space", "reader")
+            .await;
+        let owner_profile = app
+            .clone()
+            .oneshot(crate::api::rbac_http_test::get_request(
+                "/users/private@example.invalid",
+                Some(&owner_token),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(owner_profile.status(), StatusCode::OK);
+        let owner_body = to_bytes(owner_profile.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&owner_body).contains("CTF{private-profile}"));
+
+        crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "public-space", "public")
+            .await;
+        create_post_on_disk(tmp.path(), "public-space", "general", "visible");
+        create_post_in_db(&state.pool, "public-space", "general", "visible", owner).await;
+        sakka_db::post_contributors::record_edit_from_git(
+            &state.pool,
+            "public-space",
+            "general",
+            "visible",
+            "private@example.invalid",
+            Some("Public Name"),
+            50,
+            50,
+            1,
+        )
+        .await
+        .unwrap();
+
+        let visible_profile = app
+            .oneshot(crate::api::rbac_http_test::get_request(
+                "/users/private@example.invalid",
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(visible_profile.status(), StatusCode::OK);
+        let body = to_bytes(visible_profile.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let profile: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(profile["display_name"], "Public Name");
+        assert_eq!(profile["posts_contributed"].as_array().unwrap().len(), 1);
+        assert_eq!(profile["posts_contributed"][0]["slug"], "visible");
+        assert!(!String::from_utf8_lossy(&body).contains("CTF{private-profile}"));
+    }
 
     #[tokio::test]
     async fn returns_profile_for_opted_in_local_user() {
@@ -306,7 +415,7 @@ mod tests {
 
     /// A draft / private contributed post must be filtered out of the profile
     /// for a viewer who can't read it (here: anonymous).  Exercises the batched
-    /// per-space read check (`readable_post_keys_in_space`) that replaced the
+    /// per-space discovery check (`discoverable_post_keys_in_space`) that replaced the
     /// per-row `find_post_metadata` + `can_read_post`.
     #[tokio::test]
     async fn hides_unreadable_draft_contribution_from_anonymous_viewer() {

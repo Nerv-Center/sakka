@@ -3,15 +3,21 @@ pub use routes::routes;
 
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::ApiError;
 use super::responses::DeletedName;
+use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 pub mod editor;
 pub mod sidebars;
+
+#[cfg(test)]
+mod inflight_tests;
 
 // ── Page templates ───────────────────────────────────────────────────
 
@@ -131,6 +137,41 @@ async fn validate_slug(
 
 // ── Handlers ─────────────────────────────────────────────────────────
 
+async fn begin_page_write(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<sakka_db::pages::PageWrite, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::pages::BeginOperatorWrite;
+
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    match sakka_db::pages::begin_operator_write(&state.pool, actor).await? {
+        BeginOperatorWrite::Granted(writer) => Ok(writer),
+        BeginOperatorWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginOperatorWrite::AuthorityRevoked => {
+            Err(ApiError::forbidden("Operator permission required"))
+        }
+    }
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<sakka_db::pages::PageSummary>>, ApiError> {
@@ -181,6 +222,8 @@ pub struct CreatePageResponse {
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<CreatePageRequest>,
 ) -> Result<Json<CreatePageResponse>, ApiError> {
     let slug = body.slug.trim().trim_matches('/').to_lowercase();
@@ -194,7 +237,9 @@ pub async fn create(
     if tmpl.mode == "sections" {
         let draft = editor::initial_draft(&body.title, &body.template);
         draft.validate(&slug).map_err(ApiError::bad_request)?;
-        let id = sakka_db::page_drafts::create(&state.pool, &slug, &draft, &body.template)
+        let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+        let id = writer
+            .create_section(&slug, &draft, &body.template)
             .await
             .map_err(|e| {
                 if sakka_db::is_unique_violation(&e) {
@@ -203,35 +248,40 @@ pub async fn create(
                     e.into()
                 }
             })?;
+        writer.commit().await?;
         return Ok(Json(CreatePageResponse { id, slug }));
     }
 
-    let id = sakka_db::pages::create(
-        &state.pool,
-        &slug,
-        &body.title,
-        tmpl.mode,
-        default_body,
-        tmpl.layout,
-        false,
-        0,
-        Some(&body.template),
-    )
-    .await
-    .map_err(|e| {
-        // Map unique-constraint violation to 409 Conflict.
-        if e.to_string().contains("UNIQUE") || e.to_string().contains("duplicate key") {
-            return ApiError::conflict(format!("A page with slug '{slug}' already exists"));
-        }
-        anyhow::anyhow!(e).into()
-    })?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let id = writer
+        .create(
+            &slug,
+            &body.title,
+            tmpl.mode,
+            default_body,
+            tmpl.layout,
+            false,
+            0,
+            Some(&body.template),
+        )
+        .await
+        .map_err(|e| {
+            // Map unique-constraint violation to 409 Conflict.
+            if e.to_string().contains("UNIQUE") || e.to_string().contains("duplicate key") {
+                return ApiError::conflict(format!("A page with slug '{slug}' already exists"));
+            }
+            anyhow::anyhow!(e).into()
+        })?;
+    writer.commit().await?;
 
     Ok(Json(CreatePageResponse { id, slug }))
 }
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<UpdatePageRequest>,
 ) -> Result<Json<sakka_db::pages::Page>, ApiError> {
     if sakka_db::pages::get_by_slug(&state.pool, &slug)
@@ -263,22 +313,24 @@ pub async fn update(
             .to_string()
     };
 
-    let updated = sakka_db::pages::update(
-        &state.pool,
-        &slug,
-        &body.title,
-        &body.mode,
-        &body_str,
-        &body.layout,
-        body.in_nav,
-        body.nav_order,
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!(e))?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let updated = writer
+        .update(
+            &slug,
+            &body.title,
+            &body.mode,
+            &body_str,
+            &body.layout,
+            body.in_nav,
+            body.nav_order,
+        )
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
 
     if !updated {
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
+    writer.commit().await?;
 
     let page = sakka_db::pages::get_by_slug(&state.pool, &slug)
         .await
@@ -291,7 +343,11 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("page-delete", &auth_user.username).await;
     let _guard = editor::publication_guard().await;
     if sakka_db::publications::latest_page(&state.pool, &slug)
         .await?
@@ -301,13 +357,15 @@ pub async fn delete(
             "Wait for publication to finish before deleting this page",
         ));
     }
-    let deleted = sakka_db::pages::delete(&state.pool, &slug)
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let deleted = writer.delete(&slug).await?;
 
     if !deleted {
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
+    writer.commit().await?;
+
+    state.build_queue.build_background();
 
     Ok(Json(DeletedName { deleted: slug }))
 }
@@ -331,6 +389,7 @@ mod tests {
         let id = sakka_db::users::create(pool, "admin1", &hash, sakka_db::users::Role::Admin)
             .await
             .expect("create user");
+        sakka_db::operators::grant(pool, id).await.unwrap();
         let token = sakka_auth::generate_token();
         sakka_db::sessions::create(pool, &token, id, 604800)
             .await
@@ -450,6 +509,61 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_published_page_closes_old_public_output() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state.clone());
+        let created = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/admin/pages",
+                &token,
+                serde_json::json!({
+                    "slug": "ctf-page",
+                    "title": "Synthetic page",
+                    "template": "blank-code"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), axum::http::StatusCode::OK);
+
+        let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+        let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+            .await
+            .unwrap();
+        sakka_db::build_revision::mark_published_in(&mut published, revision)
+            .await
+            .unwrap();
+        published.commit().await.unwrap();
+        assert!(
+            sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap()
+        );
+
+        let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+        let deleted = app
+            .oneshot(json_request(
+                "DELETE",
+                "/admin/pages/ctf-page",
+                &token,
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(deleted.status(), axum::http::StatusCode::OK);
+        assert!(
+            !sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap(),
+            "a deleted published page must close the old public generation"
+        );
     }
 
     #[tokio::test]

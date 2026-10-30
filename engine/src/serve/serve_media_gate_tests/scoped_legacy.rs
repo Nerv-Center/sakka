@@ -93,6 +93,39 @@ async fn scoped_legacy_private_space_denies_anonymous_reader() {
 }
 
 #[tokio::test]
+async fn scoped_legacy_missing_space_denies_anonymous_reader() {
+    let (project, state, _, _) = fixture(false).await;
+    let orphan = project.path().join("media/orphan/flag.txt");
+    std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
+    std::fs::write(orphan, b"private flag").unwrap();
+
+    assert_eq!(
+        read(state, "orphan/flag.txt", None).await.status(),
+        StatusCode::NOT_FOUND,
+        "a file scoped to a missing space must not become public"
+    );
+}
+
+#[tokio::test]
+async fn scoped_legacy_missing_space_is_absent_from_media_listing() {
+    let (project, state, _, outsider) = fixture(false).await;
+    let orphan = project.path().join("media/orphan/flag.txt");
+    std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
+    std::fs::write(orphan, b"private flag").unwrap();
+
+    let axum::Json(entries) = crate::api::media::list(
+        axum::extract::State(state),
+        axum::Extension(outsider),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !entries.iter().any(|entry| entry.name == "orphan/flag.txt"),
+        "media listing must not disclose files scoped to a missing space"
+    );
+}
+
+#[tokio::test]
 async fn scoped_legacy_private_space_denies_authenticated_outsider() {
     let (_project, state, _, _) = fixture(false).await;
     assert_eq!(

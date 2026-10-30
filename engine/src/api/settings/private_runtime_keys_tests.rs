@@ -1,4 +1,4 @@
-use super::tests_support::{admin_auth, bearer_for};
+use super::tests_support::bearer_for;
 use super::*;
 use crate::api::settings_scoped::{SecretBody, patch_instance_settings, put_instance_secret};
 use axum::extract::Path;
@@ -24,15 +24,17 @@ base_url = "http://localhost"
     let mut patch = serde_json::Map::new();
     patch.insert("registration_open".to_string(), serde_json::json!(false));
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
     .unwrap();
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
         Json(SecretBody {
             value: "s3cret".to_string(),
@@ -98,10 +100,9 @@ async fn admin_sees_private_keys_but_never_secrets() {
 /// off `Secret` onto `AdminPrivate` (so an admin can finally read the
 /// policy back — see `settings_scoped.rs`'s `http_tests` module,
 /// `admin_reads_reflect_a_stored_custom_mac_config_not_defaults`) must
-/// not also make it visible to anonymous or non-admin callers. It's a
-/// `PRIVATE_RUNTIME_KEYS` entry now, so it gets exactly the same
-/// treatment as `registration_open` above — present for an admin, absent
-/// for everyone else.
+/// not also make it visible to anonymous or non-admin callers. The
+/// runtime settings map gets exactly the same treatment as
+/// `registration_open` above — present for an admin, absent for everyone else.
 #[tokio::test]
 async fn anon_and_non_admin_do_not_see_mac_config() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -121,8 +122,9 @@ base_url = "http://localhost"
         serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
@@ -200,8 +202,9 @@ base_url = "http://localhost"
         serde_json::json!("US,CA"),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
@@ -341,15 +344,17 @@ base_url = "http://localhost"
     let mut patch = serde_json::Map::new();
     patch.insert("registration_open".to_string(), serde_json::json!(true));
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
     .unwrap();
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
         Json(SecretBody {
             value: "s3cret".to_string(),
@@ -410,15 +415,17 @@ base_url = "http://localhost"
         serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
     );
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Json(patch),
     )
     .await
     .unwrap();
     let _ = put_instance_secret(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         axum::extract::State(state.clone()),
-        Extension(admin_auth()),
+        Extension(operator_auth(&state).await),
         Path("security.abuseipdb_key".to_string()),
         Json(SecretBody {
             value: "s3cret".to_string(),
@@ -431,19 +438,9 @@ base_url = "http://localhost"
     let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
         .await
         .unwrap();
-    for key in PRIVATE_RUNTIME_KEYS {
-        assert!(
-            !anon.0.runtime_settings.contains_key(*key),
-            "dev_mode leaked private runtime key `{key}` to an \
-             anonymous caller despite a configured API token"
-        );
-    }
     assert!(
-        !anon
-            .0
-            .runtime_settings
-            .contains_key("security.abuseipdb_key"),
-        "secrets must stay filtered for anonymous callers"
+        anon.0.runtime_settings.is_empty(),
+        "dev_mode leaked runtime settings to an anonymous caller despite a configured API token"
     );
 
     // An authenticated admin (id != 0) still reads the private keys back.
@@ -471,4 +468,27 @@ base_url = "http://localhost"
             .contains_key("security.abuseipdb_key"),
         "secrets stay write-only even for admins"
     );
+}
+
+async fn operator_auth(state: &Arc<AppState>) -> crate::api::auth::AuthUser {
+    let id = match sakka_db::users::find_by_username(&state.pool, "fixture-operator")
+        .await
+        .unwrap()
+    {
+        Some(user) => user.id,
+        None => sakka_db::users::create(
+            &state.pool,
+            "fixture-operator",
+            "test-hash",
+            sakka_db::users::Role::Admin,
+        )
+        .await
+        .unwrap(),
+    };
+    sakka_db::operators::grant(&state.pool, id).await.unwrap();
+    crate::api::auth::AuthUser {
+        id,
+        username: "fixture-operator".into(),
+        role: "admin".into(),
+    }
 }

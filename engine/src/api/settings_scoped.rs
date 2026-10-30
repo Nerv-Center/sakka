@@ -22,11 +22,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
 use super::ApiError;
-use super::access::{can_customize_space, user_space_role};
 use super::auth::AuthUser;
 use super::settings_manifest::{
     MANIFEST, SettingDef, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find,
@@ -34,7 +34,14 @@ use super::settings_manifest::{
 };
 use crate::serve::{AppState, CrawlerCache};
 
+mod instance_apply;
 mod reputation;
+mod space_apply;
+
+use space_apply::{apply_space_fields, check_space_theme};
+
+use instance_apply::{apply_instance, apply_instance_authorized, prepare_instance};
+pub(crate) use instance_apply::{apply_toml_field, check_theme_values};
 
 use reputation::REPUTATION_KEYS;
 pub(crate) use reputation::rebuild_ip_reputation;
@@ -346,198 +353,19 @@ pub async fn apply_patch(
 ) -> Result<(), ApiError> {
     match scope {
         ScopeRef::Instance => apply_instance(state, entries).await,
+        #[cfg(test)]
         ScopeRef::Space(slug) => apply_space(state, slug, entries).await,
+        #[cfg(not(test))]
+        ScopeRef::Space(_) => Err(ApiError::forbidden(
+            "Space writes require current authority",
+        )),
         ScopeRef::User(user_id) => apply_user(state, user_id, entries).await,
     }
 }
 
-/// Instance scope: one `Kv` batch write plus an optional `Toml`
-/// (`sakka.toml`) load/mutate/save — gated by the crawler cross-field rule
-/// and the `site.custom_snippets` JS-filter transform, both of which need
-/// `state` (a stored setting, a loaded `SiteConfig`) and so can't live in
-/// the pure `validate_patch`. After the write, a saved crawler setting
-/// reaches the crawler observer and the crawler cache at once.
-async fn apply_instance(
-    state: &AppState,
-    mut entries: Vec<ValidatedEntry>,
-) -> Result<(), ApiError> {
-    check_crawler_cross_field(state, &entries).await?;
-    check_theme_settings(state, &entries).await?;
-
-    // `site.custom_snippets`: strip JS-typed snippets when custom JS isn't
-    // allowed. Ports `settings.rs`'s `update_settings` JS-filtering
-    // verbatim, so a patch through the new API produces the exact stored
-    // result the legacy handler did.
-    if let Some(entry) = entries
-        .iter_mut()
-        .find(|e| e.def.key == "site.custom_snippets")
-    {
-        let raw = entry.value.as_deref().expect(
-            "site.custom_snippets is Instance-scope: validate_patch only emits None for Space",
-        );
-        let parsed: Vec<serde_json::Value> = serde_json::from_str(raw)
-            .map_err(|e| ApiError::bad_request(format!("invalid snippets JSON: {e}")))?;
-        let config = SiteConfig::load(&state.project_dir)?;
-        let filtered: Vec<&serde_json::Value> = if config.security.allow_custom_js {
-            parsed.iter().collect()
-        } else {
-            parsed
-                .iter()
-                .filter(|s| s["type"].as_str() != Some("js"))
-                .collect()
-        };
-        entry.value =
-            Some(serde_json::to_string(&filtered).map_err(|e| {
-                ApiError::bad_request(format!("failed to serialize snippets: {e}"))
-            })?);
-    }
-
-    let mut kv_entries: Vec<(&str, &str)> = Vec::new();
-    let mut toml_entries: Vec<&ValidatedEntry> = Vec::new();
-    for entry in &entries {
-        match entry.def.store {
-            Store::Kv => kv_entries.push((
-                entry.def.key,
-                entry
-                    .value
-                    .as_deref()
-                    .expect("Instance-scope entries are never None — null-clears is Space-only"),
-            )),
-            Store::Toml => toml_entries.push(entry),
-            // `settings_manifest::stores_match_scopes` guarantees an
-            // Instance-scope entry is never SpaceColumn/UserPref-backed.
-            Store::SpaceColumn | Store::UserPref => {}
-        }
-    }
-
-    if !kv_entries.is_empty() {
-        sakka_db::settings::set_batch(&state.pool, &kv_entries).await?;
-    }
-
-    if !toml_entries.is_empty() {
-        let mut config = SiteConfig::load(&state.project_dir)?;
-        for entry in &toml_entries {
-            let value = entry
-                .value
-                .as_deref()
-                .expect("Instance-scope entries are never None — null-clears is Space-only");
-            apply_toml_field(entry.def.key, value, &mut config);
-        }
-        config.save(&state.project_dir)?;
-    }
-
-    if entries
-        .iter()
-        .any(|e| e.def.key.starts_with("crawler.observation_"))
-        && let Err(error) = crate::serve::crawler_observer::refresh_config(state).await
-    {
-        tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
-    }
-    if entries
-        .iter()
-        .any(|e| CrawlerCache::SETTINGS.contains(&e.def.key))
-    {
-        state.reload_crawler_cache().await;
-    }
-    Ok(())
-}
-
-async fn check_theme_settings(
-    state: &AppState,
-    entries: &[ValidatedEntry],
-) -> Result<(), ApiError> {
-    check_theme_values(
-        &state.project_dir,
-        &entries
-            .iter()
-            .map(|entry| (entry.def.key, entry.value.as_deref()))
-            .collect::<Vec<_>>(),
-    )
-    .await
-}
-
-/// The site default and homepage theme settings must name a theme with a
-/// folder under `themes/`: every build loads both, so a missing one would
-/// fail each later build. An empty value means unset and is always allowed.
-/// Other keys are ignored. Checks instance PATCHes and settings imports.
-pub(crate) async fn check_theme_values(
-    project_dir: &std::path::Path,
-    values: &[(&str, Option<&str>)],
-) -> Result<(), ApiError> {
-    for &(key, value) in values {
-        let theme = match (key, value) {
-            (_, None | Some("")) => continue,
-            ("site.default_theme", Some(value)) => {
-                sakka_content::config::effective_default_theme(Some(value))
-            }
-            ("site.homepage_theme", Some(value)) => value,
-            _ => continue,
-        };
-        if !crate::site_themes::theme_exists(&project_dir.join("themes"), theme).await {
-            return Err(ApiError::bad_request(format!(
-                "'{key}': Theme '{theme}' does not exist"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Legacy `update_settings` silently dropped any `crawler.*` flag unless
-/// `crawler_policy` was already `"custom"` — a control a settings UI could
-/// toggle with no visible effect on save. The scoped API rejects such a
-/// patch outright instead (a behavior change from the legacy endpoint): the
-/// six custom enforcement flags require `crawler.policy == "custom"`, either
-/// set in the same patch or already stored. Observation settings are
-/// independent of the enforcement preset.
-async fn check_crawler_cross_field(
-    state: &AppState,
-    entries: &[ValidatedEntry],
-) -> Result<(), ApiError> {
-    let has_other_flag = entries.iter().any(|e| {
-        matches!(
-            e.def.key,
-            "crawler.seo_index"
-                | "crawler.ai_robots"
-                | "crawler.ai_403"
-                | "crawler.ai_xrobots"
-                | "crawler.honeypot"
-                | "crawler.tarpit"
-        )
-    });
-    if !has_other_flag {
-        return Ok(());
-    }
-    let patch_sets_custom = entries
-        .iter()
-        .any(|e| e.def.key == "crawler.policy" && e.value.as_deref() == Some("custom"));
-    if patch_sets_custom || sakka_db::settings::crawler_policy(&state.pool).await == "custom" {
-        return Ok(());
-    }
-    Err(ApiError::bad_request(
-        "crawler flags require crawler.policy = custom",
-    ))
-}
-
-/// Apply one `Store::Toml` entry's canonical string onto a loaded
-/// `SiteConfig` — the write-side dual of `toml_field`. Ports the
-/// `base_url`/`editor.tinymist_lsp` mutation out of `settings.rs`'s
-/// `update_settings` verbatim.
-///
-/// `pub(crate)`: also reused by `settings::import_settings`'s v2 path to
-/// apply the export's `infra` map through the same load/mutate/save
-/// semantics the scoped PATCH engine uses.
-pub(crate) fn apply_toml_field(key: &str, value: &str, config: &mut SiteConfig) {
-    match key {
-        "base_url" => config.base_url = value.to_string(),
-        "editor.tinymist_lsp" => config.editor.tinymist_lsp = value == "true",
-        _ => {}
-    }
-}
-
-/// Space scope: loads the `spaces` row, applies every entry onto it — except
-/// `theme`, which isn't a `spaces` column and instead goes to
-/// `theme_assignments` — then writes the row back in one `spaces::update`
-/// call. Space settings never require a restart.
+/// The direct persistence path remains for store-level tests; production
+/// requests use `apply_space_authorized` and its current-authority lock.
+#[cfg(test)]
 async fn apply_space(
     state: &AppState,
     slug: &str,
@@ -554,86 +382,18 @@ async fn apply_space(
     let mut row = sakka_db::spaces::get(&state.pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
-    // Checked before the loop below writes anything: a space theme must
-    // name a theme with a folder, and an empty value clears it.
-    if let Some(theme) = entries
-        .iter()
-        .find(|entry| entry.def.key == "theme")
-        .and_then(|entry| entry.value.as_deref())
-        .filter(|theme| !theme.is_empty())
-    {
-        crate::api::theme_assignments_handler::require_theme(&state.project_dir, theme).await?;
-    }
-
-    for entry in &entries {
-        let value = &entry.value;
-        match entry.def.key {
-            // `theme` isn't a `spaces` column — it lives in
-            // `theme_assignments` under scope `space.{slug}`, exactly like
-            // `spaces.rs`'s `update_settings` handler (`resolve_space_theme`
-            // is the one place both sides agree on that scope string).
-            "theme" => {
-                let scope = format!("space.{slug}");
-                match value.as_deref() {
-                    Some(v) if !v.is_empty() => {
-                        sakka_db::theme_assignments::set(&state.pool, &scope, v).await?
-                    }
-                    _ => {
-                        sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
-                    }
-                }
-            }
-            // `name`/`visibility` are non-`Option` `String` columns (`NOT
-            // NULL` in the schema), so they're plain-assigned rather than
-            // wrapped in `Some`. Both are `Required` in the manifest, so
-            // `validate_patch` never lets `value` be `None` for either —
-            // the `ok_or_else` below is a defensive backstop (belt and
-            // suspenders), not the primary gate: it only fires if a `None`
-            // ever reaches `apply_space` by some path other than
-            // `validate_patch`.
-            "name" => {
-                row.name = value
-                    .clone()
-                    .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?
-            }
-            "visibility" => {
-                row.visibility = value
-                    .as_deref()
-                    .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?
-                    .parse()
-                    .map_err(ApiError::bad_request)?;
-            }
-            "description" => row.description = value.clone(),
-            "default_visibility" => row.default_visibility = value.clone(),
-            "default_license" => row.default_license = value.clone(),
-            "layout" => row.layout = value.clone(),
-            "sections" => row.sections_json = value.clone(),
-            "cover" => row.cover = value.clone(),
-            "cover_remix_id" => {
-                row.cover_remix_id = match value {
-                    Some(v) => {
-                        let rid = v.parse::<i64>().map_err(|_| {
-                            ApiError::bad_request("'cover_remix_id': not a valid integer")
-                        })?;
-                        // 0-or-negative = clear, matching the legacy wire contract
-                        // (`spaces.rs`'s `update_settings`: `rid <= 0 => None`).
-                        if rid <= 0 { None } else { Some(rid) }
-                    }
-                    None => None,
-                }
-            }
-            "cover_video" => row.cover_video = value.clone(),
-            "card_label" => row.card_label = value.clone(),
-            "accent_color" => row.accent_color = value.clone(),
-            "card_source" => row.card_source = value.clone(),
-            "card_animation" => row.card_animation = value.clone(),
-            // Unreachable: `stores_match_scopes` plus the manifest's fixed
-            // 15-key Space-scope list mean every possible `def.key` reaching
-            // this loop is one of the arms above.
-            _ => {}
+    check_space_theme(state, &entries).await?;
+    let theme = apply_space_fields(&mut row, &entries)?;
+    let scope = format!("space.{slug}");
+    match theme {
+        sakka_db::spaces::authorized_write::ThemeChange::Unchanged => {}
+        sakka_db::spaces::authorized_write::ThemeChange::Set(value) => {
+            sakka_db::theme_assignments::set(&state.pool, &scope, &value).await?;
+        }
+        sakka_db::spaces::authorized_write::ThemeChange::Clear => {
+            sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
         }
     }
-
     sakka_db::spaces::update(&state.pool, slug, &row).await?;
     Ok(())
 }
@@ -708,17 +468,64 @@ pub async fn get_instance_settings(
 /// When the patch touches a `SettingFlag::RebuildRequired` key, also
 /// requests a background rebuild, so the public pages show the new value,
 /// and names it in `build_id` for a page that shows the build result.
+pub(crate) async fn begin_current_admin_write(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+    require_operator: bool,
+) -> Result<sakka_db::settings::admin_write::AdminWrite, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::settings::admin_write::BeginAdminWrite;
+
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    match sakka_db::settings::admin_write::begin(&state.pool, actor, require_operator).await? {
+        BeginAdminWrite::Granted(writer) => Ok(writer),
+        BeginAdminWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginAdminWrite::AuthorityRevoked => Err(ApiError::forbidden(if require_operator {
+            "Operator permission required"
+        } else {
+            "Administrator permission required"
+        })),
+    }
+}
+
 pub async fn patch_instance_settings(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
+    let requires_operator = entries
+        .iter()
+        .any(|entry| entry.def.has(SettingFlag::OperatorOnly));
     let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
     let rebuilds_site = entries
         .iter()
         .any(|e| e.def.has(SettingFlag::RebuildRequired));
-    apply_patch(&state, ScopeRef::Instance, entries).await?;
+    let entries = prepare_instance(&state, entries).await?;
+    let mut writer =
+        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+    let effects = apply_instance_authorized(&state, entries, &mut writer).await?;
+    writer.commit().await?;
+    effects.apply(&state).await;
 
     if touches_reputation {
         rebuild_ip_reputation(&state).await;
@@ -788,14 +595,19 @@ fn ensure_settable_secret(key: &str) -> Result<(), ApiError> {
 /// *only* write path those three keys ever take, since `validate_patch`
 /// rejects `Secret` keys on the generic instance PATCH.
 pub async fn put_instance_secret(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(key): Path<String>,
     Json(body): Json<SecretBody>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
     ensure_settable_secret(&key)?;
-
-    sakka_db::settings::set(&state.pool, &key, &body.value).await?;
+    let requires_operator =
+        find(SettingScope::Instance, &key).is_some_and(|def| def.has(SettingFlag::OperatorOnly));
+    let mut writer =
+        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+    writer.set(&key, &body.value).await?;
+    writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
@@ -826,13 +638,18 @@ pub async fn put_instance_secret(
 /// same as any other non-`Secret` key; clearing it back to allow-all means
 /// PATCHing `{}` through `PATCH /settings/instance` instead.
 pub async fn delete_instance_secret(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(key): Path<String>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
     ensure_settable_secret(&key)?;
-
-    sakka_db::settings::delete(&state.pool, &key).await?;
+    let requires_operator =
+        find(SettingScope::Instance, &key).is_some_and(|def| def.has(SettingFlag::OperatorOnly));
+    let mut writer =
+        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+    writer.delete(&key).await?;
+    writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
@@ -912,25 +729,16 @@ pub async fn get_space_settings(
 /// slug 404s before the commit/rebuild/audit calls ever run. Space settings
 /// never require a restart, but the response shape stays `PatchResponse` for
 /// consistency with the instance/user endpoints.
-pub async fn patch_space_settings(
+pub async fn patch_space_settings_authorized(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
+    read_scope(&state, ScopeRef::Space(&space), false).await?;
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
-    if entries
-        .iter()
-        .any(|entry| entry.def.has(SettingFlag::Presentation))
-    {
-        let role = user_space_role(&state, &auth_user, &space).await?;
-        if !can_customize_space(&state, &auth_user, &space, role).await {
-            return Err(ApiError::forbidden(
-                "Space customization is disabled by the instance administrator",
-            ));
-        }
-    }
-    apply_patch(&state, ScopeRef::Space(&space), entries).await?;
+    apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -962,7 +770,143 @@ pub async fn patch_space_settings(
 }
 
 #[cfg(test)]
+pub async fn patch_space_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Json<PatchResponse>, ApiError> {
+    let mut headers = HeaderMap::new();
+    if auth_user.id != 0 {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, auth_user.id, 3600).await?;
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+    }
+    patch_space_settings_authorized(
+        headers,
+        State(state),
+        Extension(auth_user),
+        Path(space),
+        Json(patch),
+    )
+    .await
+}
+
+async fn apply_space_authorized(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+    slug: &str,
+    entries: Vec<ValidatedEntry>,
+) -> Result<(), ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
+
+    check_space_theme(state, &entries).await?;
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    let mut writer =
+        match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, slug)
+            .await?
+        {
+            BeginSpaceWrite::Granted(writer) => writer,
+            BeginSpaceWrite::CredentialRevoked => {
+                return Err(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "Credential revoked".into(),
+                ));
+            }
+            BeginSpaceWrite::DeniedPublic => {
+                return Err(ApiError::forbidden(
+                    "Space administrator permission required",
+                ));
+            }
+            BeginSpaceWrite::HiddenOrMissing => {
+                return Err(ApiError::not_found(format!("space '{slug}' not found")));
+            }
+        };
+    if entries
+        .iter()
+        .any(|entry| entry.def.has(SettingFlag::Presentation))
+        && !writer.can_customize().await?
+    {
+        return Err(ApiError::forbidden(
+            "Space customization is disabled by the instance administrator",
+        ));
+    }
+    if !writer
+        .check_layout_change(
+            entries
+                .iter()
+                .any(|entry| matches!(entry.def.key, "layout" | "sections")),
+        )
+        .await?
+    {
+        return Err(ApiError::conflict(
+            "This space has a published Portal. Edit its layout in Portal.",
+        ));
+    }
+    let mut row = writer.row().clone();
+    let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
+    writer.save(&row, theme).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod inflight_admin_tests;
+#[cfg(test)]
+mod inflight_space_tests;
+#[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) async fn test_headers_for(state: &AppState, user_id: i64) -> HeaderMap {
+    let mut user = sakka_db::users::find_by_id(&state.pool, user_id)
+        .await
+        .unwrap();
+    if user.is_none() && user_id == 1 {
+        let created = sakka_db::users::create(
+            &state.pool,
+            "fixture-operator",
+            "test-hash",
+            sakka_db::users::Role::Admin,
+        )
+        .await
+        .unwrap();
+        assert_eq!(created, user_id);
+        user = sakka_db::users::find_by_id(&state.pool, user_id)
+            .await
+            .unwrap();
+    }
+    let user = user.expect("direct settings handler test needs a real admin user");
+    assert_eq!(user.role, "admin");
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    headers
+}
 
 // ── HTTP handlers (instance + user + space scope) ───────────────────────
 //

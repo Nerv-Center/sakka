@@ -5,6 +5,7 @@ use super::*;
 /// access to `.variants/` stays blocked, including for private originals.
 pub async fn get_output(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((id, format)): Path<(i64, String)>,
     req: axum::extract::Request,
 ) -> Result<axum::response::Response, ApiError> {
@@ -66,6 +67,7 @@ pub async fn get_output(
     let row = sakka_db::media::find(&state.pool, &filename)
         .await?
         .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
+    crate::api::access::require_media_source_read(&state, &auth_user, &row).await?;
     let expected_sha256 = if let Some(raw) = params
         .as_deref()
         .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())

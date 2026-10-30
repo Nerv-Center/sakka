@@ -264,7 +264,8 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
     );
     let denied = media::delete(
         State(state.clone()),
-        Extension(user),
+        Extension(user.clone()),
+        media::test_session_headers(&state.pool, user.id).await,
         Path(row.filename.clone()),
     )
     .await;

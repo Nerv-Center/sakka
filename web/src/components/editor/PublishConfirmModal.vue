@@ -61,7 +61,7 @@ const visibilityLabel = computed(() => {
 const formattedSchedule = computed(() => {
   if (!props.publishAt) return ''
   try {
-    return d(new Date(props.publishAt), 'long')
+    return d(new Date(props.publishAt), { dateStyle: 'long', timeStyle: 'short' })
   } catch {
     return props.publishAt
   }

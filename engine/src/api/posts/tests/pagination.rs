@@ -3,6 +3,63 @@
 use super::*;
 
 #[tokio::test]
+async fn list_in_space_paginates_after_excluding_hidden_posts() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "docs").await;
+    let author = sakka_db::users::create(
+        &state.pool,
+        "pagination-author",
+        "hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let viewer = sakka_db::users::create(
+        &state.pool,
+        "pagination-viewer",
+        "hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    create_post_in_db(&state.pool, "docs", "general", "hidden-draft", author).await;
+    create_post_in_db(&state.pool, "docs", "general", "listed", author).await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE posts SET date = '2099-01-01', draft = TRUE
+         WHERE space = 'docs' AND slug = 'hidden-draft'",
+    ))
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let user = AuthUser {
+        id: viewer,
+        username: "pagination-viewer".into(),
+        role: "user".into(),
+    };
+    let page = |offset| {
+        list_in_space(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path("docs".into()),
+            Query(PaginationParams {
+                limit: Some(1),
+                offset: Some(offset),
+            }),
+        )
+    };
+    let Json(first) = page(0).await.unwrap();
+    assert_eq!(
+        first.len(),
+        1,
+        "a hidden first row must not create an empty page"
+    );
+    assert_eq!(first[0].info.slug, "listed");
+    let Json(second) = page(1).await.unwrap();
+    assert!(second.is_empty(), "hidden rows must not affect offsets");
+}
+
+#[tokio::test]
 async fn list_readable_reaches_posts_beyond_first_500_in_a_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
@@ -283,7 +340,6 @@ async fn list_readable_applies_access_before_global_date_pagination() {
             "shared-draft",
             "own-private",
             "own-draft",
-            "offset-public",
             "old-public",
             "malformed-date",
         ],

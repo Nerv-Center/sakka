@@ -57,6 +57,8 @@ mod mutations;
 pub(crate) use date_order::backfill as backfill_date_order;
 #[cfg(test)]
 mod date_order_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(feature = "postgres")]
 mod postgres_row;
 pub(crate) use mutations::rename_category_in;
@@ -85,15 +87,21 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
 /// than the three values is never listed. Used by the unauthenticated
 /// `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>(crate::sq(
+    #[cfg(feature = "sqlite")]
+    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
+    #[cfg(feature = "postgres")]
+    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
+    let sql = format!(
         "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility = 'public'
               AND s.visibility = 'public'
+              AND {publication_due}
             ORDER BY p.date DESC
-            LIMIT $1 OFFSET $2",
-    ))
+            LIMIT $1 OFFSET $2"
+    );
+    let rows = sqlx::query_as::<_, PostRow>(crate::sq(&sql))
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -103,30 +111,44 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
 }
 
 /// Page the authenticated management feed after applying space and post access.
-/// Private and unlisted spaces require membership; drafts and posts that are
-/// not public or unlisted require authorship or an explicit share. System
-/// roles grant no additional access.
+/// Private and unlisted spaces require membership. Unlisted posts require
+/// space membership, authorship or a share for discovery; drafts, private
+/// posts and scheduled posts require authorship or a share. System roles
+/// grant no additional access.
 pub async fn list_readable(
     pool: &Pool,
     user_id: i64,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PostRow>> {
-    Ok(sqlx::query_as::<_, PostRow>(crate::sq(
+    #[cfg(feature = "sqlite")]
+    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
+    #[cfg(feature = "postgres")]
+    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
+    let sql = format!(
         "SELECT p.* FROM posts p JOIN spaces s ON s.slug = p.space
          WHERE (s.visibility = 'public' OR EXISTS (
              SELECT 1 FROM space_permissions permission
              WHERE permission.user_id = $1 AND permission.space_slug = p.space
-         )) AND ((p.draft = FALSE AND p.visibility IN ('public', 'unlisted'))
-             OR p.author_id = $2 OR EXISTS (
+         )) AND ((p.draft = FALSE
+                    AND (p.visibility = 'public' OR
+                         (p.visibility = 'unlisted' AND EXISTS (
+                             SELECT 1 FROM space_permissions membership
+                             WHERE membership.user_id = $2
+                               AND membership.space_slug = p.space
+                         )))
+                    AND {publication_due})
+             OR p.author_id = $3 OR EXISTS (
                  SELECT 1 FROM post_shares share
-                 WHERE share.user_id = $3 AND share.space_slug = p.space
+                 WHERE share.user_id = $4 AND share.space_slug = p.space
                    AND share.category_slug = p.category AND share.post_slug = p.slug
              ))
          ORDER BY p.date_sort_seconds DESC NULLS LAST, p.date_sort_nanos DESC,
                   p.space, p.category, p.slug
-         LIMIT $4 OFFSET $5",
-    ))
+         LIMIT $5 OFFSET $6"
+    );
+    Ok(sqlx::query_as::<_, PostRow>(crate::sq(&sql))
+    .bind(user_id)
     .bind(user_id)
     .bind(user_id)
     .bind(user_id)
@@ -136,26 +158,44 @@ pub async fn list_readable(
     .await?)
 }
 
-/// List every post in a single space — drafts and private posts included —
-/// ordered by `date` DESC. Unlike [`list_public`], this applies no visibility
-/// filter: it is the raw per-space candidate set for the authenticated
-/// management surface. The caller is responsible for the space-read gate and
-/// for filtering the rows through per-post RBAC (`readable_post_keys_in_space`)
-/// before returning them, so drafts/private posts the caller may not see are
-/// dropped at the API layer.
-pub async fn list_in_space(
+/// Page posts in one readable space after applying per-post discovery. The
+/// caller must enforce the space-read gate. Hidden rows never consume an offset
+/// or reveal their position through an empty management page.
+pub async fn list_discoverable_in_space(
     pool: &Pool,
     space: &str,
+    user_id: i64,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>(crate::sq(
-        "SELECT * FROM posts
-            WHERE space = $1
-            ORDER BY date DESC
-            LIMIT $2 OFFSET $3",
-    ))
+    #[cfg(feature = "sqlite")]
+    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
+    #[cfg(feature = "postgres")]
+    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
+    let sql = format!(
+        "SELECT p.* FROM posts p
+         WHERE p.space = $1
+           AND ((p.draft = FALSE
+                 AND (p.visibility = 'public' OR
+                      (p.visibility = 'unlisted' AND EXISTS (
+                          SELECT 1 FROM space_permissions membership
+                          WHERE membership.user_id = $2
+                            AND membership.space_slug = p.space
+                      )))
+                 AND {publication_due})
+                OR p.author_id = $3 OR EXISTS (
+                    SELECT 1 FROM post_shares share
+                    WHERE share.user_id = $4 AND share.space_slug = p.space
+                      AND share.category_slug = p.category AND share.post_slug = p.slug
+                ))
+         ORDER BY p.date DESC
+         LIMIT $5 OFFSET $6"
+    );
+    let rows = sqlx::query_as::<_, PostRow>(crate::sq(&sql))
     .bind(space)
+    .bind(user_id)
+    .bind(user_id)
+    .bind(user_id)
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -183,6 +223,51 @@ pub async fn find_author_id(
     .await?;
 
     Ok(row.and_then(|(id,)| id))
+}
+
+mod author_queries;
+pub use author_queries::find_author_id_in;
+
+/// Return the recorded first Git revision of this post incarnation.
+/// Legacy posts and posts whose first commit failed have no boundary.
+pub async fn history_start_oid(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<String>> {
+    let row: Option<(Option<String>,)> = sqlx::query_as(crate::sq(
+        "SELECT history_start_oid FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.and_then(|(oid,)| oid))
+}
+
+/// Set a trustworthy history boundary after the first committed write.
+/// Ordinary edits preserve an existing boundary.
+pub async fn record_history_start(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    oid: &str,
+    author_id: i64,
+) -> Result<()> {
+    sqlx::query(crate::sq(
+        "UPDATE posts SET history_start_oid=$1 WHERE space=$2 AND category=$3 AND slug=$4 AND author_id=$5 AND history_start_oid IS NULL",
+    ))
+    .bind(oid)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .bind(author_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Batch sibling of [`find_author_id`].  Given a set of `(space, category,
@@ -308,6 +393,7 @@ pub struct PostMetaRow {
     pub visibility: PostVisibility,
     pub draft: bool,
     pub author_id: Option<i64>,
+    pub publish_at: Option<String>,
 }
 
 /// Look up the RBAC-relevant metadata for a post.  Returns `Ok(None)` when
@@ -320,8 +406,8 @@ pub async fn find_post_metadata(
     category: &str,
     slug: &str,
 ) -> Result<Option<PostMetaRow>> {
-    let row: Option<(String, bool, Option<i64>)> = sqlx::query_as(crate::sq(
-        "SELECT visibility, draft, author_id FROM posts
+    let row: Option<(String, bool, Option<i64>, Option<String>)> = sqlx::query_as(crate::sq(
+        "SELECT visibility, draft, author_id, publish_at FROM posts
              WHERE space = $1 AND category = $2 AND slug = $3",
     ))
     .bind(space)
@@ -330,10 +416,11 @@ pub async fn find_post_metadata(
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|(v, d, a)| PostMetaRow {
+    Ok(row.map(|(v, d, a, publish_at)| PostMetaRow {
         visibility: PostVisibility::from_stored(&v),
         draft: d,
         author_id: a,
+        publish_at,
     }))
 }
 
@@ -364,23 +451,24 @@ pub async fn find_post_metadata_many(
             n += 3;
         }
         let raw = format!(
-            "SELECT space, category, slug, visibility, draft, author_id FROM posts WHERE {}",
+            "SELECT space, category, slug, visibility, draft, author_id, publish_at FROM posts WHERE {}",
             clauses.join(" OR "),
         );
         let sql = q(&raw);
-        let mut query = sqlx::query_as::<_, (String, String, String, String, bool, Option<i64>)>(
+        let mut query = sqlx::query_as::<_, (String, String, String, String, bool, Option<i64>, Option<String>)>(
             sqlx::AssertSqlSafe(sql),
         );
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
-        for (space, category, slug, visibility, draft, author_id) in query.fetch_all(pool).await? {
+        for (space, category, slug, visibility, draft, author_id, publish_at) in query.fetch_all(pool).await? {
             out.insert(
                 (space, category, slug),
                 PostMetaRow {
                     visibility: PostVisibility::from_stored(&visibility),
                     draft,
                     author_id,
+                    publish_at,
                 },
             );
         }
@@ -408,33 +496,34 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
     Ok(rows)
 }
 
-/// Like `list_tags` but restricted to listed spaces: tags of public and
-/// unlisted posts in public spaces. Unlisted spaces are left out, as from
+/// Like `list_tags` but restricted to listed spaces: tags of published public
+/// posts in public spaces. Unlisted spaces and posts are left out, as from
 /// the built site's feeds, sitemap and search.
-/// Uses LEFT JOIN so posts whose space has no DB row (disk-only spaces
-/// not yet registered) are treated as public (fail-open for tags:
-/// without a space row there is no visibility to read).
+/// A post with no matching space row is excluded because the public
+/// visibility of its space cannot be established.
 /// Used by the unauthenticated `GET /tags` endpoint.
 pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
     #[cfg(feature = "sqlite")]
     let sql = q("SELECT t.value, COUNT(*) as cnt \
                  FROM posts p \
-                 LEFT JOIN spaces s ON s.slug = p.space, \
+                 JOIN spaces s ON s.slug = p.space, \
                       json_each(p.tags) AS t \
-                 WHERE p.visibility IN ('public', 'unlisted') \
+                 WHERE p.visibility = 'public' \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility = 'public') \
+                   AND (p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now')) \
+                   AND s.visibility = 'public' \
                  GROUP BY t.value \
                  ORDER BY t.value");
 
     #[cfg(feature = "postgres")]
     let sql = q("SELECT t.tag, COUNT(*) as cnt \
                  FROM posts p \
-                 LEFT JOIN spaces s ON s.slug = p.space, \
+                 JOIN spaces s ON s.slug = p.space, \
                       unnest(p.tags) AS t(tag) \
-                 WHERE p.visibility IN ('public', 'unlisted') \
+                 WHERE p.visibility = 'public' \
                    AND p.draft = FALSE \
-                   AND (s.visibility IS NULL OR s.visibility = 'public') \
+                   AND (p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW()) \
+                   AND s.visibility = 'public' \
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -12,6 +12,8 @@ use crate::serve::AppState;
 use sakka_auth::sha256_hex;
 
 use super::ApiError;
+
+mod authority;
 
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
@@ -182,11 +184,13 @@ pub struct InvitationListResponse {
 /// of queries regardless of page size (no per-row N+1).
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
-    let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
-    let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
+    let rows =
+        sakka_db::invitations::administration::list(&state.pool, user.id, limit, offset).await?;
+    let counts = sakka_db::invitations::administration::counts(&state.pool, user.id).await?;
 
     // Resolve every row's redeemers in ONE grouped query (not per-row), then
     // attach by token. Keeps the oversight list at a fixed query count whatever
@@ -259,6 +263,7 @@ async fn stored_invite_ttl_hours(pool: &sakka_db::Pool) -> i64 {
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
     // Validate role
@@ -269,6 +274,13 @@ pub async fn create(
 
     // Validate scope
     let scope_type = payload.scope_type.as_deref().unwrap_or("site");
+    authority::require_scope(
+        &state,
+        &auth_user,
+        scope_type,
+        payload.scope_value.as_deref(),
+    )
+    .await?;
     if !VALID_SCOPES.contains(&scope_type) {
         return Err(ApiError::bad_request(format!(
             "Invalid scope: '{scope_type}'"
@@ -311,8 +323,10 @@ pub async fn create(
 
     let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
 
-    sakka_db::invitations::create(
-        &state.pool,
+    create_with_current_credential(
+        &state,
+        &auth_user,
+        &headers,
         &sakka_db::invitations::CreateParams {
             token_hash: &token_hash,
             email: payload.email.as_deref(),
@@ -347,6 +361,7 @@ pub async fn create(
 pub async fn create_for_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(space): Path<String>,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
@@ -394,8 +409,10 @@ pub async fn create_for_space(
     let token_hash = sha256_hex(&raw_token);
     let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
 
-    sakka_db::invitations::create(
-        &state.pool,
+    create_with_current_credential(
+        &state,
+        &auth_user,
+        &headers,
         &sakka_db::invitations::CreateParams {
             token_hash: &token_hash,
             email: payload.email.as_deref(),
@@ -443,6 +460,39 @@ pub async fn create_for_space(
     }))
 }
 
+async fn create_with_current_credential(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+    params: &sakka_db::invitations::CreateParams<'_>,
+) -> Result<(), ApiError> {
+    use sakka_db::grant_authority::{GrantActor, GrantStatus};
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = if let Some(ref hash) = hash {
+        GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        }
+    } else {
+        GrantActor::GlobalToken
+    };
+    match sakka_db::invitations::create_if_authorized(&state.pool, params, actor).await? {
+        GrantStatus::Current => Ok(()),
+        GrantStatus::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        GrantStatus::AuthorityRevoked => Err(ApiError::forbidden("Invitation authority revoked")),
+    }
+}
+
 /// `GET /api/spaces/{space}/invitations[?limit=100&offset=0]`
 ///
 /// List this space's invitations (scope_type='space', scope_value={space}),
@@ -482,6 +532,8 @@ pub async fn list_for_space(
 /// cannot revoke another space's invite (returns 404 to avoid revealing it).
 pub async fn revoke_for_space(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((space, token_hash)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     // Verify the invite exists AND is scoped to THIS space before deleting.
@@ -498,12 +550,14 @@ pub async fn revoke_for_space(
         return Err(ApiError::not_found("invitation not found"));
     }
 
-    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
-    if found {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("invitation not found"))
-    }
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("space-invite-delete", &user.username).await;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = invitation_delete_actor(&user, hash.as_deref())?;
+    let result =
+        sakka_db::invitations::delete_one_authorized(&state.pool, &token_hash, actor, Some(&space))
+            .await?;
+    invitation_delete_status(result)
 }
 
 /// `DELETE /api/admin/invitations/expired`
@@ -511,8 +565,25 @@ pub async fn revoke_for_space(
 /// Purges all expired invitations from the database. Admin only.
 pub async fn purge_expired(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    sakka_db::invitations::delete_expired(&state.pool).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("invite-purge", &user.username).await;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = invitation_delete_actor(&user, hash.as_deref())?;
+    match sakka_db::invitations::delete_expired_authorized(&state.pool, actor).await? {
+        sakka_db::grant_authority::GrantStatus::Current => {}
+        sakka_db::grant_authority::GrantStatus::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::grant_authority::GrantStatus::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    }
     Ok(Json(serde_json::json!({ "purged": true })))
 }
 
@@ -532,9 +603,22 @@ pub struct UpdateInvitation {
 
 pub async fn update_invitation(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateInvitation>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let token_hash = &payload.token_hash;
+    let current = authority::require_invitation(&state, &user, token_hash).await?;
+    authority::require_scope(
+        &state,
+        &user,
+        payload.scope_type.as_deref().unwrap_or(&current.scope_type),
+        payload
+            .scope_value
+            .as_deref()
+            .or(current.scope_value.as_deref()),
+    )
+    .await?;
 
     // Validate role if provided
     if let Some(ref role) = payload.role
@@ -560,9 +644,35 @@ pub async fn update_invitation(
         message: payload.message,
     };
 
-    match sakka_db::invitations::update(&state.pool, token_hash, &params).await? {
-        Some(row) => Ok(Json(serde_json::to_value(row).unwrap())),
-        None => Err(ApiError::not_found("invitation not found")),
+    let presenting_hash = if user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    match sakka_db::invitations::update_authorized(&state.pool, token_hash, &params, actor).await? {
+        sakka_db::invitations::AuthorizedUpdate::Updated(row) => {
+            Ok(Json(serde_json::to_value(row).unwrap()))
+        }
+        sakka_db::invitations::AuthorizedUpdate::Missing => {
+            Err(ApiError::not_found("invitation not found"))
+        }
+        sakka_db::invitations::AuthorizedUpdate::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        sakka_db::invitations::AuthorizedUpdate::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
     }
 }
 
@@ -571,13 +681,50 @@ pub async fn update_invitation(
 /// Revokes (deletes) a single invitation by its token hash. Admin only.
 pub async fn revoke(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(token_hash): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
-    if found {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("invitation not found"))
+    authority::require_invitation(&state, &user, &token_hash).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("admin-invite-delete", &user.username).await;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = invitation_delete_actor(&user, hash.as_deref())?;
+    let result =
+        sakka_db::invitations::delete_one_authorized(&state.pool, &token_hash, actor, None).await?;
+    invitation_delete_status(result)
+}
+
+fn invitation_delete_actor<'a>(
+    user: &AuthUser,
+    presenting_hash: Option<&'a str>,
+) -> Result<sakka_db::grant_authority::GrantActor<'a>, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    if user.id == 0 {
+        return Ok(GrantActor::GlobalToken);
+    }
+    let hash = presenting_hash
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
+    Ok(GrantActor::Personal {
+        user_id: user.id,
+        presenting_hash: hash,
+    })
+}
+
+fn invitation_delete_status(
+    result: sakka_db::invitations::AuthorizedDelete,
+) -> Result<StatusCode, ApiError> {
+    use sakka_db::invitations::AuthorizedDelete;
+    match result {
+        AuthorizedDelete::Deleted => Ok(StatusCode::NO_CONTENT),
+        AuthorizedDelete::Missing => Err(ApiError::not_found("invitation not found")),
+        AuthorizedDelete::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        AuthorizedDelete::AuthorityRevoked => {
+            Err(ApiError::forbidden("Invitation authority revoked"))
+        }
     }
 }
 
@@ -659,5 +806,9 @@ pub struct ThemeResponse {
     pub i18n: std::collections::HashMap<String, String>,
 }
 
+#[cfg(test)]
+mod inflight_tests;
+#[cfg(test)]
+mod inflight_update_tests;
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,8 @@
 use super::*;
+use axum::response::IntoResponse;
 use std::sync::Arc;
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
 fn initialize_uses_server_owned_html_settings() {
@@ -41,24 +43,290 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
 }
 
 #[tokio::test]
+async fn ordinary_user_cannot_read_lsp_binary_path() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = 'Security test'\nbase_url = ''\n[server]\ndev_mode = false\n",
+    )
+    .unwrap();
+    let state = make_state(tmp.path()).await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "ordinary-lsp-viewer",
+        "fake-password-hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &session, user_id, 3600)
+        .await
+        .unwrap();
+    let admin_id = sakka_db::users::create(
+        &state.pool,
+        "lsp-status-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let admin_session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &admin_session, admin_id, 3600)
+        .await
+        .unwrap();
+    let app = crate::api::router(state);
+    let request = Request::builder()
+        .uri("/lsp/status")
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    println!(
+        "ordinary user /lsp/status: {status} {}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!String::from_utf8_lossy(&body).contains("tinymist"));
+
+    let admin_request = Request::builder()
+        .uri("/lsp/status")
+        .header("cookie", format!("sakka_session={admin_session}"))
+        .body(Body::empty())
+        .unwrap();
+    let admin_response = app.oneshot(admin_request).await.unwrap();
+    assert_eq!(admin_response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn redeeming_a_ticket_returns_its_bound_space() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "ticket-admin",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
     let raw = "rawtoken123";
     let hash = crate::api::auth::sha256_hex(raw);
     state.lsp_tickets.lock().await.insert(
         hash,
         LspTicket {
             expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            user_id,
             space: "alpha".into(),
         },
     );
     match authenticate_lsp_token(&state, raw).await {
-        Some(LspAuth::Space(s)) => assert_eq!(s, "alpha"),
+        Some(LspAuth::Space { slug: s, .. }) => assert_eq!(s, "alpha"),
         other => panic!("expected Space(alpha), got {:?}", other.map(|_| ())),
     }
     // single-use: gone after redemption
     assert!(state.lsp_tickets.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "revoked-writer",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+
+    let response = crate::api::auth::lsp_ticket(
+        axum::extract::State(state.clone()),
+        axum::Extension(crate::api::auth::AuthUser {
+            id: user_id,
+            username: "revoked-writer".into(),
+            role: "user".into(),
+        }),
+        axum::Json(crate::api::auth::LspTicketRequest {
+            space: "alpha".into(),
+        }),
+    )
+    .await
+    .unwrap()
+    .into_response();
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let ticket = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["ticket"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    sakka_db::permissions::delete(&state.pool, user_id, "alpha")
+        .await
+        .unwrap();
+    assert!(
+        authenticate_lsp_token(&state, &ticket).await.is_none(),
+        "revoked writer's unexpired ticket must not authorize an LSP session"
+    );
+    assert!(state.lsp_tickets.lock().await.is_empty());
+
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+    let fresh = "fresh-writer-ticket";
+    state.lsp_tickets.lock().await.insert(
+        crate::api::auth::sha256_hex(fresh),
+        LspTicket {
+            expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            user_id,
+            space: "alpha".into(),
+        },
+    );
+    assert!(matches!(
+        authenticate_lsp_token(&state, fresh).await,
+        Some(LspAuth::Space { slug: space, .. }) if space == "alpha"
+    ));
+}
+
+async fn read_websocket_frame(stream: &mut tokio::net::TcpStream) -> (u8, Vec<u8>) {
+    let mut header = [0u8; 2];
+    stream.read_exact(&mut header).await.unwrap();
+    let length = match header[1] & 0x7f {
+        126 => {
+            let mut bytes = [0u8; 2];
+            stream.read_exact(&mut bytes).await.unwrap();
+            u16::from_be_bytes(bytes) as usize
+        }
+        127 => panic!("unexpected oversized WebSocket frame"),
+        length => length as usize,
+    };
+    let mut body = vec![0u8; length];
+    stream.read_exact(&mut body).await.unwrap();
+    (header[0] & 0x0f, body)
+}
+
+#[tokio::test]
+async fn active_lsp_session_closes_after_space_access_is_revoked() {
+    use crate::compiler_process::tests::support::probe_path;
+    use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
+
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join("content/alpha");
+    std::fs::create_dir_all(&root).unwrap();
+    let state = make_state(tmp.path()).await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "active-writer",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+
+    let handler_state = state.clone();
+    let image = probe_path();
+    let app = Router::new().route(
+        "/lsp",
+        get(move |ws: WebSocketUpgrade| {
+            let state = handler_state.clone();
+            let image = image.clone();
+            let root = root.clone();
+            async move {
+                let permit = state.lsp_semaphore.clone().acquire_owned().await.unwrap();
+                ws.on_upgrade(move |socket| async move {
+                    super::session::proxy_lsp(
+                        socket,
+                        image,
+                        root,
+                        state.project_dir.clone(),
+                        LspAuth::Space {
+                            user_id,
+                            slug: "alpha".into(),
+                        },
+                        state.pool.clone(),
+                        permit,
+                    )
+                    .await;
+                })
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let handshake = format!(
+        "GET /lsp HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
+    stream.write_all(handshake.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    while !response.ends_with(b"\r\n\r\n") {
+        let mut byte = [0u8];
+        stream.read_exact(&mut byte).await.unwrap();
+        response.push(byte[0]);
+        assert!(response.len() < 4096);
+    }
+    assert!(response.starts_with(b"HTTP/1.1 101"));
+
+    let initialize = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"probe": "healthy", "capabilities": {}}
+    })
+    .to_string();
+    assert!(initialize.len() < 126);
+    let mask = [1u8, 2, 3, 4];
+    let mut frame = vec![0x81, 0x80 | initialize.len() as u8];
+    frame.extend(mask);
+    frame.extend(
+        initialize
+            .bytes()
+            .enumerate()
+            .map(|(index, byte)| byte ^ mask[index % 4]),
+    );
+    stream.write_all(&frame).await.unwrap();
+    let (opcode, reply) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        read_websocket_frame(&mut stream),
+    )
+    .await
+    .unwrap();
+    assert_eq!(opcode, 1);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&reply).unwrap()["id"],
+        1
+    );
+
+    sakka_db::permissions::delete(&state.pool, user_id, "alpha")
+        .await
+        .unwrap();
+    let (opcode, close_frame) = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        read_websocket_frame(&mut stream),
+    )
+    .await
+    .expect("revoked LSP session remained open");
+    assert_eq!(opcode, 8, "revocation must close the WebSocket");
+    assert_eq!(&close_frame[..2], &1008u16.to_be_bytes());
+    server.abort();
 }
 
 #[test]

@@ -8,7 +8,11 @@
 //! caller gets 401.  Admin role does NOT bypass — admins can only edit
 //! their own profile, not other users'.
 
-use axum::{Extension, Json, extract::State, http::StatusCode};
+use axum::{
+    Extension, Json,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -82,6 +86,7 @@ fn normalize_display_name(raw: &str) -> Result<Option<String>, ApiError> {
 
 pub async fn update_profile(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateProfileRequest>,
 ) -> Result<Json<UpdateProfileResponse>, ApiError> {
@@ -100,25 +105,18 @@ pub async fn update_profile(
         None => None,
     };
 
-    // Apply public_contributions if provided.
-    if let Some(opted_in) = payload.public_contributions {
-        sakka_db::users::set_public_contributions(&state.pool, auth_user.id, opted_in)
-            .await
-            .map_err(|e| ApiError::internal(format!("set_public_contributions: {}", e)))?;
-    }
-
-    // Apply display_name if provided.
-    if let Some(value) = display_name_update {
-        sakka_db::users::set_display_name(&state.pool, auth_user.id, value.as_deref())
-            .await
-            .map_err(|e| ApiError::internal(format!("set_display_name: {}", e)))?;
-    }
-
-    // Read back the current state so the client knows what's stored.
-    let current = sakka_db::users::find_by_id(&state.pool, auth_user.id)
-        .await
-        .map_err(|e| ApiError::internal(format!("find_by_id: {}", e)))?
-        .ok_or_else(|| ApiError::internal("user vanished mid-update"))?;
+    let hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
+    let current = sakka_db::users::update_profile_with_credential(
+        &state.pool,
+        auth_user.id,
+        &hash,
+        payload.public_contributions,
+        display_name_update.as_ref().map(|value| value.as_deref()),
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("update_profile: {e}")))?
+    .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
 
     Ok(Json(UpdateProfileResponse {
         public_contributions: current.public_contributions,
@@ -131,6 +129,24 @@ mod tests {
     use super::*;
     use crate::api::posts::tests::make_state;
     use tempfile::TempDir;
+
+    mod inflight;
+
+    async fn session_headers(pool: &sakka_db::Pool, id: i64) -> HeaderMap {
+        if id == 0 {
+            return HeaderMap::new();
+        }
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(pool, &token, id, 604_800)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={token}").parse().unwrap(),
+        );
+        headers
+    }
 
     #[tokio::test]
     async fn patch_toggles_public_contributions_on() {
@@ -159,6 +175,7 @@ mod tests {
 
         let res = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: Some(true),
@@ -199,6 +216,7 @@ mod tests {
 
         let res = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: Some(false),
@@ -227,6 +245,7 @@ mod tests {
         };
         let err = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: Some(true),
@@ -261,6 +280,7 @@ mod tests {
 
         let res = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: None,
@@ -379,6 +399,7 @@ mod tests {
         };
         let err = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: None,
@@ -411,6 +432,7 @@ mod tests {
         let too_long = "a".repeat(65);
         let err = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: None,
@@ -449,6 +471,7 @@ mod tests {
 
         let res = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth.clone()),
             Json(UpdateProfileRequest {
                 public_contributions: None,
@@ -504,6 +527,7 @@ mod tests {
 
         let res = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: None,
@@ -545,6 +569,7 @@ mod tests {
         // PATCH touches only public_contributions — display_name is absent.
         let res = update_profile(
             State(state.clone()),
+            session_headers(&state.pool, auth.id).await,
             Extension(auth),
             Json(UpdateProfileRequest {
                 public_contributions: Some(true),

@@ -6,7 +6,7 @@ import { nextTick, ref } from 'vue'
 import en from '@/i18n/locales/en.json'
 import BaitaiPage from './BaitaiPage.vue'
 
-beforeEach(() => vi.spyOn(console, 'warn'))
+beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
   try { expect(console.warn).not.toHaveBeenCalled() }
   finally { vi.restoreAllMocks() }

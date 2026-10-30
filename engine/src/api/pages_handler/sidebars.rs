@@ -1,11 +1,11 @@
 //! Admin-only shared sidebar drafts, bounded assignments and durable publication.
 //! No sidebar has a public route; targets must expose a theme sidebar region.
 
-use crate::{api::ApiError, serve::AppState};
+use crate::{api::ApiError, api::auth::AuthUser, serve::AppState};
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use sakka_content::{
     page_document::{PageDocument, PageDraft},
@@ -15,6 +15,9 @@ use sakka_content::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 pub mod preview;
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SidebarTargetChoice {
@@ -113,8 +116,45 @@ pub struct CreateRequest {
     pub theme: String,
 }
 
+async fn begin_sidebar_write(
+    state: &AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<sakka_db::sidebars::SidebarWrite, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::sidebars::BeginOperatorWrite;
+
+    let hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            crate::api::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    match sakka_db::sidebars::begin_operator_write(&state.pool, actor).await? {
+        BeginOperatorWrite::Granted(writer) => Ok(writer),
+        BeginOperatorWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginOperatorWrite::AuthorityRevoked => {
+            Err(ApiError::forbidden("Operator permission required"))
+        }
+    }
+}
+
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<(StatusCode, Json<SidebarEditorState>), ApiError> {
     let slug = uuid::Uuid::new_v4().to_string();
@@ -127,9 +167,9 @@ pub async fn create(
         targets: vec![],
     };
     validate(&state, &slug, &draft, None).await?;
-    sakka_db::sidebars::create(&state.pool, &slug, &draft)
-        .await
-        .map_err(write_error)?;
+    let mut writer = begin_sidebar_write(&state, &auth_user, &headers).await?;
+    writer.create(&slug, &draft).await.map_err(write_error)?;
+    writer.commit().await?;
     Ok((StatusCode::CREATED, Json(load(&state, &slug).await?)))
 }
 
@@ -142,22 +182,28 @@ pub struct SaveRequest {
 
 pub async fn save(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SidebarEditorState>, ApiError> {
     let previous = load(&state, &slug).await?;
     validate(&state, &slug, &body.draft, Some(&previous.draft)).await?;
-    let saved =
-        sakka_db::sidebars::save_state(&state.pool, &slug, &body.draft, body.expected_revision)
-            .await
-            .map_err(write_error)?
-            .ok_or_else(|| ApiError::conflict("Sidebar changed; reload before saving"))?;
+    let mut writer = begin_sidebar_write(&state, &auth_user, &headers).await?;
+    let saved = writer
+        .save_state(&slug, &body.draft, body.expected_revision)
+        .await
+        .map_err(write_error)?
+        .ok_or_else(|| ApiError::conflict("Sidebar changed; reload before saving"))?;
+    writer.commit().await?;
     Ok(Json(saved))
 }
 
 pub async fn publish(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<super::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     tokio::spawn(async move {
@@ -175,19 +221,17 @@ pub async fn publish(
         {
             return Err(ApiError::bad_request("Invalid publication request ID"));
         }
-        let op = sakka_db::publications::enqueue_sidebar(
-            &state.pool,
-            &slug,
-            body.expected_revision,
-            &request_id,
-        )
-        .await
-        .map_err(crate::api::space_pages::errors::mutation)?
-        .ok_or_else(|| {
-            ApiError::conflict(
-                "Sidebar changed or publication is already pending. Reload before publishing.",
-            )
-        })?;
+        let mut writer = begin_sidebar_write(&state, &auth_user, &headers).await?;
+        let op = writer
+            .enqueue_publication(&slug, body.expected_revision, &request_id)
+            .await
+            .map_err(crate::api::space_pages::errors::mutation)?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "Sidebar changed or publication is already pending. Reload before publishing.",
+                )
+            })?;
+        writer.commit().await?;
         if matches!(op.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

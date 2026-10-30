@@ -15,6 +15,64 @@ fn theme_q(theme: Option<&str>) -> axum::extract::Query<ThemeQuery> {
     })
 }
 
+fn admin_actor() -> Extension<AuthUser> {
+    Extension(AuthUser {
+        id: 0,
+        username: "global-test-admin".into(),
+        role: "admin".into(),
+    })
+}
+
+async fn operator_actor(state: &AppState) -> (Extension<AuthUser>, HeaderMap) {
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "home-sections-test-operator",
+        "hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::operators::grant(&state.pool, user_id)
+        .await
+        .unwrap();
+    let headers = crate::api::settings_scoped::test_headers_for(state, user_id).await;
+    (
+        Extension(AuthUser {
+            id: user_id,
+            username: "home-sections-test-operator".into(),
+            role: "admin".into(),
+        }),
+        headers,
+    )
+}
+
+#[tokio::test]
+async fn invalid_nav_links_cannot_partially_update_sections() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let error = update_portal_config(
+        State(state.clone()),
+        admin_actor(),
+        HeaderMap::new(),
+        theme_q(None),
+        Json(UpdatePortalConfig {
+            sections: Some(vec![serde_json::json!({"type": "spaces"})]),
+            nav_links: Some(serde_json::json!({"not": "an array"})),
+            header: None,
+            footer: None,
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert!(
+        sakka_db::settings::get(&state.pool, sakka_db::settings::HOME_SECTIONS)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
 async fn preview_html(state: Arc<AppState>, token: String) -> String {
     let response =
         crate::api::preview_handler::get_preview(State(state), axum::extract::Path(token))
@@ -41,7 +99,7 @@ async fn portal_config_round_trips_through_instance_settings() {
     let state = make_state(tmp.path()).await;
 
     let _ = update_portal_config(
-        State(state.clone()), theme_q(None),
+        State(state.clone()), admin_actor(), HeaderMap::new(), theme_q(None),
         Json(UpdatePortalConfig {
             sections: Some(vec![serde_json::json!({"type": "spaces"})]),
             nav_links: Some(serde_json::json!([{"label": "Docs", "url": "/docs"}])),
@@ -84,7 +142,7 @@ async fn update_omitting_header_and_footer_leaves_previously_saved_values_untouc
 
     // First write sets header + footer (as Settings -> Branding does).
     let _ = update_portal_config(
-        State(state.clone()), theme_q(None),
+        State(state.clone()), admin_actor(), HeaderMap::new(), theme_q(None),
         Json(UpdatePortalConfig {
             sections: None,
             nav_links: None,
@@ -97,6 +155,8 @@ async fn update_omitting_header_and_footer_leaves_previously_saved_values_untouc
     // + nav_links only — header/footer both absent.
     let _ = update_portal_config(
         State(state.clone()),
+        admin_actor(),
+        HeaderMap::new(),
         theme_q(None),
         Json(UpdatePortalConfig {
             sections: Some(vec![serde_json::json!({"type": "spaces"})]),
@@ -134,6 +194,8 @@ async fn theme_param_is_ignored() {
 
     let _ = update_portal_config(
         State(state.clone()),
+        admin_actor(),
+        HeaderMap::new(),
         theme_q(Some("zine")),
         Json(UpdatePortalConfig {
             sections: None,
@@ -166,6 +228,8 @@ async fn update_rejects_bad_sections_and_nav_links() {
 
     let err = update_portal_config(
         State(state.clone()),
+        admin_actor(),
+        HeaderMap::new(),
         theme_q(None),
         Json(UpdatePortalConfig {
             sections: Some(vec![serde_json::json!({"type": "bogus"})]),
@@ -180,6 +244,8 @@ async fn update_rejects_bad_sections_and_nav_links() {
 
     let err = update_portal_config(
         State(state),
+        admin_actor(),
+        HeaderMap::new(),
         theme_q(None),
         Json(UpdatePortalConfig {
             sections: None,
@@ -806,9 +872,10 @@ fn normalize_legacy_posts_passes_through_stored_posts_and_other_types_unchanged(
 async fn get_home_sections_normalizes_legacy_stored_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    let (actor, headers) = operator_actor(&state).await;
 
     let _ = update_home_sections(
-        State(state.clone()), theme_q(None),
+        State(state.clone()), actor, headers, theme_q(None),
         Json(UpdateSections { sections: vec![
             serde_json::json!({"type":"recent_posts","count":3,"space":"blog","layout":"list"}),
             serde_json::json!({"type":"featured_posts","title":"Staff Picks","slugs":["a/b/c"]}),
@@ -841,9 +908,12 @@ async fn get_home_sections_normalizes_legacy_stored_sections() {
 async fn get_portal_config_normalizes_legacy_stored_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    let (actor, headers) = operator_actor(&state).await;
 
     let _ = update_home_sections(
         State(state.clone()),
+        actor,
+        headers,
         theme_q(None),
         Json(UpdateSections {
             sections: vec![serde_json::json!({"type":"recent_posts"})],

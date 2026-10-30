@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, State},
+    http::{HeaderMap, StatusCode},
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,12 +62,47 @@ pub struct RevokeShareResponse {
 /// Grant a user access to a private post.
 pub async fn grant_access(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<GrantRequest>,
 ) -> Result<Json<GrantResponse>, ApiError> {
-    let bit_index =
-        sakka_db::post_access::ensure_bit_index(&state.pool, &space, &category, &slug).await?;
-    sakka_db::post_access::grant(&state.pool, body.user_id, bit_index).await?;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    let bit_index = match sakka_db::post_access::grant_access_authorized(
+        &state.pool,
+        actor,
+        &space,
+        &category,
+        &slug,
+        body.user_id,
+    )
+    .await?
+    {
+        sakka_db::post_access::AccessGrantAdmission::Current(bit_index) => bit_index,
+        sakka_db::post_access::AccessGrantAdmission::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::post_access::AccessGrantAdmission::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    };
 
     Ok(Json(GrantResponse {
         bit_index,
@@ -77,13 +113,52 @@ pub async fn grant_access(
 /// Revoke a user's access to a private post.
 pub async fn revoke_access(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path((space, category, slug, user_id)): Path<(String, String, String, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let bit_index = sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Post has no access control configured"))?;
-
-    sakka_db::post_access::revoke(&state.pool, user_id, bit_index).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("private-access-revoke", &auth_user.username)
+        .await;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    match sakka_db::post_access::revoke_access_authorized(
+        &state.pool,
+        actor,
+        &space,
+        &category,
+        &slug,
+        user_id,
+    )
+    .await?
+    {
+        sakka_db::post_access::AccessRevokeAdmission::Current => {}
+        sakka_db::post_access::AccessRevokeAdmission::Missing => {
+            return Err(ApiError::not_found("Post has no access control configured"));
+        }
+        sakka_db::post_access::AccessRevokeAdmission::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::post_access::AccessRevokeAdmission::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    }
 
     Ok(Json(serde_json::json!({ "revoked": true })))
 }
@@ -119,11 +194,46 @@ pub async fn list_access(
 /// Create a share link for a private post.
 pub async fn create_share_link(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<ShareRequest>,
 ) -> Result<Json<ShareResponse>, ApiError> {
-    let nonce =
-        sakka_db::post_access::ensure_share_nonce(&state.pool, &space, &category, &slug).await?;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    let nonce = match sakka_db::post_access::ensure_share_nonce_authorized(
+        &state.pool,
+        actor,
+        &space,
+        &category,
+        &slug,
+    )
+    .await?
+    {
+        sakka_db::post_access::ShareNonceAdmission::Current(nonce) => nonce,
+        sakka_db::post_access::ShareNonceAdmission::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::post_access::ShareNonceAdmission::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    };
     let ttl = body.ttl_hours.unwrap_or(24);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -151,12 +261,54 @@ pub async fn create_share_link(
 /// Revoke all outstanding share links for a post by rotating its nonce.
 pub async fn revoke_share_links(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<RevokeShareResponse>, ApiError> {
-    sakka_db::post_access::rotate_share_nonce(&state.pool, &space, &category, &slug).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("private-share-revoke", &auth_user.username)
+        .await;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match presenting_hash.as_deref() {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    };
+    match sakka_db::post_access::rotate_share_nonce_authorized(
+        &state.pool,
+        actor,
+        &space,
+        &category,
+        &slug,
+    )
+    .await?
+    {
+        sakka_db::grant_authority::GrantStatus::Current => {}
+        sakka_db::grant_authority::GrantStatus::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::grant_authority::GrantStatus::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    }
 
     Ok(Json(RevokeShareResponse { revoked: true }))
 }
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[cfg(test)]
 mod tests {
@@ -164,6 +316,78 @@ mod tests {
     use axum::extract::State;
     use axum::http::StatusCode;
     use tempfile::TempDir;
+
+    async fn grant_access(
+        state: State<Arc<AppState>>,
+        path: Path<(String, String, String)>,
+        body: Json<GrantRequest>,
+    ) -> Result<Json<GrantResponse>, ApiError> {
+        super::grant_access(
+            state,
+            Extension(crate::api::auth::AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            HeaderMap::new(),
+            path,
+            body,
+        )
+        .await
+    }
+
+    async fn create_share_link(
+        state: State<Arc<AppState>>,
+        path: Path<(String, String, String)>,
+        body: Json<ShareRequest>,
+    ) -> Result<Json<ShareResponse>, ApiError> {
+        super::create_share_link(
+            state,
+            Extension(crate::api::auth::AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            HeaderMap::new(),
+            path,
+            body,
+        )
+        .await
+    }
+
+    async fn revoke_access(
+        state: State<Arc<AppState>>,
+        path: Path<(String, String, String, i64)>,
+    ) -> Result<Json<serde_json::Value>, ApiError> {
+        super::revoke_access(
+            state,
+            Extension(crate::api::auth::AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            HeaderMap::new(),
+            path,
+        )
+        .await
+    }
+
+    async fn revoke_share_links(
+        state: State<Arc<AppState>>,
+        path: Path<(String, String, String)>,
+    ) -> Result<Json<RevokeShareResponse>, ApiError> {
+        super::revoke_share_links(
+            state,
+            Extension(crate::api::auth::AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            HeaderMap::new(),
+            path,
+        )
+        .await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;

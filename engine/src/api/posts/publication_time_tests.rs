@@ -1,10 +1,12 @@
 //! Publication metadata validation and exact roundtrips through authenticated writes.
+use super::tests::{create, update};
 use super::*;
 
 #[tokio::test]
 async fn publication_time_create_update_and_reject_invalid_without_writes() {
     let tmp = tempfile::tempdir().unwrap();
     let state = tests::make_state(tmp.path()).await;
+    tests::seed_space(&state, "docs").await;
     std::fs::create_dir_all(tmp.path().join("content/docs/general")).unwrap();
     let id = sakka_db::users::create(&state.pool, "writer", "hash", sakka_db::users::Role::Admin)
         .await

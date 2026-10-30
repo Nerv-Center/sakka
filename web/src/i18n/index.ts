@@ -1,7 +1,8 @@
 import { createI18n } from 'vue-i18n'
-import en from './locales/en.json'
+import base from './locales/en.json'
+import en from './messages'
 
-export type MessageSchema = typeof en
+export type MessageSchema = typeof base
 
 // Provide English message types and key completion to global composers.
 // Vue I18n also accepts arbitrary strings for dynamic keys, so this schema

@@ -11,6 +11,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listSpaces } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
+import { useOperator } from '@/composables/useOperator'
 import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
@@ -26,6 +27,7 @@ const { t } = useI18n()
 const { t: navText } = useNavigationI18n()
 
 const { user, logout } = useAuth()
+const { isOperator } = useOperator()
 const router = useRouter()
 
 const launcherOpen = ref(false)
@@ -113,7 +115,7 @@ function cycleMode() {
 }
 
 // One search surface for fields, pages, and reader-visible spaces.
-const searchItems = computed(() => buildShellSearch({ nav: shell.value, isAdmin: isAdmin.value, spaces: spaces.value }, t))
+const searchItems = computed(() => buildShellSearch({ nav: shell.value, isAdmin: isAdmin.value, isOperator: isOperator.value, spaces: spaces.value }, t))
 function openLauncher() { spacePickerOpen.value = false; acctMenuOpen.value = false; launcherOpen.value = true }
 function closeLauncher() { launcherOpen.value = false }
 function _handleSearchNavigate(path: string) { closeLauncher(); router.push(path) }

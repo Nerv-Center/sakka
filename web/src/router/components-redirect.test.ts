@@ -1,3 +1,4 @@
+vi.mock('@/composables/useOperator', () => ({ useOperator: () => ({ isOperator: { value: true }, refreshOperator: async () => {} }) }))
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 

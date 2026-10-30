@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path as AxumPath, State};
+use axum::http::HeaderMap;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
@@ -551,6 +552,7 @@ pub async fn export(
 pub async fn import(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<ThemeInfo>, ApiError> {
     // Pull the first file field. We accept any field name but require a filename
@@ -587,16 +589,24 @@ pub async fn import(
     let slug = slug_from_filename(&upload_name);
     validate_slug(&slug)?;
 
+    let mut authority =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
     let themes_dir = state.project_dir.join("themes");
     std::fs::create_dir_all(&themes_dir)?;
 
     let installed = install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug)?;
     // Replace rather than add: rows left under this slug by a deleted theme of
     // the same name must not mix with the imported settings.
-    if let Err(error) =
-        sakka_db::theme_configs::replace_theme(&state.pool, &slug, &installed.settings).await
+    if let Err(error) = authority
+        .replace_theme_configs(&slug, &installed.settings)
+        .await
     {
         // Fail closed: no theme without the settings its archive carries.
+        let _ = std::fs::remove_dir_all(themes_dir.join(&slug));
+        return Err(error.into());
+    }
+    if let Err(error) = authority.commit().await {
         let _ = std::fs::remove_dir_all(themes_dir.join(&slug));
         return Err(error.into());
     }
@@ -651,5 +661,7 @@ fn slug_from_filename(filename: &str) -> String {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
+#[cfg(test)]
+mod inflight_tests;
 #[cfg(test)]
 mod tests;

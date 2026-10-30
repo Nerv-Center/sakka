@@ -90,7 +90,8 @@ pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker
 #[cfg(test)]
 pub(crate) use state::test_app_state;
 pub use state::{
-    AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, SessionCache,
+    AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, PasskeyAuthState,
+    PasskeyRegState, SessionCache,
 };
 #[cfg(test)]
 mod serve_media_gate_tests;

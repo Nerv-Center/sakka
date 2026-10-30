@@ -26,6 +26,13 @@ base_url = "http://localhost"
     state
 }
 
+/// A current operator credential for direct import-handler tests.
+pub(crate) async fn import_headers(state: &Arc<AppState>) -> HeaderMap {
+    let headers = crate::api::settings_scoped::test_headers_for(state, 1).await;
+    sakka_db::operators::grant(&state.pool, 1).await.unwrap();
+    headers
+}
+
 /// Bearer-auth `HeaderMap` for a freshly-created user + session — what
 /// the legacy `GET /settings` handler needs to resolve `try_extract_auth`
 /// to a real caller (it reads the `Authorization` header directly,

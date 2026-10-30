@@ -4,6 +4,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -16,8 +17,7 @@ use super::settings_scoped::{
     apply_toml_field, check_theme_values, decode, rebuild_ip_reputation, toml_field,
 };
 
-/// Key prefixes that contain secrets and must never appear in the
-/// unauthenticated `GET /settings` response.
+/// Keys that contain secrets and must never appear in a settings response.
 const SECRET_KEY_PREFIXES: &[&str] = &[
     "security.abuseipdb_key",
     "security.crowdsec_key",
@@ -25,53 +25,9 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
     "crawler.canary_secret",
 ];
 
-/// Operational/posture keys that are admin-only — registration policy,
-/// invite TTL, the MAC access-control policy document, and the firewall's
-/// own IP-reputation/GeoIP posture (master switch, confidence threshold,
-/// Tor/VPN blocking, the CrowdSec LAPI URL, the GeoIP database's host
-/// filesystem path, and the blocked/allowed country lists). Returning them anonymously fingerprints the deployment's
-/// auth *and* firewall posture for free — e.g. `"security.block_tor":
-/// "false"` tells a scanner Tor exits aren't filtered here, and
-/// `geoip.mmdb_path` leaks a host filesystem path, the same disclosure
-/// class `project_root_uri` above already guards against. The three
-/// provider secrets (`security.abuseipdb_key`/`crowdsec_key`/
-/// `getipintel_email`) don't need an entry here — `SECRET_KEY_PREFIXES`
-/// strips them unconditionally, admins included.
-///
-/// The admin settings/firewall pages (`GeneralSettings.vue`,
-/// `DashboardTab.vue`, `AutomatedTab.vue`, `IntegrationsSettings.vue`) *do*
-/// read these keys off this same public endpoint via the SPA's
-/// `getSettings()` — that's safe only because the browser's session cookie
-/// rides along on every fetch (`credentials: 'include'`), so an admin's own
-/// request still resolves `is_admin = true` below and gets the unfiltered
-/// map; a non-admin or anonymous caller hitting this same endpoint never
-/// does.
-const PRIVATE_RUNTIME_KEYS: &[&str] = &[
-    "registration_open",
-    "invite_ttl_hours",
-    "security.mac_config",
-    "security.ip_reputation_enabled",
-    "security.ip_reputation_threshold",
-    "security.block_tor",
-    "security.block_vpn",
-    "security.crowdsec_url",
-    "geoip.mmdb_path",
-    "geoip.blocked_countries",
-    "geoip.allowed_countries",
-];
-
-/// Strip secret keys from the runtime settings map — always — and the
-/// admin-only operational keys unless the caller is an authenticated admin
-/// (the admin settings UI must read the current registration policy back;
-/// the anonymous-fingerprinting concern only applies to unauthed callers).
-fn filter_secret_keys(
-    mut map: HashMap<String, String>,
-    include_private: bool,
-) -> HashMap<String, String> {
-    map.retain(|key, _| {
-        !SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
-            && (include_private || !PRIVATE_RUNTIME_KEYS.iter().any(|k| key == *k))
-    });
+/// Runtime settings are admin-only; strip write-only secrets even for admins.
+fn filter_secret_keys(mut map: HashMap<String, String>) -> HashMap<String, String> {
+    map.retain(|key, _| !SECRET_KEY_PREFIXES.iter().any(|secret| key == *secret));
     map
 }
 
@@ -83,9 +39,8 @@ pub struct SettingsResponse {
     /// the host OS (drive letter on Windows). Used by the LSP client to
     /// construct valid `documentUri` values for tinymist.
     ///
-    /// Omitted from responses to unauthenticated callers — disclosing the
-    /// server's filesystem layout to anonymous probes is gratuitous, and
-    /// the only legitimate consumer (the editor) is always authenticated.
+    /// Omitted unless the caller may use authoring tools. A generic account
+    /// does not need the server's filesystem layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_root_uri: Option<String>,
     /// Runtime settings stored in the DB (e.g. `registration_open`, `invite_ttl_hours`).
@@ -121,33 +76,67 @@ pub async fn get_settings(
         show_license_badge: overrides.show_license_badge.unwrap_or(true),
     };
 
-    let themes = list_themes(&state.project_dir);
-    let runtime_settings = sakka_db::settings::get_all(&state.pool)
-        .await
-        .unwrap_or_default();
-
-    // Only authenticated callers receive the project root URI. The endpoint
-    // is on the public router (login page reads branding/locale here), but
-    // disclosing the host filesystem layout to anonymous probes adds no
-    // value for unauthenticated callers and helps server-fingerprinting.
+    // The login page needs public branding, while the theme catalog and the
+    // filesystem root serve authoring controls. Resolve the caller's roles
+    // before adding either field to this public endpoint's response.
     let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
-    let project_root_uri = auth_user
-        .as_ref()
-        .map(|_| path_to_file_uri(&state.project_dir));
-    // Admins additionally read the operational keys (registration policy etc.)
-    // so the settings UI can display current values; they stay hidden from
-    // everyone else. Tokenless development grants the synthetic admin on write
-    // paths too; configured API authentication must not widen anonymous reads.
+    let operator_admin = auth_user.as_ref().is_some_and(|u| u.role == "admin");
+    let dev_admin = state.dev_mode && state.api_token_hash.is_none();
+    let roles = if let Some(user) = auth_user.as_ref().filter(|_| !operator_admin) {
+        sakka_db::permissions::list_for_user(&state.pool, user.id).await?
+    } else {
+        Vec::new()
+    };
+    let can_use_editor = operator_admin
+        || dev_admin
+        || roles.iter().any(|permission| {
+            crate::api::access::SpaceRole::from_str(&permission.role)
+                .is_some_and(|role| role.at_least(crate::api::access::SpaceRole::Author))
+        });
+    let project_root_uri = can_use_editor.then(|| path_to_file_uri(&state.project_dir));
+    let mut can_select_theme = operator_admin || dev_admin;
+    if !can_select_theme {
+        for permission in &roles {
+            if crate::api::access::SpaceRole::from_str(&permission.role)
+                == Some(crate::api::access::SpaceRole::SpaceAdmin)
+                && sakka_db::settings::space_admin_customization_allowed(
+                    &state.pool,
+                    &permission.space_slug,
+                )
+                .await
+            {
+                can_select_theme = true;
+                break;
+            }
+        }
+    }
+    let themes = if can_select_theme {
+        list_themes(&state.project_dir)
+    } else {
+        Vec::new()
+    };
+    // The runtime map contains unpublished editor data and operational settings.
+    // Only admins read it. Tokenless development grants the synthetic admin on
+    // write paths too; configured API authentication must not widen anonymous reads.
     let is_admin = auth_user
         .as_ref()
         .is_some_and(|u| u.role == "admin" && u.id != 0)
-        || (state.dev_mode && state.api_token_hash.is_none());
+        || dev_admin;
+    let runtime_settings = if is_admin {
+        filter_secret_keys(
+            sakka_db::settings::get_all(&state.pool)
+                .await
+                .unwrap_or_default(),
+        )
+    } else {
+        HashMap::new()
+    };
 
     Ok(Json(SettingsResponse {
         config: public_config,
         themes,
         project_root_uri,
-        runtime_settings: filter_secret_keys(runtime_settings, is_admin),
+        runtime_settings,
     }))
 }
 
@@ -393,19 +382,27 @@ pub struct ImportResult {
 }
 
 pub async fn import_settings(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
-    let result = match payload.version {
-        EXPORT_VERSION => import_v2(&state, payload.settings, payload.infra, payload.extra).await?,
-        1 => import_v1(&state, payload.settings).await?,
+    let prepared = match payload.version {
+        EXPORT_VERSION => {
+            prepare_import_v2(&state, payload.settings, payload.infra, payload.extra).await?
+        }
+        1 => prepare_import_v1(&state, payload.settings).await?,
         v => {
             return Err(ApiError::bad_request(format!(
                 "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
             )));
         }
     };
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    let result = write_import(&state, prepared, &mut writer).await?;
+    writer.commit().await?;
 
     // An import can silently write any subset of the reputation/geoip keys
     // (v1 batch-writes everything non-secret; v2's `settings` map does too,
@@ -442,21 +439,51 @@ pub async fn import_settings(
     Ok(Json(result))
 }
 
-/// v1 (legacy) import: the same free-form KV batch write as before, except
-/// any key the manifest flags `Secret`/`Internal`, or that matches the
-/// legacy `SECRET_KEY_PREFIXES` list, is stripped before the write instead
-/// of smuggled through — closing the gap the write-only secrets endpoints
-/// exist to close. Same OR as `import_v2`'s `extra`-map stripping pass, so
-/// both tolerant (non-manifest-validated) import paths carry identical
-/// defense against a key that's removed from the manifest, or renamed
-/// there, without the prefix list being updated to match. A key neither
-/// check catches still passes through unfiltered (legacy tolerance: inert
-/// data, not a disclosure risk). Values of keys the manifest declares get
-/// the same checks as PATCH ([`check_import_values`]).
-async fn import_v1(
+/// Validated import payload that has not yet changed either store.
+struct PreparedImport {
+    settings: HashMap<String, String>,
+    infra: HashMap<String, String>,
+    extra: HashMap<String, String>,
+    result: ImportResult,
+}
+
+async fn write_import(
+    state: &AppState,
+    prepared: PreparedImport,
+    writer: &mut sakka_db::settings::admin_write::AdminWrite,
+) -> Result<ImportResult, ApiError> {
+    if !prepared.settings.is_empty() {
+        let entries: Vec<(&str, &str)> = prepared
+            .settings
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        writer.set_batch(&entries).await?;
+    }
+    if !prepared.infra.is_empty() {
+        let mut config = SiteConfig::load(&state.project_dir)?;
+        for (key, value) in &prepared.infra {
+            apply_toml_field(key, value, &mut config);
+        }
+        config.save(&state.project_dir)?;
+    }
+    if !prepared.extra.is_empty() {
+        let entries: Vec<(&str, &str)> = prepared
+            .extra
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        writer.set_batch(&entries).await?;
+    }
+    Ok(prepared.result)
+}
+
+/// Validate and strip secrets from a legacy free-form KV import before writing.
+/// Manifest keys receive the same value checks as PATCH.
+async fn prepare_import_v1(
     state: &AppState,
     settings: HashMap<String, String>,
-) -> Result<ImportResult, ApiError> {
+) -> Result<PreparedImport, ApiError> {
     if settings.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
     }
@@ -481,11 +508,14 @@ async fn import_v1(
     )
     .await?;
 
-    let entries: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
-    Ok(ImportResult {
-        imported,
-        skipped_secrets,
+    Ok(PreparedImport {
+        result: ImportResult {
+            imported: kept.len(),
+            skipped_secrets,
+        },
+        settings: kept,
+        infra: HashMap::new(),
+        extra: HashMap::new(),
     })
 }
 
@@ -561,12 +591,12 @@ const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
 /// A key in [`RETIRED_SETTING_KEYS`] is dropped from `settings` before any
 /// of that, and logged: exports made before the setting was removed still
 /// list it, and those backups must restore.
-async fn import_v2(
+async fn prepare_import_v2(
     state: &AppState,
     mut settings: HashMap<String, String>,
     infra: HashMap<String, String>,
     extra: HashMap<String, String>,
-) -> Result<ImportResult, ApiError> {
+) -> Result<PreparedImport, ApiError> {
     settings.retain(|key, _| {
         let retired = RETIRED_SETTING_KEYS.contains(&key.as_str());
         if retired {
@@ -657,40 +687,23 @@ async fn import_v2(
     // `settings`/`infra` validation above; ordering it after just keeps the
     // "reject before write" checks together.
     let mut skipped_secrets = 0usize;
-    let mut extra_entries: Vec<(&str, &str)> = Vec::with_capacity(extra.len());
-    for (key, value) in &extra {
-        if is_secret_or_internal(key) || is_legacy_secret_prefixed(key) {
+    let mut extra_entries: HashMap<String, String> = HashMap::with_capacity(extra.len());
+    for (key, value) in extra {
+        if is_secret_or_internal(&key) || is_legacy_secret_prefixed(&key) {
             skipped_secrets += 1;
         } else {
-            extra_entries.push((key.as_str(), value.as_str()));
+            extra_entries.insert(key, value);
         }
     }
 
-    // Every key validated — now write. `settings`/`extra` (Kv) and `infra`
-    // (Toml) touch two disjoint stores; an I/O error on either surfaces via
-    // `?` before the next step runs, so there's no interleaved half-write
-    // across the three maps.
-    if !settings.is_empty() {
-        let entries: Vec<(&str, &str)> = settings
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        sakka_db::settings::set_batch(&state.pool, &entries).await?;
-    }
-    if !infra.is_empty() {
-        let mut config = SiteConfig::load(&state.project_dir)?;
-        for (key, value) in &infra {
-            apply_toml_field(key, value, &mut config);
-        }
-        config.save(&state.project_dir)?;
-    }
-    if !extra_entries.is_empty() {
-        sakka_db::settings::set_batch(&state.pool, &extra_entries).await?;
-    }
-
-    Ok(ImportResult {
-        imported: settings.len() + infra.len() + extra_entries.len(),
-        skipped_secrets,
+    Ok(PreparedImport {
+        result: ImportResult {
+            imported: settings.len() + infra.len() + extra_entries.len(),
+            skipped_secrets,
+        },
+        settings,
+        infra,
+        extra: extra_entries,
     })
 }
 
@@ -711,15 +724,16 @@ async fn import_v2(
 
 #[cfg(test)]
 mod export_import_v2_tests;
+#[cfg(test)]
+mod inflight_import_tests;
 
 // ── /api/settings: project_root_uri leak regression ─────────────────
 //
 // Background: `GET /api/settings` is on the public sub-router (the login
 // page reads branding/locale before sign-in). The `project_root_uri`
 // field — an absolute `file://` URI for the project directory — used to
-// be returned to every caller, leaking the host filesystem layout to
-// anonymous probes. Fix: include it only when the request carries valid
-// credentials.
+// be returned to every caller, leaking the host filesystem layout. Include
+// it only for admins and users with a per-space write role.
 
 #[cfg(test)]
 mod project_root_uri_tests;

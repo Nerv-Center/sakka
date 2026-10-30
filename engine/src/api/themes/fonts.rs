@@ -1,10 +1,12 @@
 use std::path::Path as StdPath;
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Multipart, Path, State};
+use axum::http::HeaderMap;
+use axum::{Extension, Json};
 use serde::Serialize;
 
+use crate::api::auth::AuthUser;
 use crate::api::responses::DeletedName;
 use crate::serve::AppState;
 
@@ -149,6 +151,8 @@ pub async fn list_fonts(
 
 pub async fn upload_font(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(name): Path<String>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<FontFamily>>, ApiError> {
@@ -163,10 +167,10 @@ pub async fn upload_font(
         return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
     }
 
-    let fonts_dir = theme_dir.join("static").join("fonts");
-    std::fs::create_dir_all(&fonts_dir)?;
-
-    let mut uploaded = Vec::new();
+    // The route limits the complete multipart body to 15 MB. Read and
+    // validate it before acquiring authority, then write every file while
+    // that authority remains current.
+    let mut pending = Vec::new();
 
     while let Some(field) = multipart
         .next_field()
@@ -219,14 +223,25 @@ pub async fn upload_font(
             )));
         }
 
-        let dest = fonts_dir.join(&safe_name);
-        std::fs::write(&dest, &data)?;
-        uploaded.push(safe_name);
+        pending.push((safe_name, data));
     }
 
-    if uploaded.is_empty() {
+    if pending.is_empty() {
         return Err(ApiError::bad_request("No font files in upload"));
     }
+
+    let writer = super::super::settings_scoped::begin_current_admin_write(
+        &state, &auth_user, &headers, true,
+    )
+    .await?;
+    let fonts_dir = theme_dir.join("static").join("fonts");
+    std::fs::create_dir_all(&fonts_dir)?;
+    let mut uploaded = Vec::with_capacity(pending.len());
+    for (safe_name, data) in pending {
+        std::fs::write(fonts_dir.join(&safe_name), &data)?;
+        uploaded.push(safe_name);
+    }
+    writer.commit().await?;
 
     let msg = if uploaded.len() == 1 {
         format!("Add font {} to theme {}", uploaded[0], name)

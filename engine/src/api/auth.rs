@@ -21,7 +21,13 @@ pub(crate) mod credential_race_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
+mod login_mac_race_tests;
+#[cfg(test)]
+mod mfa_capacity_tests;
+mod mfa_challenge;
+#[cfg(test)]
 mod self_registration_tests;
+pub(crate) use mfa_challenge::issue_mfa_challenge;
 
 // Re-export portable auth types from auth_core so existing `use
 // crate::api::auth::AuthUser` etc. continue to work unchanged.
@@ -35,14 +41,26 @@ pub use super::auth_core::{
 // ---------------------------------------------------------------------------
 
 pub(crate) const SESSION_COOKIE_NAME: &str = "sakka_session";
+const HTTPS_SESSION_COOKIE_NAME: &str = "__Host-sakka_session";
 const SETUP_TOKEN_HEADER: &str = "x-sakka-setup-token";
+
+fn session_cookie_name(is_https: bool) -> &'static str {
+    if is_https {
+        HTTPS_SESSION_COOKIE_NAME
+    } else {
+        SESSION_COOKIE_NAME
+    }
+}
 
 /// Build a `Set-Cookie` header value for session authentication.
 pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
     let secure = if is_https { "; Secure" } else { "" };
     format!(
         "{}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
-        SESSION_COOKIE_NAME, token, SESSION_TTL_SECS, secure
+        session_cookie_name(is_https),
+        token,
+        SESSION_TTL_SECS,
+        secure
     )
 }
 
@@ -51,21 +69,29 @@ fn clear_session_cookie(is_https: bool) -> String {
     let secure = if is_https { "; Secure" } else { "" };
     format!(
         "{}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{}",
-        SESSION_COOKIE_NAME, secure
+        session_cookie_name(is_https),
+        secure
     )
 }
 
 /// Extract session token from the `Cookie` header.
-pub(crate) fn extract_cookie_token(headers: &HeaderMap) -> Option<String> {
-    let header = headers.get("cookie")?.to_str().ok()?;
-    header.split("; ").find_map(|pair| {
-        let (name, value) = pair.split_once('=')?;
-        if name == SESSION_COOKIE_NAME {
-            Some(value.to_string())
-        } else {
-            None
+pub(crate) fn extract_cookie_token(headers: &HeaderMap, is_https: bool) -> Option<String> {
+    let expected_name = session_cookie_name(is_https);
+    let mut token = None;
+    for header in headers.get_all(header::COOKIE) {
+        for pair in header.to_str().ok()?.split(';') {
+            let Some((name, value)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            if name == expected_name {
+                if token.is_some() {
+                    return None;
+                }
+                token = Some(value.to_string());
+            }
         }
-    })
+    }
+    token
 }
 
 // ---------------------------------------------------------------------------
@@ -149,14 +175,7 @@ pub(crate) fn enforce_admin_wan_mfa(
     role: &str,
     zone: sakka_auth::NetworkZone,
 ) -> MacDecision {
-    match decision {
-        MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
-            if role == "admin" && zone != sakka_auth::NetworkZone::Local =>
-        {
-            MacDecision::Allow(MfaRequirement::Required)
-        }
-        other => other,
-    }
+    sakka_auth::mac::enforce_admin_nonlocal_mfa(decision, role, zone)
 }
 
 /// Enforce MAC policy. Returns the MFA requirement on success, or an
@@ -167,7 +186,7 @@ async fn enforce_mac(
     role: &str,
     ip: Option<&str>,
 ) -> Result<MfaRequirement, ApiError> {
-    let config = sakka_db::mac::load_config(pool).await.unwrap_or_default();
+    let config = sakka_db::mac::load_config(pool).await?;
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
     // Non-enrolled admins on a non-local zone are hard-blocked downstream (the
     // Required requirement demands an enrolled TOTP); initial setup happens via
@@ -195,11 +214,13 @@ pub async fn login(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<LoginRequest>,
 ) -> Result<axum::response::Response, ApiError> {
-    // Per-username exponential backoff (complements per-IP rate limiter).
-    let backoff_delay = state.login_backoff.delay_for(&body.username);
-    if !backoff_delay.is_zero() {
-        tokio::time::sleep(backoff_delay).await;
-    }
+    // Registration caps usernames at 64 bytes. Reject impossible identities
+    // before a failed login can retain them in the backoff map or audit log.
+    validate_username(&body.username)?;
+
+    // Delay failed responses, never a correct login. Otherwise anyone who
+    // knows a username can slow that account's sign-in with wrong passwords.
+    let failure_delay = state.login_backoff.delay_for(&body.username);
 
     let user_opt = sakka_db::users::find_by_username(&state.pool, &body.username).await?;
 
@@ -228,6 +249,9 @@ pub async fn login(
         (Some(u), true) => u,
         _ => {
             state.login_backoff.record_failure(&body.username);
+            if !failure_delay.is_zero() {
+                tokio::time::sleep(failure_delay).await;
+            }
 
             // Fire-and-forget audit event: failed login (user_id unknown)
             let pool = state.pool.clone();
@@ -280,25 +304,7 @@ pub async fn login(
         }
         _ if has_totp => {
             // MFA enrolled and not exempt — require TOTP verification.
-            let mfa_token = generate_token();
-            {
-                let mut map = state.mfa_pending.lock().await;
-                let now = std::time::Instant::now();
-                map.retain(|_, challenge| {
-                    now.duration_since(challenge.created_at) < std::time::Duration::from_secs(300)
-                });
-                if map.len() >= 200 {
-                    return Err(ApiError::too_many_requests());
-                }
-                map.insert(
-                    mfa_token.clone(),
-                    crate::serve::MfaChallenge {
-                        user_id: user.id,
-                        credential_hash: zeroize::Zeroizing::new(user.password_hash.clone()),
-                        created_at: now,
-                    },
-                );
-            }
+            let mfa_token = issue_mfa_challenge(&state, user.id, user.password_hash.clone()).await;
             return Ok((
                 StatusCode::ACCEPTED,
                 Json(LoginResult::MfaRequired(MfaRequiredResponse {
@@ -313,21 +319,41 @@ pub async fn login(
         }
     }
 
+    #[cfg(test)]
+    credential_race_tests::pause("login-session", &user.username).await;
+
     let token = generate_token();
-    if !sakka_db::sessions::create_if_credentials_current(
+    let admission = sakka_db::sessions::create_if_credentials_current(
         &state.pool,
         &token,
         user.id,
         &user.password_hash,
         &user.role,
+        classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
+        sakka_db::sessions::SessionSecondFactor::None,
         SESSION_TTL_SECS,
     )
-    .await?
-    {
-        return Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credentials changed; sign in again.".into(),
-        ));
+    .await?;
+    match admission {
+        sakka_db::sessions::CredentialSessionOutcome::Created => {}
+        sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credentials changed; sign in again.".into(),
+            ));
+        }
+        sakka_db::sessions::CredentialSessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "login from this network zone is not allowed for this account".into(),
+            ));
+        }
+        sakka_db::sessions::CredentialSessionOutcome::MfaRequired => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this network zone; sign in again.".into(),
+            ));
+        }
     }
 
     // Fire-and-forget audit event: successful login
@@ -363,7 +389,7 @@ pub async fn logout(
     headers: HeaderMap,
 ) -> axum::response::Response {
     // Try cookie first, then Bearer header
-    let token = extract_cookie_token(&headers).or_else(|| {
+    let token = extract_cookie_token(&headers, state.is_https).or_else(|| {
         headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -408,300 +434,8 @@ pub async fn logout(
         .into_response()
 }
 
-/// `POST /auth/register`
-///
-/// Creates a new user account. Allowed when:
-/// - The users table is empty (bootstrap — first admin setup), OR
-/// - `registration_open = true` in settings, OR
-/// - A valid invitation token is provided
-pub async fn register(
-    State(state): State<Arc<AppState>>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
-    Json(body): Json<RegisterRequest>,
-) -> Result<axum::response::Response, ApiError> {
-    let pool = &state.pool;
-
-    // --- Bootstrap: allow first user regardless of registration settings ---
-    let user_count = sakka_db::users::count(pool).await.unwrap_or(0);
-    let is_bootstrap = user_count == 0;
-
-    // --- Input validation ---
-    let username = body.username.trim();
-    validate_username(username)?;
-    validate_password(&body.password)?;
-
-    // --- Bootstrap setup-token guard ---
-    // Production first-admin setup requires a one-time token generated on the
-    // server. Loopback is only trusted when the operator explicitly enabled
-    // [server].dev_mode for local development.
-    if is_bootstrap {
-        let config = SiteConfig::load(&state.project_dir)?;
-        let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
-        let token_ok =
-            setup_token_matches(config.setup_token_hash.clone(), body.setup_token.as_deref()).await;
-
-        if !dev_local && !token_ok {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "initial setup requires a valid setup token generated on the server".to_string(),
-            ));
-        }
-    }
-
-    if is_bootstrap && body.invitation_token.is_some() {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "an invitation token cannot be used during initial setup".to_string(),
-        ));
-    }
-
-    // --- Invitation check (before the registration_open gate) ---
-    // Validate the invitation exists and is valid, but don't consume it yet.
-    // The actual claim happens after user creation succeeds.
-    let inv_hash = body.invitation_token.as_ref().map(|t| sha256_hex(t));
-    let invitation = if let Some(ref hash) = inv_hash {
-        let inv = sakka_db::invitations::find_valid(pool, hash).await?;
-        if inv.is_none() {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "invitation token is invalid or expired".to_string(),
-            ));
-        }
-        inv
-    } else {
-        None
-    };
-
-    // --- Identity validation for identity-based invitations ---
-    if let Some(ref inv) = invitation
-        && let Some(ref id_type) = inv.identity_type
-        && id_type == "email"
-    {
-        let expected = inv.identity_value.as_deref().unwrap_or("");
-        let provided = body.email.as_deref().unwrap_or("");
-        if provided.is_empty() {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "this invitation requires an email address".to_string(),
-            ));
-        }
-        if !provided.eq_ignore_ascii_case(expected) {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "email does not match invitation".to_string(),
-            ));
-        }
-    }
-
-    // --- Registration gate ---
-    if !is_bootstrap && invitation.is_none() {
-        let open = sakka_db::settings::registration_open(pool)
-            .await
-            .unwrap_or(false);
-        if !open {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "registration is closed".to_string(),
-            ));
-        }
-    }
-
-    // --- Uniqueness check ---
-    if sakka_db::users::find_by_username(pool, username)
-        .await?
-        .is_some()
-    {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "username already taken".to_string(),
-        ));
-    }
-
-    // --- Determine role ---
-    // Only bootstrap and an invitation can grant a role. Open registration
-    // always creates a regular user.
-    let role = if is_bootstrap {
-        // First user always becomes admin.
-        "admin".to_string()
-    } else if let Some(ref inv) = invitation {
-        inv.role.clone()
-    } else {
-        sakka_db::users::Role::User.as_str().to_string()
-    };
-
-    let role_enum = match role.as_str() {
-        "admin" => sakka_db::users::Role::Admin,
-        _ => sakka_db::users::Role::User,
-    };
-
-    // Setup-token bootstrap is a separate provisioning authority. Subsequent
-    // signups must pass the same role-level zone/MFA policy as login before
-    // creating an account or consuming an invitation. A new account cannot
-    // have a per-user MAC override yet.
-    if !is_bootstrap {
-        let config = sakka_db::mac::load_config(pool).await?;
-        let role_config = sakka_auth::mac::MacConfig {
-            roles: config.roles,
-            ..Default::default()
-        };
-        let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
-        match enforce_admin_wan_mfa(
-            role_config.evaluate(0, role_enum.as_str(), zone),
-            role_enum.as_str(),
-            zone,
-        ) {
-            MacDecision::Deny => return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                format!("login from {zone} is not allowed for this account"),
-            )),
-            MacDecision::Allow(MfaRequirement::Required) => return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-            )),
-            MacDecision::Allow(_) => {}
-        }
-    }
-
-    // --- Create user ---
-    let password_for_hash = zeroize::Zeroizing::new(body.password.clone());
-    let password_hash = tokio::task::spawn_blocking(move || hash_password(&password_for_hash))
-        .await
-        .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
-        .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
-
-    let (user_id, role) = if is_bootstrap {
-        match sakka_db::users::create_first_admin(pool, username, &password_hash).await {
-            Ok(Some(id)) => (id, "admin".to_string()),
-            Ok(None) => {
-                return Err(ApiError(
-                    StatusCode::CONFLICT,
-                    "initial setup has already been completed".to_string(),
-                ));
-            }
-            Err(e) if sakka_db::is_unique_violation(&e) => {
-                return Err(ApiError(
-                    StatusCode::CONFLICT,
-                    "username already taken".to_string(),
-                ));
-            }
-            Err(e) => return Err(e.into()),
-        }
-    } else {
-        match inv_hash.as_deref() {
-            Some(hash) => match sakka_db::invitations::claim_and_create_user(
-                pool,
-                hash,
-                &role,
-                username,
-                &password_hash,
-                is_bootstrap,
-                ip.as_deref(),
-            )
-            .await
-            {
-                Ok(Some((id, claimed))) => (id, claimed.role),
-                Ok(None) => {
-                    return Err(ApiError(
-                        StatusCode::FORBIDDEN,
-                        "invitation token is invalid or expired".to_string(),
-                    ));
-                }
-                Err(e) if sakka_db::is_unique_violation(&e) => {
-                    return Err(ApiError(
-                        StatusCode::CONFLICT,
-                        "username already taken".to_string(),
-                    ));
-                }
-                Err(e) => return Err(e.into()),
-            },
-            None => {
-                match sakka_db::users::create(pool, username, &password_hash, role_enum).await {
-                    Ok(id) => (id, role),
-                    // A concurrent registration can insert the same username between the
-                    // uniqueness check above and this INSERT (TOCTOU). The DB unique
-                    // constraint is the source of truth — surface the race as the same clean
-                    // 409, never a 500.
-                    Err(e) if sakka_db::is_unique_violation(&e) => {
-                        return Err(ApiError(
-                            StatusCode::CONFLICT,
-                            "username already taken".to_string(),
-                        ));
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-        }
-    };
-
-    // A setup token is only useful before the first admin exists. Remove it
-    // after successful bootstrap so leaked old setup URLs cannot be replayed.
-    if is_bootstrap {
-        match SiteConfig::load(&state.project_dir) {
-            Ok(mut config) => {
-                config.setup_token_hash = None;
-                if let Err(e) = config.save(&state.project_dir) {
-                    tracing::warn!("failed to remove setup token after bootstrap: {e}");
-                }
-            }
-            Err(e) => tracing::warn!("failed to load config to remove setup token: {e}"),
-        }
-    }
-
-    #[cfg(test)]
-    credential_race_tests::pause("register", username).await;
-
-    // --- Create session ---
-    let token = generate_token();
-    if !sakka_db::sessions::create_if_credentials_current(
-        pool,
-        &token,
-        user_id,
-        &password_hash,
-        role_enum.as_str(),
-        SESSION_TTL_SECS,
-    )
-    .await?
-    {
-        return Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credentials changed; sign in again.".into(),
-        ));
-    }
-
-    // Fire-and-forget audit event: new user created
-    let pool_clone = state.pool.clone();
-    let username_owned = username.to_string();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool_clone,
-            Some(user_id),
-            sakka_db::audit::actions::USER_CREATE,
-            Some("user"),
-            Some(&username_owned),
-            None,
-            ip.as_deref(),
-        )
-        .await;
-    });
-
-    let cookie = session_cookie(&token, state.is_https);
-    Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
-        Json(AuthResponse {
-            token,
-            user: UserInfo {
-                id: user_id,
-                username: username.to_string(),
-                role: role.clone(),
-                display_name: None,
-                default_bundle: sakka_auth::default_bundle_for_role(&role),
-                // Newly-registered users start opted out per privacy default.
-                public_contributions: false,
-            },
-        }),
-    )
-        .into_response())
-}
+mod register;
+pub use register::register;
 
 /// `GET /auth/bootstrap`
 ///
@@ -871,8 +605,10 @@ pub struct LspTicketRequest {
     pub space: String,
 }
 
+const MAX_LSP_TICKETS_PER_USER: usize = 8;
+
 /// `POST /auth/lsp-ticket` — issue a single-use, 60s ticket scoped to one space.
-/// Gated on a per-space write role (admin always passes). The space is bound to
+/// Gated on an explicit per-space write role. The space is bound to
 /// the ticket; the WebSocket handler scopes tinymist's root to it.
 pub async fn lsp_ticket(
     State(state): State<Arc<AppState>>,
@@ -880,8 +616,9 @@ pub async fn lsp_ticket(
     Json(body): Json<LspTicketRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     crate::api::validate_slug(&body.space)?;
-    let allowed = auth_user.role == "admin"
-        || sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &body.space)
+    crate::api::access::require_space_read(&state, Some(&auth_user), &body.space).await?;
+    let allowed =
+        sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &body.space)
             .await
             .map_err(ApiError::internal)?;
     if !allowed {
@@ -894,6 +631,20 @@ pub async fn lsp_ticket(
         let mut tickets = state.lsp_tickets.lock().await;
         let now = std::time::Instant::now();
         tickets.retain(|_, t| t.expiry > now);
+        while tickets
+            .values()
+            .filter(|ticket| ticket.user_id == auth_user.id)
+            .count()
+            >= MAX_LSP_TICKETS_PER_USER
+        {
+            let oldest = tickets
+                .iter()
+                .filter(|(_, ticket)| ticket.user_id == auth_user.id)
+                .min_by_key(|(_, ticket)| ticket.expiry)
+                .map(|(hash, _)| hash.clone())
+                .expect("a ticket exists while the user's quota is full");
+            tickets.remove(&oldest);
+        }
         if tickets.len() >= 100 {
             return Err(ApiError::too_many_requests());
         }
@@ -901,6 +652,7 @@ pub async fn lsp_ticket(
             hash,
             crate::api::lsp::LspTicket {
                 expiry,
+                user_id: auth_user.id,
                 space: body.space.clone(),
             },
         );
@@ -945,5 +697,7 @@ pub async fn me(
 // Tests
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
+mod mac_failure_tests;
 #[cfg(test)]
 mod tests;

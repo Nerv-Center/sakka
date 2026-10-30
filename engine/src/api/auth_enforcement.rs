@@ -207,7 +207,10 @@ async fn admin_routes_reject_viewer() {
 
     let mut failures = Vec::new();
 
-    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+    for p in ROUTE_POLICIES
+        .iter()
+        .filter(|p| matches!(p.auth, AuthLevel::Admin | AuthLevel::Operator))
+    {
         let req = build_request(&p.method, p.path, Some(&token));
         let resp = app.clone().oneshot(req).await.unwrap();
 
@@ -238,7 +241,10 @@ async fn admin_routes_reject_author() {
 
     let mut failures = Vec::new();
 
-    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+    for p in ROUTE_POLICIES
+        .iter()
+        .filter(|p| matches!(p.auth, AuthLevel::Admin | AuthLevel::Operator))
+    {
         let req = build_request(&p.method, p.path, Some(&token));
         let resp = app.clone().oneshot(req).await.unwrap();
 
@@ -416,6 +422,8 @@ async fn space_settings_patch_space_admin_gets_200_and_persists() {
 /// proving they deny the relevant unauthorized principal. Adding a route here is
 /// the promise that such a test exists (in this file or rbac_http_test.rs).
 const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
+    // GET /lib: anonymous_cannot_read_library_source_or_list_modules
+    (Method::GET, "/lib"),
     // POST /spaces/.../posts: write_no_space_role_post_create_denied
     (Method::POST, "/spaces/{space}/{category}/posts"),
     // PUT /spaces/.../posts/{slug}: update_post_non_owner_non_editor_denied
@@ -434,6 +442,8 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::DELETE, "/media/{*filename}"),
     // PUT /media/visibility/{*path}: media_visibility_non_owner_denied
     (Method::PUT, "/media/visibility/{*path}"),
+    // GET /git/status: user_without_editorial_grant_cannot_read_git_version_metadata
+    (Method::GET, "/git/status"),
     // GET /git/history/...: git_history_no_role_private_space_gets_404
     (Method::GET, "/git/history/{space}/{category}/{slug}"),
     // GET /git/version/...: git_version_no_role_private_space_gets_404
@@ -450,6 +460,8 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::POST, "/git/restore"),
     // POST /preview: preview_no_write_role_gets_403
     (Method::POST, "/preview"),
+    // POST /preview/html: ordinary_user_cannot_evict_admin_preview
+    (Method::POST, "/preview/html"),
     // GET /spaces/{space}/permissions/me: permissions_me_no_role_private_space_gets_404
     (Method::GET, "/spaces/{space}/permissions/me"),
     // GET /spaces/{space}/members: space_members_reader_denied
@@ -945,7 +957,7 @@ fn no_phantom_policies() {
 /// format drifting from the paths stored in the table.
 #[test]
 fn every_policy_entry_resolves_and_api_prefix_is_stripped() {
-    for p in policy::ROUTE_POLICIES {
+    for p in policy::ROUTE_POLICIES.iter() {
         assert_eq!(
             policy::lookup(&p.method, p.path),
             Some(p.auth),

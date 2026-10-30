@@ -17,6 +17,8 @@ when:
     # The split-package cog config was collapsed; old engine-/web- tags
     # remain in history but no new ones get created.
     evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
+  - event: manual
+    branch: main
 
 variables:
   # The Rust steps (audit-deps, test-engine) run on a push only when it changes
@@ -65,9 +67,11 @@ steps:
     when: *rust_changes
     commands:
       - cargo check -p sakka --locked --no-default-features
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 -m unittest discover -s scripts -p 'test_test_*.py'
-      - python3 -m unittest discover -s scripts -p 'test_cargo_vet.py'
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign
+      - python3 -W error -m unittest discover -s scripts -p 'test_ci_*.py'
+      - python3 -W error -m unittest discover -s scripts -p 'test_repair_image.py'
+      - python3 -W error -m unittest discover -s scripts -p 'test_test_*.py'
+      - python3 -W error -m unittest discover -s scripts -p 'test_cargo_vet.py'
       - python3 scripts/_tests.py engine
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
@@ -85,6 +89,7 @@ steps:
       - cd web
       - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm audit --audit-level moderate
+      - node scripts/test-warning-policy.mjs
       - pnpm test
       # API-contract staleness gate (TS half): regenerate the TypeBox contracts
       # from the committed JSON Schemas and fail if they drifted (the generated
@@ -118,11 +123,11 @@ steps:
     image: rust:1.94-bookworm
     when:
       - event: tag
-    commands:
+    commands: &tinymist_commands
       - apt-get update -qq && apt-get install -yqq python3 git
-      - python3 -m unittest discover -s scripts -p 'test_tinymist.py'
-      - python3 scripts/_tinymist.py --output dist/tinymist-sakka
-      - python3 scripts/_tinymist.py --output dist/tinymist-sakka --check
+      - python3 -W error -m unittest discover -s scripts -p 'test_tinymist.py'
+      - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64
+      - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64 --check
     depends_on: [test-engine]
 
   build-arm64:
@@ -155,16 +160,17 @@ steps:
       TOKIO_WORKER_THREADS: "2"
       RAYON_NUM_THREADS: "2"
       SAKKA_TINYMIST_PATH: /usr/local/bin/tinymist-sakka
+      PLAYWRIGHT_JSON_OUTPUT_FILE: ../.local-ci-results/browser.json
     commands:
       - apt-get update -qq && apt-get install -yqq sqlite3 ffmpeg git
-      - install dist/tinymist-sakka /usr/local/bin/tinymist-sakka
+      - install dist/tinymist-sakka-linux-x86_64 /usr/local/bin/tinymist-sakka
       - |
         tinymist-sakka --version | grep -Fx 'sakka-offline: 1'
       - corepack enable
       - cd web
       - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm exec playwright install --with-deps chromium
-      - pnpm run test:e2e --workers=2
+      - pnpm run test:e2e --workers=2 --reporter=line,json
     depends_on: [build-amd64, build-tinymist]
 
   # ── Checksums + signing ──────────────────────────────────────────────
@@ -243,3 +249,41 @@ steps:
       password:
         from_secret: codeberg_token
     depends_on: [release]
+
+  # Complete an existing version's image without changing its tag or binaries.
+  prepare-existing-release:
+    image: rust:1.94-bookworm
+    when:
+      - event: manual
+        branch: main
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 git minisign
+      - python3 scripts/_repair_image.py
+    depends_on: []
+
+  build-existing-tinymist:
+    image: rust:1.94-bookworm
+    when:
+      - event: manual
+        branch: main
+    commands: *tinymist_commands
+    depends_on: [prepare-existing-release]
+
+  publish-existing-image:
+    image: woodpeckerci/plugin-kaniko
+    when:
+      - event: manual
+        branch: main
+    settings:
+      registry: codeberg.org
+      repo: "${CI_REPO}"
+      # The verified preparation step writes .tags; parameters never enter YAML.
+      dockerfile: Containerfile
+      build_args:
+        - TARGETARCH=amd64
+        - MEDIA_TOOLS=true
+      username:
+        from_secret: codeberg_user
+      password:
+        from_secret: codeberg_token
+    depends_on: [build-existing-tinymist]

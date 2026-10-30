@@ -31,6 +31,19 @@ async fn seeded(tmp: &TempDir) -> (Arc<AppState>, AuthUser) {
     )
 }
 
+async fn current_headers(state: &Arc<AppState>, user: &AuthUser) -> HeaderMap {
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
+    headers
+}
+
 #[tokio::test]
 async fn rename_endpoint_preserves_portable_destination() {
     let tmp = TempDir::new().unwrap();
@@ -121,6 +134,15 @@ async fn rename_database_failure_keeps_old_source_and_reports_failure() {
 async fn category_database_failure_restores_directory() {
     let tmp = TempDir::new().unwrap();
     let (state, user) = seeded(&tmp).await;
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
     sakka_db::test_support::reject_write(&state.pool, "categories", "UPDATE").await;
     let payload = serde_json::from_value(serde_json::json!({"name":"Updates"})).unwrap();
     assert!(
@@ -128,6 +150,7 @@ async fn category_database_failure_restores_directory() {
             State(state),
             Extension(user),
             Path(("game".into(), "news".into())),
+            headers,
             Json(payload)
         )
         .await
@@ -157,10 +180,12 @@ async fn move_endpoint_retains_the_selected_destination() {
     .await
     .unwrap()
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = move_post(
         State(state.clone()),
         Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
         Json(
             serde_json::from_value(
                 serde_json::json!({"target_space":"game","target_category":"extra"}),
@@ -199,10 +224,12 @@ async fn trash_and_restore_endpoints_retain_the_selected_destination() {
     .await
     .unwrap()
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = delete(
         State(state.clone()),
         Extension(user.clone()),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers.clone(),
     )
     .await
     .unwrap();
@@ -216,7 +243,9 @@ async fn trash_and_restore_endpoints_retain_the_selected_destination() {
     );
     let _ = crate::api::trash::restore(
         State(state.clone()),
+        Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
     )
     .await
     .unwrap();
@@ -274,10 +303,12 @@ async fn deleting_category_moves_only_selected_posts_to_the_chosen_target() {
         serde_json::json!({"selected_posts":["hello"],"target_category":"extra"}),
     )
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = crate::api::categories::delete(
         State(state.clone()),
         Extension(user),
         Path(("game".into(), "news".into())),
+        headers,
         Json(payload),
     )
     .await
@@ -321,16 +352,20 @@ async fn purge_does_not_leave_a_reusable_trashed_identity() {
     .await
     .unwrap()
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = delete(
         State(state.clone()),
-        Extension(user),
+        Extension(user.clone()),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers.clone(),
     )
     .await
     .unwrap();
     let _ = crate::api::trash::destroy(
         State(state.clone()),
+        Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
     )
     .await
     .unwrap();
@@ -361,11 +396,13 @@ async fn category_delete_database_failure_preserves_files_and_destinations() {
     .unwrap();
     sakka_db::test_support::reject_write(&state.pool, "categories", "DELETE").await;
     let payload = serde_json::from_value(serde_json::json!({"selected_posts":[]})).unwrap();
+    let headers = current_headers(&state, &user).await;
     assert!(
         crate::api::categories::delete(
             State(state.clone()),
             Extension(user),
             Path(("game".into(), "news".into())),
+            headers,
             Json(payload)
         )
         .await
@@ -373,6 +410,13 @@ async fn category_delete_database_failure_preserves_files_and_destinations() {
     );
     assert!(tmp.path().join("content/game/news/hello.typ").is_file());
     assert!(!tmp.path().join("content/game/general/hello.typ").exists());
+    assert!(!tmp.path().join("content/game/general").exists());
+    assert!(
+        sakka_db::categories::get(&state.pool, "game", "general")
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
         references::find(&state.pool, &first.key)
             .await
@@ -396,10 +440,12 @@ async fn category_delete_cannot_move_posts_into_an_unauthorized_space() {
         .await
         .unwrap();
     let payload=serde_json::from_value(serde_json::json!({"selected_posts":["hello"],"target_space":"other","target_category":"news"})).unwrap();
+    let headers = current_headers(&state, &user).await;
     let error = crate::api::categories::delete(
         State(state),
         Extension(user),
         Path(("game".into(), "news".into())),
+        headers,
         Json(payload),
     )
     .await
@@ -407,4 +453,61 @@ async fn category_delete_cannot_move_posts_into_an_unauthorized_space() {
     .unwrap();
     assert_eq!(error.0, axum::http::StatusCode::FORBIDDEN);
     assert!(tmp.path().join("content/game/news/hello.typ").is_file());
+}
+
+#[tokio::test]
+async fn category_delete_into_private_space_closes_old_public_output() {
+    let tmp = TempDir::new().unwrap();
+    let (state, user) = seeded(&tmp).await;
+    std::fs::write(
+        tmp.path().join("content/game/news/hello.typ"),
+        "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\nvisibility = \"public\"\n---\n= Public body",
+    )
+    .unwrap();
+    sqlx::query("INSERT INTO spaces(slug,name,visibility) VALUES('vault','Vault','private')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO categories(space,slug,name) VALUES('vault','general','General')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    references::backfill(&state.pool).await.unwrap();
+    sakka_db::permissions::set(&state.pool, user.id, "vault", "space-admin")
+        .await
+        .unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/vault/general")).unwrap();
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let payload = serde_json::from_value(serde_json::json!({
+        "selected_posts": ["hello"],
+        "target_space": "vault",
+        "target_category": "general"
+    }))
+    .unwrap();
+    let headers = current_headers(&state, &user).await;
+    let _ = crate::api::categories::delete(
+        State(state.clone()),
+        Extension(user),
+        Path(("game".into(), "news".into())),
+        headers,
+        Json(payload),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "moving a category's public post into a private space must close old HTML"
+    );
 }

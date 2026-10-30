@@ -4,6 +4,10 @@
 mod server;
 #[cfg(feature = "serve")]
 pub use server::{baitai_key, password_audit, reset_password, setup};
+#[cfg(feature = "serve")]
+mod operator;
+#[cfg(feature = "serve")]
+pub use operator::operator;
 #[cfg(test)]
 mod tests;
 

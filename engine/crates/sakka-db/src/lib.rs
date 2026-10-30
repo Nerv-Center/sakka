@@ -54,22 +54,28 @@ pub fn classify_storage_failure(error: &anyhow::Error) -> Option<StorageFailure<
 pub mod addon_placements;
 pub mod api_tokens;
 pub mod audit;
+pub mod auth_quota;
 pub mod baitai_api_keys;
 pub mod baitai_jobs;
 pub mod build_revision;
 pub mod categories;
+pub mod content_authority;
 pub mod content_dependencies;
 pub mod content_references;
 pub mod destinations;
 pub mod firewall;
 pub mod git_remotes;
+pub mod grant_authority;
 pub mod honeypot;
+pub mod investigations;
 pub mod invitations;
 pub mod mac;
 pub mod media;
+pub mod media_cap_revocations;
 pub mod media_remixes;
 pub mod notify;
 pub mod oidc;
+pub mod operators;
 pub mod page_drafts;
 pub mod pages;
 pub mod passkeys;
@@ -110,6 +116,9 @@ pub type Pool = sqlx::PgPool;
 pub type Db = sqlx::Sqlite;
 #[cfg(feature = "postgres")]
 pub type Db = sqlx::Postgres;
+
+/// Transaction on the selected database backend, shared with API write guards.
+pub type Transaction<'a> = sqlx::Transaction<'a, Db>;
 
 /// Database row type — compile-time selected.
 #[cfg(feature = "sqlite")]

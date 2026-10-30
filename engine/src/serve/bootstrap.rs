@@ -4,6 +4,37 @@ use crate::serve::*;
 
 #[cfg(test)]
 mod owned_restore_tests;
+#[cfg(test)]
+mod private_output_gate_tests;
+
+/// Every server checks the shared publication state before leasing a public
+/// generation, so a privacy change cannot leave an older snapshot readable.
+async fn serve_public_output(
+    pool: db::Pool,
+    output: PathBuf,
+    request: Request,
+) -> axum::response::Response {
+    match db::build_revision::public_pages_ready(&pool).await {
+        Ok(true) => crate::publication::serve(output, request).await,
+        Ok(false) => unavailable_public_output(),
+        Err(error) => {
+            tracing::error!(%error, "Cannot verify public output privacy state");
+            unavailable_public_output()
+        }
+    }
+}
+
+fn unavailable_public_output() -> axum::response::Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::RETRY_AFTER, "1"),
+        ],
+        "Site build unavailable",
+    )
+        .into_response()
+}
 
 async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Result<()> {
     if !db::space_exports::restore::needed(pool).await? {
@@ -186,6 +217,9 @@ pub fn run(
 
         db::posts::sync_from_dir(&pool, &content_dir).await?;
         restore_owned_exports(&pool, &content_dir).await?;
+        for space in db::permissions::private_spaces_without_admins(&pool).await? {
+            tracing::warn!(%space, "Private space has no space administrator; local ownership repair is required");
+        }
 
         // Migrate themes/default/ → themes/vanilla-base/ if the old name exists.
         // The DB migration renames the slug but can't touch the filesystem.
@@ -489,6 +523,7 @@ pub fn run(
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+            investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             compiler: crate::compiler_process::supervisor::shared().clone(),
@@ -593,8 +628,9 @@ pub fn run(
 
         // Serve static files, falling back to 404.html for missing paths
         let public_output = output_dir.clone();
+        let public_pool = pool.clone();
         let fallback = axum::routing::any(move |request: Request| {
-            crate::publication::serve(public_output.clone(), request)
+            serve_public_output(public_pool.clone(), public_output.clone(), request)
         });
 
         // Serve media files directly from media/ directory

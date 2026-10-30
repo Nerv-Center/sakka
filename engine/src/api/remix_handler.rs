@@ -1,10 +1,14 @@
 use std::sync::Arc;
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+};
 use serde::{Deserialize, Serialize};
 
 use super::ApiError;
+use super::auth::AuthUser;
 use super::responses::DeletedId;
 use crate::serve::AppState;
 
@@ -40,9 +44,46 @@ pub struct CreateRemixRequest {
     pub transforms: serde_json::Value,
 }
 
+async fn begin_current_write(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<sakka_db::media_remixes::authorized_write::RemixWrite, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::media_remixes::authorized_write::BeginRemixWrite;
+
+    let hash = if user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    match sakka_db::media_remixes::authorized_write::begin(&state.pool, actor).await? {
+        BeginRemixWrite::Granted(writer) => Ok(writer),
+        BeginRemixWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginRemixWrite::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
+    }
+}
+
 /// POST /api/admin/remixes — create a remix.
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<CreateRemixRequest>,
 ) -> Result<Json<sakka_db::media_remixes::Remix>, ApiError> {
     if body.filename.is_empty() {
@@ -54,10 +95,11 @@ pub async fn create(
     validate_transforms(&body.transforms)?;
 
     let transforms_str = serde_json::to_string(&body.transforms).unwrap();
-    let id =
-        sakka_db::media_remixes::create(&state.pool, &body.filename, &body.label, &transforms_str)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
+    let writer = begin_current_write(&state, &user, &headers).await?;
+    let id = writer
+        .create(&body.filename, &body.label, &transforms_str)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
 
     let remix = sakka_db::media_remixes::get(&state.pool, id)
         .await
@@ -77,6 +119,8 @@ pub struct UpdateRemixRequest {
 pub async fn update(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<UpdateRemixRequest>,
 ) -> Result<Json<sakka_db::media_remixes::Remix>, ApiError> {
     if !body.transforms.is_object() {
@@ -85,7 +129,9 @@ pub async fn update(
     validate_transforms(&body.transforms)?;
 
     let transforms_str = serde_json::to_string(&body.transforms).unwrap();
-    let updated = sakka_db::media_remixes::update(&state.pool, id, &body.label, &transforms_str)
+    let writer = begin_current_write(&state, &user, &headers).await?;
+    let updated = writer
+        .update(id, &body.label, &transforms_str)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
 
@@ -105,10 +151,13 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedId>, ApiError> {
-    let deleted = sakka_db::media_remixes::delete(&state.pool, id)
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("remix-delete", &user.username).await;
+    let writer = begin_current_write(&state, &user, &headers).await?;
+    let deleted = writer.delete(id).await.map_err(|e| anyhow::anyhow!(e))?;
 
     if !deleted {
         return Err(ApiError::not_found(format!("Remix {id} not found")));
@@ -165,6 +214,8 @@ mod tests {
     use super::*;
     use axum::http::StatusCode;
     use tower::ServiceExt;
+
+    mod inflight;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;

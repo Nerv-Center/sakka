@@ -13,6 +13,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +34,9 @@ pub use structure::{get_structure, put_structure};
 pub use appearance::{get_background, get_decoration, put_background, put_decoration};
 // Theme export / import (download a theme as a zip, install one from a zip).
 pub use transfer::{export, import};
+
+#[cfg(test)]
+mod style_delete_inflight_tests;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct CardStyleInfo {
@@ -139,6 +143,8 @@ pub struct OkKeyResponse {
 /// structure (`[cards.<key>]`) + CSS (`.space-card--<key>`) as marker blocks.
 pub async fn put_card(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<CardWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
@@ -157,6 +163,10 @@ pub async fn put_card(
 
     let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
         .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
+
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     // Ensure static/ exists before resolving its child path (resolve_theme_file
     // canonicalizes the parent directory and fails if it is absent).
@@ -189,6 +199,7 @@ pub async fn put_card(
     // than a broken reference.
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
+    writer.commit().await?;
 
     state
         .commit_queue
@@ -228,6 +239,8 @@ fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
 /// blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_card(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
     validate_slug(&name)?;
@@ -238,24 +251,35 @@ pub async fn delete_card(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let static_dir = state.project_dir.join("themes").join(&name).join("static");
-    // Unreference from catalog first (inert orphan CSS beats a broken referenced
-    // block), and write each file atomically so a torn write can't corrupt it.
-    if let Ok(s) = std::fs::read_to_string(&toml_path) {
-        let out = remove_block(
-            &s,
+    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
+        remove_block(
+            &source,
             &format!("# >>> sakka-card:{key}"),
             &format!("# <<< sakka-card:{key}"),
-        );
-        atomic_write(&toml_path, &out)?;
-    }
+        )
+    });
     // From whichever of style.css and the files it imports holds the block.
-    if let Some(edit) =
-        sakka_content::render::theme_css::remove_style_block(&static_dir, "sakka-card", &key)?
-    {
-        let css_path =
-            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
-        atomic_write(&css_path, &edit.css)?;
+    let css = sakka_content::render::theme_css::remove_style_block(
+        &static_dir,
+        "sakka-card",
+        &key,
+    )?
+    .map(|edit| {
+        resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))
+            .map(|css_path| (css_path, edit.css))
+    })
+    .transpose()?;
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    // Unreference from the catalog first; an orphan CSS block is inert.
+    if let Some(toml) = toml {
+        atomic_write(&toml_path, &toml)?;
     }
+    if let Some((css_path, css)) = css {
+        atomic_write(&css_path, &css)?;
+    }
+    writer.commit().await?;
     state
         .commit_queue
         .commit(format!("Update theme {name}: remove card style {key}"))
@@ -484,6 +508,8 @@ pub struct SectionWrite {
 /// structure (`[sections.<key>]`) + CSS (`.section--<key>`) as marker blocks.
 pub async fn put_section(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<SectionWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
@@ -502,6 +528,10 @@ pub async fn put_section(
 
     let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
         .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
+
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     let static_dir = state.project_dir.join("themes").join(&name).join("static");
     std::fs::create_dir_all(&static_dir)?;
@@ -528,6 +558,7 @@ pub async fn put_section(
     // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
     atomic_write(&css_path, &css_out)?;
     atomic_write(&toml_path, &toml_out)?;
+    writer.commit().await?;
 
     state
         .commit_queue
@@ -541,6 +572,8 @@ pub async fn put_section(
 /// style's blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_section(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
     validate_slug(&name)?;
@@ -551,24 +584,35 @@ pub async fn delete_section(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let static_dir = state.project_dir.join("themes").join(&name).join("static");
-    // Unreference from catalog first (inert orphan CSS beats a broken referenced
-    // block), and write each file atomically so a torn write can't corrupt it.
-    if let Ok(s) = std::fs::read_to_string(&toml_path) {
-        let out = remove_block(
-            &s,
+    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
+        remove_block(
+            &source,
             &format!("# >>> sakka-section:{key}"),
             &format!("# <<< sakka-section:{key}"),
-        );
-        atomic_write(&toml_path, &out)?;
-    }
+        )
+    });
     // From whichever of style.css and the files it imports holds the block.
-    if let Some(edit) =
-        sakka_content::render::theme_css::remove_style_block(&static_dir, "sakka-section", &key)?
-    {
-        let css_path =
-            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
-        atomic_write(&css_path, &edit.css)?;
+    let css = sakka_content::render::theme_css::remove_style_block(
+        &static_dir,
+        "sakka-section",
+        &key,
+    )?
+    .map(|edit| {
+        resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))
+            .map(|css_path| (css_path, edit.css))
+    })
+    .transpose()?;
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    // Unreference from the catalog first; an orphan CSS block is inert.
+    if let Some(toml) = toml {
+        atomic_write(&toml_path, &toml)?;
     }
+    if let Some((css_path, css)) = css {
+        atomic_write(&css_path, &css)?;
+    }
+    writer.commit().await?;
     state
         .commit_queue
         .commit(format!("Update theme {name}: remove section style {key}"))
@@ -711,6 +755,7 @@ pub async fn get_file(
 }
 
 pub async fn update_file(
+    headers: HeaderMap,
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((name, file_path)): Path<(String, String)>,
@@ -723,6 +768,9 @@ pub async fn update_file(
     }
 
     let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
+    let authority =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
 
     // Create parent dirs if needed (e.g. static/)
     if let Some(parent) = resolved.parent() {
@@ -730,6 +778,7 @@ pub async fn update_file(
     }
 
     std::fs::write(&resolved, &payload.content)?;
+    authority.commit().await?;
 
     state
         .commit_queue
@@ -917,6 +966,8 @@ fn copy_theme_filtered(
     Ok(())
 }
 
+#[cfg(test)]
+mod inflight_operator_tests;
 #[cfg(test)]
 mod tests;
 

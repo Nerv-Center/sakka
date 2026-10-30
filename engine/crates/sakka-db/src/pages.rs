@@ -1,4 +1,132 @@
-use super::Pool;
+//! Legacy and section-page rows, with transaction-scoped operator writes.
+//!
+//! The authorized writer holds the presenting user's credential and explicit
+//! operator assignment through page persistence. Publication stays separate.
+
+use super::{Db, Pool};
+use crate::grant_authority::{GrantActor, GrantStatus};
+
+/// Result of acquiring current operator authority for a page mutation.
+pub enum BeginOperatorWrite {
+    Granted(PageWrite),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// A page writer that owns the current operator's write transaction.
+pub struct PageWrite {
+    tx: crate::WriteTransaction,
+}
+
+/// Lock and verify the operator before changing page rows.
+pub async fn begin_operator_write(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+) -> anyhow::Result<BeginOperatorWrite> {
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current_operator(&mut tx, actor).await? {
+        GrantStatus::Current => Ok(BeginOperatorWrite::Granted(PageWrite { tx })),
+        GrantStatus::CredentialRevoked => Ok(BeginOperatorWrite::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => Ok(BeginOperatorWrite::AuthorityRevoked),
+    }
+}
+
+impl PageWrite {
+    /// Insert a legacy block or code page while operator authority is held.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create(
+        &mut self,
+        slug: &str,
+        title: &str,
+        mode: &str,
+        body: &str,
+        layout: &str,
+        in_nav: bool,
+        nav_order: i32,
+        template: Option<&str>,
+    ) -> Result<i64, sqlx::Error> {
+        create_in(
+            &mut self.tx,
+            slug,
+            title,
+            mode,
+            body,
+            layout,
+            in_nav,
+            nav_order,
+            template,
+        )
+        .await
+    }
+
+    /// Insert a section page and its initial draft atomically.
+    pub async fn create_section(
+        &mut self,
+        slug: &str,
+        draft: &sakka_content::page_document::PageDraft,
+        template: &str,
+    ) -> anyhow::Result<i64> {
+        crate::page_drafts::create_in(&mut self.tx, slug, draft, template).await
+    }
+
+    /// Update a legacy page while operator authority is held.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update(
+        &mut self,
+        slug: &str,
+        title: &str,
+        mode: &str,
+        body: &str,
+        layout: &str,
+        in_nav: bool,
+        nav_order: i32,
+    ) -> Result<bool, sqlx::Error> {
+        update_in(
+            &mut self.tx,
+            slug,
+            title,
+            mode,
+            body,
+            layout,
+            in_nav,
+            nav_order,
+        )
+        .await
+    }
+
+    /// Save a section-page draft and its admin-list metadata while authorized.
+    pub async fn save_draft(
+        &mut self,
+        slug: &str,
+        draft: &sakka_content::page_document::PageDraft,
+        expected: i64,
+    ) -> anyhow::Result<Option<sakka_content::page_document::PageEditorState>> {
+        crate::page_drafts::save_state_in(&mut self.tx, slug, draft, expected).await
+    }
+
+    /// Enqueue a page publication and capture its dependencies while authorized.
+    pub async fn enqueue_publication(
+        &mut self,
+        slug: &str,
+        expected: i64,
+        request_id: &str,
+    ) -> anyhow::Result<Option<crate::publications::Operation>> {
+        crate::publications::enqueue_page_in(&mut self.tx, slug, expected, request_id).await
+    }
+
+    /// Remove a Page and its publication references while current operator
+    /// authority is held. The queue lock follows the user lock, as it does for
+    /// other authorized Page writes.
+    pub async fn delete(&mut self, slug: &str) -> Result<bool, sqlx::Error> {
+        crate::sidebars::lock_queue(&mut self.tx).await?;
+        delete_in(&mut self.tx, slug).await
+    }
+
+    /// Publish the page mutation and release the operator's user-row lock.
+    pub async fn commit(self) -> Result<(), sqlx::Error> {
+        self.tx.commit().await
+    }
+}
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct Page {
@@ -108,6 +236,27 @@ pub async fn create(
     nav_order: i32,
     template: Option<&str>,
 ) -> Result<i64, sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    let id = create_in(
+        &mut tx, slug, title, mode, body, layout, in_nav, nav_order, template,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn create_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    slug: &str,
+    title: &str,
+    mode: &str,
+    body: &str,
+    layout: &str,
+    in_nav: bool,
+    nav_order: i32,
+    template: Option<&str>,
+) -> Result<i64, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     let row = sqlx::query_scalar::<_, i64>(
         crate::sq("INSERT INTO pages (slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at)
@@ -124,13 +273,30 @@ pub async fn create(
     .bind(template)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await?;
     Ok(row)
 }
 
 pub async fn update(
     pool: &Pool,
+    slug: &str,
+    title: &str,
+    mode: &str,
+    body: &str,
+    layout: &str,
+    in_nav: bool,
+    nav_order: i32,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    let updated = update_in(&mut tx, slug, title, mode, body, layout, in_nav, nav_order).await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn update_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
     slug: &str,
     title: &str,
     mode: &str,
@@ -153,22 +319,34 @@ pub async fn update(
     .bind(nav_order)
     .bind(now)
     .bind(slug)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected() > 0)
 }
 
 pub async fn delete(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
     let mut tx = crate::content_references::begin_write(pool).await?;
+    let deleted = delete_in(&mut tx, slug).await?;
+    tx.commit().await?;
+    Ok(deleted)
+}
+
+async fn delete_in(tx: &mut sqlx::Transaction<'_, Db>, slug: &str) -> Result<bool, sqlx::Error> {
     let removed: Option<i64> = sqlx::query_scalar(crate::sq("DELETE FROM pages WHERE slug = $1 AND NOT EXISTS (SELECT 1 FROM publication_operations o WHERE o.resource_kind='page' AND o.resource_id=pages.id AND o.status IN ('queued','building')) RETURNING id"))
         .bind(slug)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
     if let Some(id) = removed {
-        crate::content_dependencies::clear(&mut tx, "page", id, "published").await?;
-        crate::content_dependencies::clear(&mut tx, "page", id, "pending").await?;
+        crate::content_dependencies::clear(tx, "page", id, "published").await?;
+        crate::content_dependencies::clear(tx, "page", id, "pending").await?;
+        // Pages have no public-build revision trigger. Close the publication
+        // gate in this transaction so old generated HTML cannot outlive delete.
+        sqlx::query(
+            "UPDATE public_build_state SET revision=revision+1, privacy_revision=revision+1 WHERE id=1",
+        )
+        .execute(&mut **tx)
+        .await?;
     }
-    tx.commit().await?;
     Ok(removed.is_some())
 }
 
@@ -545,3 +723,6 @@ mod tests {
         assert_eq!(page.title, "My Contact");
     }
 }
+
+#[cfg(test)]
+mod authority_tests;

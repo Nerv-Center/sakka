@@ -1,13 +1,13 @@
 // @vitest-environment node
 
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanupWorkerServer, pickWorkerPort, startWorkerServer, waitForServer } from '../e2e/fixtures'
+import { cleanupWorkerServer, pickWorkerPort, startWorkerServer, waitForServer, workerOperatorSql } from '../e2e/fixtures'
 
 let child: ChildProcess | undefined
 let project: string | undefined
@@ -15,6 +15,41 @@ let project: string | undefined
 test('runs process fixtures without browser networking globals', () => {
   expect(globalThis).not.toHaveProperty('window')
   expect(globalThis).not.toHaveProperty('XMLHttpRequest')
+})
+
+test('seeds operator authority only for the worker administrator', async () => {
+  // Node 22 emits this warning while loading its built-in SQLite test database;
+  // newer supported Node versions load the same API without a warning.
+  const warning = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+  try {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(':memory:')
+    try {
+      db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, role TEXT NOT NULL)')
+      db.exec('CREATE TABLE operator_permissions (user_id INTEGER PRIMARY KEY REFERENCES users(id), assigned_at INTEGER NOT NULL)')
+      db.exec("INSERT INTO users VALUES (1, 'admin'), (2, 'user'), (3, 'admin')")
+
+      db.exec(workerOperatorSql(1))
+      db.exec(workerOperatorSql(2))
+      db.exec(workerOperatorSql(99))
+      db.exec(workerOperatorSql(1))
+
+      expect(db.prepare('SELECT user_id FROM operator_permissions').all().map(row => row.user_id)).toEqual([1])
+      expect(db.prepare('SELECT assigned_at FROM operator_permissions WHERE user_id = 1').get()?.assigned_at).toBeGreaterThan(0)
+      expect([[], [['SQLite is an experimental feature and might change at any time', 'ExperimentalWarning']]])
+        .toContainEqual(warning.mock.calls.map(call => call.slice(0, 2)))
+    } finally {
+      db.close()
+    }
+  } finally {
+    warning.mockRestore()
+  }
+})
+
+test('rejects invalid worker account IDs before creating SQL', () => {
+  for (const id of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => workerOperatorSql(id)).toThrow(/Invalid worker administrator ID/)
+  }
 })
 
 afterEach(() => {
@@ -64,14 +99,17 @@ test('skips a port that an earlier server still listens on', async () => {
   // A killed server that cannot finish exiting can keep its listening socket.
   const held = createServer()
   await listenOn(held, 4700 + 9997)
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     const port = await pickWorkerPort(9997, 4700)
 
     expect(port).not.toBe(4700 + 9997)
+    expect(warning.mock.calls).toEqual([[`worker 9997: port 14697 is in use, using ${port}`]])
     const probe = createServer()
     await listenOn(probe, port)
     await new Promise(resolveClose => probe.close(resolveClose))
   } finally {
+    warning.mockRestore()
     await new Promise(resolveClose => held.close(resolveClose))
   }
 })

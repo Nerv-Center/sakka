@@ -2,9 +2,28 @@
 
 use crate::serve::*;
 
-/// Mutable theme CSS and JavaScript revalidate after publication. Only hashed
-/// build assets, fonts and media keep the immutable cache policy.
+/// The compiled admin document previews inert original files through local blobs.
+/// Script and frame sources remain independent of those image/media permissions.
+pub(super) fn apply_cms_headers(res: &mut axum::response::Response) {
+    let html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| value.as_bytes().starts_with(b"text/html"));
+    if html {
+        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+        ));
+    }
+}
+
+/// Mutable theme assets and media revalidate before reuse. Only hashed build
+/// assets and fonts keep the immutable cache policy.
 pub(super) fn static_cache_control(path: &str) -> &'static str {
+    // An owner can make a media file private at the same URL. A shared cache
+    // must check the origin again before serving bytes to another visitor.
+    if path.starts_with("/media/") {
+        return "public, no-cache";
+    }
     let theme_asset = path.starts_with("/static/") && !path.starts_with("/static/assets/");
     if theme_asset && (path.ends_with(".css") || path.ends_with(".js")) {
         "public, no-cache"
@@ -48,6 +67,14 @@ pub(super) fn apply_security_headers(
     let handler_set_csp = res.headers().contains_key(header::CONTENT_SECURITY_POLICY);
     for (name, value) in hdrs {
         if handler_set_csp && name == header::CONTENT_SECURITY_POLICY {
+            continue;
+        }
+        if name.as_str() == "referrer-policy"
+            && res
+                .headers()
+                .get(name)
+                .is_some_and(|value| value == "no-referrer")
+        {
             continue;
         }
         res.headers_mut().insert(name.clone(), value.clone());

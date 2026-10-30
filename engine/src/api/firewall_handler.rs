@@ -2,17 +2,22 @@
 
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::api::ApiError;
 use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
+use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
+
+#[cfg(test)]
+mod inflight_remove_tests;
+#[cfg(test)]
+mod inflight_write_tests;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct FirewallStatus {
@@ -161,13 +166,29 @@ pub async fn get_connection_log(
 /// `POST /api/admin/firewall/move-to-allow` — move a blocked IP to the allowlist.
 pub async fn move_to_allow(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip).await?;
+    refresh_firewall_snapshot(&state).await?;
+    writer.commit().await?;
     Ok((StatusCode::OK, Json(entry)))
 }
 
 // ── Allow/Blocklist CRUD ────────────────────────────────────────────────────
+
+/// Apply a successful rule write before its API response returns. Hold the
+/// cache lock while loading so a concurrent polling refresh cannot publish
+/// an older database snapshot after this one.
+async fn refresh_firewall_snapshot(state: &AppState) -> Result<(), ApiError> {
+    let mut snapshot = state.firewall_cache.write().await;
+    *snapshot = sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await?;
+    Ok(())
+}
 
 #[derive(Deserialize)]
 pub struct AddIpPayload {
@@ -213,19 +234,35 @@ pub async fn list_allowlist(
 /// `POST /api/admin/firewall/allowlist`
 pub async fn add_allowlist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let entry =
         sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
+    refresh_firewall_snapshot(&state).await?;
+    writer.commit().await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
 /// `DELETE /api/admin/firewall/allowlist/{ip}`
 pub async fn remove_allowlist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip).await?;
+    if removed {
+        refresh_firewall_snapshot(&state).await?;
+    }
+    writer.commit().await?;
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -248,19 +285,35 @@ pub async fn list_blocklist(
 /// `POST /api/admin/firewall/blocklist`
 pub async fn add_blocklist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let entry =
         sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
+    refresh_firewall_snapshot(&state).await?;
+    writer.commit().await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
 /// `DELETE /api/admin/firewall/blocklist/{ip}`
 pub async fn remove_blocklist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip).await?;
+    if removed {
+        refresh_firewall_snapshot(&state).await?;
+    }
+    writer.commit().await?;
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -268,6 +321,35 @@ pub async fn remove_blocklist(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    fn global_admin() -> Extension<AuthUser> {
+        Extension(AuthUser {
+            id: 0,
+            username: "test-global-token".into(),
+            role: "admin".into(),
+        })
+    }
+
+    async fn add_allowlist(
+        state: State<Arc<AppState>>,
+        payload: Json<AddIpPayload>,
+    ) -> Result<impl IntoResponse, ApiError> {
+        super::add_allowlist(state, global_admin(), HeaderMap::new(), payload).await
+    }
+
+    async fn add_blocklist(
+        state: State<Arc<AppState>>,
+        payload: Json<AddIpPayload>,
+    ) -> Result<impl IntoResponse, ApiError> {
+        super::add_blocklist(state, global_admin(), HeaderMap::new(), payload).await
+    }
+
+    async fn move_to_allow(
+        state: State<Arc<AppState>>,
+        payload: Json<AddIpPayload>,
+    ) -> Result<impl IntoResponse, ApiError> {
+        super::move_to_allow(state, global_admin(), HeaderMap::new(), payload).await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;
@@ -281,6 +363,29 @@ mod tests {
             limit: None,
             offset: None,
         })
+    }
+
+    #[tokio::test]
+    async fn new_block_is_active_when_admin_request_returns() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let ip = "203.0.113.78";
+
+        let result = add_blocklist(
+            State(state.clone()),
+            Json(AddIpPayload {
+                ip: ip.into(),
+                note: "synthetic immediate block proof".into(),
+            }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(result.status(), StatusCode::CREATED);
+        assert!(
+            state.firewall_cache.read().await.is_blocked(ip),
+            "a successful admin block must apply to the next request"
+        );
     }
 
     // ── get_status ─────────────────────────────────────────────────────
@@ -532,9 +637,14 @@ mod tests {
             .await
             .unwrap();
 
-        let Json(result) = remove_allowlist(State(state.clone()), Path("10.0.0.2".to_string()))
-            .await
-            .unwrap();
+        let Json(result) = remove_allowlist(
+            State(state.clone()),
+            global_admin(),
+            HeaderMap::new(),
+            Path("10.0.0.2".to_string()),
+        )
+        .await
+        .unwrap();
         assert!(result.removed);
 
         let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
@@ -679,9 +789,14 @@ mod tests {
             .await
             .unwrap();
 
-        let Json(result) = remove_blocklist(State(state.clone()), Path("203.0.113.51".to_string()))
-            .await
-            .unwrap();
+        let Json(result) = remove_blocklist(
+            State(state.clone()),
+            global_admin(),
+            HeaderMap::new(),
+            Path("203.0.113.51".to_string()),
+        )
+        .await
+        .unwrap();
         assert!(result.removed);
 
         let Json(list) = list_blocklist(State(state), no_pagination()).await.unwrap();

@@ -77,7 +77,7 @@ async fn public_listing_selects_only_public_posts() {
 }
 
 #[tokio::test]
-async fn readable_listing_needs_a_grant_for_anything_but_public_or_unlisted() {
+async fn readable_listing_needs_a_grant_to_discover_unlisted() {
     let pool = test_database().await;
     seed_index(&pool).await;
     let reader = crate::users::create(&pool, "reader", "hash", crate::users::Role::User)
@@ -86,13 +86,20 @@ async fn readable_listing_needs_a_grant_for_anything_but_public_or_unlisted() {
 
     assert_eq!(
         slugs(list_readable(&pool, reader, 100, 0).await.unwrap()),
+        ["public"]
+    );
+    crate::permissions::set(&pool, reader, "blog", "reader")
+        .await
+        .unwrap();
+    assert_eq!(
+        slugs(list_readable(&pool, reader, 100, 0).await.unwrap()),
         ["public", "unlisted"]
     );
     cleanup(pool).await;
 }
 
 #[tokio::test]
-async fn public_tags_come_only_from_public_and_unlisted_posts() {
+async fn public_tags_come_only_from_listed_posts() {
     let pool = test_database().await;
     seed_index(&pool).await;
 
@@ -102,7 +109,96 @@ async fn public_tags_come_only_from_public_and_unlisted_posts() {
         .into_iter()
         .map(|(tag, _)| tag)
         .collect();
-    assert_eq!(tags, ["public", "unlisted"]);
+    assert_eq!(tags, ["public"]);
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn public_tags_require_a_public_space_row() {
+    let pool = test_database().await;
+    upsert(
+        &pool,
+        &PostRow {
+            space: "orphan-private".into(),
+            category: "general".into(),
+            slug: "secret".into(),
+            title: "Secret".into(),
+            date: "2026-01-01".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: PostVisibility::Public,
+            publish_at: None,
+            content_type: "post".into(),
+            parent_category: None,
+            parent_slug: None,
+            tags: "[\"CTF{orphan_private_tag}\"]".into(),
+            file_mtime: 1,
+            author_id: None,
+            license: None,
+            cover: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(list_tags_public(&pool).await.unwrap().is_empty());
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn scheduled_posts_are_absent_before_public_feed_pagination() {
+    let pool = test_database().await;
+    seed_index(&pool).await;
+    let author = crate::users::create(&pool, "scheduled-author", "hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE posts SET publish_at = '2099-01-01T00:00:00Z', author_id = $1
+         WHERE slug = 'public'",
+    ))
+    .bind(author)
+    .execute(&pool)
+    .await
+    .unwrap();
+    upsert(
+        &pool,
+        &PostRow {
+            space: "blog".into(),
+            category: "general".into(),
+            slug: "due".into(),
+            title: "Due".into(),
+            date: "2025-01-01".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: PostVisibility::Public,
+            publish_at: Some("2000-01-01T00:00:00Z".into()),
+            content_type: "post".into(),
+            parent_category: None,
+            parent_slug: None,
+            tags: "[\"due\"]".into(),
+            file_mtime: 1,
+            author_id: None,
+            license: None,
+            cover: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(slugs(list_public(&pool, 1, 0).await.unwrap()), ["due"]);
+    assert_eq!(slugs(list_readable(&pool, author, 100, 0).await.unwrap()), ["due", "public"]);
+    let outsider = crate::users::create(&pool, "scheduled-outsider", "hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    assert_eq!(slugs(list_readable(&pool, outsider, 100, 0).await.unwrap()), ["due"]);
+    let tags: Vec<_> = list_tags_public(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(tag, _)| tag)
+        .collect();
+    assert_eq!(tags, ["due"]);
     cleanup(pool).await;
 }
 

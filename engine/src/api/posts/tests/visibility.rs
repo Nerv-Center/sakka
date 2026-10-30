@@ -129,9 +129,9 @@ async fn reading_contributors_needs_the_same_access_as_the_post() {
 }
 
 /// The space's management list reads the post index; a reader with no grant
-/// sees public and unlisted posts only.
+/// discovers only listed public posts.
 #[tokio::test]
-async fn space_post_list_needs_a_grant_for_anything_but_public_or_unlisted() {
+async fn space_post_list_requires_a_grant_to_discover_unlisted_posts() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     create_public_space_in_db(&state.pool, "blog").await;
@@ -181,7 +181,7 @@ async fn space_post_list_needs_a_grant_for_anything_but_public_or_unlisted() {
 
     let mut slugs: Vec<String> = posts.into_iter().map(|post| post.info.slug).collect();
     slugs.sort();
-    assert_eq!(slugs, ["public", "unlisted"]);
+    assert_eq!(slugs, ["public"]);
 }
 
 /// A post saved with an empty visibility loads in the editor as private.
@@ -207,6 +207,9 @@ async fn single_post_api_reports_an_empty_visibility_as_private() {
         .await
         .unwrap();
     let session = "visibility-viewer-session";
+    sakka_db::sessions::create(&state.pool, session, viewer, 3600)
+        .await
+        .unwrap();
     state
         .session_cache
         .insert(
@@ -314,6 +317,177 @@ fn new_post(slug: &str, visibility: &str) -> CreatePost {
         visibility: Some(visibility.into()),
         ..Default::default()
     }
+}
+
+#[tokio::test]
+async fn making_a_public_post_private_closes_the_public_output_gate() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    write_post(tmp.path(), "private-later", "public");
+    create_post_in_db(&state.pool, "blog", "general", "private-later", author.id).await;
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    // Hold the publication writer while updates queue their builds, so this
+    // checks the state at each API response rather than after a fast rebuild.
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    for (payload, expected_ready) in [
+        (
+            UpdatePost {
+                title: Some("Still public".into()),
+                ..Default::default()
+            },
+            true,
+        ),
+        (
+            UpdatePost {
+                visibility: Some("private".into()),
+                ..Default::default()
+            },
+            false,
+        ),
+    ] {
+        let _ = update(
+            State(state.clone()),
+            Extension(author.clone()),
+            Path(("blog".into(), "general".into(), "private-later".into())),
+            Json(payload),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap(),
+            expected_ready
+        );
+    }
+}
+
+#[tokio::test]
+async fn trashing_a_public_post_closes_the_public_output_gate() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    write_post(tmp.path(), "trash-later", "public");
+    create_post_in_db(&state.pool, "blog", "general", "trash-later", author.id).await;
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let headers = current_headers(&state, &author).await;
+    let Json(result) = delete(
+        State(state.clone()),
+        Extension(author),
+        Path(("blog".into(), "general".into(), "trash-later".into())),
+        headers,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.deleted, "trash-later");
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "a successful trash response must close old public HTML"
+    );
+}
+
+#[tokio::test]
+async fn moving_a_public_post_into_a_private_space_closes_the_public_output_gate() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    super::listing::create_space_in_db(&state.pool, "vault", "private").await;
+    sakka_db::categories::insert(
+        &state.pool,
+        &sakka_db::categories::CategoryRow {
+            space: "vault".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/vault/general")).unwrap();
+    let author = blog_author(&state).await;
+    sakka_db::permissions::set(&state.pool, author.id, "vault", "author")
+        .await
+        .unwrap();
+    write_post(tmp.path(), "move-later", "public");
+    create_post_in_db(&state.pool, "blog", "general", "move-later", author.id).await;
+
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, author.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={token}").parse().unwrap(),
+    );
+    let _ = move_post(
+        State(state.clone()),
+        Extension(author),
+        Path(("blog".into(), "general".into(), "move-later".into())),
+        headers,
+        Json(
+            serde_json::from_value(serde_json::json!({
+                "target_space": "vault",
+                "target_category": "general"
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "moving a public post into a private space must close old public HTML"
+    );
 }
 
 #[tokio::test]

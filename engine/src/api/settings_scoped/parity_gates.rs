@@ -244,6 +244,7 @@ async fn every_writable_key_round_trips_through_its_scope() {
 
     // --- instance ---
     let _ = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, auth_user.id).await,
         State(state.clone()),
         Extension(auth_user.clone()),
         Json(instance_patch.clone()),

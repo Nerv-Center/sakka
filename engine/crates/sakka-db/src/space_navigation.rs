@@ -32,17 +32,29 @@ pub async fn save_state(
 ) -> Result<Option<StoredNavigation>> {
     draft.validate()?;
     let mut tx = content_references::begin_write(pool).await?;
-    crate::space_pages::require_blog(&mut tx, space).await?;
-    content_references::ensure(&mut tx, "space", "", "", space).await?;
+    let saved = save_state_in(&mut tx, space, draft, expected).await?;
+    tx.commit().await?;
+    Ok(saved)
+}
+
+/// Save a draft inside the caller's content and authority transaction.
+pub(crate) async fn save_state_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    draft: &NavigationDraft,
+    expected: i64,
+) -> Result<Option<StoredNavigation>> {
+    draft.validate()?;
+    crate::space_pages::require_blog(&mut **tx, space).await?;
+    content_references::ensure(&mut **tx, "space", "", "", space).await?;
     let json = serde_json::to_string(draft)?;
     let row: Option<(i64, i64, Option<i64>)> = if expected == 0 {
         sqlx::query_as(sq("INSERT INTO space_navigation(space_slug,draft_json) VALUES($1,$2) ON CONFLICT(space_slug) DO NOTHING RETURNING id,revision,published_revision"))
-            .bind(space).bind(json).fetch_optional(&mut *tx).await?
+            .bind(space).bind(json).fetch_optional(&mut **tx).await?
     } else {
         sqlx::query_as(sq("UPDATE space_navigation SET draft_json=$1,revision=revision+1 WHERE space_slug=$2 AND revision=$3 RETURNING id,revision,published_revision"))
-            .bind(json).bind(space).bind(expected).fetch_optional(&mut *tx).await?
+            .bind(json).bind(space).bind(expected).fetch_optional(&mut **tx).await?
     };
-    tx.commit().await?;
     Ok(
         row.map(|(id, revision, published_revision)| StoredNavigation {
             id,

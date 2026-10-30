@@ -60,6 +60,7 @@ async fn app() -> (tempfile::TempDir, Arc<AppState>, String) {
     let id = sakka_db::users::create(&state.pool, "admin1", &hash, sakka_db::users::Role::Admin)
         .await
         .unwrap();
+    sakka_db::operators::grant(&state.pool, id).await.unwrap();
     let token = sakka_auth::generate_token();
     sakka_db::sessions::create(&state.pool, &token, id, 604800)
         .await

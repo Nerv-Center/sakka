@@ -83,11 +83,11 @@ export const SettingsResponse = /* @__PURE__ */ (() => (Type.Object(
       Type.Union([
         Type.String({
           description:
-            "Absolute `file://` URI for the project root, formatted correctly for\nthe host OS (drive letter on Windows). Used by the LSP client to\nconstruct valid `documentUri` values for tinymist.\n\nOmitted from responses to unauthenticated callers — disclosing the\nserver's filesystem layout to anonymous probes is gratuitous, and\nthe only legitimate consumer (the editor) is always authenticated.",
+            "Absolute `file://` URI for the project root, formatted correctly for\nthe host OS (drive letter on Windows). Used by the LSP client to\nconstruct valid `documentUri` values for tinymist.\n\nOmitted unless the caller may use authoring tools. A generic account\ndoes not need the server's filesystem layout.",
         }),
         Type.Null({
           description:
-            "Absolute `file://` URI for the project root, formatted correctly for\nthe host OS (drive letter on Windows). Used by the LSP client to\nconstruct valid `documentUri` values for tinymist.\n\nOmitted from responses to unauthenticated callers — disclosing the\nserver's filesystem layout to anonymous probes is gratuitous, and\nthe only legitimate consumer (the editor) is always authenticated.",
+            "Absolute `file://` URI for the project root, formatted correctly for\nthe host OS (drive letter on Windows). Used by the LSP client to\nconstruct valid `documentUri` values for tinymist.\n\nOmitted unless the caller may use authoring tools. A generic account\ndoes not need the server's filesystem layout.",
         }),
       ])
     ),

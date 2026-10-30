@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useOperator } from '@/composables/useOperator'
 import { useI18n } from 'vue-i18n'
 import { getInstanceSettings, exportSettings, importSettings } from '@/api/client'
 import type { SettingsExport } from '@/api/client'
@@ -13,6 +14,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
+const { isOperator } = useOperator()
 const { setLocale, setDateFormat } = useLocale()
 
 const error = ref('')
@@ -33,6 +35,7 @@ const importStatus = ref<'idle' | 'preview' | 'done'>('idle')
 const importRevision = ref(0)
 
 async function handleExport() {
+  if (!isOperator.value) return
   exporting.value = true
   try {
     const data = await exportSettings()
@@ -71,6 +74,7 @@ function handleImportFile(event: Event) {
 }
 
 async function confirmImport() {
+  if (!isOperator.value) return
   if (!importPreview.value) return
   importing.value = true
   try {
@@ -118,7 +122,7 @@ function cancelImport() {
         <SettingRow key-name="invite_ttl_hours" :scope="INSTANCE_SCOPE" :initial-value="values['invite_ttl_hours']" numeric-strict />
       </SectionCard>
 
-      <SectionCard data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" :description="t('settings.generalSettings.exportImport.hint')" class="mt-5">
+      <SectionCard v-if="isOperator" data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" :description="t('settings.generalSettings.exportImport.hint')" class="mt-5">
         <div class="flex gap-3 items-start">
           <button class="btn-secondary" :disabled="exporting" @click="handleExport">
             <div class="i-carbon-export inline-block mr-1 text-base align-text-bottom" />

@@ -1,5 +1,11 @@
 use super::{Pool, q};
 use anyhow::Result;
+use sakka_auth::{
+    NetworkZone,
+    mac::{MacDecision, MfaRequirement},
+};
+
+pub mod administration;
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct InvitationRow {
@@ -38,6 +44,43 @@ pub struct CreateParams<'a> {
 
 /// Create an invitation. `token_hash` must be hex(sha256(raw_token)).
 pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    insert(&mut tx, p).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Create an invitation only while its credential and current scope authority
+/// remain valid. Both checks share the grant transaction with insertion.
+pub async fn create_if_authorized(
+    pool: &Pool,
+    p: &CreateParams<'_>,
+    actor: crate::grant_authority::GrantActor<'_>,
+) -> Result<crate::grant_authority::GrantStatus> {
+    use crate::grant_authority::GrantStatus;
+    let scope_space = if p.scope_type == "site" {
+        None
+    } else {
+        match p
+            .scope_value
+            .and_then(|value| value.split('/').next())
+            .filter(|s| !s.is_empty())
+        {
+            Some(space) => Some(space),
+            None => return Ok(GrantStatus::AuthorityRevoked),
+        }
+    };
+    let mut tx = crate::begin_write(pool).await?;
+    let status = crate::grant_authority::current(&mut tx, actor, scope_space).await?;
+    if status != GrantStatus::Current {
+        return Ok(status);
+    }
+    insert(&mut tx, p).await?;
+    tx.commit().await?;
+    Ok(GrantStatus::Current)
+}
+
+async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let expires_at = now + p.ttl_secs;
 
@@ -61,7 +104,7 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
     .bind(p.max_uses)
     .bind(p.theme)
     .bind(p.message)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
 
     Ok(())
@@ -115,14 +158,22 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
     Ok(row)
 }
 
+/// Outcome of invitation redemption after checking current network policy.
+#[derive(Debug)]
+pub enum InvitationAdmission {
+    Created(i64, InvitationRow),
+    Invalid,
+    ZoneDenied,
+    MfaRequired,
+}
+
 /// Atomically claim an invitation and create the user who redeems it.
 ///
-/// Keeping the claim, user row, optional space grant, redemption record, and
-/// audit entry in one transaction prevents an exhausted invitation from
-/// creating a user during concurrent registration. Any later write failure
-/// rolls the claim back as well, so an invitation is never consumed without a
-/// corresponding account. The role must still match the caller's preflight
-/// policy check, so a concurrent role change cannot bypass signup restrictions.
+/// The current network rule, claim, user row, optional space grant, redemption
+/// record, and audit entry share one transaction. A rejected policy or later
+/// write failure leaves the invitation unconsumed. The role must still match
+/// the caller's preflight check, so a concurrent role change cannot bypass
+/// signup restrictions.
 pub async fn claim_and_create_user(
     pool: &Pool,
     token_hash: &str,
@@ -131,13 +182,27 @@ pub async fn claim_and_create_user(
     password_hash: &str,
     force_admin: bool,
     ip_addr: Option<&str>,
-) -> Result<Option<(i64, InvitationRow)>> {
-    let mut tx = pool.begin().await?;
-
-    #[cfg(feature = "sqlite")]
-    sqlx::query("PRAGMA busy_timeout = 5000")
-        .execute(&mut *tx)
-        .await?;
+    zone: NetworkZone,
+) -> Result<InvitationAdmission> {
+    let mut tx = crate::begin_write(pool).await?;
+    if crate::users::registration_policy_row_in(&mut tx)
+        .await?
+        .is_none()
+    {
+        anyhow::bail!("registration policy lock row is missing");
+    }
+    let system_role = if force_admin || expected_role == "admin" {
+        "admin"
+    } else {
+        "user"
+    };
+    match crate::users::role_mac_decision_in(&mut tx, system_role, zone).await? {
+        MacDecision::Deny => return Ok(InvitationAdmission::ZoneDenied),
+        MacDecision::Allow(MfaRequirement::Required) => {
+            return Ok(InvitationAdmission::MfaRequired);
+        }
+        MacDecision::Allow(_) => {}
+    }
 
     let now = chrono::Utc::now().timestamp();
     let invitation = sqlx::query_as::<_, InvitationRow>(crate::sq(
@@ -157,19 +222,13 @@ pub async fn claim_and_create_user(
     .bind(token_hash)
     .bind(now)
     .bind(expected_role)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
 
     let Some(invitation) = invitation else {
-        tx.rollback().await?;
-        return Ok(None);
+        return Ok(InvitationAdmission::Invalid);
     };
 
-    let system_role = if force_admin || invitation.role == "admin" {
-        "admin"
-    } else {
-        "user"
-    };
     let user_id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
@@ -180,7 +239,7 @@ pub async fn claim_and_create_user(
     .bind(system_role)
     .bind(now)
     .bind(now)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
 
     if invitation.scope_type == "space"
@@ -198,7 +257,7 @@ pub async fn claim_and_create_user(
         .bind(user_id)
         .bind(space_slug)
         .bind(&invitation.role)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
 
@@ -210,7 +269,7 @@ pub async fn claim_and_create_user(
     .bind(user_id)
     .bind(now)
     .bind(ip_addr)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
 
     let detail = serde_json::json!({
@@ -219,10 +278,18 @@ pub async fn claim_and_create_user(
         "role": invitation.role,
     })
     .to_string();
+    let audit_scope = crate::audit::visibility::scope_key(
+        &mut tx,
+        "invite.redeem",
+        Some("invitation"),
+        Some(token_hash),
+        Some(&detail),
+    )
+    .await?;
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     ))
     .bind(Some(user_id))
     .bind("invite.redeem")
@@ -231,11 +298,12 @@ pub async fn claim_and_create_user(
     .bind(detail)
     .bind(ip_addr)
     .bind(now)
-    .execute(&mut *tx)
+    .bind(audit_scope)
+    .execute(&mut **tx)
     .await?;
 
     tx.commit().await?;
-    Ok(Some((user_id, invitation)))
+    Ok(InvitationAdmission::Created(user_id, invitation))
 }
 
 /// Find a valid invitation by identity (for identity-based invitations).
@@ -274,10 +342,109 @@ pub struct UpdateParams {
     pub message: Option<String>,
 }
 
+/// Result of an invitation update checked against the presenting credential.
+pub enum AuthorizedUpdate {
+    Updated(InvitationRow),
+    Missing,
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Update only while the actor can administer both the stored and requested
+/// scopes. The final authority check and row change share one write transaction.
+pub async fn update_authorized(
+    pool: &Pool,
+    token_hash: &str,
+    p: &UpdateParams,
+    actor: crate::grant_authority::GrantActor<'_>,
+) -> Result<AuthorizedUpdate> {
+    use crate::grant_authority::GrantStatus;
+
+    // Read only to identify which space rows to lock before the invitation.
+    // The locked invitation below must still have this scope before update.
+    let Some(hint) = find_by_token_hash(pool, token_hash).await? else {
+        return Ok(AuthorizedUpdate::Missing);
+    };
+    let requested_type = p.scope_type.as_deref().unwrap_or(&hint.scope_type);
+    let requested_value = p.scope_value.as_deref().or(hint.scope_value.as_deref());
+    let Some(mut spaces) = invitation_scope_spaces(
+        &hint.scope_type,
+        hint.scope_value.as_deref(),
+        requested_type,
+        requested_value,
+    ) else {
+        return Ok(AuthorizedUpdate::AuthorityRevoked);
+    };
+    spaces.sort_unstable();
+    spaces.dedup();
+
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        GrantStatus::CredentialRevoked => return Ok(AuthorizedUpdate::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => return Ok(AuthorizedUpdate::AuthorityRevoked),
+        GrantStatus::Current => {}
+    }
+    for space in spaces {
+        match crate::grant_authority::current(&mut tx, actor, Some(space)).await? {
+            GrantStatus::CredentialRevoked => return Ok(AuthorizedUpdate::CredentialRevoked),
+            GrantStatus::AuthorityRevoked => return Ok(AuthorizedUpdate::AuthorityRevoked),
+            GrantStatus::Current => {}
+        }
+    }
+    let Some(stored) = find_by_token_hash_for_update(&mut tx, token_hash).await? else {
+        return Ok(AuthorizedUpdate::Missing);
+    };
+    if stored.scope_type != hint.scope_type || stored.scope_value != hint.scope_value {
+        return Ok(AuthorizedUpdate::AuthorityRevoked);
+    }
+    let row = update_in(&mut tx, token_hash, p).await?;
+    tx.commit().await?;
+    Ok(match row {
+        Some(row) => AuthorizedUpdate::Updated(row),
+        None => AuthorizedUpdate::Missing,
+    })
+}
+
+fn invitation_scope_spaces<'a>(
+    stored_type: &str,
+    stored_value: Option<&'a str>,
+    requested_type: &str,
+    requested_value: Option<&'a str>,
+) -> Option<Vec<&'a str>> {
+    fn space<'a>(scope_type: &str, value: Option<&'a str>) -> Option<Option<&'a str>> {
+        if scope_type == "site" {
+            return Some(None);
+        }
+        value
+            .and_then(|value| value.split('/').next())
+            .filter(|space| !space.is_empty())
+            .map(Some)
+    }
+    let mut spaces = Vec::new();
+    if let Some(space) = space(stored_type, stored_value)? {
+        spaces.push(space);
+    }
+    if let Some(space) = space(requested_type, requested_value)? {
+        spaces.push(space);
+    }
+    Some(spaces)
+}
+
 /// Update an existing invitation. Only non-None fields are changed.
 /// Returns the updated row, or None if the invitation doesn't exist.
 pub async fn update(
     pool: &Pool,
+    token_hash: &str,
+    p: &UpdateParams,
+) -> Result<Option<InvitationRow>> {
+    let mut tx = crate::begin_write(pool).await?;
+    let row = update_in(&mut tx, token_hash, p).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+async fn update_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
     token_hash: &str,
     p: &UpdateParams,
 ) -> Result<Option<InvitationRow>> {
@@ -288,7 +455,7 @@ pub async fn update(
         && p.theme.is_none()
         && p.message.is_none()
     {
-        return find_by_token_hash(pool, token_hash).await;
+        return find_by_token_hash_in(tx, token_hash).await;
     }
 
     Ok(sqlx::query_as::<_, InvitationRow>(crate::sq(
@@ -305,7 +472,7 @@ pub async fn update(
     .bind(&p.theme)
     .bind(&p.message)
     .bind(token_hash)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?)
 }
 
@@ -325,6 +492,33 @@ pub async fn find_by_token_hash(pool: &Pool, token_hash: &str) -> Result<Option<
     Ok(row)
 }
 
+async fn find_by_token_hash_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    token_hash: &str,
+) -> Result<Option<InvitationRow>> {
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "SELECT * FROM invitations WHERE token_hash = $1",
+    ))
+    .bind(token_hash)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row)
+}
+
+async fn find_by_token_hash_for_update(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    token_hash: &str,
+) -> Result<Option<InvitationRow>> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT * FROM invitations WHERE token_hash = $1 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT * FROM invitations WHERE token_hash = $1";
+    Ok(sqlx::query_as::<_, InvitationRow>(crate::sq(sql))
+        .bind(token_hash)
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
 /// Delete a single invitation by its token hash (revoke). Returns true if it existed.
 pub async fn delete_one(pool: &Pool, token_hash: &str) -> Result<bool> {
     let result = sqlx::query(crate::sq("DELETE FROM invitations WHERE token_hash = $1"))
@@ -332,6 +526,110 @@ pub async fn delete_one(pool: &Pool, token_hash: &str) -> Result<bool> {
         .execute(pool)
         .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Outcome of deleting an invitation under current site or space authority.
+pub enum AuthorizedDelete {
+    Deleted,
+    Missing,
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Revoke an invitation while holding the current credential and relevant
+/// space authority through the delete. A space endpoint supplies its exact
+/// scope; the site endpoint requires administrator authority as well as any
+/// stored space scope. The initial read is only a lock-order hint: the locked
+/// row must still have the same scope before deletion.
+pub async fn delete_one_authorized(
+    pool: &Pool,
+    token_hash: &str,
+    actor: crate::grant_authority::GrantActor<'_>,
+    required_space: Option<&str>,
+) -> Result<AuthorizedDelete> {
+    use crate::grant_authority::GrantStatus;
+
+    let Some(hint) = find_by_token_hash(pool, token_hash).await? else {
+        return Ok(AuthorizedDelete::Missing);
+    };
+    let scoped_space = if hint.scope_type == "site" {
+        None
+    } else {
+        let Some(space) = hint
+            .scope_value
+            .as_deref()
+            .and_then(|value| value.split('/').next())
+            .filter(|space| !space.is_empty())
+        else {
+            return Ok(AuthorizedDelete::AuthorityRevoked);
+        };
+        Some(space)
+    };
+    if let Some(required) = required_space
+        && (hint.scope_type != "space" || hint.scope_value.as_deref() != Some(required))
+    {
+        return Ok(AuthorizedDelete::Missing);
+    }
+
+    let mut tx = crate::begin_write(pool).await?;
+    if required_space.is_none() {
+        match crate::grant_authority::current(&mut tx, actor, None).await? {
+            GrantStatus::Current => {}
+            GrantStatus::CredentialRevoked => return Ok(AuthorizedDelete::CredentialRevoked),
+            GrantStatus::AuthorityRevoked => return Ok(AuthorizedDelete::AuthorityRevoked),
+        }
+    }
+    if let Some(space) = required_space.or(scoped_space) {
+        match crate::grant_authority::current(&mut tx, actor, Some(space)).await? {
+            GrantStatus::Current => {}
+            GrantStatus::CredentialRevoked => return Ok(AuthorizedDelete::CredentialRevoked),
+            GrantStatus::AuthorityRevoked => return Ok(AuthorizedDelete::AuthorityRevoked),
+        }
+    }
+    let Some(locked) = find_by_token_hash_for_update(&mut tx, token_hash).await? else {
+        return Ok(AuthorizedDelete::Missing);
+    };
+    if locked.scope_type != hint.scope_type || locked.scope_value != hint.scope_value {
+        return Ok(if required_space.is_some() {
+            AuthorizedDelete::Missing
+        } else {
+            AuthorizedDelete::AuthorityRevoked
+        });
+    }
+    let removed = sqlx::query(crate::sq("DELETE FROM invitations WHERE token_hash = $1"))
+        .bind(token_hash)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+        != 0;
+    tx.commit().await?;
+    Ok(if removed {
+        AuthorizedDelete::Deleted
+    } else {
+        AuthorizedDelete::Missing
+    })
+}
+
+/// Purge expired invitations only while the presenting site administrator's
+/// credential and role remain current through the bulk delete.
+pub async fn delete_expired_authorized(
+    pool: &Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+) -> Result<crate::grant_authority::GrantStatus> {
+    use crate::grant_authority::GrantStatus;
+
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        GrantStatus::Current => {}
+        denied => return Ok(denied),
+    }
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(crate::sq("DELETE FROM invitations WHERE expires_at <= $1"))
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    tx.commit().await?;
+    Ok(GrantStatus::Current)
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {

@@ -33,6 +33,7 @@ async fn space_with_accent(state: &Arc<AppState>, admin: &AuthUser) {
     let Json(space) = create(
         State(state.clone()),
         Extension(admin.clone()),
+        creation_headers(&state.pool, admin.id).await,
         Json(
             serde_json::from_value(
                 serde_json::json!({ "name": "Docs", "accent_color": "#21bc6b" }),
@@ -138,6 +139,7 @@ async fn space_create_refuses_an_accent_that_is_not_a_hex_color() {
     let Err(error) = create(
         State(state.clone()),
         Extension(admin.clone()),
+        creation_headers(&state.pool, admin.id).await,
         Json(
             serde_json::from_value(serde_json::json!({ "name": "Docs", "accent_color": "bluish" }))
                 .unwrap(),

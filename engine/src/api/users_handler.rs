@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -84,6 +85,7 @@ pub async fn update_role(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateRole>,
 ) -> Result<Json<UserEntry>, ApiError> {
     let role = match payload.role.as_str() {
@@ -96,26 +98,47 @@ pub async fn update_role(
         }
     };
 
-    // Prevent demoting the last admin
-    if role != sakka_db::users::Role::Admin {
-        let target = sakka_db::users::find_by_id(&state.pool, id)
-            .await?
-            .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
-        if target.role == "admin" {
-            let admin_count = sakka_db::users::count_admins(&state.pool).await?;
-            if admin_count <= 1 {
-                return Err(ApiError::bad_request("Cannot demote the last admin"));
-            }
-        }
-    }
+    crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
+
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
 
     let pool = state.pool.clone();
-    state
+    let actor_id = auth_user.id;
+    let outcome = state
         .session_cache
         .revoke_user_after(id, async move {
-            sakka_db::users::update_role(&pool, id, role).await
+            let actor = match presenting_hash.as_deref() {
+                Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+                    user_id: actor_id,
+                    presenting_hash: hash,
+                },
+                None => sakka_db::grant_authority::GrantActor::GlobalToken,
+            };
+            sakka_db::users::update_role_authorized(&pool, id, role, actor).await
         })
         .await?;
+    match outcome {
+        sakka_db::users::AuthorizedRoleUpdate::Applied => {}
+        sakka_db::users::AuthorizedRoleUpdate::LastAdmin => {
+            return Err(ApiError::bad_request("Cannot demote the last admin"));
+        }
+        sakka_db::users::AuthorizedRoleUpdate::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::users::AuthorizedRoleUpdate::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    }
 
     let detail = format!("role changed to {}", payload.role);
     let _ = sakka_db::audit::log(
@@ -146,28 +169,61 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedId>, ApiError> {
     if id == auth_user.id {
         return Err(ApiError::bad_request("Cannot delete your own account"));
     }
 
-    let target = sakka_db::users::find_by_id(&state.pool, id)
+    sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
 
-    // Prevent deleting the last admin
-    if target.role == "admin" {
-        let admin_count = sakka_db::users::count_admins(&state.pool).await?;
-        if admin_count <= 1 {
+    crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
+
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("account-delete", &auth_user.username).await;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let pool = state.pool.clone();
+    let actor_id = auth_user.id;
+    let outcome = state
+        .session_cache
+        .revoke_user_after(id, async move {
+            let actor = match presenting_hash.as_deref() {
+                Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+                    user_id: actor_id,
+                    presenting_hash: hash,
+                },
+                None => sakka_db::grant_authority::GrantActor::GlobalToken,
+            };
+            sakka_db::users::delete_preserving_admin_authorized(&pool, id, actor).await
+        })
+        .await?;
+    match outcome {
+        sakka_db::users::AuthorizedDelete::Deleted => {}
+        sakka_db::users::AuthorizedDelete::LastAdmin => {
             return Err(ApiError::bad_request("Cannot delete the last admin"));
         }
+        sakka_db::users::AuthorizedDelete::TargetMissing => {
+            return Err(ApiError::not_found(format!("User {} not found", id)));
+        }
+        sakka_db::users::AuthorizedDelete::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::users::AuthorizedDelete::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
     }
-
-    let pool = state.pool.clone();
-    state
-        .session_cache
-        .revoke_user_after(id, async move { sakka_db::users::delete(&pool, id).await })
-        .await?;
     // Cascade: remove any space-level permissions for the deleted user.
     let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
 
@@ -186,10 +242,35 @@ pub async fn delete(
 }
 
 #[cfg(test)]
+mod inflight_delete_tests;
+#[cfg(test)]
+mod inflight_role_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use axum::http::StatusCode;
     use tempfile::TempDir;
+
+    async fn update_role(
+        state: State<Arc<AppState>>,
+        _actor: Extension<AuthUser>,
+        target: Path<i64>,
+        payload: Json<UpdateRole>,
+    ) -> Result<Json<UserEntry>, ApiError> {
+        super::update_role(
+            state,
+            Extension(AuthUser {
+                id: 0,
+                username: "test-global-token".into(),
+                role: "admin".into(),
+            }),
+            target,
+            HeaderMap::new(),
+            payload,
+        )
+        .await
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;
@@ -202,6 +283,27 @@ mod tests {
             role: "admin".into(),
             username: "admin".into(),
         }
+    }
+
+    async fn delete_as(
+        state: Arc<AppState>,
+        actor_id: i64,
+        target_id: i64,
+    ) -> Result<Json<DeletedId>, ApiError> {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, actor_id, 3600).await?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={token}").parse().unwrap(),
+        );
+        super::delete(
+            State(state),
+            Extension(admin_user(actor_id)),
+            Path(target_id),
+            headers,
+        )
+        .await
     }
 
     #[tokio::test]
@@ -310,13 +412,7 @@ mod tests {
         .await
         .unwrap();
 
-        let Json(resp) = delete(
-            State(state.clone()),
-            Extension(admin_user(admin_id)),
-            Path(user_id),
-        )
-        .await
-        .unwrap();
+        let Json(resp) = delete_as(state.clone(), admin_id, user_id).await.unwrap();
 
         assert_eq!(resp.deleted, user_id);
         assert!(
@@ -371,13 +467,7 @@ mod tests {
                 .await
                 .is_some()
         );
-        let Json(deleted) = delete(
-            State(state.clone()),
-            Extension(admin_user(operator)),
-            Path(target),
-        )
-        .await
-        .unwrap();
+        let Json(deleted) = delete_as(state.clone(), operator, target).await.unwrap();
         assert_eq!(deleted.deleted, target);
 
         let response = app.oneshot(request()).await.unwrap();
@@ -385,6 +475,72 @@ mod tests {
             response.status(),
             StatusCode::UNAUTHORIZED,
             "deleting an account must revoke its cached admin identity immediately"
+        );
+    }
+
+    #[tokio::test]
+    async fn role_change_on_another_server_rejects_a_warm_admin_session() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let mut first_state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        first_state.api_token_hash = Some("configured-global-token".into());
+        let mut second_state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        second_state.api_token_hash = Some("configured-global-token".into());
+        let first = crate::api::router(Arc::new(first_state));
+        let second = crate::api::router(Arc::new(second_state));
+
+        let owner = sakka_db::users::create(&pool, "owner", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let target = sakka_db::users::create(&pool, "demoted", "*", sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let owner_token = sakka_auth::generate_token();
+        let target_token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &owner_token, owner, 3600)
+            .await
+            .unwrap();
+        sakka_db::sessions::create(&pool, &target_token, target, 3600)
+            .await
+            .unwrap();
+        let admin_request = || {
+            Request::builder()
+                .uri("/admin/users")
+                .header("authorization", format!("Bearer {target_token}"))
+                .header("user-agent", "Mozilla/5.0")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        assert_eq!(
+            second
+                .clone()
+                .oneshot(admin_request())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let demotion = Request::builder()
+            .method("PATCH")
+            .uri(format!("/admin/users/{target}/role"))
+            .header("authorization", format!("Bearer {owner_token}"))
+            .header("content-type", "application/json")
+            .header("user-agent", "Mozilla/5.0")
+            .body(Body::from(r#"{"role":"user"}"#))
+            .unwrap();
+        assert_eq!(
+            first.oneshot(demotion).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            second.oneshot(admin_request()).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED,
+            "a second server must reject a session revoked by the role change"
         );
     }
 
@@ -515,11 +671,12 @@ mod tests {
             "*",
             false,
             Some("8.8.8.8"),
+            sakka_auth::NetworkZone::Wan,
         )
         .await
         .unwrap();
         assert!(
-            result.is_none(),
+            matches!(result, sakka_db::invitations::InvitationAdmission::Invalid),
             "a changed invitation role requires a fresh policy check"
         );
         assert_eq!(
@@ -615,14 +772,10 @@ mod tests {
         .await
         .unwrap();
 
-        let err = delete(
-            State(state),
-            Extension(admin_user(admin_id)),
-            Path(admin_id),
-        )
-        .await
-        .err()
-        .unwrap_or_else(|| panic!("should be rejected"));
+        let err = delete_as(state, admin_id, admin_id)
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -641,11 +794,16 @@ mod tests {
         .await
         .unwrap();
 
-        // Use a different admin id as the caller so self-delete check passes
-        let err = delete(State(state), Extension(admin_user(999)), Path(admin_id))
-            .await
-            .err()
-            .unwrap_or_else(|| panic!("should be rejected"));
+        // The global token can address an administrator without self-deletion.
+        let err = delete(
+            State(state),
+            Extension(admin_user(0)),
+            Path(admin_id),
+            HeaderMap::new(),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -720,5 +878,78 @@ mod tests {
             "negative limit must clamp to the floor (1), not disable the cap"
         );
         assert_eq!(resp.total, 5, "total must still report the true count");
+    }
+
+    #[tokio::test]
+    async fn concurrent_admin_demotions_cannot_remove_the_last_admin() {
+        use axum::body::Body;
+        use axum::http::{Method, Request, header};
+        use tower::ServiceExt;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let (a, b) = tokio::join!(
+            sakka_db::users::create(
+                &pool,
+                "admin-a",
+                "synthetic-hash",
+                sakka_db::users::Role::Admin
+            ),
+            sakka_db::users::create(
+                &pool,
+                "admin-b",
+                "synthetic-hash",
+                sakka_db::users::Role::Admin
+            ),
+        );
+        let (a, b) = (a.unwrap(), b.unwrap());
+        let a_token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &a_token, a, 3600)
+            .await
+            .unwrap();
+        let state = Arc::new(crate::serve::AppState {
+            api_token_hash: Some(crate::api::auth::hash_password("global-test-token").unwrap()),
+            ..crate::serve::test_app_state(tmp.path(), pool.clone()).await
+        });
+        let app = crate::api::router(state);
+
+        // Both requests authenticate before either body is complete, as in
+        // the release exploit. They then race the count and role update.
+        let mut held = Vec::new();
+        for target in [b, a] {
+            let (tx, rx) =
+                tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(2);
+            tx.send(Ok(axum::body::Bytes::from_static(b"{")))
+                .await
+                .unwrap();
+            let request = Request::builder()
+                .method(Method::PATCH)
+                .uri(format!("/admin/users/{target}/role"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, format!("sakka_session={a_token}"))
+                .body(Body::from_stream(
+                    tokio_stream::wrappers::ReceiverStream::new(rx),
+                ))
+                .unwrap();
+            let app = app.clone();
+            held.push((
+                tx,
+                tokio::spawn(async move { app.oneshot(request).await.unwrap() }),
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        for (tx, _) in &held {
+            tx.send(Ok(axum::body::Bytes::from_static(b"\"role\":\"user\"}")))
+                .await
+                .unwrap();
+        }
+        let mut statuses = Vec::new();
+        for (tx, response) in held {
+            drop(tx);
+            statuses.push(response.await.unwrap().status());
+        }
+        eprintln!("racing admin demotions: {statuses:?}");
+        assert_eq!(sakka_db::users::count_admins(&pool).await.unwrap(), 1);
+        assert_eq!(statuses.iter().filter(|s| **s == StatusCode::OK).count(), 1);
     }
 }

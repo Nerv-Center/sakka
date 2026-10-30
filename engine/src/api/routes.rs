@@ -5,13 +5,14 @@ use crate::api::{
     auth, auth_middleware, baitai_admin_handler, baitai_control_handler, baitai_handler,
     build_handler, bundles, categories, components, crawlers_handler, effective_burst,
     encoding_handler, enforce_policy, firewall_handler, git_handler, git_remotes_handler,
-    home_sections, honeypot_handler, invitations_handler, layout, lib_handler, lsp, media,
-    media_cap_handler, media_config, oidc, packages, pages_handler, password_handler,
-    permissions_handler, post_access_handler, post_contributors_handler, post_shares_handler,
-    posts, preview_handler, profile_handler, remix_handler, settings, settings_scoped, snippets,
-    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
-    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
-    unauthorized_response, user_profile_handler, users_handler, webauthn_handler,
+    home_sections, honeypot_handler, investigations, invitations_handler, layout, lib_handler, lsp,
+    media, media_cap_handler, media_config, oidc, operator_access, packages, pages_handler,
+    password_handler, permissions_handler, post_access_handler, post_contributors_handler,
+    post_shares_handler, posts, preview_handler, profile_handler, remix_handler, settings,
+    settings_scoped, snippets, space_customization_policy_handler, space_invite_policy_handler,
+    space_role_handler, spaces, stats, tags, theme_assignments_handler, theme_configs_handler,
+    themes, totp_handler, trash, unauthorized_response, user_profile_handler, users_handler,
+    webauthn_handler,
 };
 use axum::{
     Router,
@@ -23,6 +24,11 @@ use axum::{
 use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 
 pub fn router(state: ApiState) -> Router {
+    let quota_burst = effective_burst(state.dev_mode, AUTH_BURST);
+    router_with_auth_quota_burst(state, quota_burst)
+}
+
+pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) -> Router {
     // Per-IP rate limits via tower_governor. GCRA semantics: replenishes one
     // token every `period`, allows bursts up to `burst_size`. Standard
     // `retry-after` + `x-ratelimit-after` headers on 429 responses.
@@ -62,6 +68,7 @@ pub fn router(state: ApiState) -> Router {
     // Reclaim idle auth and write buckets without resetting active budgets.
     crate::api::spawn_limiter_eviction(auth_governor.clone());
     crate::api::spawn_limiter_eviction(write_governor.clone());
+    crate::api::auth_quota::spawn_cleanup(state.pool.clone());
 
     // Login and register: strict per-IP rate limit (auth tier, ~10/15min) +
     // Cache-Control: no-store to prevent session tokens from being cached.
@@ -78,6 +85,10 @@ pub fn router(state: ApiState) -> Router {
                 );
                 res
             },
+        ))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), quota_burst),
+            crate::api::auth_quota::admit,
         ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
@@ -101,6 +112,10 @@ pub fn router(state: ApiState) -> Router {
                 res
             },
         ))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), quota_burst),
+            crate::api::auth_quota::admit,
+        ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
     // OIDC routes: start + callback redirect through the browser so they
@@ -118,6 +133,10 @@ pub fn router(state: ApiState) -> Router {
                 );
                 res
             },
+        ))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), quota_burst),
+            crate::api::auth_quota::admit,
         ))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
@@ -157,6 +176,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/invite/{token}", get(invitations_handler::get_public))
         // Serve stored preview HTML (60s-TTL token is the auth).
         .route("/preview/html/{token}", get(preview_handler::get_preview))
+        .route(
+            "/preview/assets/{token}/{theme}/{*path}",
+            get(preview_handler::get_preview_asset),
+        )
         .merge(public_content)
         .route("/spaces/section-types", get(spaces::section_types))
         // NOTE: `/media` GET is intentionally NOT on the public router.
@@ -165,78 +188,23 @@ pub fn router(state: ApiState) -> Router {
         // filesystem without consulting the `media.is_private` DB column.
         // The listing endpoint is moved to the protected sub-router below
         // and filters results against `can_view_private_media`.
-        .route("/media/backends", get(media::list_backends))
         .route("/settings", get(settings::get_settings))
-        .route("/themes", get(themes::list))
-        .route("/themes/{name}/files", get(themes::list_files))
-        .route("/themes/{name}/files/{*path}", get(themes::get_file))
-        .route("/themes/{name}/fonts", get(themes::list_fonts))
-        .route("/themes/{name}/manifest", get(themes::get_manifest))
-        .route("/themes/{name}/tokens", get(themes::get_tokens))
-        .route("/themes/{name}/structure", get(themes::get_structure))
-        .route("/themes/{name}/card-styles", get(themes::get_card_styles))
-        .route(
-            "/themes/{name}/card-styles/{style}/preview",
-            get(themes::card_style_preview),
-        )
-        .route(
-            "/themes/{name}/section-styles",
-            get(themes::get_section_styles),
-        )
-        .route(
-            "/themes/{name}/section-styles/{style}/preview",
-            get(themes::section_style_preview),
-        )
-        .route("/themes/{name}/hero-styles", get(themes::get_hero_styles))
-        .route(
-            "/themes/{name}/hero-decorators",
-            get(themes::get_hero_decorators),
-        )
-        .route(
-            "/themes/{name}/hero-styles/{style}/preview",
-            get(themes::hero_style_preview),
-        )
-        .route(
-            "/themes/{name}/hero-decorators/{key}/preview",
-            get(themes::hero_decorator_preview),
-        )
-        .route(
-            "/themes/{name}/home-spaces-preview",
-            get(themes::home_spaces_preview),
-        )
-        .route("/themes/{name}/cards/{key}", get(themes::get_card))
-        .route("/themes/{name}/sections/{key}", get(themes::get_section))
-        .route("/themes/{name}/background", get(themes::get_background))
-        .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/addons.css", get(addons::addons_css))
-        .route("/lib", get(lib_handler::list))
-        .route("/lib/{name}", get(lib_handler::get_one))
-        .route("/bundles", get(bundles::list_bundles))
-        .route("/snippets", get(snippets::list_snippets))
         .route("/components", get(components::list_components))
-        .route("/components/{name}/config", get(components::get_config))
-        .route("/components/{name}/fixture", get(components::fixture))
-        .route("/layout", get(layout::get_layout))
-        .route("/home-sections", get(home_sections::get_home_sections))
-        .route("/portal/config", get(home_sections::get_portal_config))
-        .route(
-            "/theme-assignments",
-            get(theme_assignments_handler::list_assignments),
-        )
-        .route(
-            "/theme-configs/{scope}/{key}",
-            get(theme_configs_handler::get_config),
-        )
-        .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
         // WebSocket connections cannot carry the Authorization header
         .route("/lsp", get(lsp::lsp_ws_handler));
 
     // Write routes require auth
     let protected = Router::new()
+        .route("/auth/capabilities", get(operator_access::capabilities))
+        .route("/media/backends", get(media::list_backends))
         .route("/spaces", post(spaces::create))
-        .route("/spaces/{space}", axum::routing::put(spaces::update))
+        .route(
+            "/spaces/{space}",
+            axum::routing::put(spaces::update_authorized),
+        )
         .route("/spaces/{space}/categories", post(categories::create))
         .route(
             "/spaces/{space}/categories/{slug}",
@@ -291,24 +259,31 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/settings/space/{space}",
-            get(settings_scoped::get_space_settings).patch(settings_scoped::patch_space_settings),
+            get(settings_scoped::get_space_settings)
+                .patch(settings_scoped::patch_space_settings_authorized),
         )
-        .route("/themes", post(themes::create))
+        .route("/themes", get(themes::list).post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
+        .route("/themes/{name}/files", get(themes::list_files))
+        .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route(
             "/themes/{name}/files/{*path}",
-            axum::routing::put(themes::update_file),
+            get(themes::get_file).put(themes::update_file),
         )
         .route(
             "/themes/{name}/cards/{key}",
-            axum::routing::put(themes::put_card).delete(themes::delete_card),
+            get(themes::get_card)
+                .put(themes::put_card)
+                .delete(themes::delete_card),
         )
         // Live preview of an in-progress card (the editor POSTs {key, spec, css}).
         // Admin-gated in-handler; renders unsaved edits, unlike the GET catalog tile.
         .route("/themes/{name}/card-preview", post(themes::card_preview))
         .route(
             "/themes/{name}/sections/{key}",
-            axum::routing::put(themes::put_section).delete(themes::delete_section),
+            get(themes::get_section)
+                .put(themes::put_section)
+                .delete(themes::delete_section),
         )
         // Live preview of an in-progress section (the editor POSTs {key, spec, css}).
         // Admin-gated in-handler; the same restrictive CSP as the card-preview.
@@ -322,23 +297,55 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/hero-preview", post(themes::hero_preview))
         .route(
             "/themes/{name}/tokens",
-            axum::routing::put(themes::put_tokens),
+            get(themes::get_tokens).put(themes::put_tokens),
         )
         .route(
             "/themes/{name}/structure",
-            axum::routing::put(themes::put_structure),
+            get(themes::get_structure).put(themes::put_structure),
         )
         .route(
             "/themes/{name}/background",
-            axum::routing::put(themes::put_background),
+            get(themes::get_background).put(themes::put_background),
         )
         .route(
             "/themes/{name}/decoration",
-            axum::routing::put(themes::put_decoration),
+            get(themes::get_decoration).put(themes::put_decoration),
         )
         .route(
             "/themes/{name}/fonts",
-            post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+            get(themes::list_fonts)
+                .post(themes::upload_font)
+                .layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+        )
+        .route("/themes/{name}/card-styles", get(themes::get_card_styles))
+        .route(
+            "/themes/{name}/card-styles/{style}/preview",
+            get(themes::card_style_preview),
+        )
+        .route(
+            "/themes/{name}/section-styles",
+            get(themes::get_section_styles),
+        )
+        .route(
+            "/themes/{name}/section-styles/{style}/preview",
+            get(themes::section_style_preview),
+        )
+        .route("/themes/{name}/hero-styles", get(themes::get_hero_styles))
+        .route(
+            "/themes/{name}/hero-decorators",
+            get(themes::get_hero_decorators),
+        )
+        .route(
+            "/themes/{name}/hero-styles/{style}/preview",
+            get(themes::hero_style_preview),
+        )
+        .route(
+            "/themes/{name}/hero-decorators/{key}/preview",
+            get(themes::hero_decorator_preview),
+        )
+        .route(
+            "/themes/{name}/home-spaces-preview",
+            get(themes::home_spaces_preview),
         )
         .route(
             "/themes/{name}/fonts/{filename}",
@@ -393,9 +400,15 @@ pub fn router(state: ApiState) -> Router {
             "/git/config",
             get(git_handler::get_config).put(git_handler::update_config),
         )
+        .route("/lib", get(lib_handler::list))
+        .route("/bundles", get(bundles::list_bundles))
+        .route("/packages", get(packages::search_packages))
+        .route("/snippets", get(snippets::list_snippets))
         .route(
             "/lib/{name}",
-            axum::routing::put(lib_handler::update).delete(lib_handler::delete),
+            get(lib_handler::get_one)
+                .put(lib_handler::update)
+                .delete(lib_handler::delete),
         )
         .route(
             "/bundles/{slug}/freeze",
@@ -409,12 +422,16 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/components/{name}/config",
-            axum::routing::put(components::update_config),
+            get(components::get_config).put(components::update_config),
         )
-        .route("/layout", axum::routing::put(layout::update_layout))
+        .route("/components/{name}/fixture", get(components::fixture))
+        .route(
+            "/layout",
+            get(layout::get_layout).put(layout::update_layout),
+        )
         .route(
             "/home-sections",
-            axum::routing::put(home_sections::update_home_sections),
+            get(home_sections::get_home_sections).put(home_sections::update_home_sections),
         )
         .route("/home-sections/preview", post(home_sections::preview_home))
         .route(
@@ -423,11 +440,12 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/portal/config",
-            axum::routing::put(home_sections::update_portal_config),
+            get(home_sections::get_portal_config).put(home_sections::update_portal_config),
         )
         .route(
             "/theme-assignments",
-            axum::routing::put(theme_assignments_handler::set_assignment),
+            get(theme_assignments_handler::list_assignments)
+                .put(theme_assignments_handler::set_assignment),
         )
         .route(
             "/theme-assignments/{scope}",
@@ -435,7 +453,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/theme-configs/{scope}/{key}",
-            axum::routing::put(theme_configs_handler::set_config),
+            get(theme_configs_handler::get_config).put(theme_configs_handler::set_config),
         )
         .route(
             "/profile",
@@ -524,6 +542,24 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/admin/baitai/events", get(baitai_admin_handler::events))
         .route("/admin/media", get(media::list_admin))
+        .route(
+            "/admin/investigations/prepare",
+            post(investigations::prepare),
+        )
+        .route(
+            "/admin/investigations",
+            get(investigations::list).post(investigations::create),
+        )
+        .route("/admin/investigations/{id}", get(investigations::get))
+        .route("/admin/investigations/{id}/end", post(investigations::end))
+        .route(
+            "/spaces/{space}/investigations",
+            get(investigations::space_activity),
+        )
+        .route(
+            "/admin/investigations/{id}/content",
+            get(investigations::read_content),
+        )
         .route("/admin/media/bulk-delete", post(media::bulk_delete))
         .route("/admin/media/bulk-move", post(media::bulk_move))
         .route("/admin/media/move", post(media::move_file))
@@ -600,10 +636,6 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/admin/users/{id}/permissions",
             get(permissions_handler::list_for_user),
-        )
-        .route(
-            "/admin/users/{id}/reset_password",
-            axum::routing::put(password_handler::reset_password_handler),
         )
         .route(
             "/admin/users/{id}",

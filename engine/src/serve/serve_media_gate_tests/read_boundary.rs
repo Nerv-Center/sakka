@@ -64,6 +64,35 @@ fn request(uri: &str) -> axum::http::Request<axum::body::Body> {
 }
 
 #[tokio::test]
+async fn anonymous_media_read_cannot_fetch_private_checksum_manifest() {
+    let (_temporary, state, _, row) = fixture(true).await;
+    let service = app(state);
+
+    let private_file = service
+        .clone()
+        .oneshot(request("/media/secret.pdf"))
+        .await
+        .unwrap();
+    assert_eq!(private_file.status(), StatusCode::NOT_FOUND);
+
+    let manifest = service
+        .oneshot(request("/media/.manifest.json"))
+        .await
+        .unwrap();
+    let status = manifest.status();
+    let body = axum::body::to_bytes(manifest.into_body(), 4096)
+        .await
+        .unwrap();
+    assert!(
+        status == StatusCode::NOT_FOUND
+            && !body
+                .windows(row.filename.len())
+                .any(|window| window == row.filename.as_bytes()),
+        "anonymous read exposed a private filename and checksum through the local media manifest"
+    );
+}
+
+#[tokio::test]
 async fn retained_public_copy_is_hidden_during_a_new_storage_operation() {
     let (_temporary, state, user, original) = fixture(false).await;
     let mut retained = uploads::acquire(
@@ -129,6 +158,7 @@ async fn authorized_public_read_cannot_read_a_new_private_upload_at_the_same_nam
     let _ = crate::api::media::delete(
         axum::extract::State(state.clone()),
         axum::Extension(user),
+        crate::api::media::test_session_headers(&state.pool, original.uploaded_by.unwrap()).await,
         axum::extract::Path(original.filename.clone()),
     )
     .await

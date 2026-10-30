@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -10,6 +11,9 @@ use crate::serve::AppState;
 
 use super::responses::DeletedFlag;
 use super::{ApiError, require_space_write};
+
+#[cfg(test)]
+mod grant_race_tests;
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PermissionEntry {
@@ -77,6 +81,8 @@ pub async fn list_for_space(
 /// direct grant must not exceed what an invitation could confer.
 pub async fn set(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((space, user_id)): Path<(String, i64)>,
     Json(payload): Json<SetPermission>,
 ) -> Result<Json<PermissionEntry>, ApiError> {
@@ -93,7 +99,13 @@ pub async fn set(
 
     check_role_ceiling(&state, &space, &payload.role).await?;
 
-    sakka_db::permissions::set(&state.pool, user_id, &space, &payload.role).await?;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = grant_actor(&auth_user, hash.as_deref())?;
+    if !sakka_db::permissions::set_authorized(&state.pool, actor, user_id, &space, &payload.role)
+        .await?
+    {
+        return Err(ApiError::forbidden("space administration revoked"));
+    }
 
     let perm = sakka_db::permissions::get(&state.pool, user_id, &space)
         .await?
@@ -108,10 +120,35 @@ pub async fn set(
 /// Requires a system admin or a `space-admin` of this space.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((space, user_id)): Path<(String, i64)>,
 ) -> Result<Json<DeletedFlag>, ApiError> {
-    sakka_db::permissions::delete(&state.pool, user_id, &space).await?;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = grant_actor(&auth_user, hash.as_deref())?;
+    if !sakka_db::permissions::delete_authorized(&state.pool, actor, user_id, &space).await? {
+        return Err(ApiError::forbidden("space administration revoked"));
+    }
     Ok(Json(DeletedFlag { deleted: true }))
+}
+
+fn grant_actor<'a>(
+    user: &AuthUser,
+    presented_hash: Option<&'a str>,
+) -> Result<sakka_db::grant_authority::GrantActor<'a>, ApiError> {
+    if user.id == 0 {
+        return Ok(sakka_db::grant_authority::GrantActor::GlobalToken);
+    }
+    let presenting_hash = presented_hash.ok_or_else(|| {
+        ApiError(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )
+    })?;
+    Ok(sakka_db::grant_authority::GrantActor::Personal {
+        user_id: user.id,
+        presenting_hash,
+    })
 }
 
 /// `GET /api/admin/users/:id/permissions`
@@ -119,10 +156,33 @@ pub async fn delete(
 /// List all space permissions for a user.
 pub async fn list_for_user(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
     Path(user_id): Path<i64>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
     let rows = sakka_db::permissions::list_for_user(&state.pool, user_id).await?;
-    Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
+    let memberships: std::collections::HashSet<_> =
+        sakka_db::permissions::list_for_user(&state.pool, user.id)
+            .await?
+            .into_iter()
+            .filter(|permission| {
+                crate::api::access::SpaceRole::from_str(&permission.role).is_some()
+            })
+            .map(|permission| permission.space_slug)
+            .collect();
+    let visible: std::collections::HashSet<_> = sakka_db::spaces::list(&state.pool)
+        .await?
+        .into_iter()
+        .filter(|space| {
+            space.visibility.is_readable_without_role() || memberships.contains(&space.slug)
+        })
+        .map(|space| space.slug)
+        .collect();
+    Ok(Json(
+        rows.into_iter()
+            .filter(|row| visible.contains(&row.space_slug))
+            .map(PermissionEntry::from)
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -136,21 +196,18 @@ pub struct SpaceMemberEntry {
 
 /// `GET /api/spaces/:space/members`
 ///
-/// List this space's members (username + role). Two audiences: writers
-/// (authors/editors/space-admins) enumerate co-members to suggest draft-share
-/// recipients; a system admin enumerates any space's roster to administer it
-/// (the management surface's role mutations are already `require_space_admin`).
-/// Writers are gated by `require_space_write`; a system admin bypasses it here
-/// because listing members is administration, not authoring. Scoped to a single
-/// space (never the global user roster). The caller is excluded from the result.
+/// List co-members for writers. Instance admins may also administer public
+/// rosters; private spaces require explicit write authority. Excludes the caller.
 pub async fn list_members(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
-    // System admins administer any space's roster without a per-space write role
-    // (require_space_write's no-admin-bypass guards *authoring*, not this read).
-    if auth_user.role != "admin" {
+    crate::api::access::require_space_read(&state, Some(&auth_user), &space).await?;
+    let private = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .is_some_and(|space| !space.visibility.is_readable_without_role());
+    if auth_user.role != "admin" || private {
         require_space_write(&state.pool, &auth_user, &space).await?;
     }
     let members = sakka_db::permissions::list_members(&state.pool, &space).await?;
@@ -184,6 +241,7 @@ pub struct InviteMemberRequest {
 pub async fn invite_member(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(space): Path<String>,
     Json(body): Json<InviteMemberRequest>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
@@ -202,7 +260,13 @@ pub async fn invite_member(
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User '{}' not found", body.username)))?;
 
-    sakka_db::permissions::set(&state.pool, target.id, &space, &body.role).await?;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = grant_actor(&auth_user, hash.as_deref())?;
+    if !sakka_db::permissions::set_authorized(&state.pool, actor, target.id, &space, &body.role)
+        .await?
+    {
+        return Err(ApiError::forbidden("space administration revoked"));
+    }
 
     // require_space_admin implies require_space_write, so reuse the list path.
     list_members(State(state), Extension(auth_user), Path(space)).await
@@ -214,8 +278,49 @@ mod tests {
     use axum::http::StatusCode;
     use tempfile::TempDir;
 
+    async fn set(
+        state: State<Arc<AppState>>,
+        path: Path<(String, i64)>,
+        payload: Json<SetPermission>,
+    ) -> Result<Json<PermissionEntry>, ApiError> {
+        super::set(
+            state,
+            Extension(make_auth_user(0)),
+            HeaderMap::new(),
+            path,
+            payload,
+        )
+        .await
+    }
+
+    async fn delete(
+        state: State<Arc<AppState>>,
+        path: Path<(String, i64)>,
+    ) -> Result<Json<DeletedFlag>, ApiError> {
+        super::delete(state, Extension(make_auth_user(0)), HeaderMap::new(), path).await
+    }
+
+    async fn invite_member(
+        state: State<Arc<AppState>>,
+        actor: Extension<AuthUser>,
+        path: Path<String>,
+        payload: Json<InviteMemberRequest>,
+    ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &session, actor.id, 3600).await?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={session}").parse().unwrap(),
+        );
+        super::invite_member(state, actor, headers, path, payload).await
+    }
+
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;
+        for slug in ["tech", "cooking"] {
+            crate::api::posts::tests::create_public_space_in_db(&pool, slug).await;
+        }
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
@@ -451,7 +556,13 @@ mod tests {
         .await
         .unwrap();
 
-        let list = list_for_user(State(state), Path(target_id)).await.unwrap();
+        let list = list_for_user(
+            State(state),
+            Extension(make_auth_user(target_id)),
+            Path(target_id),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(list.0.len(), 2);
         // DB orders by space_slug ASC
@@ -543,7 +654,9 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
-        let list = list_for_user(State(state), Path(sa)).await.unwrap();
+        let list = list_for_user(State(state), Extension(member_auth(sa)), Path(sa))
+            .await
+            .unwrap();
         // sa has one permission entry in 'tech'.
         assert_eq!(list.0.len(), 1);
     }

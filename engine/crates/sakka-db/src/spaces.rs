@@ -2,6 +2,9 @@ use super::Pool;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space_visibility::SpaceVisibility;
 
+pub mod authorized_create;
+pub mod authorized_write;
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpaceRow {
     pub slug: String,
@@ -61,22 +64,44 @@ pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     .await
 }
 
-pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
-    sqlx::query_as::<_, SpaceRow>(crate::sq(
-        "SELECT slug, name, description, theme, space_type, layout, sections_json,
+const GET_SPACE_SQL: &str =
+    "SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
                 card_label, accent_color, card_source, card_animation
-         FROM spaces WHERE slug = $1",
-    ))
-    .bind(slug)
-    .fetch_optional(pool)
-    .await
+         FROM spaces WHERE slug = $1";
+
+pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
+    sqlx::query_as::<_, SpaceRow>(crate::sq(GET_SPACE_SQL))
+        .bind(slug)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Read a space in a caller-owned transaction after its authority row is locked.
+pub async fn get_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    slug: &str,
+) -> Result<Option<SpaceRow>, sqlx::Error> {
+    sqlx::query_as::<_, SpaceRow>(crate::sq(GET_SPACE_SQL))
+        .bind(slug)
+        .fetch_optional(&mut **tx)
+        .await
 }
 
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    insert_in(&mut tx, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Insert a space and its durable address in a caller-owned transaction.
+pub(crate) async fn insert_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    row: &SpaceRow,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         crate::sq("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_remix_id, visibility,
@@ -104,31 +129,45 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.accent_color)
     .bind(&row.card_source)
     .bind(&row.card_animation)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    crate::content_references::ensure(&mut tx, "space", "", "", &row.slug).await?;
-    tx.commit().await?;
+    crate::content_references::ensure(tx, "space", "", "", &row.slug).await?;
     Ok(())
 }
 
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let current: Option<String> =
-        sqlx::query_scalar(crate::sq("SELECT space_type FROM spaces WHERE slug=$1"))
-            .bind(slug)
-            .fetch_optional(&mut *tx)
-            .await?;
+    update_in(&mut tx, slug, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Preserve space-row, portal, and publication invariants in a caller-owned
+/// transaction so authorized HTTP writers can hold their actor lock to commit.
+/// The caller must first lock the publication queue, before locking a space
+/// row, to match Portal publication's queue-then-space order on PostgreSQL.
+pub(crate) async fn update_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    slug: &str,
+    row: &SpaceRow,
+) -> Result<(), sqlx::Error> {
+    let current: Option<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT space_type, visibility FROM spaces WHERE slug=$1",
+    ))
+    .bind(slug)
+    .fetch_optional(&mut **tx)
+    .await?;
     if current
-        .as_deref()
-        .is_some_and(|kind| kind != row.space_type)
+        .as_ref()
+        .is_some_and(|(kind, _)| kind != &row.space_type)
     {
-        check_portal_owner_change(&mut tx, slug).await?;
+        check_portal_owner_change(tx, slug).await?;
         let published: i64 = sqlx::query_scalar(crate::sq(
             "SELECT COUNT(*) FROM space_portals WHERE space_slug=$1 AND published_json IS NOT NULL",
         ))
         .bind(slug)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if published > 0 {
             return Err(sqlx::Error::Protocol(
@@ -136,7 +175,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
             ));
         }
         let owned:i64=sqlx::query_scalar(crate::sq("SELECT (SELECT COUNT(*) FROM space_pages WHERE space_slug=$1)+(SELECT COUNT(*) FROM space_navigation WHERE space_slug=$2)"))
-            .bind(slug).bind(slug).fetch_one(&mut *tx).await?;
+            .bind(slug).bind(slug).fetch_one(&mut **tx).await?;
         if owned > 0 {
             return Err(sqlx::Error::Protocol(
                 "A space with supporting pages or navigation must remain a blog".into(),
@@ -145,9 +184,9 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     }
     if !row.visibility.is_readable_without_role()
         && let Some(owner) =
-            crate::content_references::at_address(&mut *tx, "space", "", "", slug).await?
+            crate::content_references::at_address(&mut **tx, "space", "", "", slug).await?
     {
-        crate::content_dependencies::guard_delete(&mut tx, &owner.key).await?;
+        crate::content_dependencies::guard_delete(tx, &owner.key).await?;
     }
     sqlx::query(crate::sq(
         "UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
@@ -178,9 +217,14 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.card_source)
     .bind(&row.card_animation)
     .bind(slug)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
+    if current.is_some_and(|(_, old_visibility)| {
+        SpaceVisibility::from_stored(&old_visibility).is_readable_without_role()
+            && !row.visibility.is_readable_without_role()
+    }) {
+        crate::build_revision::mark_privacy_change_in(tx).await?;
+    }
     Ok(())
 }
 

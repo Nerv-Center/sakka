@@ -27,6 +27,23 @@ pub async fn get(pool: &Pool, scope: &str) -> Result<Option<String>> {
 
 /// Set (upsert) a theme assignment for a scope.
 pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
+    set_with(pool, scope, theme_slug).await
+}
+
+/// Set an assignment inside a caller-owned authorized transaction.
+pub(crate) async fn set_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    scope: &str,
+    theme_slug: &str,
+) -> Result<()> {
+    set_with(&mut **tx, scope, theme_slug).await
+}
+
+async fn set_with<'e>(
+    executor: impl sqlx::Executor<'e, Database = crate::Db>,
+    scope: &str,
+    theme_slug: &str,
+) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(crate::sq(
         "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
@@ -37,7 +54,7 @@ pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
     .bind(scope)
     .bind(theme_slug)
     .bind(now)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
@@ -70,6 +87,20 @@ pub async fn get_all(pool: &Pool) -> Result<Vec<(String, String)>> {
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Instance inventory omits private scopes outside the caller's memberships.
+pub async fn get_all_visible(pool: &Pool, actor: i64) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(crate::sq(
+        "SELECT a.scope,a.theme_slug FROM theme_assignments a
+        WHERE a.scope NOT LIKE 'space.%' OR EXISTS (SELECT 1 FROM spaces s
+        WHERE s.slug=substr(a.scope,7) AND (s.visibility IN ('public','unlisted') OR EXISTS (
+        SELECT 1 FROM space_permissions p WHERE p.space_slug=s.slug AND p.user_id=$1
+        AND p.role IN ('reader','author','editor','space-admin','admin')))) ORDER BY a.scope",
+    ))
+    .bind(actor)
+    .fetch_all(pool)
+    .await?)
 }
 
 /// Migrate space-level theme assignments from the `spaces.theme` column

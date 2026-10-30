@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::response::Json;
 use serde::{Deserialize, Serialize};
 
@@ -98,207 +99,8 @@ fn source_is_current(
             .unwrap_or(row.uploaded_at <= job_created_at)
 }
 
-/// `GET /api/admin/baitai/jobs[?limit=N]`
-///
-/// Returns the most-recent jobs (default 100, capped at 500) and a heuristic
-/// `encoder_online` flag based on the most-recent `last_used_at` across all
-/// `baitai`-scoped API tokens.
-pub async fn list_jobs(
-    State(state): State<Arc<AppState>>,
-    Query(query): Query<ListQuery>,
-) -> Result<Json<BaitaiJobsResponse>, ApiError> {
-    let limit = clamp_limit(query.limit, 100, 500);
-
-    // Proxy the standalone hub when configured (hub URL + admin key). Sakka
-    // still owns the byte plane, so it enriches the hub's job-plane rows with
-    // output_path + source_specs before rendering.
-    #[cfg(feature = "serve")]
-    if let (Some(hub_url), Some(admin_key)) = (
-        state.baitai_hub_url.as_deref(),
-        state.baitai_admin_key.as_deref(),
-    ) {
-        return list_jobs_proxied(&state, hub_url, admin_key, limit).await;
-    }
-
-    // In-tree queue (default).
-    let rows = sakka_db::baitai_jobs::list_recent(&state.pool, limit).await?;
-
-    // Batch-fetch probe_json for video jobs. Collect video filenames, look up
-    // in one query, build a filename->probe_json map for use in the mapping below.
-    let video_filenames: Vec<String> = rows
-        .iter()
-        .filter(|r| r.kind == "video")
-        .map(|r| r.media_filename.clone())
-        .collect();
-    let media_map = if video_filenames.is_empty() {
-        std::collections::HashMap::new()
-    } else {
-        sakka_db::media::find_many(&state.pool, &video_filenames).await?
-    };
-
-    let jobs = rows
-        .into_iter()
-        .map(|r| {
-            // Parse params_json into a generic JSON Value for any kind.
-            // The shape is kind-specific but the frontend renders it generically,
-            // so we don't need a typed struct here.  None for image jobs (no
-            // params) or when params_json is absent / unparseable.
-            let params: Option<serde_json::Value> = r
-                .params_json
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
-
-            // Derive the variant output path from the job kind and params.
-            let output_path = derive_output_path(&r.kind, params.as_ref(), &r.media_filename);
-
-            // Parse the per-attempt error log from its stored JSON string into the
-            // same typed shape `mark_failed_detailed` wrote it in.
-            let error_log: Option<Vec<AttemptFailure>> = r
-                .error_log
-                .as_deref()
-                .and_then(|s| serde_json::from_str(s).ok());
-
-            // For video jobs, parse probe_json from the batched media map into the
-            // same typed shape `sakka_media::convert::video::VideoProbe` wrote it in.
-            let source_specs: Option<VideoSourceSpecs> = if r.kind == "video" {
-                media_map
-                    .get(&r.media_filename)
-                    .and_then(|m| m.probe_json.as_deref())
-                    .and_then(|s| serde_json::from_str(s).ok())
-            } else {
-                None
-            };
-
-            let outputs = if r.status == "done" {
-                output_views(r.id, &r.kind, params.as_ref(), &r.media_filename)
-            } else {
-                Vec::new()
-            };
-            BaitaiJobView {
-                outputs,
-                id: r.id,
-                media_filename: r.media_filename,
-                space: r.space,
-                backend: r.backend,
-                kind: r.kind,
-                // Every write to this column (sakka_db::baitai_jobs) sets one of the
-                // five known lifecycle literals; the fallback below is unreachable
-                // outside direct DB tampering, so `Failed` (the loudest signal) is
-                // the safe default rather than failing the whole admin listing.
-                status: JobStatus::parse(&r.status).unwrap_or(JobStatus::Failed),
-                progress: r.progress,
-                attempts: r.attempts,
-                last_error: r.last_error,
-                created_at: r.created_at,
-                completed_at: r.completed_at,
-                claimed_at: r.claimed_at,
-                params,
-                output_path,
-                error_log,
-                source_specs,
-            }
-        })
-        .collect();
-    let now = chrono::Utc::now().timestamp();
-    let encoder_online = sakka_db::api_tokens::latest_used_at_for_scope(&state.pool, "baitai")
-        .await?
-        .is_some_and(|ts| now - ts <= ENCODER_ONLINE_WINDOW_SECS);
-    Ok(Json(BaitaiJobsResponse {
-        jobs,
-        encoder_online,
-    }))
-}
-
-/// Proxy the hub's admin queue and re-enrich it as Sakka's `BaitaiJobView`.
-///
-/// The hub returns the job-plane fields it owns (incl. parsed params +
-/// error_log) and the encoder-online flag. Sakka layers on the byte-plane
-/// derivations it alone can compute: `output_path` (the variant storage path)
-/// and `source_specs` (video `probe_json` from Sakka's media DB).
-///
-/// NOTE: the hub caps its queue at its 100 most-recent jobs, so in proxy mode a
-/// `limit` above 100 is bounded by that; the default (100) is unaffected.
-#[cfg(feature = "serve")]
-async fn list_jobs_proxied(
-    state: &Arc<AppState>,
-    hub_url: &str,
-    admin_key: &str,
-    limit: i64,
-) -> Result<Json<BaitaiJobsResponse>, ApiError> {
-    let mut hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
-        .await
-        .map_err(|e| {
-            // Log the detail server-side; a remote service's error text must not
-            // be forwarded into the admin response (topology / hub-controlled content).
-            tracing::error!("baitai-hub list failed: {e:#}");
-            ApiError::internal("baitai-hub request failed")
-        })?;
-    hub.jobs.truncate(limit.max(0) as usize);
-
-    // source_specs come from Sakka's own media DB (the byte plane stays here).
-    let video_filenames: Vec<String> = hub
-        .jobs
-        .iter()
-        .filter(|j| j.kind == "video")
-        .map(|j| j.media_filename.clone())
-        .collect();
-    let media_map = if video_filenames.is_empty() {
-        std::collections::HashMap::new()
-    } else {
-        sakka_db::media::find_many(&state.pool, &video_filenames).await?
-    };
-
-    let jobs = hub
-        .jobs
-        .into_iter()
-        .map(|j| {
-            let output_path = derive_output_path(&j.kind, j.params.as_ref(), &j.media_filename);
-            // source_specs is a byte-plane derivation Sakka owns; the hub's row
-            // never carries it (see the `output_path` comment above the struct).
-            let source_specs: Option<VideoSourceSpecs> = if j.kind == "video" {
-                media_map
-                    .get(&j.media_filename)
-                    .and_then(|m| m.probe_json.as_deref())
-                    .and_then(|s| serde_json::from_str(s).ok())
-            } else {
-                None
-            };
-            let outputs = if j.status == "done" {
-                output_views(j.id, &j.kind, j.params.as_ref(), &j.media_filename)
-            } else {
-                Vec::new()
-            };
-            BaitaiJobView {
-                outputs,
-                id: j.id,
-                media_filename: j.media_filename,
-                space: j.space,
-                backend: j.backend,
-                kind: j.kind,
-                // Same defensive fallback as the in-tree path above — the hub's
-                // own status column is written by the identical closed set of
-                // lifecycle transitions.
-                status: JobStatus::parse(&j.status).unwrap_or(JobStatus::Failed),
-                progress: j.progress,
-                attempts: j.attempts,
-                last_error: j.last_error,
-                created_at: j.created_at,
-                completed_at: j.completed_at,
-                claimed_at: j.claimed_at,
-                params: j.params,
-                output_path,
-                // The hub relays error_log as generic JSON; re-parse into the
-                // typed shape so proxy and in-tree rows carry the same contract.
-                error_log: j.error_log.and_then(|v| serde_json::from_value(v).ok()),
-                source_specs,
-            }
-        })
-        .collect();
-    Ok(Json(BaitaiJobsResponse {
-        jobs,
-        encoder_online: hub.encoder_online,
-    }))
-}
+mod queue;
+pub use queue::list_jobs;
 
 /// `POST /api/admin/baitai/render`
 ///
@@ -332,6 +134,7 @@ pub struct RenderResponse {
 pub async fn render_job(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<RenderRequest>,
 ) -> Result<Json<RenderResponse>, ApiError> {
     // ── 1. Authz — must be first ──────────────────────────────────────────────
@@ -370,6 +173,7 @@ pub async fn render_job(
     let db_row = sakka_db::media::find(&state.pool, &req.media_filename)
         .await?
         .ok_or_else(|| ApiError::not_found("no such media file"))?;
+    super::access::require_media_source_read(&state, &auth_user, &db_row).await?;
 
     // ── 4. Derive space from the filename; the backend comes from the stored
     //       row inside `submit` (the mint authority), not from here. ───────────
@@ -389,7 +193,7 @@ pub async fn render_job(
     // quota-limited (the flood vector is the public upload path, not this
     // require_admin endpoint), but recording the creator keeps attribution
     // consistent across every enqueue path.
-    let job_id = crate::api::baitai_submit::submit(
+    let job_id = crate::api::baitai_submit::submit_admin(
         &state,
         &db_row,
         space.as_deref(),
@@ -397,9 +201,10 @@ pub async fn render_job(
         0,
         Some(&params),
         Some(auth_user.id).filter(|&id| id != 0),
-        None, // created_by_key: admin render is user-attributed, not key-attributed
+        &auth_user,
+        &headers,
     )
-    .await
+    .await?
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
 
     emit(&state, job_id, "pending", 0);
@@ -413,6 +218,8 @@ pub async fn render_job(
 /// failed job with that id exists (guards against double-retry and missing ids).
 pub async fn retry_job(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
     // Proxy to the hub when configured. The hub emits its own state change,
@@ -439,6 +246,7 @@ pub async fn retry_job(
         let row = sakka_db::media::find(&state.pool, &job.media_filename)
             .await?
             .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
+        super::access::require_media_source_read(&state, &auth_user, &row).await?;
         if !source_is_current(
             &row,
             &job.backend,
@@ -467,6 +275,10 @@ pub async fn retry_job(
         if outputs.is_empty() {
             return Err(ApiError::bad_request("Invalid job output specification"));
         }
+        let admission =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+                .await?;
+        admission.commit().await?;
         let retried = crate::api::baitai_client::retry_with_refs(
             hub_url,
             admin_key,
@@ -509,6 +321,7 @@ pub async fn retry_job(
     let row = sakka_db::media::find(&state.pool, &job.media_filename)
         .await?
         .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
+    super::access::require_media_source_read(&state, &auth_user, &row).await?;
     if !source_is_current(
         &row,
         &job.backend,
@@ -536,8 +349,14 @@ pub async fn retry_job(
         return Err(ApiError::bad_request("Invalid job output specification"));
     }
     let outputs_json = serde_json::to_string(&outputs)?;
-    if sakka_db::baitai_jobs::retry_with_refs(&state.pool, id, &download_url, &outputs_json).await?
-    {
+    let mut admission =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let retried = admission
+        .retry_encoding_job(id, &download_url, &outputs_json)
+        .await?;
+    admission.commit().await?;
+    if retried {
         emit(&state, id, "pending", 0);
         Ok(Json(RetryResponse { retried: true }))
     } else {
@@ -558,6 +377,8 @@ pub async fn retry_job(
 /// with that id exists (terminal `done`/`failed`/`canceled` and missing ids).
 pub async fn cancel_job(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
     // Proxy to the hub when configured. The hub emits its own state change,
@@ -567,6 +388,40 @@ pub async fn cancel_job(
         state.baitai_hub_url.as_deref(),
         state.baitai_admin_key.as_deref(),
     ) {
+        let job = super::baitai_client::get_job(hub_url, admin_key, id)
+            .await?
+            .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
+            .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+        let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
+        super::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            &job.media_filename,
+            row.as_ref(),
+        )
+        .await?;
+        let hashes = crate::api::baitai_client::capability_hashes(hub_url, admin_key, id)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "baitai-hub capability lookup failed");
+                ApiError::internal("baitai-hub capability lookup failed")
+            })?
+            .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+        if hashes.is_empty() {
+            return Err(ApiError::internal(
+                "baitai-hub job has no media capabilities",
+            ));
+        }
+        let mut admission =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+                .await?;
+        admission
+            .revoke_media_capabilities(
+                &hashes,
+                chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+            )
+            .await?;
+        admission.commit().await?;
         let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, id)
             .await
             .map_err(|e| {
@@ -582,6 +437,29 @@ pub async fn cancel_job(
         };
     }
 
+    let job = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
+        .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+    let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
+    super::access::require_media_filename_read(
+        &state,
+        &auth_user,
+        &job.media_filename,
+        row.as_ref(),
+    )
+    .await?;
+    let hashes = capability_hashes(job.download_url.as_deref(), job.outputs_json.as_deref())?;
+    let mut admission =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    admission
+        .revoke_media_capabilities(
+            &hashes,
+            chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+        )
+        .await?;
+    admission.commit().await?;
     if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
         emit(&state, id, "canceled", 0);
         Ok(Json(CancelResponse { canceled: true }))
@@ -590,6 +468,30 @@ pub async fn cancel_job(
             "no pending/processing baitai job with that id",
         ))
     }
+}
+
+fn capability_hashes(
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<Vec<String>, ApiError> {
+    let mut urls = Vec::new();
+    if let Some(url) = download_url {
+        urls.push(url.to_string());
+    }
+    if let Some(raw) = outputs_json {
+        let outputs: Vec<baitai_types::JobOutput> = serde_json::from_str(raw)?;
+        urls.extend(outputs.into_iter().map(|output| output.url));
+    }
+    urls.into_iter()
+        .map(|url| {
+            let token = url
+                .rsplit_once("/media-cap/")
+                .map(|(_, token)| token)
+                .filter(|token| !token.is_empty() && !token.contains('/'))
+                .ok_or_else(|| ApiError::internal("job has an invalid media capability"))?;
+            Ok(super::auth::sha256_hex(token))
+        })
+        .collect()
 }
 
 /// `GET /api/admin/baitai/events` — Server-Sent Events stream of baitai job-state
@@ -623,6 +525,12 @@ pub(crate) fn emit(state: &AppState, job_id: i64, status: &str, progress: i64) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cancel_authority_tests;
+
+#[cfg(test)]
+mod retry_authority_tests;
 
 /// The admin queue, proxied from a standalone hub. With a hub configured,
 /// `list_jobs`/`cancel_job` act on the HUB's queue (not Sakka's in-tree DB),
@@ -667,6 +575,109 @@ mod hub_proxy_tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn private_hub_job_is_hidden_and_cannot_be_canceled_by_outsider() {
+        let (hub_url, hub_pool, submit_key, admin_key) = spawn_hub().await;
+        let job_id = crate::api::baitai_client::submit(
+            &hub_url,
+            &submit_key,
+            baitai_types::HubSubmit {
+                kind: baitai_types::JobKind::Avif,
+                media_filename: "vault/secret.png".into(),
+                space: Some("vault".into()),
+                backend: "local".into(),
+                quality: 80,
+                params: None,
+                download_url: "https://sakka.example/api/media-cap/READ2".into(),
+                outputs: vec![baitai_types::JobOutput {
+                    format: "avif".into(),
+                    url: "https://sakka.example/api/media-cap/WRITE2".into(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "vault", "private").await;
+        let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        state.api_token_hash = Some(crate::api::auth::hash_password("admin-global").unwrap());
+        state.baitai_hub_url = Some(hub_url);
+        state.baitai_admin_key = Some(admin_key);
+        let app = crate::api::router(std::sync::Arc::new(state));
+        let session = admin_session(&pool).await;
+        let get = || {
+            Request::builder()
+                .uri("/admin/baitai/jobs")
+                .header("cookie", format!("sakka_session={session}"))
+                .body(Body::empty())
+                .unwrap()
+        };
+        let cancel = || {
+            Request::builder()
+                .method("POST")
+                .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                .header("cookie", format!("sakka_session={session}"))
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(get()).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            app.clone().oneshot(cancel()).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            baitai_hub::db::jobs::get(&hub_pool, job_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "pending"
+        );
+
+        let admin_id = sakka_db::users::find_by_username(&pool, "proxy-admin")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        sakka_db::permissions::set(&pool, admin_id, "vault", "reader")
+            .await
+            .unwrap();
+        let response = app.clone().oneshot(get()).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            app.oneshot(cancel()).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            baitai_hub::db::jobs::get(&hub_pool, job_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "canceled"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn admin_queue_is_proxied_from_the_hub() {
         let (hub_url, hub_pool, submit_key, admin_key) = spawn_hub().await;
 
@@ -691,6 +702,7 @@ mod hub_proxy_tests {
         // A Sakka AppState configured to PROXY the hub.
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "blog", "public").await;
         let token_hash = crate::api::auth::hash_password("admin-global").unwrap();
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         st.api_token_hash = Some(token_hash);
@@ -751,6 +763,29 @@ mod hub_proxy_tests {
             .unwrap()
             .unwrap();
         assert_eq!(row.status, "canceled", "cancel must act on the hub's row");
+        for token in ["READ", "WRITE"] {
+            assert!(
+                sakka_db::media_cap_revocations::contains(
+                    &pool,
+                    &crate::api::auth::sha256_hex(token),
+                )
+                .await
+                .unwrap(),
+                "hub cancellation must revoke {token} in Sakka"
+            );
+        }
+        let repeated = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                    .header("cookie", format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(repeated.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -820,6 +855,7 @@ mod hub_proxy_tests {
 
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "blog", "public").await;
         sakka_db::media::upsert(
             &pool,
             &sakka_db::media::MediaRow {

@@ -1,0 +1,343 @@
+//! Transactional authority boundary for administrator settings writes.
+//!
+//! The presenting credential and current account role are checked while a
+//! write transaction holds the user's row. Settings writes through this guard
+//! commit before a concurrent role or credential revocation can complete.
+
+use crate::grant_authority::{GrantActor, GrantStatus};
+use crate::{Pool, sq};
+use anyhow::Result;
+
+/// Result of acquiring current authority for an administrator settings write.
+pub enum BeginAdminWrite {
+    Granted(AdminWrite),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// An authorized settings writer that owns its write transaction.
+pub struct AdminWrite {
+    tx: crate::WriteTransaction,
+}
+
+/// Lock and verify the actor before any settings mutation.
+pub async fn begin(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    require_operator: bool,
+) -> Result<BeginAdminWrite> {
+    let mut tx = crate::begin_write(pool).await?;
+    let status = if require_operator {
+        crate::grant_authority::current_operator(&mut tx, actor).await?
+    } else {
+        crate::grant_authority::current(&mut tx, actor, None).await?
+    };
+    match status {
+        GrantStatus::CredentialRevoked => return Ok(BeginAdminWrite::CredentialRevoked),
+        GrantStatus::AuthorityRevoked => return Ok(BeginAdminWrite::AuthorityRevoked),
+        GrantStatus::Current => {}
+    }
+    Ok(BeginAdminWrite::Granted(AdminWrite { tx }))
+}
+
+impl AdminWrite {
+    /// Check a target space under the same transaction as the settings write.
+    /// The site-admin role was checked by `begin`; private spaces also need an
+    /// explicit space-admin membership. The space lock serializes privacy and
+    /// membership changes with this decision.
+    pub async fn can_administer_space(&mut self, user_id: i64, space: &str) -> Result<bool> {
+        let Some(visibility) = crate::grant_authority::lock_space(&mut self.tx, space).await?
+        else {
+            return Ok(false);
+        };
+        if matches!(visibility.as_str(), "public" | "unlisted") {
+            return Ok(true);
+        }
+        let assigned: bool =
+            sqlx::query_scalar(sq("SELECT EXISTS (SELECT 1 FROM space_permissions
+             WHERE user_id=$1 AND space_slug=$2 AND role='space-admin')"))
+            .bind(user_id)
+            .bind(space)
+            .fetch_one(&mut **self.tx)
+            .await?;
+        Ok(assigned)
+    }
+
+    /// Set a theme assignment while current administrator authority is held.
+    pub async fn set_theme_assignment(&mut self, scope: &str, theme_slug: &str) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(sq(
+            "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
+             VALUES ($1, $2, $3)
+             ON CONFLICT(scope) DO UPDATE SET
+             theme_slug=excluded.theme_slug, updated_at=excluded.updated_at",
+        ))
+        .bind(scope)
+        .bind(theme_slug)
+        .bind(now)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Remove a theme assignment while current administrator authority is held.
+    pub async fn delete_theme_assignment(&mut self, scope: &str) -> Result<()> {
+        sqlx::query(sq("DELETE FROM theme_assignments WHERE scope=$1"))
+            .bind(scope)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(())
+    }
+
+    /// Store one theme configuration while current operator authority is held.
+    pub async fn set_theme_config(
+        &mut self,
+        theme: &str,
+        scope: &str,
+        key: &str,
+        config: &serde_json::Value,
+    ) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        let encoded = serde_json::to_string(config)?;
+        sqlx::query(sq(
+            "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT(theme_slug, scope, key) DO UPDATE SET
+             config=excluded.config, updated_at=excluded.updated_at",
+        ))
+        .bind(theme)
+        .bind(scope)
+        .bind(key)
+        .bind(encoded)
+        .bind(now)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Copy a theme's settings while current operator authority is held.
+    pub async fn copy_theme_configs(&mut self, from: &str, to: &str) -> Result<u64> {
+        crate::theme_configs::copy_theme_in(&mut self.tx, from, to).await
+    }
+
+    /// Replace an imported theme's settings while current operator authority is held.
+    pub async fn replace_theme_configs(
+        &mut self,
+        theme: &str,
+        rows: &[crate::theme_configs::ThemeConfigRow],
+    ) -> Result<()> {
+        crate::theme_configs::replace_theme_in(&mut self.tx, theme, rows).await
+    }
+
+    /// Delete every setting of a theme while current operator authority is held.
+    pub async fn delete_theme_configs(&mut self, theme: &str) -> Result<u64> {
+        let result = sqlx::query(sq("DELETE FROM theme_configs WHERE theme_slug=$1"))
+            .bind(theme)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(result.rows_affected())
+    }
+
+    /// Place an addon while current operator authority is held.
+    pub async fn place_addon(
+        &mut self,
+        scope: &str,
+        slot_id: &str,
+        addon_id: &str,
+        params: &serde_json::Value,
+    ) -> Result<()> {
+        crate::addon_placements::place_in(&mut self.tx, scope, slot_id, addon_id, params).await
+    }
+
+    /// Remove an addon placement while current operator authority is held.
+    pub async fn remove_addon(
+        &mut self,
+        scope: &str,
+        slot_id: &str,
+        addon_id: &str,
+    ) -> Result<bool> {
+        crate::addon_placements::remove_in(&mut self.tx, scope, slot_id, addon_id).await
+    }
+
+    /// Create an encoding preset while current administrator authority is held.
+    pub async fn create_encoding_preset(
+        &mut self,
+        name: &str,
+        recipe_json: &str,
+    ) -> Result<crate::encoding_presets::Row> {
+        Ok(crate::encoding_presets::create_in(&mut self.tx, name, recipe_json).await?)
+    }
+
+    /// Update an encoding preset while current administrator authority is held.
+    pub async fn update_encoding_preset(
+        &mut self,
+        id: i64,
+        expected_revision: i64,
+        name: &str,
+        recipe_json: &str,
+    ) -> Result<Option<crate::encoding_presets::Row>> {
+        Ok(crate::encoding_presets::update_in(
+            &mut self.tx,
+            id,
+            expected_revision,
+            name,
+            recipe_json,
+        )
+        .await?)
+    }
+
+    /// Read default references while the preset deletion transaction is held.
+    pub async fn list_encoding_defaults(
+        &mut self,
+    ) -> std::result::Result<Vec<(String, i64)>, sqlx::Error> {
+        crate::encoding_presets::list_defaults_in(&mut self.tx).await
+    }
+
+    /// Delete an encoding preset while current administrator authority is held.
+    pub async fn delete_encoding_preset(
+        &mut self,
+        id: i64,
+    ) -> std::result::Result<bool, sqlx::Error> {
+        crate::encoding_presets::delete_in(&mut self.tx, id).await
+    }
+
+    /// Assign an encoding default while current administrator authority is held.
+    pub async fn set_encoding_default_if_present(
+        &mut self,
+        kind: &str,
+        preset_id: Option<i64>,
+    ) -> std::result::Result<bool, sqlx::Error> {
+        crate::encoding_presets::set_default_if_present_in(&mut self.tx, kind, preset_id).await
+    }
+
+    /// Queue an encoding job while current administrator authority is held.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_encoding_job(
+        &mut self,
+        media_filename: &str,
+        space: Option<&str>,
+        backend: &str,
+        kind: &str,
+        quality: i64,
+        params_json: Option<&str>,
+        created_by: Option<i64>,
+        created_by_key: Option<i64>,
+        download_url: Option<&str>,
+        outputs_json: Option<&str>,
+    ) -> Result<i64> {
+        crate::baitai_jobs::enqueue_with_refs_in(
+            &mut self.tx,
+            media_filename,
+            space,
+            backend,
+            kind,
+            quality,
+            params_json,
+            created_by,
+            created_by_key,
+            download_url,
+            outputs_json,
+        )
+        .await
+    }
+
+    /// Durably admit cancellation by revoking its media capabilities while
+    /// current administrator authority is held.
+    pub async fn revoke_media_capabilities(
+        &mut self,
+        hashes: &[String],
+        expires_at: i64,
+    ) -> Result<()> {
+        crate::media_cap_revocations::insert_many_in(&mut self.tx, hashes, expires_at).await
+    }
+
+    /// Retry a failed local encoding job while current administrator authority
+    /// is held through the queue update.
+    pub async fn retry_encoding_job(
+        &mut self,
+        id: i64,
+        download_url: &str,
+        outputs_json: &str,
+    ) -> Result<bool> {
+        crate::baitai_jobs::retry_with_refs_in(&mut **self.tx, id, download_url, outputs_json).await
+    }
+
+    /// Read a theme configuration inside the authorized write transaction.
+    pub async fn get_theme_config(
+        &mut self,
+        theme: &str,
+        scope: &str,
+        key: &str,
+    ) -> Result<Option<serde_json::Value>> {
+        let encoded: Option<String> = sqlx::query_scalar(sq(
+            "SELECT config FROM theme_configs WHERE theme_slug=$1 AND scope=$2 AND key=$3",
+        ))
+        .bind(theme)
+        .bind(scope)
+        .bind(key)
+        .fetch_optional(&mut **self.tx)
+        .await?;
+        encoded
+            .map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .transpose()
+    }
+
+    /// Remove a theme configuration inside the authorized write transaction.
+    pub async fn delete_theme_config(&mut self, theme: &str, scope: &str, key: &str) -> Result<()> {
+        sqlx::query(sq(
+            "DELETE FROM theme_configs WHERE theme_slug=$1 AND scope=$2 AND key=$3",
+        ))
+        .bind(theme)
+        .bind(scope)
+        .bind(key)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Upsert one setting inside the authorized transaction.
+    pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        if key == crate::settings::MAC_CONFIG {
+            // Open signups lock this row before reading MAC policy. Lock it
+            // before changing MAC so a committed deny cannot be overtaken.
+            let _ = crate::users::registration_open_in(&mut self.tx).await?;
+        }
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(sq(
+            "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        ))
+        .bind(key)
+        .bind(value)
+        .bind(now)
+        .execute(&mut **self.tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Delete one setting inside the authorized transaction.
+    pub async fn delete(&mut self, key: &str) -> Result<()> {
+        sqlx::query(sq("DELETE FROM settings WHERE key=$1"))
+            .bind(key)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(())
+    }
+
+    /// Upsert a validated batch without releasing the authority lock.
+    pub async fn set_batch(&mut self, entries: &[(&str, &str)]) -> Result<usize> {
+        for (key, value) in entries {
+            self.set(key, value).await?;
+        }
+        Ok(entries.len())
+    }
+
+    /// Publish all writes and release the user's row lock.
+    pub async fn commit(self) -> Result<()> {
+        self.tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

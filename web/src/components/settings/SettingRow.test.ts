@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount, config } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
+import en from '@/i18n/messages'
 
 // The Vite i18n plugin precompiles en.json into message functions, so
 // `en.settings.row.saved` is a function here, not a string. Every expected

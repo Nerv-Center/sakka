@@ -1,3 +1,5 @@
+import { useOperator } from '@/composables/useOperator'
+import { requiresOperator } from './operator-routes'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { getSettings } from '@/api/client'
 import { settingsSections } from '@/pages/settings/sections'
@@ -366,6 +368,11 @@ router.beforeEach(async (to) => {
 
   const requiredRole = to.meta.requiredRole as string | undefined
   if (requiredRole && !hasRole(u.role, requiredRole)) return fallback()
+  if (requiresOperator(to.path)) {
+    const { isOperator, refreshOperator } = useOperator(false)
+    await refreshOperator(true)
+    if (!isOperator.value) return '/admin/dashboard'
+  }
   const destination = instanceFieldDestination(to.path, to.hash) ?? spaceFieldDestination(to.path, to.hash)
   if (destination && destination !== to.path + to.hash) return { ...router.resolve(destination), query: to.query }
 })

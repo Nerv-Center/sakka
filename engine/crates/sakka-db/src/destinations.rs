@@ -89,7 +89,7 @@ pub async fn search(
         AND (s.visibility='public' OR o.key=input.current_owner)
         AND (r.kind='space' OR (r.kind='category' AND c.slug IS NOT NULL)
           OR (r.kind='page' AND sp.id IS NOT NULL AND (sp.published_revision IS NOT NULL OR o.key=input.current_owner))
-          OR (r.kind='post' AND p.slug IS NOT NULL AND ((p.draft=FALSE AND p.visibility IN ('public','unlisted')) OR o.key=input.current_owner)))
+          OR (r.kind='post' AND p.slug IS NOT NULL AND ((p.draft=FALSE AND p.visibility='public') OR o.key=input.current_owner)))
         ) SELECT choices.* FROM choices,input WHERE choices.title LIKE input.pattern ESCAPE '\\' ORDER BY choices.key LIMIT $7"))
         .bind(current_owner).bind(selected_owner).bind(kind).bind(pattern).bind(cursor).bind(key).bind(limit.clamp(1,101)).fetch_all(pool).await
 }

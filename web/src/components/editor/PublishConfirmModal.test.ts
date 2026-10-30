@@ -156,5 +156,6 @@ describe('PublishConfirmModal', () => {
   it('keeps the schedule note for a private post', () => {
     const w = makeWrapper({ mode: 'schedule', visibility: 'private', publishAt: '2099-01-01T12:00:00Z' })
     expect(w.get('.note-text').text()).toContain('will be published automatically at')
+    expect(w.get('.note-text').text()).toContain('2099')
   })
 })

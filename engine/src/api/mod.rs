@@ -13,6 +13,9 @@ use tower_governor::{
 
 use crate::serve::AppState;
 
+#[cfg(test)]
+mod private_space_authority_tests;
+
 /// Rate-limit key extractor keyed on the **real client IP** — the same
 /// XFF-aware resolution the firewall uses (`client_ip::resolve`), not the raw
 /// TCP peer. Behind a trusted reverse proxy the peer is the proxy, so keying on
@@ -80,6 +83,7 @@ pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
 pub mod auth_core;
+mod auth_quota;
 pub mod baitai_admin_handler;
 #[cfg(feature = "serve")]
 pub mod baitai_client;
@@ -92,12 +96,14 @@ pub mod categories;
 pub mod client_ip;
 pub mod components;
 pub mod crawlers_handler;
+mod csrf;
 mod encoding_handler;
 pub mod firewall_handler;
 pub mod git_handler;
 pub mod git_remotes_handler;
 pub mod home_sections;
 pub mod honeypot_handler;
+pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;
 pub mod lib_handler;
@@ -107,6 +113,7 @@ pub mod media;
 pub mod media_cap_handler;
 pub mod media_config;
 pub mod oidc;
+pub mod operator_access;
 pub mod packages;
 pub mod pages_handler;
 pub mod pagination;
@@ -214,8 +221,8 @@ fn is_local_bypass(peer: std::net::IpAddr, resolved: std::net::IpAddr) -> bool {
 /// Rate limiting itself is handled by `tower_governor` layers configured in
 /// `router()`. This middleware retains the *non*-rate-limit responsibilities:
 /// extracting the client IP, injecting `ClientIp` for handlers that log it,
-/// consulting the in-memory firewall allow/blocklist, and the optional IP
-/// reputation check.
+/// verifying the shared firewall revision before consulting cached rules, and
+/// the optional IP reputation check.
 async fn rate_limit_middleware(
     State(state): State<ApiState>,
     mut req: Request<axum::body::Body>,
@@ -250,21 +257,42 @@ async fn rate_limit_middleware(
         return next.run(req).await;
     }
 
-    // Manual allowlist/blocklist — served from in-memory cache (refreshed
-    // every 60 s), zero DB queries per request.
+    // A completed rule write on another server must affect this request.
+    // The singleton revision query is the cross-process boundary; the parsed
+    // lists stay cached while that revision is unchanged.
     let ip_str = ip.to_string();
-    {
+    let shared_revision = match sakka_db::firewall::revision(&state.firewall_pool).await {
+        Ok(revision) => revision,
+        Err(error) => {
+            tracing::error!(%error, "Cannot verify firewall rule revision");
+            return firewall_unavailable_response();
+        }
+    };
+    if state.firewall_cache.read().await.revision() < shared_revision {
+        let mut fw = state.firewall_cache.write().await;
+        if fw.revision() < shared_revision {
+            match sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await {
+                Ok(fresh) => *fw = fresh,
+                Err(error) => {
+                    tracing::error!(%error, "Cannot reload firewall rules");
+                    return firewall_unavailable_response();
+                }
+            }
+        }
+    }
+    let (allowed, blocked) = {
         let fw = state.firewall_cache.read().await;
-        if fw.is_allowed(&ip_str) {
-            return next.run(req).await;
-        }
-        if fw.is_blocked(&ip_str) {
-            return (
-                StatusCode::FORBIDDEN,
-                serde_json::json!({ "error": "blocked by firewall" }).to_string(),
-            )
-                .into_response();
-        }
+        (fw.is_allowed(&ip_str), fw.is_blocked(&ip_str))
+    };
+    if allowed {
+        return next.run(req).await;
+    }
+    if blocked {
+        return (
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "error": "blocked by firewall" }).to_string(),
+        )
+            .into_response();
     }
 
     // IP reputation check (if configured). Clone the checker out from behind
@@ -336,11 +364,37 @@ async fn rate_limit_middleware(
     next.run(req).await
 }
 
+fn firewall_unavailable_response() -> axum::response::Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        serde_json::json!({ "error": "firewall unavailable" }).to_string(),
+    )
+        .into_response()
+}
+
 pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
-    req.headers()
+    bearer_token_from_headers(req.headers())
+}
+
+pub(super) fn bearer_token_from_headers(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+/// Fingerprint the credential the auth middleware preferred for this request.
+/// Sensitive grants recheck this fingerprint in their write transaction.
+pub(super) fn presented_credential_hash(
+    headers: &axum::http::HeaderMap,
+    is_https: bool,
+) -> Option<String> {
+    let cookie = auth::extract_cookie_token(headers, is_https);
+    cookie
+        .as_deref()
+        .or_else(|| bearer_token_from_headers(headers))
+        .map(auth::sha256_hex)
 }
 
 /// Whether a personal API token of the given scope may authenticate ordinary
@@ -349,20 +403,6 @@ pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Optio
 /// sub-router and must not impersonate the owner elsewhere.
 fn token_authenticates_user_routes(scope: &str) -> bool {
     scope == "user"
-}
-
-/// Extract session token from the `sakka_session` cookie.
-/// Checked before Bearer tokens so browser clients use cookies automatically.
-fn cookie_token(req: &axum::http::Request<axum::body::Body>) -> Option<String> {
-    let header = req.headers().get("cookie")?.to_str().ok()?;
-    header.split("; ").find_map(|pair| {
-        let (name, value) = pair.split_once('=')?;
-        if name == auth::SESSION_COOKIE_NAME {
-            Some(value.to_string())
-        } else {
-            None
-        }
-    })
 }
 
 fn unauthorized_response() -> axum::response::Response {
@@ -378,6 +418,10 @@ async fn auth_middleware(
     mut req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
+    if csrf::reject_unsafe_cookie_request(&req, &state) {
+        return ApiError::forbidden("Cross-origin session write is forbidden").into_response();
+    }
+
     // Dev mode: no global token configured → pass all requests through.
     // Try to inject the real AuthUser from the session so handlers that
     // extract Extension<AuthUser> work correctly.  If no valid token is
@@ -387,13 +431,15 @@ async fn auth_middleware(
     if state.api_token_hash.is_none() {
         let mut identified = false;
         // Cookie first (browser sessions), then Bearer (API tokens / legacy)
-        let token_owned = cookie_token(&req);
+        let token_owned = auth::extract_cookie_token(req.headers(), state.is_https);
         let token_ref = token_owned.as_deref().or_else(|| bearer_token(&req));
         if let Some(token) = token_ref {
             let token_hash = auth::sha256_hex(token);
-            // Check session cache first (zero DB queries on hit)
-            let (cached_user, generation) =
-                state.session_cache.get_with_generation(&token_hash).await;
+            // Cached identity still requires a live session in the shared DB.
+            let (cached_user, generation) = state
+                .session_cache
+                .get_verified_with_generation(&state.pool, token, &token_hash)
+                .await;
             if let Some(user) = cached_user {
                 req.extensions_mut().insert(user);
                 identified = true;
@@ -434,15 +480,18 @@ async fn auth_middleware(
     }
 
     // Cookie first (browser sessions), then Bearer (API tokens / legacy)
-    let token_from_cookie = cookie_token(&req);
+    let token_from_cookie = auth::extract_cookie_token(req.headers(), state.is_https);
     let token = token_from_cookie.as_deref().or_else(|| bearer_token(&req));
     let Some(token) = token else {
         return unauthorized_response();
     };
 
-    // 1. Fast path: session cache (zero DB queries on hit)
+    // 1. Cached identity with a live shared-database session.
     let token_hash = auth::sha256_hex(token);
-    let (cached_user, generation) = state.session_cache.get_with_generation(&token_hash).await;
+    let (cached_user, generation) = state
+        .session_cache
+        .get_verified_with_generation(&state.pool, token, &token_hash)
+        .await;
     if let Some(user) = cached_user {
         req.extensions_mut().insert(user);
         return next.run(req).await;
@@ -587,15 +636,31 @@ async fn enforce_policy(
         // HandlerGated gates are bespoke — the handler handles them.
         AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => next.run(req).await,
 
-        // Admin: require system-admin role.
-        AuthLevel::Admin => {
+        // Operators additionally need an explicit, current database assignment.
+        level @ (AuthLevel::Admin | AuthLevel::Operator) => {
             let user = match req.extensions().get::<auth::AuthUser>().cloned() {
                 Some(u) => u,
                 None => {
                     return ApiError::forbidden("not authenticated".to_string()).into_response();
                 }
             };
-            match require_admin(&user) {
+            // Instance authority does not reveal private path-scoped resources.
+            if let Ok(params) = req.extract_parts::<RawPathParams>().await
+                && let Some((_, space)) = params.iter().find(|(key, _)| *key == "space")
+            {
+                if let Err(error) = access::require_space_read(&state, Some(&user), space).await {
+                    return error.into_response();
+                }
+                if let Err(error) = require_space_admin(&state.pool, &user, space).await {
+                    return error.into_response();
+                }
+            }
+            let result = if level == AuthLevel::Operator {
+                operator_access::require(&state.pool, &user).await
+            } else {
+                require_admin(&user)
+            };
+            match result {
                 Ok(()) => next.run(req).await,
                 Err(e) => e.into_response(),
             }
@@ -796,6 +861,7 @@ pub(crate) async fn require_space_write(
     user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
+    require_visible_space(pool, user, space_slug).await?;
     let perms = sakka_db::permissions::list_for_user(pool, user.id).await?;
     if sakka_db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
         Ok(())
@@ -803,6 +869,61 @@ pub(crate) async fn require_space_write(
         Err(ApiError::forbidden(format!(
             "no write access to space '{space_slug}'"
         )))
+    }
+}
+
+/// Hold current personal credential and explicit space writer authority until
+/// a post or category mutation commits. The caller keeps this transaction
+/// across its final local source change and matching database write.
+pub(crate) async fn begin_content_write<'a>(
+    pool: &'a sakka_db::Pool,
+    headers: &axum::http::HeaderMap,
+    is_https: bool,
+    user: &auth::AuthUser,
+    space: &str,
+    post: Option<(&str, &str)>,
+) -> Result<sakka_db::Transaction<'a>, ApiError> {
+    begin_content_write_for_spaces(pool, headers, is_https, user, space, None, post).await
+}
+
+/// Hold current credential and writer grants for both ends of a relocation.
+pub(crate) async fn begin_content_write_for_spaces<'a>(
+    pool: &'a sakka_db::Pool,
+    headers: &axum::http::HeaderMap,
+    is_https: bool,
+    user: &auth::AuthUser,
+    source: &str,
+    destination: Option<&str>,
+    post: Option<(&str, &str)>,
+) -> Result<sakka_db::Transaction<'a>, ApiError> {
+    let presenting_hash = presented_credential_hash(headers, is_https);
+    let actor = if user.id == 0 {
+        sakka_db::grant_authority::GrantActor::GlobalToken
+    } else {
+        let hash = presenting_hash
+            .as_deref()
+            .ok_or_else(|| ApiError::from_auth(auth_core::AuthError::InvalidCredentials))?;
+        sakka_db::grant_authority::GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash: hash,
+        }
+    };
+    match sakka_db::content_authority::begin_for_spaces(pool, actor, source, destination, post)
+        .await?
+    {
+        sakka_db::content_authority::BeginContentWrite::Granted(tx) => Ok(tx),
+        sakka_db::content_authority::BeginContentWrite::CredentialRevoked => Err(
+            ApiError::from_auth(auth_core::AuthError::InvalidCredentials),
+        ),
+        sakka_db::content_authority::BeginContentWrite::ScopeDenied(denied) => Err(
+            ApiError::forbidden(format!("no write access to space '{denied}'")),
+        ),
+        sakka_db::content_authority::BeginContentWrite::ScopeHidden => {
+            Err(ApiError::not_found("Space not found"))
+        }
+        sakka_db::content_authority::BeginContentWrite::NotOwner => {
+            Err(ApiError::forbidden("Post author access required"))
+        }
     }
 }
 
@@ -824,16 +945,18 @@ pub(crate) async fn require_any_space_writer(
     }
 }
 
-/// Enforce that the caller may administer a space's membership: a system admin
-/// (manages any space), or a per-space `space-admin` of THIS space. Editors and
-/// below cannot manage roles. Space-admins can only ever set per-space roles —
-/// the system tier is untouchable from here — and only within their own space.
+/// Administer a private space only with an explicit space-admin role.
+/// Instance admins retain administration of public and unlisted spaces.
 pub(crate) async fn require_space_admin(
     pool: &sakka_db::Pool,
     user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
-    if user.role == "admin"
+    require_visible_space(pool, user, space_slug).await?;
+    let public = sakka_db::spaces::get(pool, space_slug)
+        .await?
+        .is_some_and(|space| space.visibility.is_readable_without_role());
+    if (public && user.role == "admin")
         || sakka_db::permissions::has_space_admin_role(pool, user.id, space_slug).await?
     {
         Ok(())
@@ -842,6 +965,23 @@ pub(crate) async fn require_space_admin(
             "requires space-admin of '{space_slug}'"
         )))
     }
+}
+
+/// Hide private spaces from callers without a recognized membership.
+async fn require_visible_space(
+    pool: &sakka_db::Pool,
+    user: &auth::AuthUser,
+    space: &str,
+) -> Result<(), ApiError> {
+    if let Some(row) = sakka_db::spaces::get(pool, space).await?
+        && !row.visibility.is_readable_without_role()
+        && !sakka_db::permissions::get(pool, user.id, space)
+            .await?
+            .is_some_and(|permission| access::SpaceRole::from_str(&permission.role).is_some())
+    {
+        return Err(ApiError::not_found("Space not found"));
+    }
+    Ok(())
 }
 
 /// Validate that a string is a plausible media filename (e.g. `photo.jpg`
@@ -888,7 +1028,7 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
         || s == ".."
         || s.contains('/')
         || s.contains('\\')
-        || s.contains('\0')
+        || s.contains(&['\0', ':'][..])
     {
         return Err(ApiError::bad_request(format!(
             "Invalid path segment: '{}'",
@@ -902,9 +1042,25 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
 mod tests;
 
 #[cfg(test)]
+mod admin_read_auth_tests;
+#[cfg(test)]
 mod auth_enforcement;
 #[cfg(test)]
+mod backlink_security_test;
+#[cfg(test)]
 mod capability_matrix_test;
+#[cfg(test)]
+mod confidentiality_tests;
+#[cfg(test)]
+mod content_write_revocation_tests;
+#[cfg(test)]
+mod cookie_tossing_tests;
+#[cfg(test)]
+mod csrf_http_tests;
+#[cfg(test)]
+mod editor_read_auth_tests;
+#[cfg(test)]
+mod password_revocation_tests;
 #[cfg(test)]
 mod rbac_http_test;
 

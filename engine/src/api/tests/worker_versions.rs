@@ -89,6 +89,7 @@ async fn replace(
     let Json(deleted) = media::delete(
         State(state.clone()),
         Extension(user.clone()),
+        media::test_session_headers(&state.pool, user.id).await,
         Path(old.filename.clone()),
     )
     .await
@@ -335,10 +336,23 @@ async fn explicit_admin_retry_refreshes_bound_refs_atomically_for_an_unchanged_s
     sakka_db::baitai_jobs::mark_failed(&state.pool, id, "unbound legacy work", 0)
         .await
         .unwrap();
-    let Json(response) =
-        crate::api::baitai_admin_handler::retry_job(State(state.clone()), Path(id))
-            .await
-            .unwrap();
+    let session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &session, user.id, 3600)
+        .await
+        .unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        "cookie",
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    let Json(response) = crate::api::baitai_admin_handler::retry_job(
+        State(state.clone()),
+        Extension(user),
+        headers,
+        Path(id),
+    )
+    .await
+    .unwrap();
     assert!(response.retried);
     let job = sakka_db::baitai_jobs::get(&state.pool, id)
         .await

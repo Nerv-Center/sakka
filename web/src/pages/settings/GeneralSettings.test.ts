@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
+import en from '@/i18n/messages'
 import { getInstanceSettings, importSettings, patchInstanceSettings } from '@/api/client'
 import type { PatchSettingsResponse } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
@@ -9,17 +10,27 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 import GeneralSettings from './GeneralSettings.vue'
 import IdentitySettings from './IdentitySettings.vue'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+const operator = ref(true)
+vi.mock('@/composables/useOperator', () => ({ useOperator: () => ({ isOperator: operator }) }))
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
   triggerBuild: vi.fn(async () => ({})), exportSettings: vi.fn(), importSettings: vi.fn(), lastRestartRequired: { value: [] },
 }))
 const VALUES = { 'site.title': 'Test Blog', base_url: 'http://localhost:4700', 'site.description': 'A test site', 'site.locale': '', 'site.date_format': 'short', registration_open: false, invite_ttl_hours: 72 }
 beforeEach(() => {
+  operator.value = true
   vi.clearAllMocks()
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
   vi.mocked(patchInstanceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
 })
 describe('GeneralSettings', () => {
+  it('keeps operator settings locked and import/export unavailable to an ordinary admin', async () => {
+    operator.value = false
+    const w = mount(GeneralSettings); await flushPromises()
+    expect(w.get('[data-setting-id="base_url"] input').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-setting-id="export-import"]').exists()).toBe(false)
+    expect(w.find('[data-setting-id="registration_open"]').exists()).toBe(true)
+  })
   it('shows the effective Short date style when the stored default is empty', async () => {
     vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, 'site.date_format': '' }, secrets_set: {} })
     const w = mount(IdentitySettings); await flushPromises()

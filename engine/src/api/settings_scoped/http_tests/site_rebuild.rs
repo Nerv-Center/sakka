@@ -92,6 +92,7 @@ async fn importing_settings_requests_a_rebuild() {
     let before = state.build_queue.requested();
 
     let Json(result) = crate::api::settings::import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(crate::api::settings::SettingsImport {

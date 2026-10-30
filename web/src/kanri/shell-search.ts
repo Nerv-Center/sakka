@@ -1,3 +1,4 @@
+import { requiresOperator } from '@/router/operator-routes'
 import type { SpaceInfo } from '@/api/types'
 import { SETTINGS_MANIFEST } from '@/api/generated/settings-manifest'
 import { buildInstanceIndex } from '@/settings/search-index'
@@ -18,11 +19,12 @@ export interface ShellSearchItem {
 interface SearchContext {
   nav: Nav & { tabs: DomainDef[] }
   isAdmin: boolean
+  isOperator?: boolean
   spaces: Pick<SpaceInfo, 'slug' | 'name' | 'space_type'>[]
 }
 
 /** Only index destinations the shell exposes; never fetch extra space inventory. */
-export function buildShellSearch({ nav, isAdmin, spaces }: SearchContext, t: (key: string) => string): ShellSearchItem[] {
+export function buildShellSearch({ nav, isAdmin, isOperator = false, spaces }: SearchContext, t: (key: string) => string): ShellSearchItem[] {
   const items: ShellSearchItem[] = []
   const instance = t('kanri.shell.hybridShell.ctxInstanceTitle')
   function addPages(domains: DomainDef[], scope: string, owner: string) {
@@ -33,9 +35,11 @@ export function buildShellSearch({ nav, isAdmin, spaces }: SearchContext, t: (ke
             location: `${owner} · ${t(domain.labelKey)}`, path: view.path, scope, domain: domain.id })
   }
   if (isAdmin) {
-    addPages(HOUSE_DOMAINS, 'instance', instance)
+    addPages(HOUSE_DOMAINS.map(d => ({ ...d, groups: d.groups.map(g => ({ ...g, views: g.views.filter(v => isOperator || !requiresOperator(v.path)) })) })), 'instance', instance)
     for (const entry of buildInstanceIndex(t)) {
+      if (!isOperator && entry.covers.some(key => SETTINGS_MANIFEST.some(field => field.key === key && field.flags.includes('operator_only')))) continue
       const path = entry.route ?? `/admin/settings/${entry.sectionId}#${entry.id}`
+      if (!isOperator && requiresOperator(path)) continue
       const pagePath = path.split('#')[0]!
       const owner = items.filter(item => item.kind === 'page' && (pagePath === item.path || pagePath.startsWith(`${item.path}/`)))
         .sort((a, b) => b.path.length - a.path.length)[0]

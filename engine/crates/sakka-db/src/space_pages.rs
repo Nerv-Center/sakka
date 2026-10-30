@@ -1,6 +1,6 @@
 //! Owner-scoped supporting page drafts and published snapshots.
 use crate::{
-    Pool,
+    Db, Pool,
     content_references::{self as references, Connection, ReferenceState},
     sq,
 };
@@ -68,20 +68,31 @@ pub(crate) async fn require_blog(conn: &mut Connection, space: &str) -> Result<(
 
 pub async fn create(pool: &Pool, space: &str, draft: &SpacePageDraft) -> Result<StoredSpacePage> {
     draft.validate(space)?;
+    let mut tx = references::begin_write(pool).await?;
+    let page = create_in(&mut tx, space, draft).await?;
+    tx.commit().await?;
+    Ok(page)
+}
+
+/// Create a Page, its identity, and routes in the caller's authority transaction.
+pub(crate) async fn create_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    draft: &SpacePageDraft,
+) -> Result<StoredSpacePage> {
+    draft.validate(space)?;
     let mut draft = draft.clone();
     draft.document.space = None;
-    let mut tx = references::begin_write(pool).await?;
-    require_blog(&mut tx, space).await?;
-    check_category_route(&mut tx, space, &draft.slug).await?;
-    let owner = references::ensure(&mut tx, "space", "", "", space).await?;
-    let key = references::ensure(&mut tx, "page", &owner.key, "", &draft.slug)
+    require_blog(&mut **tx, space).await?;
+    check_category_route(&mut **tx, space, &draft.slug).await?;
+    let owner = references::ensure(&mut **tx, "space", "", "", space).await?;
+    let key = references::ensure(&mut **tx, "page", &owner.key, "", &draft.slug)
         .await?
         .key;
     let json = serde_json::to_string(&draft)?;
     let id:i64=sqlx::query_scalar(sq("INSERT INTO space_pages(page_key,space_slug,draft_slug,draft_title,draft_json) VALUES($1,$2,$3,$4,$5) RETURNING id"))
-        .bind(&key).bind(space).bind(&draft.slug).bind(&draft.title).bind(json).fetch_one(&mut *tx).await?;
-    reserve(&mut tx, id).await?;
-    tx.commit().await?;
+        .bind(&key).bind(space).bind(&draft.slug).bind(&draft.title).bind(json).fetch_one(&mut **tx).await?;
+    reserve(&mut **tx, id).await?;
     Ok(StoredSpacePage {
         id,
         key: ContentKey::try_from(key)?,
@@ -101,30 +112,45 @@ pub async fn save_state(
     expected: i64,
 ) -> Result<Option<StoredSpacePage>> {
     draft.validate(space)?;
+    let mut tx = references::begin_write(pool).await?;
+    let saved = save_state_in(&mut tx, space, key, draft, expected).await?;
+    if saved.is_some() {
+        tx.commit().await?;
+    }
+    Ok(saved)
+}
+
+/// Save a Page and its routes in the caller's authority transaction.
+pub(crate) async fn save_state_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    key: &str,
+    draft: &SpacePageDraft,
+    expected: i64,
+) -> Result<Option<StoredSpacePage>> {
+    draft.validate(space)?;
     let mut draft = draft.clone();
     draft.document.space = None;
-    let mut tx = references::begin_write(pool).await?;
-    require_blog(&mut tx, space).await?;
+    require_blog(&mut **tx, space).await?;
     // Check the revision before reserving or changing a route.
     let current:Option<Row>=sqlx::query_as(sq("SELECT id,page_key,space_slug,draft_json,revision,published_revision,published_slug FROM space_pages WHERE space_slug=$1 AND page_key=$2 AND revision=$3"))
-        .bind(space).bind(key).bind(expected).fetch_optional(&mut *tx).await?;
+        .bind(space).bind(key).bind(expected).fetch_optional(&mut **tx).await?;
     let Some(current) = current else {
         return Ok(None);
     };
-    check_category_route(&mut tx, space, &draft.slug).await?;
+    check_category_route(&mut **tx, space, &draft.slug).await?;
     sqlx::query(sq("UPDATE space_pages SET draft_slug=$1,draft_title=$2,draft_json=$3,revision=revision+1 WHERE id=$4"))
-        .bind(&draft.slug).bind(&draft.title).bind(serde_json::to_string(&draft)?).bind(current.id).execute(&mut *tx).await?;
-    reserve(&mut tx, current.id).await?;
-    let owner = references::ensure(&mut tx, "space", "", "", space).await?;
+        .bind(&draft.slug).bind(&draft.title).bind(serde_json::to_string(&draft)?).bind(current.id).execute(&mut **tx).await?;
+    reserve(&mut **tx, current.id).await?;
+    let owner = references::ensure(&mut **tx, "space", "", "", space).await?;
     references::rekey(
-        &mut tx,
+        &mut **tx,
         key,
         &owner.key,
         "",
         current.published_slug.as_deref().unwrap_or(&draft.slug),
     )
     .await?;
-    tx.commit().await?;
     Ok(Some(StoredSpacePage {
         id: current.id,
         key: ContentKey::try_from(key.to_owned())?,
@@ -187,25 +213,41 @@ pub(crate) async fn reserve(conn: &mut Connection, id: i64) -> Result<()> {
 
 pub async fn delete(pool: &Pool, space: &str, key: &str) -> Result<bool> {
     let mut tx = references::begin_write(pool).await?;
-    let id: Option<i64> = sqlx::query_scalar(sq(
-        "SELECT id FROM space_pages WHERE space_slug=$1 AND page_key=$2",
+    let deleted = delete_in(&mut tx, space, key).await?;
+    if deleted {
+        tx.commit().await?;
+    }
+    Ok(deleted)
+}
+
+/// Delete a supporting Page while the caller holds the publication queue and
+/// any required space authority locks in this transaction.
+pub(crate) async fn delete_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+    key: &str,
+) -> Result<bool> {
+    let row: Option<(i64, Option<i64>)> = sqlx::query_as(sq(
+        "SELECT id,published_revision FROM space_pages WHERE space_slug=$1 AND page_key=$2",
     ))
     .bind(space)
     .bind(key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    let Some(id) = id else {
+    let Some((id, published_revision)) = row else {
         return Ok(false);
     };
-    let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_page' AND resource_id=$1 AND status IN ('queued','building')")).bind(id).fetch_one(&mut *tx).await?;
+    let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_page' AND resource_id=$1 AND status IN ('queued','building')")).bind(id).fetch_one(&mut **tx).await?;
     ensure!(pending == 0, "Wait for page publication before deleting it");
-    crate::content_dependencies::clear(&mut tx, "space_page", id, "published").await?;
+    crate::content_dependencies::clear(tx, "space_page", id, "published").await?;
     sqlx::query(sq("DELETE FROM space_pages WHERE id=$1"))
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    references::set_state(&mut tx, key, ReferenceState::Deleted).await?;
-    tx.commit().await?;
+    references::set_state(tx, key, ReferenceState::Deleted).await?;
+    if published_revision.is_some() {
+        crate::build_revision::mark_privacy_change_in(tx).await?;
+    }
     Ok(true)
 }
 

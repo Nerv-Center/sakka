@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::path::Path as StdPath;
 use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use sha2::{Digest, Sha256};
@@ -24,6 +26,43 @@ pub struct MoveMediaRequest {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct MoveMediaResponse {
     pub entry: MediaEntry,
+}
+
+/// Scoped destinations are writes to their space, regardless of the caller's
+/// instance-wide admin role. Root media remains an instance-admin operation.
+async fn require_destination_write(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    filename: &str,
+) -> Result<(), ApiError> {
+    if let Some(space) = sakka_media::scoped_prefix(filename) {
+        crate::api::require_space_write(&state.pool, user, space).await?;
+    }
+    Ok(())
+}
+
+async fn writable_reference_spaces(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+) -> Result<HashSet<String>, ApiError> {
+    Ok(sakka_db::permissions::list_for_user(&state.pool, user.id)
+        .await?
+        .into_iter()
+        .filter(|permission| sakka_db::permissions::is_write_role(&permission.role))
+        .map(|permission| permission.space_slug)
+        .collect())
+}
+
+fn may_rewrite_reference(
+    content_dir: &StdPath,
+    path: &StdPath,
+    writable_spaces: &HashSet<String>,
+) -> bool {
+    path.strip_prefix(content_dir)
+        .ok()
+        .and_then(|relative| relative.components().next())
+        .and_then(|component| component.as_os_str().to_str())
+        .is_some_and(|space| writable_spaces.contains(space))
 }
 
 #[derive(Serialize, Clone, schemars::JsonSchema)]
@@ -60,7 +99,12 @@ pub struct BulkMoveResponse {
 ///
 /// This is best-effort: failures on individual files are logged but don't
 /// prevent the move from succeeding.
-fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str) {
+fn update_media_references(
+    project_dir: &StdPath,
+    old_name: &str,
+    new_name: &str,
+    writable_spaces: &HashSet<String>,
+) {
     let content_dir = project_dir.join("content");
     if !content_dir.exists() {
         return;
@@ -74,7 +118,7 @@ fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str
         .filter_map(|e| e.ok())
     {
         let path = entry.path();
-        if !path.is_file() {
+        if !path.is_file() || !may_rewrite_reference(&content_dir, path, writable_spaces) {
             continue;
         }
 
@@ -111,7 +155,11 @@ fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str
 
 /// Batch version of [`update_media_references`] — applies multiple renames in a
 /// single walk of the content directory.
-fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]) {
+fn bulk_update_media_references(
+    project_dir: &StdPath,
+    renames: &[BulkMoveEntry],
+    writable_spaces: &HashSet<String>,
+) {
     let content_dir = project_dir.join("content");
     if !content_dir.exists() {
         return;
@@ -132,7 +180,7 @@ fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]
         .filter_map(|e| e.ok())
     {
         let path = entry.path();
-        if !path.is_file() {
+        if !path.is_file() || !may_rewrite_reference(&content_dir, path, writable_spaces) {
             continue;
         }
 
@@ -173,6 +221,7 @@ fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]
 pub async fn move_file(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
     if body.from == body.to {
@@ -181,13 +230,37 @@ pub async fn move_file(
         ));
     }
 
-    let mut claim = super::operations::claim(
+    let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
+
+    let mut claim = super::operations::claim_current(
         &state,
         &auth_user,
+        &headers,
         &[body.from.clone(), body.to.clone()],
         false,
+        sakka_db::media::uploads::MutationPurpose::Move {
+            destination: &body.to,
+        },
     )
     .await?;
+    // Check the current source under the held filename claim. Admin status
+    // alone must not move private bytes into a space the caller can read.
+    let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
+    if let Err(error) = crate::api::access::require_media_filename_read(
+        &state,
+        &auth_user,
+        &body.from,
+        db_row.as_ref(),
+    )
+    .await
+    {
+        claim.finish().await?;
+        return Err(error);
+    }
+    if let Err(error) = require_destination_write(&state, &auth_user, &body.to).await {
+        claim.finish().await?;
+        return Err(error);
+    }
     if sakka_db::media::find(&state.pool, &body.to)
         .await?
         .is_some()
@@ -195,9 +268,7 @@ pub async fn move_file(
         claim.finish().await?;
         return Err(ApiError::conflict("destination media already exists"));
     }
-
     // Look up which backend holds this file
-    let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
     let backend_name = db_row
         .as_ref()
         .map(|r| r.backend.as_str())
@@ -245,9 +316,11 @@ pub async fn move_file(
     let proj = state.project_dir.clone();
     let from = body.from.clone();
     let to = body.to.clone();
-    tokio::task::spawn_blocking(move || update_media_references(&proj, &from, &to))
-        .await
-        .ok();
+    tokio::task::spawn_blocking(move || {
+        update_media_references(&proj, &from, &to, &writable_spaces)
+    })
+    .await
+    .ok();
 
     let _ = sakka_db::audit::log(
         &state.pool,
@@ -293,6 +366,8 @@ pub async fn bulk_move(
             body.target_space
         )));
     }
+
+    let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
 
     let mut moved = Vec::new();
     let mut failed = Vec::new();
@@ -340,6 +415,31 @@ pub async fn bulk_move(
                 continue;
             }
         };
+        // Look up which backend holds this file
+        let db_row = sakka_db::media::find(&state.pool, filename).await?;
+        if let Err(error) = crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            filename,
+            db_row.as_ref(),
+        )
+        .await
+        {
+            claim.finish().await?;
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: error.1,
+            });
+            continue;
+        }
+        if let Err(error) = require_destination_write(&state, &auth_user, &new_name).await {
+            claim.finish().await?;
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: error.1,
+            });
+            continue;
+        }
         if sakka_db::media::find(&state.pool, &new_name)
             .await?
             .is_some()
@@ -351,9 +451,6 @@ pub async fn bulk_move(
             });
             continue;
         }
-
-        // Look up which backend holds this file
-        let db_row = sakka_db::media::find(&state.pool, filename).await?;
         let backend_name = db_row
             .as_ref()
             .map(|r| r.backend.clone())
@@ -467,9 +564,11 @@ pub async fn bulk_move(
     if !moved.iter().all(|m| m.from == m.to) {
         let proj = state.project_dir.clone();
         let moved_clone = moved.clone();
-        tokio::task::spawn_blocking(move || bulk_update_media_references(&proj, &moved_clone))
-            .await
-            .ok();
+        tokio::task::spawn_blocking(move || {
+            bulk_update_media_references(&proj, &moved_clone, &writable_spaces)
+        })
+        .await
+        .ok();
     }
 
     Ok(Json(BulkMoveResponse {
@@ -538,7 +637,7 @@ pub async fn migrate(
         .clone();
 
     // Determine which files to migrate
-    let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
+    let candidates: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
         sakka_db::media::list_by_backend(&state.pool, &body.source)
             .await
             .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?
@@ -556,6 +655,24 @@ pub async fn migrate(
             .cloned()
             .collect()
     };
+
+    // An all-files migration and its dry run must not reveal private media
+    // names or sizes to an admin who lacks read access to their spaces.
+    let mut files = Vec::with_capacity(candidates.len());
+    for row in candidates {
+        match crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            &row.filename,
+            Some(&row),
+        )
+        .await
+        {
+            Ok(()) => files.push(row),
+            Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {}
+            Err(error) => return Err(error),
+        }
+    }
 
     // Dry-run: just report what would be migrated
     if body.dry_run {
@@ -609,6 +726,21 @@ pub async fn migrate(
             continue;
         }
         let row = &current;
+        if let Err(error) = crate::api::access::require_media_filename_read(
+            &state,
+            &auth_user,
+            &row.filename,
+            Some(row),
+        )
+        .await
+        {
+            claim.finish().await?;
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: error.1,
+            });
+            continue;
+        }
         // Read from source
         let data = match src.get(&row.filename).await {
             Ok(d) => d,

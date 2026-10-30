@@ -13,7 +13,7 @@ fn nested_theme_assets_overlay_all_ancestors() {
     fs::write(themes.join("middle/theme.toml"), "inherits = \"base\"\n").unwrap();
     fs::create_dir_all(themes.join("child")).unwrap();
     fs::write(themes.join("child/theme.toml"), "inherits = \"middle\"\n").unwrap();
-    copy_theme_static_assets(&themes, &output, "child").unwrap();
+    copy_theme_static_assets(&themes, &output, "child", &["child"]).unwrap();
     for target in [output.join("static"), output.join("static/themes/child")] {
         assert_eq!(
             fs::read_to_string(target.join("components.js")).unwrap(),
@@ -519,10 +519,9 @@ fn inject_theme_identity_appends_skin() {
 }
 
 #[test]
-fn static_build_emits_stylesheet_for_unused_theme() {
-    // Every theme on disk must get a built stylesheet — even one no space
-    // references — because the theme editor preview and the cross-theme hub
-    // load `/static/themes/{name}/style.css` for themes that aren't active.
+fn requested_preview_theme_gets_its_stylesheet() {
+    // An explicitly requested theme gets a built stylesheet even when no
+    // published page uses it. Editor previews build into a private directory.
     let tmp = TempDir::new().unwrap();
     let themes_dir = tmp.path().join("themes");
     let out_dir = tmp.path().join("out");
@@ -531,7 +530,13 @@ fn static_build_emits_stylesheet_for_unused_theme() {
     write_theme_with_static(&themes_dir, "terminal", ":root{--unused:1}");
 
     // "vanilla-base" is the default (used) theme; "terminal" is unreferenced.
-    copy_theme_static_assets(&themes_dir, &out_dir, "vanilla-base").unwrap();
+    copy_theme_static_assets(
+        &themes_dir,
+        &out_dir,
+        "vanilla-base",
+        &["vanilla-base", "terminal"],
+    )
+    .unwrap();
 
     // The unused theme still has a namespaced stylesheet built from its source.
     let unused = out_dir
@@ -555,6 +560,40 @@ fn static_build_emits_stylesheet_for_unused_theme() {
 }
 
 #[test]
+fn production_build_does_not_publish_unassigned_theme_assets() {
+    let tmp = TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = 'Proof'\nbase_url = 'https://example.com'\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let themes_dir = tmp.path().join("themes");
+    write_theme_with_static(&themes_dir, "unpublished", "CTF{unpublished_theme_css}");
+    let out_dir = tmp.path().join("public");
+    build(
+        tmp.path(),
+        &out_dir,
+        false,
+        &sakka_db::settings::SiteOverrides::default(),
+        "",
+        "[]",
+        &[],
+        None,
+        false,
+        None,
+        &std::collections::HashMap::new(),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(out_dir.join("static/style.css").is_file());
+    assert!(
+        !out_dir.join("static/themes/unpublished").exists(),
+        "unused theme assets must not enter the published output"
+    );
+}
+
+#[test]
 fn invalid_unused_inheritance_does_not_abort_asset_publication() {
     let tmp = TempDir::new().unwrap();
     let themes = tmp.path().join("themes");
@@ -563,10 +602,10 @@ fn invalid_unused_inheritance_does_not_abort_asset_publication() {
     write_theme_with_static(&themes, "broken", ":root{--broken:1}");
     fs::write(themes.join("broken/theme.toml"), "inherits = 'missing'").unwrap();
 
-    copy_theme_static_assets(&themes, &output, "valid").unwrap();
+    copy_theme_static_assets(&themes, &output, "valid", &["valid", "broken"]).unwrap();
     assert!(output.join("static/themes/valid/style.css").is_file());
     assert!(!output.join("static/themes/broken").exists());
-    assert!(copy_theme_static_assets(&themes, &output, "broken").is_err());
+    assert!(copy_theme_static_assets(&themes, &output, "broken", &["broken"]).is_err());
 }
 
 #[tokio::test]
@@ -688,7 +727,13 @@ fn layer_order_is_declared_first() {
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let out_dir = tmp.path().join("out");
 
-    copy_theme_static_assets(&tmp.path().join("themes"), &out_dir, "vanilla-base").unwrap();
+    copy_theme_static_assets(
+        &tmp.path().join("themes"),
+        &out_dir,
+        "vanilla-base",
+        &["vanilla-base"],
+    )
+    .unwrap();
 
     for style in [
         out_dir.join("static").join("style.css"),
@@ -818,7 +863,13 @@ fn linked_theme_stylesheets_are_bundled_into_the_theme_layer() {
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let out_dir = tmp.path().join("out");
 
-    copy_theme_static_assets(&tmp.path().join("themes"), &out_dir, "vanilla-base").unwrap();
+    copy_theme_static_assets(
+        &tmp.path().join("themes"),
+        &out_dir,
+        "vanilla-base",
+        &["vanilla-base"],
+    )
+    .unwrap();
 
     let css = fs::read_to_string(out_dir.join("static").join("style.css")).unwrap();
     // contact-icons.css, card-animations.css and highlight.min.css.
@@ -854,7 +905,13 @@ fn an_unlayered_theme_stylesheet_is_built_into_the_theme_layer() {
     fs::write(child.join("static").join("style.css"), ":root { --accent: #123456; }\n").unwrap();
     let out_dir = tmp.path().join("out");
 
-    copy_theme_static_assets(&themes_dir, &out_dir, "vanilla-base").unwrap();
+    copy_theme_static_assets(
+        &themes_dir,
+        &out_dir,
+        "vanilla-base",
+        &["vanilla-base", "old-copy"],
+    )
+    .unwrap();
 
     let css = fs::read_to_string(out_dir.join("static").join("themes").join("old-copy").join("style.css"))
         .unwrap();
@@ -880,7 +937,13 @@ fn rules_appended_to_a_layered_copy_are_built_into_the_theme_layer() {
     fs::write(copy.join("static").join("style.css"), entry).unwrap();
     let out_dir = tmp.path().join("out");
 
-    copy_theme_static_assets(&themes_dir, &out_dir, "vanilla-base").unwrap();
+    copy_theme_static_assets(
+        &themes_dir,
+        &out_dir,
+        "vanilla-base",
+        &["vanilla-base", "layered-copy"],
+    )
+    .unwrap();
 
     let css = fs::read_to_string(out_dir.join("static").join("themes").join("layered-copy").join("style.css"))
         .unwrap();

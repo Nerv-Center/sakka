@@ -2,6 +2,19 @@ use super::*;
 use serde_json::json;
 use tempfile::TempDir;
 
+async fn put_appearance(
+    state: &Arc<AppState>,
+    auth: &AuthUser,
+    name: &str,
+    scope: &str,
+    key: &str,
+    body: Value,
+) -> Result<Json<SavedFlagScope>, ApiError> {
+    let headers = crate::api::settings_scoped::test_headers_for(state, auth.id).await;
+    sakka_db::operators::grant(&state.pool, auth.id).await?;
+    super::put_appearance(state, auth, &headers, name, scope, key, body).await
+}
+
 /// The site default and homepage themes a build resolved.
 fn site(default: &str, homepage: &str) -> crate::site_themes::SiteThemes {
     crate::site_themes::SiteThemes {

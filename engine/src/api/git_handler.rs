@@ -1,8 +1,20 @@
 use std::sync::Arc;
 
+mod restore_source;
+
+#[cfg(test)]
+mod restore_tests;
+
+#[cfg(test)]
+mod restore_authority_tests;
+
+#[cfg(test)]
+mod config_revocation_tests;
+
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{require_post_read, require_space_read};
@@ -35,7 +47,7 @@ pub struct VersionContent {
     pub body: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct RestoreRequest {
     pub space: String,
     pub category: String,
@@ -91,12 +103,78 @@ fn clamp_history_limit(limit: Option<usize>) -> usize {
         .clamp(1, HISTORY_MAX_LIMIT)
 }
 
+async fn require_history_read(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<String>, ApiError> {
+    require_space_read(state, Some(user), space).await?;
+    require_post_read(state, user, space, category, slug).await?;
+    // A public revision does not make its earlier drafts public.
+    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug).await?;
+    require_owner_or_admin(user, author_id)?;
+    Ok(sakka_db::posts::history_start_oid(&state.pool, space, category, slug).await?)
+}
+
+fn history_entries(
+    state: &AppState,
+    user: &AuthUser,
+    codename: Option<&str>,
+    repo_rel: &str,
+    history_start_oid: Option<&str>,
+    limit: usize,
+) -> Vec<git::VersionEntry> {
+    let result = match (codename, user.role == "admin") {
+        (Some(codename), true) => {
+            git::codename_file_history(&state.project_dir, codename, repo_rel, limit)
+        }
+        (Some(codename), false) => history_start_oid.map_or_else(
+            || Ok(Vec::new()),
+            |start| {
+                git::codename_file_history_since(
+                    &state.project_dir,
+                    codename,
+                    repo_rel,
+                    start,
+                    limit,
+                )
+            },
+        ),
+        (None, true) => {
+            git::file_history(&state.project_dir, &format!("content/{repo_rel}"), limit)
+        }
+        (None, false) => Ok(Vec::new()),
+    };
+    result.unwrap_or_default()
+}
+
+fn require_history_version(
+    user: &AuthUser,
+    entries: &[git::VersionEntry],
+    commit_id: &str,
+) -> Result<(), ApiError> {
+    if user.role == "admin"
+        || entries
+            .iter()
+            .any(|entry| entry.full_id == commit_id || entry.id == commit_id)
+    {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("Version not found"))
+    }
+}
+
 // --- Handlers ---
 
 pub async fn get_status(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<GitStatusResponse>, ApiError> {
+    // Repository state and version counts are operational metadata. A user
+    // without any editorial grant has no reason to inspect them.
+    crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
     let config = SiteConfig::load(&state.project_dir).ok();
     let enabled = config.as_ref().is_some_and(|c| c.git.enabled);
 
@@ -137,12 +215,8 @@ pub async fn get_history(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
-    // Space visibility gate: private spaces require per-space role.
-    // Git history for private spaces is sensitive (may include deleted content).
-    require_space_read(&state, Some(&auth_user), &space).await?;
-    // Post-level gate: a draft / published-private post's history (commit
-    // metadata) must not leak to space readers who can't read the post itself.
-    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
+    let history_start_oid =
+        require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     // Not routed through `api::pagination`: `limit` is a `usize`, so it
     // cannot arrive negative (deserialization rejects that) and it does
@@ -156,13 +230,15 @@ pub async fn get_history(
         .await?
         .and_then(|s| s.git_remote);
 
-    let entries = if let Some(ref cn) = codename {
-        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
-        git::codename_file_history(&state.project_dir, cn, &repo_rel, limit).unwrap_or_default()
-    } else {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
-        git::file_history(&state.project_dir, &rel_path, limit).unwrap_or_default()
-    };
+    let repo_rel = format!("{space}/{category}/{slug}.typ");
+    let entries = history_entries(
+        &state,
+        &auth_user,
+        codename.as_deref(),
+        &repo_rel,
+        history_start_oid.as_deref(),
+        limit,
+    );
 
     Ok(Json(entries))
 }
@@ -177,29 +253,32 @@ pub async fn get_version(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    // Space visibility gate: private spaces require per-space role.
-    require_space_read(&state, Some(&auth_user), &space).await?;
-    // Post-level gate: a draft / published-private post's content at any commit
-    // must not leak to space readers who can't read the post itself.
-    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
+    let history_start_oid =
+        require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .and_then(|s| s.git_remote);
+    let repo_rel = format!("{space}/{category}/{slug}.typ");
+    let entries = history_entries(
+        &state,
+        &auth_user,
+        codename.as_deref(),
+        &repo_rel,
+        history_start_oid.as_deref(),
+        HISTORY_MAX_LIMIT,
+    );
+    require_history_version(&auth_user, &entries, &commit_id)?;
 
-    let (raw, entries) = if let Some(ref cn) = codename {
-        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
+    let raw = if let Some(ref cn) = codename {
         let r = git::codename_file_at_version(&state.project_dir, cn, &commit_id, &repo_rel)?
             .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        let e =
-            git::codename_file_history(&state.project_dir, cn, &repo_rel, 100).unwrap_or_default();
-        (r, e)
+        r
     } else {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        let rel_path = format!("content/{repo_rel}");
         let r = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
             .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        let e = git::file_history(&state.project_dir, &rel_path, 100).unwrap_or_default();
-        (r, e)
+        r
     };
 
     let (fm, body) = parse_frontmatter(&raw)
@@ -229,21 +308,29 @@ pub async fn get_diff(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    // Space visibility gate: private spaces require per-space role.
-    require_space_read(&state, Some(&auth_user), &space).await?;
-    // Post-level gate: a draft / published-private post's content diff must not
-    // leak to space readers who can't read the post itself.
-    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
+    let history_start_oid =
+        require_history_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .and_then(|s| s.git_remote);
+    let repo_rel = format!("{space}/{category}/{slug}.typ");
+    if auth_user.role != "admin" {
+        let entries = history_entries(
+            &state,
+            &auth_user,
+            codename.as_deref(),
+            &repo_rel,
+            history_start_oid.as_deref(),
+            HISTORY_MAX_LIMIT,
+        );
+        require_history_version(&auth_user, &entries, &commit_id)?;
+    }
 
     let lines = if let Some(ref cn) = codename {
-        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
         git::codename_file_diff(&state.project_dir, cn, &commit_id, &repo_rel)?
     } else {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        let rel_path = format!("content/{repo_rel}");
         git::file_diff(&state.project_dir, &commit_id, &rel_path)?
     };
 
@@ -253,6 +340,7 @@ pub async fn get_diff(
 pub async fn restore(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, ApiError> {
     validate_slug(&payload.space)?;
@@ -283,36 +371,38 @@ pub async fn restore(
         .await?
         .and_then(|s| s.git_remote);
 
-    if let Some(ref cn) = codename {
-        git::codename_restore_file(&state.project_dir, cn, &payload.version_id, &rel_path)?;
-    } else {
-        git::restore_file(&state.project_dir, &payload.version_id, &rel_path)?;
-    }
-
-    // Sync restored file into the DB index so metadata (title, tags, etc.)
-    // reflects the restored version immediately — not only after server restart.
-    let abs_path = state.project_dir.join(&rel_path);
-    if let Ok(raw) = std::fs::read_to_string(&abs_path)
-        && let Ok((fm, _)) = parse_frontmatter(&raw)
-    {
-        let row = sakka_db::posts::row_from_fm(
+    if auth_user.role != "admin" {
+        let repo_rel = format!(
+            "{}/{}/{}.typ",
+            payload.space, payload.category, payload.slug
+        );
+        let history_start_oid = sakka_db::posts::history_start_oid(
+            &state.pool,
             &payload.space,
             &payload.category,
             &payload.slug,
-            &fm,
-            &abs_path,
-            None, // preserve original author via ON CONFLICT
+        )
+        .await?;
+        let entries = history_entries(
+            &state,
+            &auth_user,
+            codename.as_deref(),
+            &repo_rel,
+            history_start_oid.as_deref(),
+            HISTORY_MAX_LIMIT,
         );
-        if let Err(e) = sakka_db::posts::upsert(&state.pool, &row).await {
-            eprintln!("DB upsert after restore failed: {}", e);
-        }
+        require_history_version(&auth_user, &entries, &payload.version_id)?;
     }
 
-    // Commit the restore to the correct repo
-    let msg = format!("Restore {} to earlier version", payload.slug);
-    super::commit_for_space(&state, &payload.space, vec![rel_path], msg).await;
-
-    state.build_queue.build_background();
+    restore_source::restore_snapshot(
+        state,
+        auth_user,
+        headers,
+        payload.clone(),
+        codename,
+        rel_path,
+    )
+    .await?;
 
     Ok(Json(RestoreResponse {
         restored: true,
@@ -378,6 +468,7 @@ pub async fn get_config(
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
     let mut config = SiteConfig::load(&state.project_dir)?;
@@ -419,6 +510,10 @@ pub async fn update_config(
         };
     }
 
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+
     // If remote URL changed, update the git remote too
     if let Some(ref url) = config.git.remote_url
         && let Err(e) = git::configure_remote(&state.project_dir, url)
@@ -427,6 +522,7 @@ pub async fn update_config(
     }
 
     config.save(&state.project_dir)?;
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -555,6 +651,52 @@ fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn user_without_editorial_grant_cannot_read_git_version_metadata() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = 'Security test'\nbase_url = ''\n[server]\ndev_mode = false\n",
+        )
+        .unwrap();
+        sakka_git::configure_remote(tmp.path(), "https://example.invalid/ctf.git").unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let id = sakka_db::users::create(
+            &pool,
+            "git-status-attacker",
+            "fake-password-hash",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &session, id, 3600)
+            .await
+            .unwrap();
+        let mut state = crate::serve::test_app_state(tmp.path(), pool).await;
+        state.api_token_hash =
+            Some(crate::api::auth::hash_password("synthetic-api-token").unwrap());
+        let app = crate::api::router(Arc::new(state));
+        let request = Request::builder()
+            .uri("/git/status")
+            .header("cookie", format!("sakka_session={session}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        println!(
+            "no-role Git status: {status} {}",
+            String::from_utf8_lossy(&body)
+        );
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!String::from_utf8_lossy(&body).contains("total_versions"));
+    }
 
     // --- History page window ---
 

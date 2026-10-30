@@ -1,10 +1,13 @@
+vi.mock('@/composables/useOperator', () => ({ useOperator: () => ({ isOperator: { value: true }, refreshOperator: async () => {} }) }))
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount, config } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
+import base from '@/i18n/locales/en.json'
+import investigations from '@/i18n/locales/investigations.en.json'
+const en = { ...base, investigations }
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // user ref lives at module scope so tests can mutate user.value.role.

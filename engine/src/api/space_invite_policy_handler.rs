@@ -11,30 +11,29 @@
 //! raised by writing `sakka_db::settings::set` directly; this endpoint gives
 //! instance admins an HTTP surface for it instead.
 //!
-//! Auth: `AuthLevel::Admin` in `policy.rs`, enforced by the `enforce_policy`
-//! middleware before this handler runs — no in-handler `require_admin` call,
-//! matching the convention already used by `permissions_handler::set` and
-//! its siblings. A space-admin of the target space cannot call this: only a
-//! system admin may raise a space's ceiling, which is exactly the
-//! self-escalation the ceiling exists to prevent.
+//! `AuthLevel::Admin` rejects unauthorized requests at admission. The write
+//! also checks the presenting credential and current admin role in its
+//! transaction, so a held request cannot outlive demotion. A space-admin of
+//! the target space cannot raise the ceiling without the site admin role.
 //!
-//! The handler still takes `Extension<AuthUser>` — for audit logging only,
-//! not for authorization (the middleware already denied anyone who isn't a
-//! system admin before this code runs). Raising the anti-escalation ceiling
-//! is a security-significant action with siblings that all leave a trace
+//! Raising the anti-escalation ceiling is a security-significant action with
+//! siblings that all leave a trace
 //! (`permissions_handler::update_role`'s `ROLE_CHANGE`, `settings_scoped.rs`'s
 //! `SETTINGS_UPDATE`/`SPACE_UPDATE`); this one is no different.
 
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::{Extension, Json};
+use axum::{Extension, Json, http::HeaderMap};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
 use super::ApiError;
+
+#[cfg(test)]
+mod inflight_tests;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SetInvitePolicy {
@@ -78,6 +77,7 @@ pub async fn get_invite_policy(
 pub async fn set_invite_policy(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(space): Path<String>,
     Json(payload): Json<SetInvitePolicy>,
 ) -> Result<Json<InvitePolicyResponse>, ApiError> {
@@ -95,12 +95,19 @@ pub async fn set_invite_policy(
         )));
     }
 
-    sakka_db::settings::set(
-        &state.pool,
-        &sakka_db::settings::space_invite_key(&space, "role_ceiling"),
-        &payload.role_ceiling,
-    )
-    .await?;
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    if !writer.can_administer_space(auth_user.id, &space).await? {
+        return Err(ApiError::not_found("Space not found"));
+    }
+    writer
+        .set(
+            &sakka_db::settings::space_invite_key(&space, "role_ceiling"),
+            &payload.role_ceiling,
+        )
+        .await?;
+    writer.commit().await?;
 
     let detail = format!("role_ceiling set to {}", payload.role_ceiling);
     let _ = sakka_db::audit::log(
@@ -135,6 +142,19 @@ mod tests {
         sakka_db::users::create(&state.pool, username, &hash, role)
             .await
             .unwrap()
+    }
+
+    async fn auth_headers(state: &AppState, user_id: i64) -> HeaderMap {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, user_id, 3600)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        headers
     }
 
     fn admin_user(id: i64) -> AuthUser {
@@ -176,10 +196,9 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // Authorization (Admin vs SpaceAdmin, non-admin rejection) is enforced by
-    // the enforce_policy middleware (see policy.rs's Admin classification for
-    // this route), not by this handler — the Extension<AuthUser> it takes is
-    // for audit logging only, never a gate. Authorization properties are
+    // Admission (Admin vs SpaceAdmin, non-admin rejection) is enforced by
+    // enforce_policy. The handler also checks current authority in the write
+    // transaction. Admission properties are
     // covered by the auth_enforcement sweep
     // (admin_routes_reject_viewer/_author/admin_routes_accept_admin) and by
     // capability_matrix_test.rs::matrix_space_admin_reaches_no_instance_route,
@@ -198,6 +217,7 @@ mod tests {
             let err = set_invite_policy(
                 State(state.clone()),
                 Extension(admin_user(admin)),
+                HeaderMap::new(),
                 Path("tech".to_string()),
                 Json(SetInvitePolicy {
                     role_ceiling: bad_role.to_string(),
@@ -223,6 +243,7 @@ mod tests {
         let err = set_invite_policy(
             State(state),
             Extension(admin_user(admin)),
+            HeaderMap::new(),
             Path("ghost-space".to_string()),
             Json(SetInvitePolicy {
                 role_ceiling: "editor".into(),
@@ -250,6 +271,8 @@ mod tests {
         // RED: default ceiling ("editor") refuses a space-admin grant.
         let err = crate::api::permissions_handler::set(
             State(state.clone()),
+            Extension(admin_user(0)),
+            axum::http::HeaderMap::new(),
             Path(("tech".to_string(), target)),
             Json(crate::api::permissions_handler::SetPermission {
                 role: "space-admin".into(),
@@ -268,6 +291,7 @@ mod tests {
         let Json(resp) = set_invite_policy(
             State(state.clone()),
             Extension(admin_user(admin)),
+            auth_headers(&state, admin).await,
             Path("tech".to_string()),
             Json(SetInvitePolicy {
                 role_ceiling: "space-admin".into(),
@@ -280,6 +304,8 @@ mod tests {
         // GREEN: the identical grant now succeeds.
         let entry = crate::api::permissions_handler::set(
             State(state),
+            Extension(admin_user(0)),
+            axum::http::HeaderMap::new(),
             Path(("tech".to_string(), target)),
             Json(crate::api::permissions_handler::SetPermission {
                 role: "space-admin".into(),
@@ -288,6 +314,39 @@ mod tests {
         .await
         .expect("raised ceiling admits the grant");
         assert_eq!(entry.0.role, "space-admin");
+    }
+
+    #[tokio::test]
+    async fn current_site_admin_with_private_space_membership_can_raise_ceiling() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        insert_space(&state, "private-proof").await;
+        let mut space = sakka_db::spaces::get(&state.pool, "private-proof")
+            .await
+            .unwrap()
+            .unwrap();
+        space.visibility = "private".parse().unwrap();
+        sakka_db::spaces::update(&state.pool, "private-proof", &space)
+            .await
+            .unwrap();
+        let admin = create_user(&state, "private-admin", sakka_db::users::Role::Admin).await;
+        sakka_db::permissions::set(&state.pool, admin, "private-proof", "space-admin")
+            .await
+            .unwrap();
+        let headers = auth_headers(&state, admin).await;
+
+        let Json(response) = set_invite_policy(
+            State(state),
+            Extension(admin_user(admin)),
+            headers,
+            Path("private-proof".to_string()),
+            Json(SetInvitePolicy {
+                role_ceiling: "space-admin".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.role_ceiling, "space-admin");
     }
 
     /// M1 (security review): the anti-escalation ceiling raise must leave an
@@ -306,6 +365,7 @@ mod tests {
         let Json(_) = set_invite_policy(
             State(state.clone()),
             Extension(admin_user(admin)),
+            auth_headers(&state, admin).await,
             Path("tech".to_string()),
             Json(SetInvitePolicy {
                 role_ceiling: "space-admin".into(),

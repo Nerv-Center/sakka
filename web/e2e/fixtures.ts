@@ -12,7 +12,7 @@
 // `@playwright/test`; `_helpers` reads the current worker's server via
 // `workerServer()`.
 import { test as base, expect } from '@playwright/test'
-import { execSync, spawn, type ChildProcess } from 'child_process'
+import { execFileSync, execSync, spawn, type ChildProcess } from 'child_process'
 import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStream } from 'fs'
 import { createServer } from 'net'
 import { tmpdir } from 'os'
@@ -32,6 +32,14 @@ export interface WorkerServer {
   adminId: number
   /** Absolute path to the worker's SQLite database file (sakka.sqlite). */
   dbPath: string
+}
+
+/** Seed authority for the administrator of this disposable worker database. */
+export function workerOperatorSql(adminId: number): string {
+  if (!Number.isSafeInteger(adminId) || adminId <= 0) throw new Error('Invalid worker administrator ID')
+  return `PRAGMA busy_timeout = 5000;
+    INSERT OR IGNORE INTO operator_permissions (user_id, assigned_at)
+    SELECT id, unixepoch() FROM users WHERE id = ${adminId} AND role = 'admin';`
 }
 
 // Set by the auto worker fixture at worker start, before any test or beforeAll.
@@ -199,6 +207,15 @@ export async function startWorkerServer(workerIndex: number): Promise<{ server: 
     const sessionValue = (loginRes.headers.get('set-cookie') ?? '').match(/sakka_session=([^;]+)/)?.[1] ?? ''
     if (!sessionValue) throw new Error(`worker ${workerIndex}: login returned no session cookie`)
 
+    const dbPath = join(tempDir, 'sakka.sqlite')
+    execFileSync('sqlite3', [dbPath], { input: workerOperatorSql(adminId) })
+    const capabilities = await fetch(`${baseURL}/api/auth/capabilities`, {
+      headers: { Cookie: `sakka_session=${sessionValue}` },
+    })
+    if (!capabilities.ok || (await capabilities.json() as { operator?: boolean }).operator !== true) {
+      throw new Error(`worker ${workerIndex}: operator setup failed`)
+    }
+
     // A system admin does not auto-author; grant a per-space writer role on the
     // scaffold space. The RBAC delegation ceiling (default 'editor') binds every
     // caller — even a system admin — so a 'space-admin' grant is refused until
@@ -224,7 +241,7 @@ export async function startWorkerServer(workerIndex: number): Promise<{ server: 
       throw new Error(`worker ${workerIndex}: space-admin grant failed: ${grantRes.status} ${await grantRes.text()}`)
     }
 
-    return { server: { port, baseURL, sessionValue, adminId, dbPath: join(tempDir, 'sakka.sqlite') }, proc, tempDir }
+    return { server: { port, baseURL, sessionValue, adminId, dbPath }, proc, tempDir }
   } catch (error) {
     try { await cleanupWorkerServer(proc, tempDir) } catch (cleanupError) {
       console.error(`worker ${workerIndex}: startup cleanup failed`, cleanupError)

@@ -1,6 +1,9 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+#[cfg(all(test, feature = "serve"))]
+mod operator_tests;
+
 #[derive(Parser)]
 #[command(name = "sakka", about = "Typst-based static blog engine")]
 pub struct Cli {
@@ -68,6 +71,12 @@ pub enum Command {
     /// bcrypt) — run before removing the bcrypt verification path
     #[cfg(feature = "serve")]
     PasswordAudit,
+    /// Manage locally assigned instance operator permissions
+    #[cfg(feature = "serve")]
+    Operator {
+        #[command(subcommand)]
+        action: OperatorAction,
+    },
     /// Create an admin user and optionally enroll TOTP (headless setup)
     #[cfg(feature = "serve")]
     Setup,
@@ -77,6 +86,17 @@ pub enum Command {
         #[command(subcommand)]
         action: BaitaiKeyAction,
     },
+}
+
+#[cfg(feature = "serve")]
+#[derive(Subcommand)]
+pub enum OperatorAction {
+    /// Assign operator permission to an existing admin account
+    Grant { username: String },
+    /// Remove operator permission from an account
+    Revoke { username: String },
+    /// List explicit operator assignments
+    List,
 }
 
 #[derive(Subcommand)]

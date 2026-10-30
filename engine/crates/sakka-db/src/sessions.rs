@@ -2,7 +2,14 @@
 
 use super::Pool;
 use anyhow::Result;
-use sakka_auth::sha256_hex;
+use sakka_auth::{
+    NetworkZone,
+    mac::{MacDecision, MfaRequirement},
+    sha256_hex,
+};
+
+mod passkey;
+pub use passkey::{PasskeySessionOutcome, create_if_passkey_current};
 
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
@@ -24,17 +31,36 @@ pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Re
     Ok(())
 }
 
-/// Issue a session only while the verified credential and evaluated role remain current.
+/// Result of checking current account credentials and network policy at session creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialSessionOutcome {
+    Created,
+    CredentialsChanged,
+    ZoneDenied,
+    MfaRequired,
+}
+
+/// Proof already checked by the calling authentication flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionSecondFactor {
+    None,
+    /// The first-admin bootstrap's one-time server setup token was verified.
+    VerifiedSetupToken,
+}
+
+/// Issue a session only while the verified credential, role, and MAC rule remain current.
 /// The user-row lock serializes admission with password replacement and session
-/// revocation on both databases, including PostgreSQL's snapshot visibility.
+/// revocation, then the shared policy-row lock orders it with MAC writes.
 pub async fn create_if_credentials_current(
     pool: &Pool,
     token: &str,
     user_id: i64,
     password_hash: &str,
     role: &str,
+    zone: NetworkZone,
+    proof: SessionSecondFactor,
     ttl_secs: i64,
-) -> Result<bool> {
+) -> Result<CredentialSessionOutcome> {
     let mut tx = pool.begin().await?;
     let matched = sqlx::query(crate::sq(
         "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
@@ -46,7 +72,30 @@ pub async fn create_if_credentials_current(
     .await?;
     if matched.rows_affected() == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(CredentialSessionOutcome::CredentialsChanged);
+    }
+    anyhow::ensure!(
+        crate::users::registration_policy_row_in(&mut tx)
+            .await?
+            .is_some(),
+        "missing registration policy lock row"
+    );
+    let config = crate::mac::load_config_in(&mut tx).await?;
+    let configured = config.evaluate(user_id, role, zone);
+    let setup_satisfies_floor = proof == SessionSecondFactor::VerifiedSetupToken
+        && role == "admin"
+        && zone != NetworkZone::Local
+        && matches!(
+            &configured,
+            MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
+        );
+    let decision = sakka_auth::mac::enforce_admin_nonlocal_mfa(configured, role, zone);
+    match decision {
+        MacDecision::Deny => return Ok(CredentialSessionOutcome::ZoneDenied),
+        MacDecision::Allow(MfaRequirement::Required) if !setup_satisfies_floor => {
+            return Ok(CredentialSessionOutcome::MfaRequired);
+        }
+        MacDecision::Allow(_) => {}
     }
     let now = chrono::Utc::now().timestamp();
     sqlx::query(crate::sq(
@@ -59,7 +108,112 @@ pub async fn create_if_credentials_current(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(CredentialSessionOutcome::Created)
+}
+
+/// Outcome of a TOTP-authenticated session attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TotpSessionOutcome {
+    /// The code was claimed and the session committed together.
+    Created,
+    /// This account already redeemed the code while it was valid.
+    Replay,
+    /// The verified credential, role, or enrolled secret changed in flight.
+    CredentialsChanged,
+    /// The current network rule denies this session; the code remains unused.
+    ZoneDenied,
+}
+
+/// Claim a validated TOTP code and create its session in one shared transaction.
+/// The user-row write lock serializes password changes; the TOTP-row lock also
+/// prevents an enrolment change between verification and session creation.
+pub async fn create_with_totp_if_current(
+    pool: &Pool,
+    token: &str,
+    user_id: i64,
+    password_hash: &str,
+    role: &str,
+    secret: &str,
+    code: &str,
+    zone: NetworkZone,
+    ttl_secs: i64,
+) -> Result<TotpSessionOutcome> {
+    let mut tx = pool.begin().await?;
+    let matched = sqlx::query(crate::sq(
+        "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
+    ))
+    .bind(user_id)
+    .bind(password_hash)
+    .bind(role)
+    .execute(&mut *tx)
+    .await?;
+    if matched.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(TotpSessionOutcome::CredentialsChanged);
+    }
+
+    #[cfg(feature = "postgres")]
+    let secret_sql = crate::sq("SELECT secret FROM user_totp WHERE user_id=$1 FOR UPDATE");
+    #[cfg(feature = "sqlite")]
+    let secret_sql = crate::sq("SELECT secret FROM user_totp WHERE user_id=$1");
+    let current_secret: Option<String> = sqlx::query_scalar(secret_sql)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if current_secret.as_deref() != Some(secret) {
+        tx.rollback().await?;
+        return Ok(TotpSessionOutcome::CredentialsChanged);
+    }
+
+    anyhow::ensure!(
+        crate::users::registration_policy_row_in(&mut tx)
+            .await?
+            .is_some(),
+        "missing registration policy lock row"
+    );
+    let config = crate::mac::load_config_in(&mut tx).await?;
+    let decision = sakka_auth::mac::enforce_admin_nonlocal_mfa(
+        config.evaluate(user_id, role, zone),
+        role,
+        zone,
+    );
+    if decision == MacDecision::Deny {
+        return Ok(TotpSessionOutcome::ZoneDenied);
+    }
+
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(crate::sq("DELETE FROM totp_code_claims WHERE used_at < $1"))
+        .bind(now - 180)
+        .execute(&mut *tx)
+        .await?;
+    // The enrolled secret supplies entropy to this digest; a six-digit code
+    // alone is enumerable and must not be stored or hashed without the secret.
+    let code_hash = sha256_hex(&format!("totp-code-v1:{}:{secret}:{code}", secret.len()));
+    let claim = sqlx::query(crate::sq(
+        "INSERT INTO totp_code_claims (user_id, code_hash, used_at)
+         VALUES ($1, $2, $3) ON CONFLICT(user_id, code_hash) DO NOTHING",
+    ))
+    .bind(user_id)
+    .bind(code_hash)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    if claim.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(TotpSessionOutcome::Replay);
+    }
+
+    sqlx::query(crate::sq(
+        "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1,$2,$3,$4)",
+    ))
+    .bind(sha256_hex(token))
+    .bind(now)
+    .bind(now + ttl_secs)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(TotpSessionOutcome::Created)
 }
 
 /// Return the user_id for a valid, non-expired, user-bound session.
@@ -128,221 +282,4 @@ pub async fn delete_expired(pool: &Pool) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::pool as test_database;
-
-    async fn make_user(pool: &Pool) -> i64 {
-        crate::users::create(pool, "testuser", "$2b$hash", crate::users::Role::User)
-            .await
-            .unwrap()
-    }
-
-    #[tokio::test]
-    async fn test_create_and_find() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "tok-abc", uid, 3600).await.unwrap();
-        assert!(find_for_user(&pool, "tok-abc").await.unwrap().is_some());
-    }
-
-    #[tokio::test]
-    async fn test_find_nonexistent() {
-        let pool = test_database().await;
-        assert!(find_for_user(&pool, "ghost-token").await.unwrap().is_none());
-    }
-
-    /// A session with a TTL of -1 second was expired at creation time.
-    #[tokio::test]
-    async fn test_expired_session_not_found() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "old-token", uid, -1).await.unwrap();
-        assert!(
-            find_for_user(&pool, "old-token").await.unwrap().is_none(),
-            "expired token must not be accepted"
-        );
-    }
-
-    /// delete_expired must remove only expired sessions, leaving valid ones intact.
-    #[tokio::test]
-    async fn test_delete_expired_removes_only_expired() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "valid-tok", uid, 3600).await.unwrap();
-        create(&pool, "expired-tok", uid, -1).await.unwrap();
-
-        delete_expired(&pool).await.unwrap();
-
-        assert!(
-            find_for_user(&pool, "valid-tok").await.unwrap().is_some(),
-            "valid session must survive cleanup"
-        );
-        assert!(
-            find_for_user(&pool, "expired-tok").await.unwrap().is_none(),
-            "expired session must be removed"
-        );
-    }
-
-    /// Multiple sessions must be independent — one does not leak into another.
-    #[tokio::test]
-    async fn test_multiple_sessions_are_independent() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "alice", uid, 3600).await.unwrap();
-        create(&pool, "bob", uid, 3600).await.unwrap();
-
-        assert!(find_for_user(&pool, "alice").await.unwrap().is_some());
-        assert!(find_for_user(&pool, "bob").await.unwrap().is_some());
-        assert!(find_for_user(&pool, "charlie").await.unwrap().is_none());
-    }
-
-    /// SQL metacharacters in the token value must be handled by sha256 hashing.
-    #[tokio::test]
-    async fn test_sql_injection_in_token() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        let injection = "'; DROP TABLE sessions; --";
-
-        create(&pool, injection, uid, 3600).await.unwrap();
-
-        // Table must still exist and the injected token must be a valid session.
-        assert!(
-            find_for_user(&pool, injection).await.unwrap().is_some(),
-            "table must survive injection attempt"
-        );
-        // A legitimately different token must not match.
-        assert!(find_for_user(&pool, "legit-token").await.unwrap().is_none());
-    }
-
-    /// Unicode in token values must round-trip correctly through sha256.
-    #[tokio::test]
-    async fn test_unicode_token() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        let token = "tok-🦀-日本語-العربية";
-        create(&pool, token, uid, 3600).await.unwrap();
-        assert!(find_for_user(&pool, token).await.unwrap().is_some());
-        assert!(
-            find_for_user(&pool, "tok-🦀").await.unwrap().is_none(),
-            "partial match must not succeed"
-        );
-    }
-
-    /// find_for_user returns the user_id for a valid session.
-    #[tokio::test]
-    async fn test_find_for_user_returns_user_id() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "user-token", uid, 3600).await.unwrap();
-
-        let found = find_for_user(&pool, "user-token").await.unwrap();
-        assert_eq!(found, Some(uid));
-    }
-
-    /// find_for_user returns None for an expired session.
-    #[tokio::test]
-    async fn test_find_for_user_expired() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "expired", uid, -1).await.unwrap();
-        assert!(find_for_user(&pool, "expired").await.unwrap().is_none());
-    }
-
-    /// find_for_user returns None for a nonexistent token.
-    #[tokio::test]
-    async fn test_find_for_user_nonexistent() {
-        let pool = test_database().await;
-        assert!(find_for_user(&pool, "ghost").await.unwrap().is_none());
-    }
-
-    /// delete removes the session; subsequent find returns None.
-    #[tokio::test]
-    async fn test_delete_removes_session() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "del-token", uid, 3600).await.unwrap();
-        assert!(find_for_user(&pool, "del-token").await.unwrap().is_some());
-
-        delete(&pool, "del-token").await.unwrap();
-        assert!(find_for_user(&pool, "del-token").await.unwrap().is_none());
-    }
-
-    /// delete on a nonexistent token must not error.
-    #[tokio::test]
-    async fn test_delete_nonexistent_is_noop() {
-        let pool = test_database().await;
-        delete(&pool, "ghost").await.unwrap();
-    }
-
-    /// Two tokens that look similar must map to different hashes.
-    #[tokio::test]
-    async fn test_distinct_tokens_are_independent() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "token-A", uid, 3600).await.unwrap();
-        create(&pool, "token-B", uid, 3600).await.unwrap();
-
-        assert!(find_for_user(&pool, "token-A").await.unwrap().is_some());
-        assert!(find_for_user(&pool, "token-B").await.unwrap().is_some());
-        // Neither "token-" nor "token" should match
-        assert!(find_for_user(&pool, "token-").await.unwrap().is_none());
-        assert!(find_for_user(&pool, "token").await.unwrap().is_none());
-    }
-
-    /// delete_for_user removes ALL sessions for that user.
-    #[tokio::test]
-    async fn test_delete_for_user_removes_all_sessions() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "sess-1", uid, 3600).await.unwrap();
-        create(&pool, "sess-2", uid, 3600).await.unwrap();
-        create(&pool, "sess-3", uid, 3600).await.unwrap();
-
-        delete_for_user(&pool, uid).await.unwrap();
-
-        assert!(find_for_user(&pool, "sess-1").await.unwrap().is_none());
-        assert!(find_for_user(&pool, "sess-2").await.unwrap().is_none());
-        assert!(find_for_user(&pool, "sess-3").await.unwrap().is_none());
-    }
-
-    /// Deleting a user must cascade-delete their sessions (ON DELETE CASCADE).
-    #[tokio::test]
-    async fn test_cascade_delete_removes_sessions() {
-        let pool = test_database().await;
-        let uid = make_user(&pool).await;
-        create(&pool, "cascade-tok", uid, 3600).await.unwrap();
-        assert!(find_for_user(&pool, "cascade-tok").await.unwrap().is_some());
-
-        // Delete the user
-        crate::users::delete(&pool, uid).await.unwrap();
-
-        // Session must be gone due to ON DELETE CASCADE
-        assert!(
-            find_for_user(&pool, "cascade-tok").await.unwrap().is_none(),
-            "session must be cascade-deleted when user is removed"
-        );
-    }
-
-    /// PRAGMA foreign_keys must be ON — inserting a session with a
-    /// nonexistent user_id must fail with an FK violation.
-    #[cfg(feature = "sqlite")]
-    #[tokio::test]
-    async fn test_foreign_key_enforcement() {
-        let pool = test_database().await;
-
-        // Verify FK pragma is active
-        let fk_on: (i64,) = sqlx::query_as("PRAGMA foreign_keys")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(fk_on.0, 1, "PRAGMA foreign_keys must be ON");
-
-        // Insert a session referencing a nonexistent user
-        let result = create(&pool, "fk-test-token", 99999, 3600).await;
-        assert!(
-            result.is_err(),
-            "FK violation must prevent inserting session for nonexistent user"
-        );
-    }
-}
+mod tests;

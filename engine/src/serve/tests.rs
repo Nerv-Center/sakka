@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn cms_policy_allows_blob_previews_without_allowing_blob_scripts_or_frames() {
+    let mut response = axum::response::Html("<main>Admin</main>").into_response();
+    crate::serve::policy::apply_cms_headers(&mut response);
+    apply_security_headers(&mut response, &site_default_headers());
+    let policy = response.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    let directive = |name: &str| {
+        policy
+            .split(';')
+            .map(str::trim)
+            .find(|value| value.starts_with(name))
+            .unwrap()
+    };
+    assert!(directive("img-src ").contains("blob:"));
+    assert!(directive("media-src ").contains("blob:"));
+    assert_eq!(directive("script-src "), "script-src 'self'");
+    assert!(!directive("frame-src ").contains("blob:"));
+    let mut asset = (
+        [(header::CONTENT_TYPE, "application/javascript")],
+        "// asset",
+    )
+        .into_response();
+    crate::serve::policy::apply_cms_headers(&mut asset);
+    assert!(
+        !asset
+            .headers()
+            .contains_key(header::CONTENT_SECURITY_POLICY)
+    );
+}
+
+#[test]
 fn published_html_must_revalidate_before_browser_reuse() {
     for path in [
         "/",
@@ -67,6 +99,22 @@ fn security_headers_preserve_a_handler_set_csp() {
 }
 
 #[test]
+fn preview_no_referrer_survives_site_default_headers() {
+    let name = HeaderName::from_static("referrer-policy");
+    let mut res = axum::response::Response::new(axum::body::Body::empty());
+    res.headers_mut()
+        .insert(name.clone(), HeaderValue::from_static("no-referrer"));
+    apply_security_headers(
+        &mut res,
+        &[(
+            name.clone(),
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
+        )],
+    );
+    assert_eq!(res.headers().get(name).unwrap(), "no-referrer");
+}
+
+#[test]
 fn security_headers_apply_site_default_when_handler_set_none() {
     // The common case: a handler that sets no CSP gets the site default.
     let mut res = axum::response::Response::new(axum::body::Body::empty());
@@ -115,7 +163,7 @@ fn theme_css_revalidates_but_hashed_assets_stay_immutable() {
         static_cache_control("/static/backgrounds.js"),
         "public, no-cache",
     );
-    // Hashed build assets + fonts + media keep the immutable fast path.
+    // Only immutable build assets and fonts keep the long-lived cache policy.
     assert_eq!(
         static_cache_control("/static/assets/index-abc123.css"),
         "public, max-age=31536000, immutable",
@@ -124,10 +172,7 @@ fn theme_css_revalidates_but_hashed_assets_stay_immutable() {
         static_cache_control("/static/fonts/inter-variable.woff2"),
         "public, max-age=31536000, immutable",
     );
-    assert_eq!(
-        static_cache_control("/media/photo.jpg"),
-        "public, max-age=31536000, immutable",
-    );
+    assert_eq!(static_cache_control("/media/photo.jpg"), "public, no-cache",);
 }
 
 #[test]

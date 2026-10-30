@@ -1,11 +1,15 @@
 //! Move category posts with their identities and roll back failed source moves.
 use crate::api::categories::*;
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path as FsPath, PathBuf},
+};
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, slug)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<DeleteCategoryPayload>,
 ) -> Result<Json<CategoryDeleteResponse>, ApiError> {
     validate_slug(&space)?;
@@ -36,12 +40,43 @@ pub async fn delete(
             return Err(ApiError::not_found("Target category not found"));
         }
     }
-    let general = ensure_general(&state, &space).await?;
+    let mut tx = crate::api::begin_content_write_for_spaces(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        (!selected.is_empty()).then_some(target_space),
+        None,
+    )
+    .await?;
+    if sakka_db::categories::get_in(&mut tx, &space, &slug)
+        .await?
+        .is_none()
+    {
+        return Err(ApiError::not_found("Category not found"));
+    }
+    let moves_to_private_space = if selected.is_empty() || target_space == space {
+        false
+    } else {
+        sakka_db::spaces::get_in(&mut tx, target_space)
+            .await?
+            .is_some_and(|row| !row.visibility.is_readable_without_role())
+    };
+    if !selected.is_empty()
+        && sakka_db::categories::get_in(&mut tx, target_space, target_category)
+            .await?
+            .is_none()
+    {
+        return Err(ApiError::not_found("Target category not found"));
+    }
+    let (general, mut created_general) =
+        ensure_general_in(&mut tx, &state.project_dir, &space).await?;
     let source = state.project_dir.join("content").join(&space).join(&slug);
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut moved_to_target = 0;
     let mut moved_to_general = 0;
+    let mut loses_public_readability = false;
     let config = source.join("_category.toml");
     let config_bytes = if config.is_file() {
         Some(std::fs::read(&config)?)
@@ -89,6 +124,11 @@ pub async fn delete(
             }
             let raw = std::fs::read_to_string(&path)?;
             let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+            loses_public_readability |= chosen
+                && moves_to_private_space
+                && !fm.draft
+                && fm.visibility.is_readable_without_grant()
+                && !sakka_content::content::graph::is_future_publish_at(&fm);
             let old = sakka_db::posts::row_from_fm(&space, &slug, post_slug, &fm, &path, None);
             sakka_db::posts::upsert_in(&mut tx, &old).await?;
             let new = sakka_db::posts::PostRow {
@@ -106,6 +146,9 @@ pub async fn delete(
         }
     }
     sakka_db::categories::delete_in(&mut tx, &space, &slug).await?;
+    if loses_public_readability {
+        sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
     let mut applied = 0;
     let file_result = (|| -> std::io::Result<()> {
         for (old, new) in &moves {
@@ -136,6 +179,7 @@ pub async fn delete(
         })?;
         return Err(error.into());
     }
+    created_general.disarm();
     crate::api::commit_for_space(
         &state,
         &space,
@@ -168,6 +212,63 @@ pub async fn delete(
         moved_to_target,
         moved_to_general,
     }))
+}
+
+struct CreatedGeneralDir {
+    paths: Vec<PathBuf>,
+}
+
+impl CreatedGeneralDir {
+    fn disarm(&mut self) {
+        self.paths.clear();
+    }
+}
+
+impl Drop for CreatedGeneralDir {
+    fn drop(&mut self) {
+        for path in self.paths.iter().rev() {
+            if let Err(error) = std::fs::remove_dir(path) {
+                tracing::warn!(path = %path.display(), %error, "could not remove new empty general directory");
+            }
+        }
+    }
+}
+
+async fn ensure_general_in(
+    tx: &mut sakka_db::Transaction<'_>,
+    project_dir: &FsPath,
+    space: &str,
+) -> Result<(PathBuf, CreatedGeneralDir), ApiError> {
+    if sakka_db::categories::get_in(tx, space, "general")
+        .await?
+        .is_none()
+    {
+        sakka_db::categories::insert_in(
+            &mut **tx,
+            &CategoryRow {
+                space: space.into(),
+                slug: "general".into(),
+                name: "General".into(),
+                description: None,
+                icon: None,
+                color: None,
+                sort_order: 0,
+            },
+        )
+        .await?;
+    }
+    let space_dir = project_dir.join("content").join(space);
+    let general = space_dir.join("general");
+    let mut created = CreatedGeneralDir { paths: Vec::new() };
+    if !space_dir.exists() {
+        std::fs::create_dir_all(&space_dir)?;
+        created.paths.push(space_dir);
+    }
+    if !general.exists() {
+        std::fs::create_dir(&general)?;
+        created.paths.push(general.clone());
+    }
+    Ok((general, created))
 }
 
 fn rollback(

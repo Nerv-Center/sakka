@@ -39,9 +39,12 @@ const DEFAULT_IMAGE_QUALITY: i64 = 80;
 /// smaller per-user cap (50). Generous; legitimate use won't approach it.
 const MAX_PENDING_JOBS_PER_SUBMIT_KEY: i64 = 1000;
 
-/// The authenticated submit-key id, injected by `submit_auth_middleware`.
-#[derive(Clone, Copy)]
-pub struct SubmitKey(pub i64);
+/// The exact authenticated submit key, injected by `submit_auth_middleware`.
+#[derive(Clone)]
+struct SubmitKey {
+    id: i64,
+    hash: String,
+}
 
 fn unauthorized() -> Response {
     (
@@ -69,7 +72,7 @@ async fn submit_auth_middleware(
             tokio::spawn(async move {
                 let _ = sakka_db::baitai_api_keys::touch_last_used(&pool, id).await;
             });
-            req.extensions_mut().insert(SubmitKey(id));
+            req.extensions_mut().insert(SubmitKey { id, hash });
             next.run(req).await
         }
         _ => unauthorized(),
@@ -79,7 +82,7 @@ async fn submit_auth_middleware(
 /// `POST /v1/baitai/submit` — enqueue an encode job for image/video kinds.
 async fn submit(
     State(state): State<Arc<AppState>>,
-    Extension(SubmitKey(kid)): Extension<SubmitKey>,
+    Extension(key): Extension<SubmitKey>,
     Json(req): Json<JobSubmit>,
 ) -> Result<Json<SubmitResponse>, ApiError> {
     // Only Sakka's authenticated media workflow may allocate manual variants.
@@ -119,24 +122,25 @@ async fn submit(
     // Per-submit-key in-flight ceiling: bound queue/disk growth from a single
     // (possibly leaked) submit key. The key drains its quota as jobs complete;
     // an over-ceiling submit is rejected (429) rather than enqueued.
-    if sakka_db::baitai_jobs::count_pending_for_creator_key(&state.pool, kid).await?
+    if sakka_db::baitai_jobs::count_pending_for_creator_key(&state.pool, key.id).await?
         >= MAX_PENDING_JOBS_PER_SUBMIT_KEY
     {
         return Err(ApiError::too_many_requests());
     }
     let params = req.params.as_ref().map(|v| v.to_string());
     // Mint submit-time caps + enqueue with the refs stored (the cap authority).
-    let job_id = crate::api::baitai_submit::submit(
+    let job_id = crate::api::baitai_submit::submit_key(
         &state,
         &row,
         req.space.as_deref(),
         req.kind,
         quality,
         params.as_deref(),
-        None,      // created_by: the submit-key path has no Sakka user
-        Some(kid), // created_by_key: attribute to the key for the per-key ceiling
+        key.id,
+        &key.hash,
+        MAX_PENDING_JOBS_PER_SUBMIT_KEY,
     )
-    .await
+    .await?
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
     crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
     Ok(Json(SubmitResponse { job_id }))
@@ -145,7 +149,7 @@ async fn submit(
 /// `GET /v1/baitai/status/{id}` — read a job's status.
 async fn status(
     State(state): State<Arc<AppState>>,
-    Extension(SubmitKey(_kid)): Extension<SubmitKey>,
+    Extension(_key): Extension<SubmitKey>,
     Path(id): Path<i64>,
 ) -> Result<Json<JobStatusView>, ApiError> {
     let row = sakka_db::baitai_jobs::get(&state.pool, id)
@@ -229,6 +233,185 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    struct ObservedBody {
+        rx: tokio::sync::mpsc::Receiver<Result<axum::body::Bytes, std::io::Error>>,
+        started: Arc<tokio::sync::Notify>,
+    }
+
+    impl tokio_stream::Stream for ObservedBody {
+        type Item = Result<axum::body::Bytes, std::io::Error>;
+
+        fn poll_next(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Self::Item>> {
+            let result = self.rx.poll_recv(cx);
+            if matches!(result, std::task::Poll::Ready(Some(_))) {
+                self.started.notify_one();
+            }
+            result
+        }
+    }
+
+    #[tokio::test]
+    async fn held_submit_key_request_cannot_queue_after_revocation() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        let media_name = "ctf-submit-after-key-revocation.png";
+        seed_media(&state.pool, media_name).await;
+        let payload = serde_json::json!({
+            "kind":"avif","media_filename":media_name,
+            "space":null,"backend":null,"params":null
+        })
+        .to_string();
+        let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+        let started = Arc::new(tokio::sync::Notify::new());
+        body_tx
+            .send(Ok(axum::body::Bytes::from_static(b"{")))
+            .await
+            .unwrap();
+        let held = Request::builder()
+            .method("POST")
+            .uri("/v1/baitai/submit")
+            .header("authorization", format!("Bearer {raw}"))
+            .header("content-type", "application/json")
+            .body(Body::from_stream(ObservedBody {
+                rx: body_rx,
+                started: started.clone(),
+            }))
+            .unwrap();
+        let app = crate::api::router(state.clone());
+        let in_flight = tokio::spawn({
+            let app = app.clone();
+            async move { app.oneshot(held).await.unwrap() }
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+            .await
+            .expect("submit request reached body extraction");
+        sqlx::query("UPDATE baitai_api_keys SET revoked=TRUE WHERE key_hash=$1")
+            .bind(crate::api::auth::sha256_hex(&raw))
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let fresh = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fresh.status(), StatusCode::UNAUTHORIZED);
+        body_tx
+            .send(Ok(axum::body::Bytes::from(payload[1..].to_string())))
+            .await
+            .unwrap();
+        drop(body_tx);
+        assert_eq!(in_flight.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            sakka_db::baitai_jobs::list_recent(&state.pool, 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_submit_key_requests_do_not_exceed_pending_limit() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        let key = sakka_db::baitai_api_keys::find_by_hash(
+            &state.pool,
+            &crate::api::auth::sha256_hex(&raw),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let media_name = "ctf-submit-key-quota.png";
+        seed_media(&state.pool, media_name).await;
+        for _ in 0..(MAX_PENDING_JOBS_PER_SUBMIT_KEY - 1) {
+            sakka_db::baitai_jobs::enqueue_with_refs(
+                &state.pool,
+                "seed.png",
+                None,
+                "local",
+                "avif",
+                80,
+                None,
+                None,
+                Some(key.id),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+        let payload = serde_json::json!({
+            "kind":"avif","media_filename":media_name,
+            "space":null,"backend":null,"params":null
+        })
+        .to_string();
+        let app = crate::api::router(state.clone());
+        let mut bodies = Vec::new();
+        let mut starts = Vec::new();
+        let mut requests = tokio::task::JoinSet::new();
+        for _ in 0..32 {
+            let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+            let started = Arc::new(tokio::sync::Notify::new());
+            body_tx
+                .send(Ok(axum::body::Bytes::from_static(b"{")))
+                .await
+                .unwrap();
+            let held = Request::builder()
+                .method("POST")
+                .uri("/v1/baitai/submit")
+                .header("authorization", format!("Bearer {raw}"))
+                .header("content-type", "application/json")
+                .body(Body::from_stream(ObservedBody {
+                    rx: body_rx,
+                    started: started.clone(),
+                }))
+                .unwrap();
+            let app = app.clone();
+            requests.spawn(async move { app.oneshot(held).await.unwrap().status() });
+            bodies.push(body_tx);
+            starts.push(started);
+        }
+        for started in starts {
+            tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+                .await
+                .expect("concurrent submit reached body extraction");
+        }
+        for body_tx in bodies {
+            body_tx
+                .send(Ok(axum::body::Bytes::from(payload[1..].to_string())))
+                .await
+                .unwrap();
+        }
+        let mut accepted = 0;
+        while let Some(result) = requests.join_next().await {
+            let status = result.unwrap();
+            assert!(matches!(
+                status,
+                StatusCode::OK | StatusCode::TOO_MANY_REQUESTS
+            ));
+            if status == StatusCode::OK {
+                accepted += 1;
+            }
+        }
+        assert_eq!(accepted, 1, "only the last available slot may be used");
+        assert_eq!(
+            sakka_db::baitai_jobs::count_pending_for_creator_key(&state.pool, key.id)
+                .await
+                .unwrap(),
+            MAX_PENDING_JOBS_PER_SUBMIT_KEY
+        );
     }
 
     #[tokio::test]

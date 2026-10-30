@@ -121,11 +121,10 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
     cleanup(pool).await;
 }
 
-/// Another space's post is offered only when it is readable without a grant:
-/// public or unlisted. A stored visibility other than public, unlisted or
-/// private counts as private.
+/// Another space's destination search must not disclose an unlisted post's
+/// title or URL. Unlisted posts remain readable by direct link only.
 #[tokio::test]
-async fn foreign_posts_are_offered_only_when_public_or_unlisted() {
+async fn foreign_posts_are_offered_only_when_listed() {
     let pool = pool().await;
     seed(&pool).await;
     for (slug, stored) in [
@@ -197,7 +196,25 @@ async fn foreign_posts_are_offered_only_when_public_or_unlisted() {
     .map(|row| row.slug)
     .collect();
     offered.sort();
-    assert_eq!(offered, ["public", "unlisted"]);
+    assert_eq!(offered, ["public"]);
+    let own: Vec<String> = search(
+        &pool,
+        &other.key,
+        Search {
+            selected_owner: &other.key,
+            kind: "post",
+            query: "",
+            cursor: "",
+            key: "",
+            limit: 26,
+        },
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|row| row.slug)
+    .collect();
+    assert!(own.contains(&"unlisted".to_string()));
     cleanup(pool).await;
 }
 

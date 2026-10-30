@@ -48,6 +48,10 @@ kill target="all":
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
 
+# Run the complete local Woodpecker release checks before creating a tag.
+check subject="release":
+    {{python}} scripts/_check_release.py "{{subject}}"
+
 # Criterion micro-benchmarks include graph loading, reputation and image work.
 # Args pass through to cargo, so selection and baselines
 # work as usual: `just bench --bench graph_cache`,

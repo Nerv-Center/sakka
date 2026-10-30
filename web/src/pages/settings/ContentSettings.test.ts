@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
+import en from '@/i18n/messages'
 import { getSettings, getInstanceSettings, getLspStatus, patchInstanceSettings } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import ContentSettings from './ContentSettings.vue'

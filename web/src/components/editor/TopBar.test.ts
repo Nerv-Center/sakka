@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-beforeEach(() => vi.spyOn(console, 'warn'))
+beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
   try { expect(console.warn).not.toHaveBeenCalled() }
   finally { vi.restoreAllMocks() }

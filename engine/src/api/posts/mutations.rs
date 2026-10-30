@@ -82,6 +82,7 @@ pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     require_content_creator(&auth_user)?;
@@ -195,22 +196,46 @@ pub async fn create(
         license: payload.license.filter(|s| !s.is_empty()),
         cover: payload.cover.filter(|s| !s.is_empty()),
     };
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|row| row.git_remote);
+    let head_before = codename
+        .as_deref()
+        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
     let content = serialize_post(&fm, &payload.body)?;
-    std::fs::write(&path, content)?;
-
     // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
     let author_id = if auth_user.id != 0 {
         Some(auth_user.id)
     } else {
         None
     };
-    if let Err(e) = sakka_db::posts::upsert(
+    let mut tx = crate::api::begin_content_write(
         &state.pool,
-        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        None,
     )
-    .await
-    {
-        eprintln!("DB upsert after create failed: {}", e);
+    .await?;
+    write_new_source(&path, content.as_bytes())?;
+    let committed = async {
+        sakka_db::posts::upsert_in(
+            &mut tx,
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    if let Err(error) = committed {
+        std::fs::remove_file(&path).map_err(|undo| {
+            ApiError::internal(format!(
+                "Post create failed: {error}; source cleanup failed: {undo}"
+            ))
+        })?;
+        return Err(error.into());
     }
 
     // Record this user as a contributor for the newly-created post.
@@ -253,6 +278,29 @@ pub async fn create(
     )
     .await;
 
+    // The queue can combine a deletion and this creation into one Git commit.
+    // Record that new commit as the owner's first readable revision, rather
+    // than inferring ownership from the reused filename.
+    if let Some(codename) = codename.as_deref()
+        && auth_user.id != 0
+    {
+        let repo_rel = format!("{space}/{category}/{slug}.typ");
+        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
+            && Some(&head_after) != head_before.as_ref()
+            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        {
+            sakka_db::posts::record_history_start(
+                &state.pool,
+                &space,
+                &category,
+                &slug,
+                &head_after,
+                auth_user.id,
+            )
+            .await?;
+        }
+    }
+
     // Rebuild so the post is immediately live (serialized via BuildQueue)
     state.build_queue.build_background();
 
@@ -265,6 +313,7 @@ pub async fn update(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     validate_slug(&space)?;
@@ -291,6 +340,9 @@ pub async fn update(
 
     let raw = std::fs::read_to_string(&path)?;
     let (mut fm, mut body) = parse_frontmatter(&raw)?;
+    let was_publicly_readable = !fm.draft
+        && fm.visibility.is_readable_without_grant()
+        && !sakka_content::content::graph::is_future_publish_at(&fm);
 
     let mut changes: Vec<&str> = Vec::new();
 
@@ -477,8 +529,18 @@ pub async fn update(
     {
         fm.publish_at = None;
     }
+    let loses_public_readability = was_publicly_readable
+        && (fm.draft
+            || !fm.visibility.is_readable_without_grant()
+            || sakka_content::content::graph::is_future_publish_at(&fm));
 
     // Use proper TOML serialization (prevents injection)
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|row| row.git_remote);
+    let head_before = codename
+        .as_deref()
+        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
     let content = serialize_post(&fm, &body)?;
 
     // Slug rename — `new_slug` was computed above (hoisted to support the
@@ -489,7 +551,15 @@ pub async fn update(
         .join(&space)
         .join(&category);
 
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    let mut tx = crate::api::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        Some((&category, &slug)),
+    )
+    .await?;
     if new_slug != slug {
         let new_path = cat_dir.join(format!("{new_slug}.typ"));
         if new_path.exists() {
@@ -519,6 +589,9 @@ pub async fn update(
                 sakka_db::posts::file_mtime_ms(&new_path)?,
             )
             .await?;
+            if loses_public_readability {
+                sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+            }
             tx.commit().await?;
             Ok::<_, anyhow::Error>(())
         }
@@ -560,6 +633,9 @@ pub async fn update(
                 sakka_db::posts::file_mtime_ms(&path)?,
             )
             .await?;
+            if loses_public_readability {
+                sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+            }
             tx.commit().await?;
             Ok::<_, anyhow::Error>(())
         }
@@ -647,6 +723,28 @@ pub async fn update(
             append_note(subject)
         };
         crate::api::commit_for_space(&state, &space, vec![rel_path], msg).await;
+    }
+
+    // A legacy row has no trustworthy creation revision. Its first newly
+    // committed edit becomes the lower history bound.
+    if let Some(codename) = codename.as_deref()
+        && let Some(author_id) = author_id
+    {
+        let repo_rel = format!("{space}/{category}/{new_slug}.typ");
+        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
+            && Some(&head_after) != head_before.as_ref()
+            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        {
+            sakka_db::posts::record_history_start(
+                &state.pool,
+                &space,
+                &category,
+                &new_slug,
+                &head_after,
+                author_id,
+            )
+            .await?;
+        }
     }
 
     state.build_queue.build_background();

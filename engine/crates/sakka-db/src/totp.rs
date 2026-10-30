@@ -1,6 +1,51 @@
 use super::Pool;
 use anyhow::Result;
 
+#[cfg(test)]
+mod enrollment_tests;
+
+/// Outcome of checking the presenting credential before TOTP enrollment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TotpEnrollmentOutcome {
+    Created,
+    CredentialRevoked,
+    AlreadyEnrolled,
+}
+
+/// Enroll only while the presenting personal session or API token is active.
+/// The user-row lock serializes this insert with password replacement and its
+/// revocation of all sessions and personal tokens.
+pub async fn enroll_secret_if_credential_active(
+    pool: &Pool,
+    user_id: i64,
+    presenting_hash: &str,
+    secret: &str,
+) -> Result<TotpEnrollmentOutcome> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(TotpEnrollmentOutcome::CredentialRevoked);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let inserted = sqlx::query(crate::sq(
+        "INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
+         ON CONFLICT(user_id) DO NOTHING",
+    ))
+    .bind(user_id)
+    .bind(secret)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !inserted {
+        tx.rollback().await?;
+        return Ok(TotpEnrollmentOutcome::AlreadyEnrolled);
+    }
+    tx.commit().await?;
+    Ok(TotpEnrollmentOutcome::Created)
+}
+
 /// Enrol a new authenticator without replacing an existing second factor.
 /// Returns false when another setup has already enrolled this account.
 pub async fn enroll_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<bool> {
@@ -49,6 +94,37 @@ pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
         .execute(pool)
         .await?;
     Ok(())
+}
+
+/// Remove TOTP only while the presenting credential and verified password
+/// remain current. The user lock serializes this change with password
+/// replacement, which revokes the user's sessions and personal tokens.
+pub async fn delete_if_credential_and_password_current(
+    pool: &Pool,
+    user_id: i64,
+    presenting_hash: &str,
+    verified_password_hash: &str,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    let current_hash: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT password_hash FROM users WHERE id = $1"))
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if current_hash.as_deref() != Some(verified_password_hash) {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query(crate::sq("DELETE FROM user_totp WHERE user_id = $1"))
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Returns `true` if the user has a TOTP secret enrolled.

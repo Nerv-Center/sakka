@@ -373,6 +373,58 @@ async fn owned_page_routes_preserve_owner_and_private_drafts() {
 }
 
 #[tokio::test]
+async fn deleting_a_published_space_page_closes_old_public_output() {
+    let (_tmp, state, token) = app().await;
+    let (status, page) = call(
+        state.clone(),
+        &token,
+        "POST",
+        "/spaces/news/pages",
+        json!({"title":"Synthetic page","slug":"ctf-page"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{page}");
+    let key = page["key"].as_str().unwrap();
+    sqlx::query(sakka_db::sq(
+        "UPDATE space_pages SET published_json=draft_json,published_slug=draft_slug,published_revision=revision WHERE page_key=$1",
+    ))
+    .bind(key)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let (status, _) = call(
+        state.clone(),
+        &token,
+        "DELETE",
+        &format!("/spaces/news/pages/{key}"),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "deleting a published space page must close the old public generation"
+    );
+}
+
+#[tokio::test]
 async fn page_and_navigation_routes_require_owner_customization_and_script_privileges() {
     let (_tmp, state, admin) = app().await;
     let (_, page) = call(

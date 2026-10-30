@@ -1,0 +1,158 @@
+//! Final authority check for durable permission and invitation grants.
+//!
+//! A grant checks the presenting credential and current role inside its write
+//! transaction. Space grants serialize with space-permission mutations so a
+//! completed revocation cannot be followed by an already admitted grant.
+
+use crate::{Db, sq};
+use anyhow::Result;
+
+/// Credential presented by a request that can grant durable access.
+#[derive(Clone, Copy)]
+pub enum GrantActor<'a> {
+    /// The configured global API token, validated by request middleware.
+    GlobalToken,
+    /// A browser session or user-scoped personal API token.
+    Personal {
+        user_id: i64,
+        presenting_hash: &'a str,
+    },
+}
+
+/// Why a grant did or did not retain authority at commit time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantStatus {
+    Current,
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Hold the user row until a security-sensitive write transaction commits.
+/// Credential and role changes update this row, so they serialize with the
+/// caller's work on both SQLite and PostgreSQL.
+pub(crate) async fn lock_user(tx: &mut sqlx::Transaction<'_, Db>, user_id: i64) -> Result<bool> {
+    let locked = sqlx::query(sq("UPDATE users SET id=id WHERE id=$1"))
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(locked.rows_affected() != 0)
+}
+
+/// Lock a space until the caller's write transaction commits.
+/// SQLite callers use `begin_write`, whose immediate transaction already owns
+/// the database write lock. PostgreSQL needs an explicit row lock.
+pub(crate) async fn lock_space(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+) -> Result<Option<String>> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT visibility FROM spaces WHERE slug=$1 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT visibility FROM spaces WHERE slug=$1";
+    let visibility: Option<String> = sqlx::query_scalar(sq(sql))
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(visibility)
+}
+
+/// Check the actor's current grant authority under the same transaction as
+/// the grant. `None` means a site-wide grant requiring a system administrator.
+pub(crate) async fn current(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: GrantActor<'_>,
+    space: Option<&str>,
+) -> Result<GrantStatus> {
+    let user_id = match actor {
+        GrantActor::GlobalToken => None,
+        GrantActor::Personal {
+            user_id,
+            presenting_hash,
+        } => {
+            if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
+                return Ok(GrantStatus::CredentialRevoked);
+            }
+            Some(user_id)
+        }
+    };
+
+    let visibility = if let Some(space) = space {
+        match lock_space(tx, space).await? {
+            Some(visibility) => Some(visibility),
+            None => return Ok(GrantStatus::AuthorityRevoked),
+        }
+    } else {
+        None
+    };
+
+    let Some(user_id) = user_id else {
+        return Ok(
+            if visibility
+                .as_deref()
+                .is_none_or(|v| matches!(v, "public" | "unlisted"))
+            {
+                GrantStatus::Current
+            } else {
+                GrantStatus::AuthorityRevoked
+            },
+        );
+    };
+    let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let is_admin = role.as_deref() == Some("admin");
+    let Some(space) = space else {
+        return Ok(if is_admin {
+            GrantStatus::Current
+        } else {
+            GrantStatus::AuthorityRevoked
+        });
+    };
+    if is_admin
+        && visibility
+            .as_deref()
+            .is_some_and(|v| matches!(v, "public" | "unlisted"))
+    {
+        return Ok(GrantStatus::Current);
+    }
+    let is_space_admin: Option<i64> =
+        sqlx::query_scalar(sq("SELECT CAST(1 AS BIGINT) FROM space_permissions
+         WHERE user_id=$1 AND space_slug=$2 AND role='space-admin'"))
+        .bind(user_id)
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(if is_space_admin.is_some() {
+        GrantStatus::Current
+    } else {
+        GrantStatus::AuthorityRevoked
+    })
+}
+
+/// Check current site administrator and explicit operator authority while the
+/// presenting user's row remains locked for the caller's write transaction.
+/// The global API token has no operator assignment.
+pub(crate) async fn current_operator(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: GrantActor<'_>,
+) -> Result<GrantStatus> {
+    match current(tx, actor, None).await? {
+        GrantStatus::Current => {}
+        revoked => return Ok(revoked),
+    }
+    let GrantActor::Personal { user_id, .. } = actor else {
+        return Ok(GrantStatus::AuthorityRevoked);
+    };
+    let assigned: bool = sqlx::query_scalar(sq(
+        "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id=$1)",
+    ))
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(if assigned {
+        GrantStatus::Current
+    } else {
+        GrantStatus::AuthorityRevoked
+    })
+}

@@ -276,7 +276,13 @@ fn scaffold_themes() -> PathBuf {
 fn built_vanilla_style_css_has_no_local_imports() {
     let tmp = TempDir::new().unwrap();
     let out = tmp.path().join("out");
-    copy_theme_static_assets(&scaffold_themes(), &out, "vanilla-base").unwrap();
+    copy_theme_static_assets(
+        &scaffold_themes(),
+        &out,
+        "vanilla-base",
+        &["vanilla-base", "terminal"],
+    )
+    .unwrap();
     for style in [
         out.join("static/style.css"),
         out.join("static/themes/vanilla-base/style.css"),
@@ -317,7 +323,7 @@ fn theme_with_a_missing_import_publishes_its_stylesheet_unbundled() {
 .kept { color: red; }
 ";
     write_theme_with_static(&themes, "broken-import", source);
-    copy_theme_static_assets(&themes, &out, "broken-import").unwrap();
+    copy_theme_static_assets(&themes, &out, "broken-import", &["broken-import"]).unwrap();
     let css = fs::read_to_string(out.join("static/style.css")).unwrap();
     assert_eq!(
         css,
@@ -356,7 +362,7 @@ fn symlinked_style_css_is_not_published() {
         eprintln!("skipped: this system does not allow creating symlinks");
         return;
     }
-    copy_theme_static_assets(&themes, &out, "child").unwrap();
+    copy_theme_static_assets(&themes, &out, "child", &["child"]).unwrap();
     let css = fs::read_to_string(out.join("static/themes/child/style.css")).unwrap();
     // The base's stylesheet, put in the theme layer since it uses none.
     assert_eq!(css, "@layer theme {\n.base-rule {}\n}");
@@ -388,7 +394,7 @@ fn font_faces_from_imported_files_survive_font_generation() {
     fs::create_dir_all(static_dir.join("fonts")).unwrap();
     fs::write(static_dir.join("fonts/example.woff2"), b"fixture").unwrap();
 
-    copy_theme_static_assets(&themes, &out, "fonts").unwrap();
+    copy_theme_static_assets(&themes, &out, "fonts", &["fonts"]).unwrap();
     let css = fs::read_to_string(out.join("static/style.css")).unwrap();
     assert!(css.contains("font-family: \"Custom\""), "{css}");
     assert!(!css.contains("\"Old\""), "{css}");
@@ -418,7 +424,7 @@ fn child_theme_with_own_style_css_builds() {
     )
     .unwrap();
 
-    copy_theme_static_assets(&themes, &out, "mine").unwrap();
+    copy_theme_static_assets(&themes, &out, "mine", &["mine", "vanilla-base"]).unwrap();
 
     for style in [
         out.join("static/style.css"),

@@ -7,6 +7,7 @@ use crate::{
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
 };
 use baitai_types::{
     JobKind,
@@ -145,6 +146,8 @@ fn store_error(error: impl Into<anyhow::Error>) -> ApiError {
 
 pub async fn create_preset(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<SavePresetRequest>,
 ) -> Result<Json<EncodingPreset>, ApiError> {
     let name = validate_name(&req.name)?;
@@ -154,14 +157,21 @@ pub async fn create_preset(
             "The site already has 200 encoding presets",
         ));
     }
-    let row = store::create(&state.pool, name, &serde_json::to_string(&req.recipe)?)
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let row = writer
+        .create_encoding_preset(name, &serde_json::to_string(&req.recipe)?)
         .await
         .map_err(store_error)?;
+    writer.commit().await?;
     Ok(Json(view(row)?))
 }
 
 pub async fn update_preset(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<UpdatePresetRequest>,
 ) -> Result<Json<EncodingPreset>, ApiError> {
@@ -175,24 +185,31 @@ pub async fn update_preset(
             "Save a new preset to change its output format",
         ));
     }
-    let row = store::update(
-        &state.pool,
-        id,
-        req.revision,
-        name,
-        &serde_json::to_string(&req.recipe)?,
-    )
-    .await
-    .map_err(store_error)?
-    .ok_or_else(|| ApiError::conflict("This preset changed. Reload it before saving"))?;
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let row = writer
+        .update_encoding_preset(id, req.revision, name, &serde_json::to_string(&req.recipe)?)
+        .await
+        .map_err(store_error)?
+        .ok_or_else(|| ApiError::conflict("This preset changed. Reload it before saving"))?;
+    writer.commit().await?;
     Ok(Json(view(row)?))
 }
 
 pub async fn delete_preset(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    if store::list_defaults(&state.pool)
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("encoding-delete", &auth_user.username).await;
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    if writer
+        .list_encoding_defaults()
         .await?
         .iter()
         .any(|(_, used)| *used == id)
@@ -202,8 +219,11 @@ pub async fn delete_preset(
         ));
     }
     // A racing default selection is still protected by the FK restriction.
-    match store::delete(&state.pool, id).await {
-        Ok(true) => Ok(Json(OkResponse { ok: true })),
+    match writer.delete_encoding_preset(id).await {
+        Ok(true) => {
+            writer.commit().await?;
+            Ok(Json(OkResponse { ok: true }))
+        }
         Ok(false) => Err(ApiError::not_found("No such encoding preset")),
         Err(error)
             if error
@@ -223,6 +243,7 @@ pub struct DefaultRequest {
     pub preset_id: Option<i64>,
 }
 
+#[cfg(test)]
 pub(crate) async fn assign_default(
     pool: &sakka_db::Pool,
     kind: JobKind,
@@ -239,6 +260,8 @@ pub(crate) async fn assign_default(
 
 pub async fn set_default(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<DefaultRequest>,
 ) -> Result<Json<EncodingCatalog>, ApiError> {
     if req.kind == JobKind::Blender {
@@ -254,7 +277,31 @@ pub async fn set_default(
             ));
         }
     }
-    assign_default(&state.pool, req.kind, req.preset_id).await?;
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let applied = match writer
+        .set_encoding_default_if_present(req.kind.as_str(), req.preset_id)
+        .await
+    {
+        Ok(applied) => applied,
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|database| database.is_foreign_key_violation()) =>
+        {
+            return Err(ApiError::conflict(
+                "The selected preset was deleted. Reload the preset list",
+            ));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !applied {
+        return Err(ApiError::conflict(
+            "The selected preset was deleted. Reload the preset list",
+        ));
+    }
+    writer.commit().await?;
     Ok(Json(catalog(&state.pool).await?))
 }
 
@@ -309,6 +356,7 @@ pub struct EncodingBatchResponse {
 pub async fn submit(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<SubmitEncodingRequest>,
 ) -> Result<Json<EncodingBatchResponse>, ApiError> {
     req.recipe.validate().map_err(ApiError::bad_request)?;
@@ -359,6 +407,7 @@ pub async fn submit(
         let row = rows
             .get(name)
             .ok_or_else(|| ApiError::not_found(format!("No such media file: {name}")))?;
+        super::access::require_media_source_read(&state, &user, row).await?;
         if state.backend(&row.backend).is_none() {
             return Err(ApiError::bad_request(format!(
                 "Storage backend is unavailable for {name}"
@@ -379,7 +428,7 @@ pub async fn submit(
         params[ENCODING_METADATA_KEY] = serde_json::to_value(metadata)?;
         let params_json = params.to_string();
         let space = sakka_media::scoped_prefix(&name);
-        let outcome = super::baitai_submit::submit(
+        let outcome = super::baitai_submit::submit_admin(
             &state,
             row,
             space,
@@ -387,9 +436,10 @@ pub async fn submit(
             i64::from(req.recipe.quality),
             Some(&params_json),
             Some(user.id).filter(|id| *id != 0),
-            None,
+            &user,
+            &headers,
         )
-        .await;
+        .await?;
         let (job_id, error) = match outcome {
             Ok(id) => {
                 super::baitai_admin_handler::emit(&state, id, "pending", 0);
@@ -414,3 +464,6 @@ pub async fn submit(
     }
     Ok(Json(EncodingBatchResponse { results }))
 }
+
+#[cfg(test)]
+mod inflight_config_tests;

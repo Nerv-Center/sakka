@@ -42,12 +42,48 @@ fn theme_file_allows_valid_subpath() {
     assert!(result.is_ok());
 }
 
+/// Theme source is an admin editing surface. A hidden marker in a theme must
+/// not be readable through the public API, even when the caller knows its path.
+#[tokio::test]
+async fn anonymous_cannot_read_theme_source_through_router() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let theme_dir = tmp.path().join("themes/ctf");
+    std::fs::create_dir_all(&theme_dir).unwrap();
+    std::fs::write(theme_dir.join(".ctf-flag.txt"), "CTF{private_theme_file}").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let state = Arc::new(AppState {
+        api_token_hash: Some(crate::api::auth::hash_password("test-global-token").unwrap()),
+        ..crate::serve::test_app_state(tmp.path(), pool).await
+    });
+    let app = crate::api::router(state);
+
+    let request = Request::builder()
+        .uri("/themes/ctf/files/.ctf-flag.txt")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    assert!(!String::from_utf8_lossy(&body).contains("CTF{private_theme_file}"));
+
+    let request = Request::builder()
+        .uri("/themes/ctf/files")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
 // ── delete: the theme's stored settings go with it ─────────────────
 
 #[tokio::test]
 async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
     use crate::api::settings::tests_support::admin_auth;
-    use crate::api::themes::catalog::tests::project_state;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
 
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
@@ -60,9 +96,14 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
         )
     };
 
-    let _ = create(State(state.clone()), Extension(admin_auth()), new_theme())
-        .await
-        .unwrap();
+    let _ = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        operator_headers(&state).await,
+        new_theme(),
+    )
+    .await
+    .unwrap();
     let accent = serde_json::json!({ "color.accent": "#0f766e" });
     sakka_db::theme_configs::set(&state.pool, "harbour", "default", "tokens", &accent)
         .await
@@ -72,6 +113,7 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        operator_headers(&state).await,
     )
     .await
     .unwrap();
@@ -83,9 +125,14 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
         "deleting a theme removes its stored settings"
     );
 
-    let _ = create(State(state.clone()), Extension(admin_auth()), new_theme())
-        .await
-        .unwrap();
+    let _ = create(
+        State(state.clone()),
+        Extension(admin_auth()),
+        operator_headers(&state).await,
+        new_theme(),
+    )
+    .await
+    .unwrap();
     assert!(
         sakka_db::theme_configs::get_all(&state.pool, "harbour")
             .await
@@ -98,13 +145,14 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
 async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
     use crate::api::settings::tests_support::admin_auth;
     use crate::api::theme_assignments_handler::{AssignBody, set_assignment};
-    use crate::api::themes::catalog::tests::project_state;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
 
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
     let _ = create(
         State(state.clone()),
         Extension(admin_auth()),
+        operator_headers(&state).await,
         Json(
             serde_json::from_value::<catalog::CreateTheme>(
                 serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
@@ -123,6 +171,8 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
         .unwrap();
     let _ = set_assignment(
         State(state.clone()),
+        Extension(admin_auth()),
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
         Json(AssignBody {
             scope: "space.example".into(),
             theme_slug: "harbour".into(),
@@ -135,6 +185,7 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        operator_headers(&state).await,
     )
     .await
     .err()
@@ -162,6 +213,7 @@ async fn theme_with_a_setting(state: &Arc<AppState>) {
     let _ = create(
         State(state.clone()),
         Extension(admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(state).await,
         Json(
             serde_json::from_value::<catalog::CreateTheme>(
                 serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
@@ -200,6 +252,7 @@ async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings()
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
     )
     .await;
 
@@ -229,6 +282,7 @@ async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
     )
     .await;
 
@@ -259,14 +313,20 @@ async fn the_theme_the_settings_use_cannot_be_deleted() {
         theme_with_a_setting(&state).await;
         let mut patch = serde_json::Map::new();
         patch.insert(key.to_string(), serde_json::json!("harbour"));
-        let _ = patch_instance_settings(State(state.clone()), Extension(admin_auth()), Json(patch))
-            .await
-            .unwrap();
+        let _ = patch_instance_settings(
+            crate::api::settings_scoped::test_headers_for(&state, 1).await,
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(patch),
+        )
+        .await
+        .unwrap();
 
         let error = delete(
             State(state.clone()),
             Extension(admin_auth()),
             Path("harbour".to_string()),
+            crate::api::themes::catalog::tests::operator_headers(&state).await,
         )
         .await
         .err()
@@ -310,11 +370,12 @@ fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
 /// A copy of vanilla-base, built once so its stylesheet is published.
 async fn vanilla_copy(tmp: &std::path::Path) -> Arc<AppState> {
     use crate::api::settings::tests_support::admin_auth;
-    use crate::api::themes::catalog::tests::{finish_build, project_state};
+    use crate::api::themes::catalog::tests::{finish_build, operator_headers, project_state};
     let state = project_state(tmp).await;
     let Json(theme) = create(
         State(state.clone()),
         Extension(admin_auth()),
+        operator_headers(&state).await,
         Json(
             serde_json::from_value::<catalog::CreateTheme>(
                 serde_json::json!({ "name": "Harbour", "from": "vanilla-base" }),
@@ -325,6 +386,17 @@ async fn vanilla_copy(tmp: &std::path::Path) -> Arc<AppState> {
     .await
     .unwrap();
     finish_build(&state, &theme.build_id.unwrap()).await;
+    // A build publishes only the themes the site uses.
+    let mut patch = serde_json::Map::new();
+    patch.insert("site.default_theme".to_string(), serde_json::json!("harbour"));
+    let _ = crate::api::settings_scoped::patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(patch),
+    )
+    .await
+    .unwrap();
     state
 }
 
@@ -362,6 +434,8 @@ async fn a_vanilla_copy_card_edit_replaces_the_built_in_rules() {
     let css = glass.css.replacen("    min-height: 16rem;\n", "", 1);
     let _ = put_card(
         State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         Path(("harbour".to_string(), "glass".to_string())),
         Json(CardWrite {
             spec: glass.spec,
@@ -392,6 +466,8 @@ async fn a_vanilla_copy_card_edit_replaces_the_built_in_rules() {
 
     let _ = delete_card(
         State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         Path(("harbour".to_string(), "glass".to_string())),
     )
     .await
@@ -426,6 +502,8 @@ async fn a_vanilla_copy_section_edit_replaces_the_built_in_rules() {
     assert_ne!(css, grid.css);
     let _ = put_section(
         State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         Path(("harbour".to_string(), "grid".to_string())),
         Json(SectionWrite {
             spec: grid.spec,
@@ -443,6 +521,8 @@ async fn a_vanilla_copy_section_edit_replaces_the_built_in_rules() {
 
     let _ = delete_section(
         State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         Path(("harbour".to_string(), "grid".to_string())),
     )
     .await

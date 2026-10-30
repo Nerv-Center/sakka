@@ -2,6 +2,9 @@ use super::Pool;
 use anyhow::Result;
 use webauthn_rs::prelude::{DiscoverableKey, Passkey};
 
+#[cfg(test)]
+mod enrollment_tests;
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PasskeyRow {
     pub id: i64,
@@ -49,6 +52,38 @@ pub async fn insert(
     Ok(id)
 }
 
+/// Insert a verified passkey only while the presenting personal credential is
+/// active. The user-row lock serializes this write with password replacement
+/// and its revocation of sessions and personal tokens.
+pub async fn insert_if_credential_active(
+    pool: &Pool,
+    user_id: i64,
+    presenting_hash: &str,
+    credential_json: &str,
+    name: &str,
+    cred_id_hex: &str,
+) -> Result<Option<i64>> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    ))
+    .bind(user_id)
+    .bind(credential_json)
+    .bind(name)
+    .bind(now)
+    .bind(cred_id_hex)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
 /// Delete a passkey row, enforcing that it belongs to `user_id`.
 pub async fn delete(pool: &Pool, id: i64, user_id: i64) -> Result<bool> {
     let rows = sqlx::query(crate::sq(
@@ -60,6 +95,34 @@ pub async fn delete(pool: &Pool, id: i64, user_id: i64) -> Result<bool> {
     .await?
     .rows_affected();
     Ok(rows > 0)
+}
+
+/// Delete an owned passkey only while the presenting personal credential is
+/// active. The user lock orders this write with password replacement and its
+/// session and token revocation. `None` means revoked; `Some(false)` means the
+/// passkey was absent or owned by someone else.
+pub async fn delete_if_credential_active(
+    pool: &Pool,
+    id: i64,
+    user_id: i64,
+    presenting_hash: &str,
+) -> Result<Option<bool>> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let deleted = sqlx::query(crate::sq(
+        "DELETE FROM passkeys WHERE id = $1 AND user_id = $2",
+    ))
+    .bind(id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    tx.commit().await?;
+    Ok(Some(deleted))
 }
 
 /// Update `last_used_at` for a credential after a successful authentication.

@@ -5,11 +5,21 @@ use super::*;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow) {
+async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, String) {
     let pool = sakka_db::test_support::pool().await;
     let id = sakka_db::users::create(&pool, "uploader", "*", sakka_db::users::Role::User)
         .await
         .unwrap();
+    let session = "owned-upload-test-session";
+    sakka_db::sessions::create(&pool, session, id, 3600)
+        .await
+        .unwrap();
+    for space in ["vault", "newspace"] {
+        crate::api::rbac_http_test::seed_space(&pool, root, space, "public").await;
+        sakka_db::permissions::set(&pool, id, space, "author")
+            .await
+            .unwrap();
+    }
     let mut state = crate::serve::test_app_state(root, pool).await;
     state.conversion_semaphore = Arc::new(Semaphore::new(1));
     let row = MediaRow {
@@ -31,6 +41,7 @@ async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow) 
             role: "user".into(),
         },
         row,
+        sakka_auth::sha256_hex(session),
     )
 }
 
@@ -38,7 +49,7 @@ async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow) 
 #[cfg(feature = "sqlite")]
 async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() {
     let temporary = tempfile::TempDir::new().unwrap();
-    let (state, user, row) = fixture(temporary.path()).await;
+    let (state, user, row, hash) = fixture(temporary.path()).await;
     let permit = state
         .conversion_semaphore
         .clone()
@@ -53,6 +64,7 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
         Bytes::from_static(b"original"),
         permit,
         &user,
+        Some(hash),
     ));
     tokio::select! {
         biased;
@@ -94,7 +106,7 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
 #[tokio::test]
 async fn failed_metadata_reservation_never_writes_backend_bytes() {
     let temporary = tempfile::TempDir::new().unwrap();
-    let (state, user, row) = fixture(temporary.path()).await;
+    let (state, user, row, hash) = fixture(temporary.path()).await;
     sakka_db::test_support::reject_write(&state.pool, "media", "INSERT").await;
     let permit = state
         .conversion_semaphore
@@ -107,6 +119,7 @@ async fn failed_metadata_reservation_never_writes_backend_bytes() {
         Bytes::from_static(b"original"),
         permit,
         &user,
+        Some(hash),
     )
     .await;
     assert!(result.is_err());
@@ -124,7 +137,7 @@ async fn failed_metadata_reservation_never_writes_backend_bytes() {
 #[tokio::test]
 async fn upload_rejects_existing_parent_case_alias_before_reservation() {
     let temporary = tempfile::TempDir::new().unwrap();
-    let (state, user, mut row) = fixture(temporary.path()).await;
+    let (state, user, mut row, hash) = fixture(temporary.path()).await;
     std::fs::create_dir_all(temporary.path().join("media/Vault")).unwrap();
     row.filename = "vault/new.pdf".into();
     let permit = state
@@ -138,6 +151,7 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
         Bytes::from_static(b"original"),
         permit,
         &user,
+        Some(hash),
     )
     .await;
     assert_eq!(
@@ -162,7 +176,7 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
 #[tokio::test]
 async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
     let temporary = tempfile::TempDir::new().unwrap();
-    let (state, user, mut row) = fixture(temporary.path()).await;
+    let (state, user, mut row, hash) = fixture(temporary.path()).await;
     for filename in ["newspace/first.pdf", "newspace/second.pdf"] {
         row.filename = filename.into();
         let permit = state
@@ -176,6 +190,7 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
             Bytes::from_static(b"original"),
             permit,
             &user,
+            Some(hash.clone()),
         )
         .await
         .unwrap();

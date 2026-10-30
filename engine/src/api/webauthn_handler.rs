@@ -9,7 +9,7 @@ use crate::serve::AppState;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use sakka_auth::{
     classify_ip,
@@ -97,6 +97,9 @@ fn user_id_from_handle(handle: uuid::Uuid) -> i64 {
 
 /// Maximum age for an in-flight challenge state (5 minutes).
 const CHALLENGE_TTL_SECS: u64 = 300;
+const MAX_PENDING_CEREMONIES: usize = 100;
+const MAX_AUTH_CEREMONIES_PER_SOURCE: usize = 8;
+const MAX_REG_CEREMONIES_PER_USER: usize = 8;
 
 fn is_expired(created: Instant) -> bool {
     created.elapsed().as_secs() >= CHALLENGE_TTL_SECS
@@ -138,11 +141,40 @@ pub async fn register_start(
     {
         let mut map = state.webauthn_reg_states.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-        if map.len() >= 100 {
-            return Err(ApiError::too_many_requests());
+        map.retain(|_, state| {
+            now.duration_since(state.created_at)
+                < std::time::Duration::from_secs(CHALLENGE_TTL_SECS)
+        });
+        while map
+            .values()
+            .filter(|state| state.user_id == auth_user.id)
+            .count()
+            >= MAX_REG_CEREMONIES_PER_USER
+        {
+            let oldest = map
+                .iter()
+                .filter(|(_, state)| state.user_id == auth_user.id)
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the account's passkey registration quota is full");
+            map.remove(&oldest);
         }
-        map.insert(state_id.clone(), (reg_state, now));
+        while map.len() >= MAX_PENDING_CEREMONIES {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the passkey registration store is full");
+            map.remove(&oldest);
+        }
+        map.insert(
+            state_id.clone(),
+            crate::serve::PasskeyRegState {
+                reg_state,
+                created_at: now,
+                user_id: auth_user.id,
+            },
+        );
     }
 
     Ok(Json(RegisterStartResponse { state_id, options }))
@@ -155,6 +187,7 @@ pub async fn register_start(
 pub async fn register_finish(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<RegisterFinishPayload>,
 ) -> Result<Json<PasskeyInfo>, ApiError> {
     let name = body.name.trim().to_string();
@@ -167,7 +200,11 @@ pub async fn register_finish(
         ));
     }
 
-    let (reg_state, created) = state
+    let crate::serve::PasskeyRegState {
+        reg_state,
+        created_at: created,
+        ..
+    } = state
         .webauthn_reg_states
         .lock()
         .await
@@ -195,8 +232,17 @@ pub async fn register_finish(
     let cred_id_hex = sakka_db::passkeys::cred_id_to_hex(passkey.cred_id().as_ref());
 
     let now = chrono::Utc::now().timestamp();
-    let row_id =
-        sakka_db::passkeys::insert(&state.pool, auth_user.id, &json, &name, &cred_id_hex).await?;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()))?;
+    let row_id = insert_verified_passkey(
+        &state,
+        &auth_user,
+        &presenting_hash,
+        &json,
+        &name,
+        &cred_id_hex,
+    )
+    .await?;
 
     // Fire-and-forget audit event
     let pool = state.pool.clone();
@@ -224,6 +270,28 @@ pub async fn register_finish(
     }))
 }
 
+async fn insert_verified_passkey(
+    state: &AppState,
+    auth_user: &AuthUser,
+    presenting_hash: &str,
+    credential_json: &str,
+    name: &str,
+    cred_id_hex: &str,
+) -> Result<i64, ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("passkey-enrollment", &auth_user.username).await;
+    sakka_db::passkeys::insert_if_credential_active(
+        &state.pool,
+        auth_user.id,
+        presenting_hash,
+        credential_json,
+        name,
+        cred_id_hex,
+    )
+    .await?
+    .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))
+}
+
 // ---------------------------------------------------------------------------
 // Authentication (public — no session required)
 // ---------------------------------------------------------------------------
@@ -234,6 +302,7 @@ pub async fn register_finish(
 /// No username is required — the browser will offer all matching passkeys.
 pub async fn authenticate_start(
     State(state): State<Arc<AppState>>,
+    Extension(ClientIp(source_ip)): Extension<ClientIp>,
 ) -> Result<Json<AuthenticateStartResponse>, ApiError> {
     let (options, auth_state) =
         state
@@ -247,11 +316,39 @@ pub async fn authenticate_start(
     {
         let mut map = state.webauthn_auth_states.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-        if map.len() >= 100 {
-            return Err(ApiError::too_many_requests());
+        map.retain(|_, state| {
+            now.duration_since(state.created_at) < std::time::Duration::from_secs(300)
+        });
+        while map
+            .values()
+            .filter(|state| state.source_ip == source_ip)
+            .count()
+            >= MAX_AUTH_CEREMONIES_PER_SOURCE
+        {
+            let oldest = map
+                .iter()
+                .filter(|(_, state)| state.source_ip == source_ip)
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the source's passkey authentication quota is full");
+            map.remove(&oldest);
         }
-        map.insert(state_id.clone(), (auth_state, now));
+        if map.len() >= MAX_PENDING_CEREMONIES {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, state)| state.created_at)
+                .map(|(id, _)| id.clone())
+                .expect("the passkey authentication store is full");
+            map.remove(&oldest);
+        }
+        map.insert(
+            state_id.clone(),
+            crate::serve::PasskeyAuthState {
+                auth_state,
+                created_at: now,
+                source_ip,
+            },
+        );
     }
 
     Ok(Json(AuthenticateStartResponse { state_id, options }))
@@ -267,7 +364,11 @@ pub async fn authenticate_finish(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<AuthenticateFinishPayload>,
 ) -> Result<axum::response::Response, ApiError> {
-    let (auth_state, created) = state
+    let crate::serve::PasskeyAuthState {
+        auth_state,
+        created_at: created,
+        ..
+    } = state
         .webauthn_auth_states
         .lock()
         .await
@@ -313,13 +414,14 @@ pub async fn authenticate_finish(
 
     // Record last_used_at for the credential that was used.
     let cred_id_bytes = auth_result.cred_id().as_ref();
+    let credential_id_hex = sakka_db::passkeys::cred_id_to_hex(cred_id_bytes);
     if let Ok(Some(row_id)) =
         sakka_db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
     {
         let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
     }
 
-    finish_verified_passkey_login(&state, &user, ip.as_deref()).await
+    finish_verified_passkey_login(&state, &user, &credential_id_hex, ip.as_deref()).await
 }
 
 /// Apply sign-in policy and issue a session only after WebAuthn verification.
@@ -328,12 +430,11 @@ pub async fn authenticate_finish(
 async fn finish_verified_passkey_login(
     state: &AppState,
     user: &sakka_db::users::UserRow,
+    credential_id_hex: &str,
     ip: Option<&str>,
 ) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
-    let mac_config = sakka_db::mac::load_config(&state.pool)
-        .await
-        .unwrap_or_default();
+    let mac_config = sakka_db::mac::load_config(&state.pool).await?;
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
     // Passkeys share the same non-local admin MFA floor as password and OIDC.
     // In particular, a per-user Exempt override cannot bypass the floor.
@@ -349,57 +450,63 @@ async fn finish_verified_passkey_login(
                 format!("login from {zone} is not allowed for this account"),
             ));
         }
-        MacDecision::Allow(MfaRequirement::Required) => {
+        // Recheck both the rule and the used passkey before creating a challenge.
+        MacDecision::Allow(MfaRequirement::Required) => {}
+        _ => {} // Allow without MFA requirement, or MFA exempt
+    }
+
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("passkey-session", &user.username).await;
+    let token = crate::api::auth::generate_token();
+    let admission = sakka_db::sessions::create_if_passkey_current(
+        &state.pool,
+        &token,
+        user.id,
+        &user.password_hash,
+        &user.role,
+        credential_id_hex,
+        zone,
+        crate::api::auth::SESSION_TTL_SECS,
+    )
+    .await?;
+    match admission {
+        sakka_db::sessions::PasskeySessionOutcome::Created => {}
+        sakka_db::sessions::PasskeySessionOutcome::CredentialsChanged
+        | sakka_db::sessions::PasskeySessionOutcome::PasskeyRemoved => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "passkey no longer current".into(),
+            ));
+        }
+        sakka_db::sessions::PasskeySessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("login from {zone} is not allowed for this account"),
+            ));
+        }
+        sakka_db::sessions::PasskeySessionOutcome::MfaRequired => {
             let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
                 .await
                 .unwrap_or(false);
             if has_totp {
-                // TOTP enrolled and MFA required — issue an MFA pending token
-                // instead of a full session (same flow as password login).
-                let mfa_token = crate::api::auth::generate_token();
-                {
-                    let mut map = state.mfa_pending.lock().await;
-                    let now = Instant::now();
-                    map.retain(|_, challenge| {
-                        now.duration_since(challenge.created_at)
-                            < std::time::Duration::from_secs(300)
-                    });
-                    if map.len() >= 200 {
-                        return Err(ApiError::too_many_requests());
-                    }
-                    map.insert(
-                        mfa_token.clone(),
-                        crate::serve::MfaChallenge {
-                            user_id: user.id,
-                            credential_hash: zeroize::Zeroizing::new(user.password_hash.clone()),
-                            created_at: now,
-                        },
-                    );
-                }
+                let mfa_token = crate::api::auth::issue_mfa_challenge(
+                    &state,
+                    user.id,
+                    user.password_hash.clone(),
+                )
+                .await;
                 return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {
                     needs_totp: true,
                     mfa_token,
                 }))
                 .into_response());
             }
-            // No TOTP enrolled but MFA required — block login.
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
                 "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
             ));
         }
-        _ => {} // Allow without MFA requirement, or MFA exempt
     }
-
-    // Issue a session token — identical flow to password login.
-    let token = crate::api::auth::generate_token();
-    sakka_db::sessions::create(
-        &state.pool,
-        &token,
-        user.id,
-        crate::api::auth::SESSION_TTL_SECS,
-    )
-    .await?;
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
@@ -442,8 +549,20 @@ pub async fn delete_passkey(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedId>, ApiError> {
-    let deleted = sakka_db::passkeys::delete(&state.pool, id, auth_user.id).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("passkey-delete", &auth_user.username).await;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))?;
+    let deleted = sakka_db::passkeys::delete_if_credential_active(
+        &state.pool,
+        id,
+        auth_user.id,
+        &presenting_hash,
+    )
+    .await?
+    .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))?;
     if !deleted {
         return Err(ApiError::not_found("passkey not found"));
     }
@@ -468,316 +587,5 @@ pub async fn delete_passkey(
     Ok(Json(DeletedId { deleted: id }))
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::TempDir;
-
-    async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
-        let pool = sakka_db::test_support::pool().await;
-        Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
-    }
-
-    fn make_auth_user(id: i64, username: &str) -> AuthUser {
-        AuthUser {
-            id,
-            username: username.to_string(),
-            role: "admin".to_string(),
-        }
-    }
-
-    /// Minimal base64url-decodable dummy bytes. These satisfy the
-    /// `Base64UrlSafeData` deserializer without being a real credential.
-    fn dummy_register_cred() -> webauthn_rs::prelude::RegisterPublicKeyCredential {
-        serde_json::from_str(
-            r#"{
-            "id": "AAAA",
-            "rawId": "AAAA",
-            "type": "public-key",
-            "response": {
-                "attestationObject": "AAAA",
-                "clientDataJSON": "AAAA"
-            }
-        }"#,
-        )
-        .expect("dummy RegisterPublicKeyCredential should parse")
-    }
-
-    fn dummy_auth_cred() -> webauthn_rs::prelude::PublicKeyCredential {
-        serde_json::from_str(
-            r#"{
-            "id": "AAAA",
-            "rawId": "AAAA",
-            "type": "public-key",
-            "response": {
-                "authenticatorData": "AAAA",
-                "clientDataJSON": "AAAA",
-                "signature": "AAAA"
-            }
-        }"#,
-        )
-        .expect("dummy PublicKeyCredential should parse")
-    }
-
-    // The credential has already been verified at this boundary. These tests
-    // exercise the real policy lookup and session issuance, not WebAuthn crypto.
-    async fn policy_user(
-        state: &AppState,
-        role: sakka_db::users::Role,
-    ) -> sakka_db::users::UserRow {
-        let id = sakka_db::users::create(&state.pool, "policy-user", "unused-test-hash", role)
-            .await
-            .unwrap();
-        sakka_db::users::find_by_id(&state.pool, id)
-            .await
-            .unwrap()
-            .unwrap()
-    }
-
-    #[tokio::test]
-    async fn passkey_admin_nonlocal_mfa_floor_blocks_unenrolled_accounts() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let user = policy_user(&state, sakka_db::users::Role::Admin).await;
-        for mfa in [MfaRequirement::Optional, MfaRequirement::Exempt] {
-            let mut config = sakka_auth::mac::MacConfig::default();
-            let mut zones = sakka_auth::mac::ZonePolicies::default();
-            zones.lan.mfa = mfa;
-            zones.wan.mfa = mfa;
-            config.users.insert(user.id, zones);
-            sakka_db::mac::save_config(&state.pool, &config)
-                .await
-                .unwrap();
-            for ip in ["10.0.0.20", "203.0.113.20"] {
-                let result = finish_verified_passkey_login(&state, &user, Some(ip)).await;
-                assert!(
-                    matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))),
-                    "admin with {mfa:?} at {ip} must not receive a session without MFA enrollment"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn passkey_admin_nonlocal_mfa_floor_challenges_enrolled_accounts() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let user = policy_user(&state, sakka_db::users::Role::Admin).await;
-        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP")
-            .await
-            .unwrap();
-        let response = finish_verified_passkey_login(&state, &user, Some("203.0.113.20"))
-            .await
-            .unwrap();
-        assert!(response.headers().get(header::SET_COOKIE).is_none());
-        let body = axum::body::to_bytes(response.into_body(), 8192)
-            .await
-            .unwrap();
-        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(payload["needs_totp"], true);
-        assert!(payload["mfa_token"].as_str().is_some());
-        assert_eq!(state.mfa_pending.lock().await.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn passkey_local_admin_and_regular_user_keep_configured_access() {
-        for (role, ip) in [
-            (sakka_db::users::Role::Admin, "127.0.0.1"),
-            (sakka_db::users::Role::User, "203.0.113.20"),
-        ] {
-            let tmp = TempDir::new().unwrap();
-            let state = make_state(tmp.path()).await;
-            let user = policy_user(&state, role).await;
-            let response = finish_verified_passkey_login(&state, &user, Some(ip))
-                .await
-                .unwrap();
-            assert!(response.headers().get(header::SET_COOKIE).is_some());
-        }
-    }
-
-    #[tokio::test]
-    async fn passkey_blocked_zone_still_denies_an_enrolled_admin() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let user = policy_user(&state, sakka_db::users::Role::Admin).await;
-        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP")
-            .await
-            .unwrap();
-        let mut config = sakka_auth::mac::MacConfig::default();
-        let mut zones = sakka_auth::mac::ZonePolicies::default();
-        zones.wan.allowed = false;
-        config.users.insert(user.id, zones);
-        sakka_db::mac::save_config(&state.pool, &config)
-            .await
-            .unwrap();
-        let result = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await;
-        assert!(matches!(
-            result,
-            Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))
-        ));
-        assert!(state.mfa_pending.lock().await.is_empty());
-    }
-
-    // --- authenticate_start ---
-
-    #[tokio::test]
-    async fn test_authenticate_start_returns_challenge() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let result = authenticate_start(State(state)).await;
-        assert!(result.is_ok());
-        let json = result.unwrap().0;
-        assert!(!json.state_id.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_authenticate_start_challenge_stored() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let result = authenticate_start(State(state.clone())).await.unwrap();
-        let state_id = result.0.state_id.clone();
-
-        let map = state.webauthn_auth_states.lock().await;
-        assert!(map.contains_key(&state_id));
-    }
-
-    // --- register_start ---
-
-    #[tokio::test]
-    async fn test_register_start_returns_challenge() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let result = register_start(State(state), Extension(make_auth_user(1, "alice"))).await;
-        assert!(result.is_ok());
-        assert!(!result.unwrap().0.state_id.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_register_start_challenge_stored() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let result = register_start(State(state.clone()), Extension(make_auth_user(1, "alice")))
-            .await
-            .unwrap();
-        let state_id = result.0.state_id.clone();
-
-        let map = state.webauthn_reg_states.lock().await;
-        assert!(map.contains_key(&state_id));
-    }
-
-    // --- register_finish validation (fires before credential is touched) ---
-
-    #[tokio::test]
-    async fn test_register_finish_empty_name() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let err = register_finish(
-            State(state),
-            Extension(make_auth_user(1, "alice")),
-            Json(RegisterFinishPayload {
-                state_id: "irrelevant".to_string(),
-                name: "   ".to_string(),
-                credential: dummy_register_cred(),
-            }),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn test_register_finish_name_too_long() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let err = register_finish(
-            State(state),
-            Extension(make_auth_user(1, "alice")),
-            Json(RegisterFinishPayload {
-                state_id: "irrelevant".to_string(),
-                name: "x".repeat(65),
-                credential: dummy_register_cred(),
-            }),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn test_register_finish_invalid_state_id() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let err = register_finish(
-            State(state),
-            Extension(make_auth_user(1, "alice")),
-            Json(RegisterFinishPayload {
-                state_id: "no-such-state".to_string(),
-                name: "My Key".to_string(),
-                credential: dummy_register_cred(),
-            }),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    }
-
-    // --- authenticate_finish validation ---
-
-    #[tokio::test]
-    async fn test_authenticate_finish_invalid_state_id() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let err = authenticate_finish(
-            State(state),
-            Extension(crate::api::ClientIp(None)),
-            Json(AuthenticateFinishPayload {
-                state_id: "no-such-state".to_string(),
-                credential: dummy_auth_cred(),
-            }),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-    }
-
-    // --- list_passkeys ---
-
-    #[tokio::test]
-    async fn test_list_passkeys_empty_for_new_user() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let result = list_passkeys(State(state), Extension(make_auth_user(99, "bob"))).await;
-        assert!(result.is_ok());
-        assert!(result.unwrap().0.is_empty());
-    }
-
-    // --- delete_passkey ---
-
-    #[tokio::test]
-    async fn test_delete_nonexistent_passkey() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let err = delete_passkey(
-            State(state),
-            Extension(make_auth_user(1, "alice")),
-            Path(999_i64),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
-    }
-}
+mod tests;

@@ -10,10 +10,12 @@
 # Build args:
 #   TARGETARCH   - amd64 or arm64 (auto-set by buildx; explicit in Kaniko CI)
 #   MEDIA_TOOLS  - true to install AVIF/JPEG XL and RPM Fusion free FFmpeg
+# Supply matching Sakka and offline Tinymist executables in dist/ per target.
 #
-# Local single-arch build (after `cargo build --release` makes target/release/sakka):
+# Local Linux/amd64 build (after `cargo build --release`):
 #
 #   mkdir -p dist && cp target/release/sakka dist/sakka-linux-x86_64
+#   just tinymist --output dist/tinymist-sakka-linux-x86_64
 #   podman build --build-arg MEDIA_TOOLS=true -t sakka .
 #   podman run -v ./mysite:/site:Z -p 4444:4444 sakka
 #
@@ -25,33 +27,21 @@
 # All Cargo features (s3, analytics, monitor) are compiled into the binary
 # at CI build time. Features are activated at runtime via sakka.toml.
 
-# Select the pre-built executable outside the runtime image. Removing staged
-# binaries in a later runtime layer would still retain their original bytes.
-# A single-arch context needs only its matching dist/sakka-linux-* file.
+# Select matching prebuilt executables outside the runtime image. Removing
+# staged inputs in a later runtime layer would retain their original bytes.
 FROM docker.io/library/almalinux:10-minimal AS binary-select
 ARG TARGETARCH
 COPY dist/sakka-linux-* /tmp/bins/
+COPY dist/tinymist-sakka-linux-* /tmp/bins/
 RUN ARCH="${TARGETARCH:-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')}" && \
     case "$ARCH" in \
-      amd64) BIN_NAME=sakka-linux-x86_64 ;; \
-      arm64) BIN_NAME=sakka-linux-aarch64 ;; \
+      amd64) SUFFIX=x86_64 ;; \
+      arm64) SUFFIX=aarch64 ;; \
       *) echo "unsupported arch: $ARCH (TARGETARCH=${TARGETARCH:-unset})" >&2; exit 1 ;; \
     esac && \
-    cp "/tmp/bins/${BIN_NAME}" /sakka && \
-    chmod 0755 /sakka
-
-# ── Offline Tinymist LSP (native build for the image platform) ────────────
-# Use the same pinned source, patch, tests and version check as development.
-# Only the executable enters the runtime image. Buildx runs this stage for
-# each requested platform; native arm64 Podman builds use it unchanged.
-FROM docker.io/library/rust:1.94-bookworm AS tinymist-build
-RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 git && \
-    rm -rf /var/lib/apt/lists/*
-WORKDIR /build
-COPY scripts/_tinymist.py scripts/_tinymist.py
-COPY scripts/tinymist/offline.patch scripts/tinymist/offline.patch
-COPY scripts/tinymist/build.patch scripts/tinymist/build.patch
-RUN python3 scripts/_tinymist.py --build-dir /build/tinymist --output /out/tinymist-sakka
+    cp "/tmp/bins/sakka-linux-${SUFFIX}" /sakka && \
+    cp "/tmp/bins/tinymist-sakka-linux-${SUFFIX}" /tinymist-sakka && \
+    chmod 0755 /sakka /tinymist-sakka
 
 # ── Runtime (AlmaLinux — RHEL-compatible, small, security-patched) ──────────
 # Keep the runtime's glibc newer than the Bookworm builder's. shadow-utils
@@ -98,7 +88,7 @@ COPY --from=binary-select /sakka /usr/local/bin/sakka
 
 # Tinymist LSP for the kanri editor (syntax/hover/completion/diagnostics).
 # The authenticated editor starts it through the confined worker launcher.
-COPY --from=tinymist-build /out/tinymist-sakka /usr/local/bin/tinymist-sakka
+COPY --from=binary-select /tinymist-sakka /usr/local/bin/tinymist-sakka
 RUN /usr/local/bin/tinymist-sakka --version | grep -Fx 'sakka-offline: 1'
 
 # Pin the resolved binary explicitly. /usr/local/bin is on PATH, so the

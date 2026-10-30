@@ -142,6 +142,7 @@ async fn v2_import_round_trips_kv_and_toml_values() {
         extra: export.extra.clone(),
     };
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -199,6 +200,7 @@ async fn v2_import_restores_an_old_export_that_lists_default_role() {
         .unwrap();
 
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(SettingsImport {
@@ -256,6 +258,7 @@ async fn v2_import_refuses_invalid_values_and_changes_nothing() {
     let base_url_before = SiteConfig::load(&state.project_dir).unwrap().base_url;
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(SettingsImport {
@@ -301,6 +304,7 @@ async fn v2_import_writes_an_empty_value_back_unchecked() {
     settings.insert("site.posts_per_page".to_string(), String::new());
 
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(SettingsImport {
@@ -336,6 +340,7 @@ async fn v2_import_stores_values_the_way_patch_does() {
     );
 
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(SettingsImport {
@@ -372,6 +377,7 @@ async fn v1_import_refuses_an_invalid_value_of_a_known_setting() {
     settings.insert("site.title".to_string(), "Should Not Persist".to_string());
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(SettingsImport {
@@ -417,6 +423,7 @@ async fn v2_import_rejects_unknown_key_and_writes_nothing() {
     };
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -464,6 +471,7 @@ async fn v2_import_rejects_secret_key_and_writes_nothing() {
     };
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -518,6 +526,7 @@ async fn v2_import_rejects_toml_backed_key_inside_settings_and_writes_nothing() 
     };
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -567,6 +576,7 @@ async fn v2_import_rejects_unknown_infra_key() {
     };
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state),
         Extension(admin_auth()),
         Json(payload),
@@ -608,6 +618,7 @@ async fn v2_import_rejects_invalid_infra_key_and_writes_nothing_from_valid_setti
     };
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -654,6 +665,7 @@ async fn v2_import_strips_secret_key_inside_extra_and_reports_skipped() {
     };
 
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -699,6 +711,7 @@ async fn v1_import_strips_secret_keys_and_reports_skipped() {
     };
 
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -742,6 +755,7 @@ async fn v1_import_tolerates_unknown_keys() {
     };
 
     let result = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -814,6 +828,7 @@ async fn import_settings_rejects_unrecognized_version() {
     };
 
     let err = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -868,6 +883,7 @@ async fn import_settings_hot_applies_reputation_settings() {
     };
 
     let _ = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(payload),
@@ -899,6 +915,7 @@ async fn import_refuses_a_theme_setting_naming_a_missing_theme() {
             ]);
 
             let err = import_settings(
+                crate::api::settings::tests_support::import_headers(&state).await,
                 axum::extract::State(state.clone()),
                 Extension(admin_auth()),
                 Json(SettingsImport {
@@ -932,6 +949,7 @@ async fn import_refuses_a_theme_setting_naming_a_missing_theme() {
     // A theme with a folder imports.
     let settings = HashMap::from([("site.homepage_theme".to_string(), "harbour".to_string())]);
     let _ = import_settings(
+        crate::api::settings::tests_support::import_headers(&state).await,
         axum::extract::State(state.clone()),
         Extension(admin_auth()),
         Json(SettingsImport {

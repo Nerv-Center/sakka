@@ -1,3 +1,4 @@
+vi.mock('@/composables/useOperator', () => ({ useOperator: () => ({ isOperator: { value: true }, refreshOperator: async () => {} }) }))
 // A settings save leaves the rebuild to the server: the PATCH starts the one
 // build, so a screen must not start a second one of its own afterwards.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

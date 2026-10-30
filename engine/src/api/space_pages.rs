@@ -6,7 +6,7 @@ use crate::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{delete, get, post},
 };
 use sakka_content::{
@@ -19,6 +19,9 @@ use serde::Deserialize;
 use std::sync::Arc;
 pub(crate) mod errors;
 mod preview;
+
+#[cfg(test)]
+mod tests;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -127,6 +130,7 @@ async fn create(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<(StatusCode, Json<SpacePageEditorState>), ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
@@ -159,7 +163,9 @@ async fn create(
         &SpacePageDraft::blank(&body.title, &body.slug),
     )
     .await?;
-    let page = sakka_db::space_pages::create(&state.pool, &space, &draft)
+    let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    let page = writer
+        .create_space_page(&draft)
         .await
         .map_err(errors::mutation)?;
     Ok((
@@ -206,31 +212,33 @@ async fn save(
     State(state): State<Arc<AppState>>,
     Path((space, key)): Path<(String, String)>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SpacePageEditorState>, ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
     let previous = load(&state, &space, &key).await?;
     validate(&state, &user, &space, &body.draft, &previous.draft).await?;
-    sakka_db::space_pages::save_state(
-        &state.pool,
-        &space,
-        &key,
-        &body.draft,
-        body.expected_revision,
-    )
-    .await
-    .map_err(errors::mutation)?
-    .ok_or_else(|| ApiError::conflict("Page changed. Reload before saving."))?;
+    let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    writer
+        .save_space_page(&key, &body.draft, body.expected_revision)
+        .await
+        .map_err(errors::mutation)?
+        .ok_or_else(|| ApiError::conflict("Page changed. Reload before saving."))?;
     Ok(Json(load(&state, &space, &key).await?))
 }
 async fn remove(
     State(state): State<Arc<AppState>>,
     Path((space, key)): Path<(String, String)>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
     load(&state, &space, &key).await?;
-    if !sakka_db::space_pages::delete(&state.pool, &space, &key)
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("space-page-delete", &user.username).await;
+    let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    if !writer
+        .delete_space_page(&key)
         .await
         .map_err(errors::mutation)?
     {
@@ -252,6 +260,7 @@ async fn publish(
     State(state): State<Arc<AppState>>,
     Path((space, key)): Path<(String, String)>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     tokio::spawn(async move {
@@ -259,18 +268,16 @@ async fn publish(
         let current = load(&state, &space, &key).await?;
         validate(&state, &user, &space, &current.draft, &current.draft).await?;
         let request = crate::api::space_navigation::request_id(body.request_id)?;
-        let op = sakka_db::publications::enqueue_space_page(
-            &state.pool,
-            &space,
-            &key,
-            body.expected_revision,
-            &request,
-        )
-        .await
-        .map_err(errors::mutation)?
-        .ok_or_else(|| {
-            ApiError::conflict("Page changed or publication is pending. Reload before publishing.")
-        })?;
+        let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+        let op = writer
+            .enqueue_space_page_publication(&key, body.expected_revision, &request)
+            .await
+            .map_err(errors::mutation)?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "Page changed or publication is pending. Reload before publishing.",
+                )
+            })?;
         if matches!(op.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

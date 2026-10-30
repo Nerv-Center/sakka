@@ -15,6 +15,17 @@ pub async fn enqueue_space_page(
 ) -> Result<Option<Operation>> {
     enqueue(pool, "space_page", space, Some(key), expected, request).await
 }
+
+/// Capture a supporting-Page publication in the caller's authority transaction.
+pub(crate) async fn enqueue_space_page_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    key: &str,
+    expected: i64,
+    request: &str,
+) -> Result<Option<Operation>> {
+    enqueue_in(tx, "space_page", space, Some(key), expected, request).await
+}
 pub async fn enqueue_space_navigation(
     pool: &Pool,
     space: &str,
@@ -22,6 +33,15 @@ pub async fn enqueue_space_navigation(
     request: &str,
 ) -> Result<Option<Operation>> {
     enqueue(pool, "space_navigation", space, None, expected, request).await
+}
+/// Capture a navigation revision inside the caller's authority transaction.
+pub(crate) async fn enqueue_space_navigation_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    expected: i64,
+    request: &str,
+) -> Result<Option<Operation>> {
+    enqueue_in(tx, "space_navigation", space, None, expected, request).await
 }
 pub async fn latest_space_page(pool: &Pool, space: &str, key: &str) -> Result<Option<Operation>> {
     Ok(sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='space_page' AND resource_id=(SELECT id FROM space_pages WHERE space_slug=$1 AND page_key=$2) ORDER BY created_at DESC,id DESC LIMIT 1"))
@@ -41,29 +61,44 @@ async fn enqueue(
     request: &str,
 ) -> Result<Option<Operation>> {
     let mut tx = pool.begin().await?;
-    let now = crate::sidebars::lock_queue(&mut tx).await?;
-    crate::space_pages::require_blog(&mut tx, space).await?;
+    let operation = enqueue_in(&mut tx, kind, space, key, expected, request).await?;
+    if operation.is_some() {
+        tx.commit().await?;
+    }
+    Ok(operation)
+}
+
+async fn enqueue_in(
+    tx: &mut crate::Transaction<'_>,
+    kind: &str,
+    space: &str,
+    key: Option<&str>,
+    expected: i64,
+    request: &str,
+) -> Result<Option<Operation>> {
+    let now = crate::sidebars::lock_queue(tx).await?;
+    crate::space_pages::require_blog(&mut **tx, space).await?;
     let resource: Option<(i64, i64, String)> = if kind == "space_page" {
         sqlx::query_as(crate::sq(
             "SELECT id,revision,draft_json FROM space_pages WHERE space_slug=$1 AND page_key=$2",
         ))
         .bind(space)
         .bind(key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
     } else {
         sqlx::query_as(crate::sq(
             "SELECT id,revision,draft_json FROM space_navigation WHERE space_slug=$1",
         ))
         .bind(space)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
     };
     let Some((id, revision, json)) = resource else {
         return Ok(None);
     };
     let existing:Option<Operation>=sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE request_id=$1"))
-        .bind(request).fetch_optional(&mut *tx).await?;
+        .bind(request).fetch_optional(&mut **tx).await?;
     if let Some(op) = existing {
         return Ok(
             (op.resource_kind == kind && op.resource_id == id && op.revision == expected)
@@ -71,7 +106,7 @@ async fn enqueue(
         );
     }
     let pending:Option<Operation>=sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind=$1 AND resource_id=$2 AND status IN ('queued','building')"))
-        .bind(kind).bind(id).fetch_optional(&mut *tx).await?;
+        .bind(kind).bind(id).fetch_optional(&mut **tx).await?;
     if let Some(op) = pending {
         return Ok((op.revision == expected).then_some(op));
     }
@@ -81,7 +116,7 @@ async fn enqueue(
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if count >= 64 {
         return Ok(None);
@@ -89,10 +124,9 @@ async fn enqueue(
     if kind == "space_page" {
         let draft: SpacePageDraft = serde_json::from_str(&json)?;
         draft.validate(space)?;
-        dependencies::guard_sections(&mut tx, key.expect("page key"), kind, id, &draft.document)
-            .await?;
+        dependencies::guard_sections(tx, key.expect("page key"), kind, id, &draft.document).await?;
         dependencies::capture(
-            &mut tx,
+            tx,
             kind,
             id,
             space,
@@ -112,7 +146,7 @@ async fn enqueue(
                 section_id: item.section_id.clone(),
             })
             .collect();
-        dependencies::capture(&mut tx, kind, id, space, &links, None).await?;
+        dependencies::capture(tx, kind, id, space, &links, None).await?;
     }
     let op = Operation {
         id: uuid::Uuid::new_v4().to_string(),
@@ -125,8 +159,7 @@ async fn enqueue(
         details: None,
     };
     sqlx::query(crate::sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$8)"))
-        .bind(&op.id).bind(request).bind(kind).bind(id).bind(revision).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut *tx).await?;
-    tx.commit().await?;
+        .bind(&op.id).bind(request).bind(kind).bind(id).bind(revision).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
     Ok(Some(op))
 }
 

@@ -109,15 +109,20 @@ pub async fn user_space_role(
 
 /// Whether the caller may change a space's presentation settings.
 ///
-/// System admins always retain this capability. A per-space space-admin has
-/// it only while the instance-admin-owned policy allows delegation.
+/// Private spaces require explicit space administration. Instance admins
+/// retain customization of readable public spaces.
 pub async fn can_customize_space(
     state: &AppState,
     auth_user: &AuthUser,
     space_slug: &str,
     role: Option<SpaceRole>,
 ) -> bool {
-    is_system_admin(auth_user)
+    (is_system_admin(auth_user)
+        && sakka_db::spaces::get(&state.pool, space_slug)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|space| space.visibility.is_readable_without_role()))
         || (role == Some(SpaceRole::SpaceAdmin)
             && sakka_db::settings::space_admin_customization_allowed(&state.pool, space_slug).await)
 }
@@ -180,6 +185,74 @@ pub async fn require_space_read(
         Err(ApiError::not_found(format!(
             "Space '{space_slug}' not found"
         )))
+    }
+}
+
+/// Check whether a caller can read a private media file. A system admin has no
+/// implicit access to private space files or another user's unscoped upload.
+pub(crate) async fn can_view_private_media(
+    state: &AppState,
+    auth_user: Option<&AuthUser>,
+    filename: &str,
+    row: &sakka_db::media::MediaRow,
+) -> bool {
+    let Some(space_slug) = sakka_media::scoped_prefix(filename) else {
+        return matches!(
+            (auth_user, row.uploaded_by),
+            (Some(u), Some(uid)) if u.id == uid,
+        );
+    };
+    let space = match sakka_db::spaces::get(&state.pool, space_slug)
+        .await
+        .ok()
+        .flatten()
+    {
+        Some(space) => space,
+        None => return false,
+    };
+    let Some(user) = auth_user else {
+        return false;
+    };
+    if !space.visibility.is_readable_without_role() {
+        sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, space_slug)
+            .await
+            .unwrap_or(false)
+    } else {
+        sakka_db::permissions::has_write_role_in_space(&state.pool, user.id, space_slug)
+            .await
+            .unwrap_or(false)
+    }
+}
+
+/// Apply the same space and private-row gates as `/media` before issuing a
+/// worker capability or serving an encoded derivative of a source file.
+pub(crate) async fn require_media_source_read(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    row: &sakka_db::media::MediaRow,
+) -> Result<(), ApiError> {
+    if let Some(space) = sakka_media::scoped_prefix(&row.filename) {
+        require_space_read(state, Some(auth_user), space).await?;
+    }
+    if row.is_private && !can_view_private_media(state, Some(auth_user), &row.filename, row).await {
+        return Err(ApiError::not_found("Media file not found"));
+    }
+    Ok(())
+}
+
+/// Apply the direct-media read gate to indexed and legacy storage names.
+pub(crate) async fn require_media_filename_read(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> Result<(), ApiError> {
+    if let Some(row) = row {
+        require_media_source_read(state, auth_user, row).await
+    } else if let Some(space) = sakka_media::scoped_prefix(filename) {
+        require_space_read(state, Some(auth_user), space).await
+    } else {
+        Ok(())
     }
 }
 
@@ -296,11 +369,11 @@ pub async fn require_post_read(
         slug,
         author_id: meta.author_id,
         visibility: meta.visibility,
-        draft: meta.draft,
+        draft: meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()),
     };
     if can_read_post(state, Some(auth_user), &post).await? {
         Ok(())
-    } else if meta.draft {
+    } else if meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()) {
         // Draft: 404 — don't reveal the draft exists (mirror get_one Gate 1).
         Err(ApiError::not_found("Post not found"))
     } else {
@@ -309,21 +382,18 @@ pub async fn require_post_read(
     }
 }
 
-/// Batched sibling of [`can_read_post`] for a set of posts that all live in the
-/// same `space`.  Applies the **identical** policy — public/unlisted → readable;
-/// draft/private → author-only unless explicitly shared — but resolves the two
-/// DB-backed checks (author lookup and `post_shares` membership) with at most
-/// two queries **total**, instead of two per restricted post.  This collapses
-/// the N+1 in the post-list handlers (`list_lightweight`, `list_backlinks`).
+/// Discoverable posts for an aggregate list in one space. Public posts are
+/// visible to everyone who can read the space. Unlisted posts are discoverable
+/// by space members, their author and explicit share recipients; knowing an
+/// unlisted URL still permits a direct read through [`can_read_post`]. Drafts,
+/// private posts and scheduled posts (passed in the `draft` flag by callers)
+/// require authorship or a share even for space members. Author and share
+/// checks are batched to avoid per-post queries.
 ///
 /// `posts` carries one entry per candidate as `(category, slug, visibility,
-/// draft)`.  Returns the set of `(category, slug)` pairs the caller may read.
-/// As with `can_read_post`, the space-read gate must already have been enforced
-/// by the handler (non-restricted posts are returned as readable unconditionally).
-///
-/// Keep this in lockstep with [`can_read_post`]: the two encode one policy, and
-/// the RBAC HTTP suite asserts they agree (author/non-author/shared/admin).
-pub async fn readable_post_keys_in_space(
+/// unpublished)`. Returns the keys the caller may discover. The space-read
+/// gate must already have passed.
+pub async fn discoverable_post_keys_in_space(
     state: &AppState,
     auth_user: Option<&AuthUser>,
     space: &str,
@@ -332,11 +402,27 @@ pub async fn readable_post_keys_in_space(
     use std::collections::HashSet;
     let mut readable: HashSet<(String, String)> = HashSet::new();
 
-    // Partition into non-restricted (always readable given space access) and
-    // restricted (draft/private — need author or share to read).
+    // Only query membership when an unlisted candidate needs a discovery
+    // decision. A per-space role exposes URL-only posts to collaborators,
+    // without making them discoverable to every logged-in account.
+    let member = if posts
+        .iter()
+        .any(|(_, _, visibility, draft)| !draft && *visibility == PostVisibility::Unlisted)
+    {
+        match auth_user {
+            Some(user) => user_space_role(state, user, space).await?.is_some(),
+            None => false,
+        }
+    } else {
+        false
+    };
+
+    // Partition into discoverable entries and entries requiring author/share.
     let mut restricted: Vec<(&String, &String)> = Vec::new();
     for (category, slug, visibility, draft) in posts {
-        if *draft || !visibility.is_readable_without_grant() {
+        if *draft
+            || (!visibility.is_listed() && !(*visibility == PostVisibility::Unlisted && member))
+        {
             restricted.push((category, slug));
         } else {
             readable.insert((category.clone(), slug.clone()));

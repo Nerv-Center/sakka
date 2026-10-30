@@ -1,5 +1,6 @@
 use super::Pool;
 use anyhow::Result;
+pub mod visibility;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuditRow {
@@ -65,10 +66,12 @@ pub async fn log(
     ip_addr: Option<&str>,
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
+    let mut tx = pool.begin().await?;
+    let scope = visibility::scope_key(&mut tx, action, resource_type, resource_id, detail).await?;
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     ))
     .bind(user_id)
     .bind(action)
@@ -77,8 +80,10 @@ pub async fn log(
     .bind(detail)
     .bind(ip_addr)
     .bind(now)
-    .execute(pool)
+    .bind(scope)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -204,6 +209,72 @@ mod tests {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn upgrade_restores_only_aggregate_crawler_audit_visibility() {
+        let pool = crate::test_support::pool_at_version(99).await;
+        let uid = make_user(&pool, "crawler-auditor").await;
+        for (action, kind, id, detail) in [
+            (
+                "crawler.observation",
+                "crawler",
+                None,
+                r#"{"reason":"requests","counts":{"requests":3}}"#,
+            ),
+            (
+                "crawler.unknown",
+                "crawler",
+                None,
+                r#"{"document":"vault/general/private-canary"}"#,
+            ),
+            (
+                "crawler.observation",
+                "crawler",
+                Some("vault/general/private-canary"),
+                r#"{"reason":"requests"}"#,
+            ),
+            (
+                "post.update",
+                "post",
+                Some("vault/general/private-canary"),
+                "{}",
+            ),
+        ] {
+            sqlx::query(crate::sq(
+                "INSERT INTO audit_log (action,resource_type,resource_id,detail,created_at)
+                 VALUES ($1,$2,$3,$4,1)",
+            ))
+            .bind(action)
+            .bind(kind)
+            .bind(id)
+            .bind(detail)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        assert!(
+            visibility::list(&pool, uid, None, None, 10, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        crate::test_support::finish_migrations(&pool).await;
+
+        let visible = visibility::list(&pool, uid, None, None, 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].action, "crawler.observation");
+        assert!(visible[0].resource_id.is_none());
+        assert!(
+            !visible[0]
+                .detail
+                .as_ref()
+                .unwrap()
+                .contains("private-canary")
+        );
     }
 
     #[tokio::test]

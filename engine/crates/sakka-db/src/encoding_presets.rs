@@ -36,6 +36,18 @@ pub async fn get(pool: &Pool, id: i64) -> Result<Option<Row>, sqlx::Error> {
 }
 
 pub async fn create(pool: &Pool, name: &str, recipe_json: &str) -> Result<Row, sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    let row = create_in(&mut tx, name, recipe_json).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+/// Insert a preset inside an authorized write transaction.
+pub(crate) async fn create_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    name: &str,
+    recipe_json: &str,
+) -> Result<Row, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query_as::<_, Row>(crate::sq(
         "INSERT INTO encoding_presets \
@@ -48,12 +60,26 @@ pub async fn create(pool: &Pool, name: &str, recipe_json: &str) -> Result<Row, s
     .bind(recipe_json)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
 }
 
 pub async fn update(
     pool: &Pool,
+    id: i64,
+    expected_revision: i64,
+    name: &str,
+    recipe_json: &str,
+) -> Result<Option<Row>, sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    let row = update_in(&mut tx, id, expected_revision, name, recipe_json).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+/// Revisioned update inside an authorized write transaction.
+pub(crate) async fn update_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
     id: i64,
     expected_revision: i64,
     name: &str,
@@ -73,7 +99,7 @@ pub async fn update(
     .bind(now)
     .bind(id)
     .bind(expected_revision)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await
 }
 
@@ -85,11 +111,34 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<bool, sqlx::Error> {
     Ok(result.rows_affected() > 0)
 }
 
+/// Delete a preset within an authorized write transaction.
+pub(crate) async fn delete_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    id: i64,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(crate::sq("DELETE FROM encoding_presets WHERE id = $1"))
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 pub async fn list_defaults(pool: &Pool) -> Result<Vec<(String, i64)>, sqlx::Error> {
     sqlx::query_as::<_, (String, i64)>(crate::sq(
         "SELECT kind, preset_id FROM encoding_defaults ORDER BY kind ASC",
     ))
     .fetch_all(pool)
+    .await
+}
+
+/// Read current default references inside the same transaction as deletion.
+pub(crate) async fn list_defaults_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+) -> Result<Vec<(String, i64)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, i64)>(crate::sq(
+        "SELECT kind, preset_id FROM encoding_defaults ORDER BY kind ASC",
+    ))
+    .fetch_all(&mut **tx)
     .await
 }
 
@@ -156,6 +205,34 @@ pub async fn set_default_if_present(
         }
         Err(error) => return Err(error),
     };
+    Ok(result.rows_affected() > 0)
+}
+
+/// Conditional default assignment inside an authorized write transaction.
+/// A foreign-key error is returned so the caller can roll back before mapping
+/// it to a missing preset.
+pub(crate) async fn set_default_if_present_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    kind: &str,
+    preset_id: Option<i64>,
+) -> Result<bool, sqlx::Error> {
+    let Some(preset_id) = preset_id else {
+        sqlx::query(crate::sq("DELETE FROM encoding_defaults WHERE kind = $1"))
+            .bind(kind)
+            .execute(&mut **tx)
+            .await?;
+        return Ok(true);
+    };
+
+    let result = sqlx::query(crate::sq(
+        "INSERT INTO encoding_defaults (kind, preset_id) \
+         SELECT $1, id FROM encoding_presets WHERE id = $2 \
+         ON CONFLICT(kind) DO UPDATE SET preset_id = excluded.preset_id",
+    ))
+    .bind(kind)
+    .bind(preset_id)
+    .execute(&mut **tx)
+    .await?;
     Ok(result.rows_affected() > 0)
 }
 

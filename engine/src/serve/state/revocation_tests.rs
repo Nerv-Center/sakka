@@ -5,6 +5,7 @@ use crate::api::{auth::AuthUser, users_handler};
 use axum::{
     Extension,
     extract::{Path, State},
+    http::{HeaderMap, header},
 };
 
 #[tokio::test]
@@ -18,6 +19,15 @@ async fn cancelled_user_deletion_still_revokes_cached_sessions() {
     let target = sakka_db::users::create(&pool, "target", "test", sakka_db::users::Role::User)
         .await
         .unwrap();
+    let operator_session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &operator_session, operator, 3600)
+        .await
+        .unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        format!("sakka_session={operator_session}").parse().unwrap(),
+    );
     state
         .session_cache
         .insert(
@@ -42,6 +52,7 @@ async fn cancelled_user_deletion_still_revokes_cached_sessions() {
                 role: "admin".into(),
             }),
             Path(target),
+            headers,
         )
         .await
     });

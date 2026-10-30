@@ -57,13 +57,46 @@ pub struct DeleteCategoryPayload {
     target_category: Option<String>,
 }
 
-/// Count .typ files in a directory.
+/// Count reader-listed posts without loading their potentially large bodies.
+fn listed_frontmatter(
+    path: &std::path::Path,
+) -> Option<sakka_content::content::frontmatter::Frontmatter> {
+    use std::io::{BufRead, Read};
+
+    const MAX_FRONTMATTER_BYTES: u64 = 64 * 1024;
+    let file = std::fs::File::open(path).ok()?;
+    let mut header = String::new();
+    let mut opened = false;
+    for line in std::io::BufReader::new(file.take(MAX_FRONTMATTER_BYTES)).lines() {
+        let line = line.ok()?;
+        let delimiter = line.trim() == "---";
+        header.push_str(&line);
+        header.push('\n');
+        if delimiter {
+            if opened {
+                return sakka_content::content::frontmatter::parse_frontmatter(&header)
+                    .ok()
+                    .map(|(frontmatter, _)| frontmatter);
+            }
+            opened = true;
+        }
+    }
+    None
+}
+
 fn count_posts(dir: &std::path::Path) -> usize {
     std::fs::read_dir(dir)
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok())
-                .filter(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("typ"))
+                .filter(|e| {
+                    let path = e.path();
+                    if path.extension().and_then(|ext| ext.to_str()) != Some("typ") {
+                        return false;
+                    }
+                    listed_frontmatter(&path)
+                        .is_some_and(|fm| super::posts::is_publicly_listed(&fm))
+                })
                 .count()
         })
         .unwrap_or(0)
@@ -132,6 +165,7 @@ pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
+    headers: HeaderMap,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
     validate_slug(&space)?;
@@ -172,11 +206,32 @@ pub async fn create(
         color: payload.color.clone(),
         sort_order: 0,
     };
-    sakka_db::categories::insert(&state.pool, &row).await?;
+    let mut tx = super::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        None,
+    )
+    .await?;
+    sakka_db::categories::insert_in(&mut tx, &row).await?;
 
-    // Create content directory (posts are filesystem-based)
+    // The directory and row become one admitted content mutation. Remove only
+    // a newly created empty directory if the database commit fails.
     let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
+    let existed = cat_dir.exists();
     std::fs::create_dir_all(&cat_dir)?;
+    if let Err(error) = tx.commit().await {
+        if !existed {
+            std::fs::remove_dir(&cat_dir).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Category commit failed: {error}; directory cleanup failed: {undo}"
+                ))
+            })?;
+        }
+        return Err(error.into());
+    }
 
     super::commit_for_space(
         &state,
@@ -209,12 +264,22 @@ pub async fn update(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, slug)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&slug)?;
 
-    let mut row = sakka_db::categories::get(&state.pool, &space, &slug)
+    let mut tx = super::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        None,
+    )
+    .await?;
+    let mut row = sakka_db::categories::get_in(&mut tx, &space, &slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
 
@@ -259,7 +324,6 @@ pub async fn update(
         ));
     }
     validate_slug(&new_slug)?;
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     let space_dir = state.project_dir.join("content").join(&space);
     let old_dir = space_dir.join(&slug);
     let new_dir = space_dir.join(&new_slug);
@@ -327,35 +391,6 @@ pub async fn update(
     });
 
     Ok(Json(info_from_row(&row, post_count)))
-}
-
-/// Ensure the "general" category exists in a space, creating it in both
-/// DB and filesystem if missing.
-async fn ensure_general(state: &AppState, space: &str) -> Result<std::path::PathBuf, ApiError> {
-    let space_dir = state.project_dir.join("content").join(space);
-    let general_dir = space_dir.join("general");
-
-    if !sakka_db::categories::exists(&state.pool, space, "general").await? {
-        sakka_db::categories::insert(
-            &state.pool,
-            &CategoryRow {
-                space: space.into(),
-                slug: "general".into(),
-                name: "General".into(),
-                description: None,
-                icon: None,
-                color: None,
-                sort_order: 0,
-            },
-        )
-        .await?;
-    }
-
-    if !general_dir.exists() {
-        std::fs::create_dir_all(&general_dir)?;
-    }
-
-    Ok(general_dir)
 }
 
 mod deletion;
@@ -455,6 +490,18 @@ mod tests {
     fn count_posts_nonexistent_dir() {
         let tmp = TempDir::new().unwrap();
         assert_eq!(count_posts(&tmp.path().join("nope")), 0);
+    }
+
+    #[test]
+    fn count_posts_bounds_frontmatter_read() {
+        let tmp = TempDir::new().unwrap();
+        let title = "a".repeat(128 * 1024);
+        std::fs::write(
+            tmp.path().join("oversized.typ"),
+            format!("---\ntitle = \"{title}\"\ndate = \"2024-01-01\"\n---\n= Body\n"),
+        )
+        .unwrap();
+        assert_eq!(count_posts(tmp.path()), 0);
     }
 
     #[test]
@@ -610,6 +657,7 @@ mod tests {
             State(state),
             Extension(user),
             Path(("blog".into(), "general".into())),
+            HeaderMap::new(),
             Json(DeleteCategoryPayload::default()),
         )
         .await;
@@ -771,10 +819,20 @@ mod tests {
             username: "cascade_admin".into(),
             role: "admin".into(),
         };
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &session, user_id, 3600)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={session}").parse().unwrap(),
+        );
         let result = update(
             State(state.clone()),
             Extension(user),
             Path(("test".into(), "cat-a".into())),
+            headers,
             Json(UpdateCategory {
                 name: Some("cat-a-v2".into()),
                 description: None,
@@ -786,7 +844,7 @@ mod tests {
         assert!(
             result.is_ok(),
             "category rename must succeed: {:?}",
-            result.err().map(|e| e.0)
+            result.err()
         );
 
         // Verify the child's parent_category was retargeted to "cat-a-v2".

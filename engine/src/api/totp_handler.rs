@@ -1,28 +1,27 @@
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Instant;
 
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Secret, TOTP};
 
 use crate::serve::AppState;
 use sakka_auth::{classify_ip, mac::MacDecision};
-
-/// Tracks recently used TOTP codes to prevent replay within the ~90s
-/// validity window.  Key = (user_id, code), value = time of first use.
-/// Entries older than 90 seconds are pruned on every check.
-static USED_CODES: LazyLock<tokio::sync::Mutex<HashMap<(i64, String), Instant>>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(HashMap::new()));
+use sakka_db::sessions::TotpSessionOutcome;
 
 use super::auth::{SESSION_TTL_SECS, build_auth_response, generate_token, session_cookie};
 use super::{ApiError, ClientIp, auth::AuthUser};
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
+
+#[cfg(test)]
+mod delete_revocation_tests;
+#[cfg(test)]
+mod enrollment_revocation_tests;
 
 // ---------------------------------------------------------------------------
 // Request types
@@ -164,30 +163,11 @@ pub async fn verify(
         ));
     }
 
-    // --- Replay protection: reject codes already used in this window ---
-    {
-        let mut used = USED_CODES.lock().await;
-        let cutoff = Instant::now()
-            .checked_sub(std::time::Duration::from_secs(90))
-            .unwrap_or(Instant::now());
-        used.retain(|_, ts| *ts > cutoff);
-        let key = (user_id, body.code.clone());
-        if used.contains_key(&key) {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "TOTP code already used".to_string(),
-            ));
-        }
-        used.insert(key, Instant::now());
-    }
-
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("mfa", &user.username).await;
 
     // --- MAC zone check (re-evaluate in case policy changed since login) ---
-    let mac_config = sakka_db::mac::load_config(&state.pool)
-        .await
-        .unwrap_or_default();
+    let mac_config = sakka_db::mac::load_config(&state.pool).await?;
     let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
     if let MacDecision::Deny = mac_config.evaluate(user.id, &user.role, zone) {
         return Err(ApiError(
@@ -196,21 +176,42 @@ pub async fn verify(
         ));
     }
 
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("totp-session", &user.username).await;
+
     let token = generate_token();
-    if !sakka_db::sessions::create_if_credentials_current(
+    match sakka_db::sessions::create_with_totp_if_current(
         &state.pool,
         &token,
         user_id,
         &challenge.credential_hash,
         &user.role,
+        &secret,
+        &body.code,
+        zone,
         SESSION_TTL_SECS,
     )
     .await?
     {
-        return Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credentials changed; sign in again.".into(),
-        ));
+        TotpSessionOutcome::Created => {}
+        TotpSessionOutcome::Replay => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "TOTP code already used".to_string(),
+            ));
+        }
+        TotpSessionOutcome::CredentialsChanged => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credentials changed; sign in again.".into(),
+            ));
+        }
+        TotpSessionOutcome::ZoneDenied => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("login from {zone} is not allowed for this account"),
+            ));
+        }
     }
 
     let cookie = session_cookie(&token, state.is_https);
@@ -284,8 +285,13 @@ pub async fn setup_start(
         let mut map = state.totp_pending.lock().await;
         let now = Instant::now();
         map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(600));
-        if map.len() >= 100 {
-            return Err(ApiError::too_many_requests());
+        if !map.contains_key(&auth_user.id) && map.len() >= 100 {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, (_, created_at))| *created_at)
+                .map(|(user_id, _)| *user_id)
+                .expect("the TOTP setup store is full");
+            map.remove(&oldest);
         }
         map.insert(auth_user.id, (zeroize::Zeroizing::new(base32.clone()), now));
     }
@@ -303,6 +309,7 @@ pub async fn setup_start(
 pub async fn setup_confirm(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<ConfirmRequest>,
 ) -> Result<StatusCode, ApiError> {
     // --- Retrieve (and remove) pending secret ---
@@ -345,11 +352,29 @@ pub async fn setup_confirm(
     }
 
     // --- Persist enrolment ---
-    if !sakka_db::totp::enroll_secret(&state.pool, auth_user.id, &secret).await? {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "an authenticator is already enrolled".into(),
-        ));
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()))?;
+    match sakka_db::totp::enroll_secret_if_credential_active(
+        &state.pool,
+        auth_user.id,
+        &presenting_hash,
+        &secret,
+    )
+    .await?
+    {
+        sakka_db::totp::TotpEnrollmentOutcome::Created => {}
+        sakka_db::totp::TotpEnrollmentOutcome::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "credential revoked".into(),
+            ));
+        }
+        sakka_db::totp::TotpEnrollmentOutcome::AlreadyEnrolled => {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "an authenticator is already enrolled".into(),
+            ));
+        }
     }
 
     Ok(StatusCode::OK)
@@ -367,6 +392,7 @@ pub struct DeleteTotpRequest {
 pub async fn delete_totp(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<DeleteTotpRequest>,
 ) -> Result<StatusCode, ApiError> {
     // Verify current password before allowing MFA removal
@@ -386,7 +412,23 @@ pub async fn delete_totp(
         ));
     }
 
-    sakka_db::totp::delete(&state.pool, auth_user.id).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("totp-delete", &auth_user.username).await;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))?;
+    if !sakka_db::totp::delete_if_credential_and_password_current(
+        &state.pool,
+        auth_user.id,
+        &presenting_hash,
+        &user.password_hash,
+    )
+    .await?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "credential revoked".into(),
+        ));
+    }
 
     // Audit log
     let pool = state.pool.clone();
@@ -412,11 +454,17 @@ pub async fn delete_totp(
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+mod mac_race_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::auth::AuthUser;
+    use axum::body::Body;
+    use axum::http::Request;
     use std::time::Duration;
     use tempfile::TempDir;
+    use tower::ServiceExt;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::test_support::pool().await;
@@ -436,6 +484,182 @@ mod tests {
         sakka_db::users::create(&state.pool, "testuser", &hash, sakka_db::users::Role::Admin)
             .await
             .unwrap()
+    }
+
+    async fn session_headers(state: &AppState, user_id: i64) -> HeaderMap {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, user_id, 3600)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("sakka_session={token}").parse().unwrap(),
+        );
+        headers
+    }
+
+    #[tokio::test]
+    async fn successful_totp_redemption_records_a_shared_claim() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        let Json(setup) = setup_start(State(state.clone()), Extension(make_auth_user(uid)))
+            .await
+            .unwrap();
+        sakka_db::totp::set_secret(&state.pool, uid, &setup.secret)
+            .await
+            .unwrap();
+        let code = totp_from_base32(&setup.secret)
+            .unwrap()
+            .generate_current()
+            .unwrap();
+        let user = sakka_db::users::find_by_id(&state.pool, uid)
+            .await
+            .unwrap()
+            .unwrap();
+        state.mfa_pending.lock().await.insert(
+            "synthetic-mfa-challenge".into(),
+            crate::serve::MfaChallenge {
+                user_id: uid,
+                credential_hash: zeroize::Zeroizing::new(user.password_hash),
+                created_at: Instant::now(),
+            },
+        );
+        let response = verify(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".into()))),
+            Json(VerifyRequest {
+                mfa_token: "synthetic-mfa-challenge".into(),
+                code,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let claims: i64 = sqlx::query_scalar(sakka_db::sq(
+            "SELECT COUNT(*) FROM totp_code_claims WHERE user_id = $1",
+        ))
+        .bind(uid)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(claims, 1, "redemption must be visible to other servers");
+    }
+
+    #[tokio::test]
+    async fn invalid_mac_policy_cannot_authorize_a_totp_session() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        let Json(setup) = setup_start(State(state.clone()), Extension(make_auth_user(uid)))
+            .await
+            .unwrap();
+        sakka_db::totp::set_secret(&state.pool, uid, &setup.secret)
+            .await
+            .unwrap();
+        let code = totp_from_base32(&setup.secret)
+            .unwrap()
+            .generate_current()
+            .unwrap();
+        let user = sakka_db::users::find_by_id(&state.pool, uid)
+            .await
+            .unwrap()
+            .unwrap();
+        state.mfa_pending.lock().await.insert(
+            "mac-failure-challenge".into(),
+            crate::serve::MfaChallenge {
+                user_id: uid,
+                credential_hash: zeroize::Zeroizing::new(user.password_hash),
+                created_at: Instant::now(),
+            },
+        );
+        let denied = sakka_auth::mac::MacConfig {
+            roles: std::collections::HashMap::from([(
+                "admin".into(),
+                sakka_auth::mac::ZonePolicies {
+                    wan: sakka_auth::mac::ZonePolicy {
+                        allowed: false,
+                        mfa: sakka_auth::mac::MfaRequirement::Required,
+                    },
+                    ..Default::default()
+                },
+            )]),
+            users: Default::default(),
+        };
+        sakka_db::mac::save_config(&state.pool, &denied)
+            .await
+            .unwrap();
+        assert_eq!(
+            denied.evaluate(uid, "admin", sakka_auth::NetworkZone::Wan),
+            MacDecision::Deny
+        );
+        sakka_db::settings::set(&state.pool, sakka_db::settings::MAC_CONFIG, "{")
+            .await
+            .unwrap();
+        let result = verify(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(Some("203.0.113.77".into()))),
+            Json(VerifyRequest {
+                mfa_token: "mac-failure-challenge".into(),
+                code,
+            }),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().0, StatusCode::INTERNAL_SERVER_ERROR);
+        let sessions: i64 = sqlx::query_scalar(sakka_db::sq(
+            "SELECT COUNT(*) FROM sessions WHERE user_id = $1",
+        ))
+        .bind(uid)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(sessions, 0);
+    }
+
+    #[tokio::test]
+    async fn many_accounts_cannot_exhaust_totp_setup_for_a_fresh_account() {
+        let temporary = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let mut application = crate::serve::test_app_state(temporary.path(), pool.clone()).await;
+        application.api_token_hash =
+            Some(crate::api::auth::hash_password("synthetic-token").unwrap());
+        let state = Arc::new(application);
+        let app = crate::api::router(state.clone());
+
+        let mut victim_id = 0;
+        for index in 0..=100 {
+            let user_id = sakka_db::users::create(
+                &pool,
+                &format!("totp-flood-{index:03}"),
+                "unused-password-hash",
+                sakka_db::users::Role::User,
+            )
+            .await
+            .unwrap();
+            let token = sakka_auth::generate_token();
+            sakka_db::sessions::create(&pool, &token, user_id, 3600)
+                .await
+                .unwrap();
+            let request = Request::builder()
+                .method("POST")
+                .uri("/auth/totp/setup/start")
+                .header("cookie", format!("sakka_session={token}"))
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            if index == 100 {
+                victim_id = user_id;
+                println!(
+                    "victim TOTP setup after 100 other accounts: {}",
+                    response.status()
+                );
+            }
+            assert_eq!(response.status(), StatusCode::OK, "account {index}");
+        }
+        let pending = state.totp_pending.lock().await;
+        assert_eq!(pending.len(), 100);
+        assert!(pending.contains_key(&victim_id));
     }
 
     #[tokio::test]
@@ -550,6 +774,7 @@ mod tests {
         let err = setup_confirm(
             State(state),
             Extension(make_auth_user(uid)),
+            HeaderMap::new(),
             Json(ConfirmRequest {
                 code: "000000".to_string(),
             }),
@@ -574,6 +799,7 @@ mod tests {
         let result = setup_confirm(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(ConfirmRequest { code }),
         )
         .await
@@ -637,6 +863,7 @@ mod tests {
         let result = setup_confirm(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(ConfirmRequest { code }),
         )
         .await;
@@ -668,6 +895,7 @@ mod tests {
         let status_code = delete_totp(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(DeleteTotpRequest {
                 password: "password12345".to_string(),
             }),
@@ -690,6 +918,7 @@ mod tests {
         let err = delete_totp(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(DeleteTotpRequest {
                 password: "wrong-password".to_string(),
             }),

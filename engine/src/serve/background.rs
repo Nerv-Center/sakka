@@ -85,6 +85,11 @@ pub(super) fn start(
                 if let Err(e) = db::sessions::delete_expired(&cleanup_pool).await {
                     tracing::warn!("Session cleanup error: {e}");
                 }
+                if let Err(e) =
+                    db::investigations::cleanup(&cleanup_pool, chrono::Utc::now().timestamp()).await
+                {
+                    tracing::warn!("Investigation cleanup error: {e}");
+                }
                 if let Err(e) = db::invitations::delete_expired(&cleanup_pool).await {
                     tracing::warn!("Invitation cleanup error: {e}");
                 }
@@ -155,11 +160,14 @@ pub(super) fn start(
                 let cutoff_5m = now.checked_sub(Duration::from_secs(300)).unwrap_or(now);
                 let cutoff_10m = now.checked_sub(Duration::from_secs(600)).unwrap_or(now);
                 let cutoff_60s = now.checked_sub(Duration::from_secs(60)).unwrap_or(now);
-                reg_states.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
+                reg_states
+                    .lock()
+                    .await
+                    .retain(|_, state| state.created_at > cutoff_5m);
                 auth_states
                     .lock()
                     .await
-                    .retain(|_, (_, ts)| *ts > cutoff_5m);
+                    .retain(|_, state| state.created_at > cutoff_5m);
                 oidc_states
                     .lock()
                     .await
@@ -266,10 +274,13 @@ pub(super) fn start(
                 match db::notify::subscribe(&fw_pool, channels).await {
                     Ok(mut listener) => loop {
                         match listener.recv().await {
-                            Ok(_) => match db::firewall::FirewallSnapshot::load(&fw_pool).await {
-                                Ok(fresh) => *fw_cache.write().await = fresh,
-                                Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
-                            },
+                            Ok(_) => {
+                                let mut cache = fw_cache.write().await;
+                                match db::firewall::FirewallSnapshot::load(&fw_pool).await {
+                                    Ok(fresh) => *cache = fresh,
+                                    Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
+                                }
+                            }
                             Err(e) => {
                                 tracing::warn!("Firewall cache LISTEN error: {e}, retrying in 5s");
                                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -284,8 +295,9 @@ pub(super) fn start(
                         interval.tick().await;
                         loop {
                             interval.tick().await;
+                            let mut cache = fw_cache.write().await;
                             match db::firewall::FirewallSnapshot::load(&fw_pool).await {
-                                Ok(fresh) => *fw_cache.write().await = fresh,
+                                Ok(fresh) => *cache = fresh,
                                 Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
                             }
                         }
@@ -298,8 +310,9 @@ pub(super) fn start(
                 interval.tick().await;
                 loop {
                     interval.tick().await;
+                    let mut cache = fw_cache.write().await;
                     match db::firewall::FirewallSnapshot::load(&fw_pool).await {
-                        Ok(fresh) => *fw_cache.write().await = fresh,
+                        Ok(fresh) => *cache = fresh,
                         Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
                     }
                 }

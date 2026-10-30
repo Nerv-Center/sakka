@@ -154,6 +154,40 @@ pub async fn enqueue_with_refs(
     download_url: Option<&str>,
     outputs_json: Option<&str>,
 ) -> Result<i64> {
+    let mut tx = crate::begin_write(pool).await?;
+    let id = enqueue_with_refs_in(
+        &mut tx,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+        created_by,
+        created_by_key,
+        download_url,
+        outputs_json,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Insert a job under a caller-held write transaction.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn enqueue_with_refs_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    created_by_key: Option<i64>,
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
@@ -172,7 +206,7 @@ pub async fn enqueue_with_refs(
     .bind(created_by_key)
     .bind(download_url)
     .bind(outputs_json)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await?;
     Ok(id)
 }
@@ -190,19 +224,30 @@ pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
     Ok(n)
 }
 
+const COUNT_PENDING_FOR_CREATOR_KEY: &str = "SELECT COUNT(*) FROM baitai_jobs WHERE created_by_key = $1 AND status IN ('pending', 'processing')";
+
 /// Count a submit KEY's not-yet-finished jobs (pending or processing). Basis for
 /// the per-submit-key control-plane ceiling that bounds queue/disk growth from a
 /// single (possibly leaked) key. `key_id` is a `baitai_api_keys` id — a separate
 /// id space from `created_by` (a Sakka user id), so this never cross-counts with
 /// [`count_pending_for_user`]. Backed by the `(created_by_key, status)` index.
 pub async fn count_pending_for_creator_key(pool: &Pool, key_id: i64) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(crate::sq(
-        "SELECT COUNT(*) FROM baitai_jobs \
-         WHERE created_by_key = $1 AND status IN ('pending', 'processing')",
-    ))
-    .bind(key_id)
-    .fetch_one(pool)
-    .await?;
+    let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
+        .bind(key_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(n)
+}
+
+/// Count a key's pending jobs under the key-locked acceptance transaction.
+pub(crate) async fn count_pending_for_creator_key_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    key_id: i64,
+) -> Result<i64> {
+    let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
+        .bind(key_id)
+        .fetch_one(&mut **tx)
+        .await?;
     Ok(n)
 }
 
@@ -455,6 +500,19 @@ pub async fn retry_with_refs(
     download_url: &str,
     outputs_json: &str,
 ) -> Result<bool> {
+    retry_with_refs_in(pool, id, download_url, outputs_json).await
+}
+
+/// Retry a failed job within the caller's current-authority transaction.
+pub async fn retry_with_refs_in<'e, E>(
+    executor: E,
+    id: i64,
+    download_url: &str,
+    outputs_json: &str,
+) -> Result<bool>
+where
+    E: sqlx::Executor<'e, Database = crate::Db>,
+{
     let result = sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET status='pending', attempts=0, progress=0,
          claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
@@ -463,7 +521,7 @@ pub async fn retry_with_refs(
     .bind(download_url)
     .bind(outputs_json)
     .bind(id)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(result.rows_affected() == 1)
 }

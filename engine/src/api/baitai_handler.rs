@@ -79,8 +79,8 @@ fn too_many_requests(retry_after_secs: u64) -> Response {
         .into_response()
 }
 
-/// Accept ONLY `baitai`-scoped API tokens. Session cookies, `user`-scoped
-/// tokens, and the global token are all rejected here.
+/// Accept only `baitai`-scoped API tokens owned by a current admin. Session
+/// cookies, `user`-scoped tokens, and the global token are rejected here.
 async fn baitai_auth_middleware(
     State(state): State<Arc<AppState>>,
     mut req: Request<axum::body::Body>,
@@ -90,8 +90,8 @@ async fn baitai_auth_middleware(
         return unauthorized();
     };
     let hash = super::auth::sha256_hex(token);
-    match sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await {
-        Ok(Some(tok)) if tok.scope == "baitai" => {
+    match sakka_db::api_tokens::find_admin_baitai_by_hash(&state.pool, &hash).await {
+        Ok(Some(tok)) => {
             let tid = tok.id;
             // Per-API-key rate limit across the ENTIRE worker plane. Baitai limits
             // by the token (its API key) and is blind to who holds it — like an AI
