@@ -5,9 +5,13 @@ mod restore_source;
 #[cfg(test)]
 mod restore_tests;
 
+#[cfg(test)]
+mod config_revocation_tests;
+
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{require_post_read, require_space_read};
@@ -452,6 +456,7 @@ pub async fn get_config(
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
     let mut config = SiteConfig::load(&state.project_dir)?;
@@ -493,6 +498,10 @@ pub async fn update_config(
         };
     }
 
+    let writer =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+
     // If remote URL changed, update the git remote too
     if let Some(ref url) = config.git.remote_url
         && let Err(e) = git::configure_remote(&state.project_dir, url)
@@ -501,6 +510,7 @@ pub async fn update_config(
     }
 
     config.save(&state.project_dir)?;
+    writer.commit().await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
