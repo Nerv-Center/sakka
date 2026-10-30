@@ -102,11 +102,7 @@ pub(super) async fn serve_media(
         return StatusCode::BAD_REQUEST.into_response();
     }
 
-    // Direct access to the variants subdirectory is never needed by clients —
-    // content negotiation serves variants via the canonical path. Blocking
-    // direct .variants/ access closes a gate bypass: variant files have no
-    // media row, so without this check the privacy gate would fall through.
-    if path.split('/').any(|component| component == ".variants") {
+    if path.split('/').any(|part| part.starts_with('.')) {
         return StatusCode::NOT_FOUND.into_response();
     }
 
@@ -125,10 +121,10 @@ pub(super) async fn serve_media(
     // Canonical disk spelling also resolves Windows case and short-name
     // aliases before the case-sensitive ownership lookup.
     let path = relative.replace('\\', "/");
-    if path
-        .split('/')
-        .any(|part| part.eq_ignore_ascii_case(".variants"))
-    {
+    // The local backend stores its checksum manifest and image variants under
+    // hidden names without media rows. Never serve those files directly, even
+    // if the request used a filesystem alias for their canonical spelling.
+    if path.split('/').any(|part| part.starts_with('.')) {
         return StatusCode::NOT_FOUND.into_response();
     }
 
