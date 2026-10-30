@@ -255,6 +255,7 @@ async fn publish(
     State(state): State<Arc<AppState>>,
     Path((space, key)): Path<(String, String)>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     tokio::spawn(async move {
@@ -262,18 +263,16 @@ async fn publish(
         let current = load(&state, &space, &key).await?;
         validate(&state, &user, &space, &current.draft, &current.draft).await?;
         let request = crate::api::space_navigation::request_id(body.request_id)?;
-        let op = sakka_db::publications::enqueue_space_page(
-            &state.pool,
-            &space,
-            &key,
-            body.expected_revision,
-            &request,
-        )
-        .await
-        .map_err(errors::mutation)?
-        .ok_or_else(|| {
-            ApiError::conflict("Page changed or publication is pending. Reload before publishing.")
-        })?;
+        let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+        let op = writer
+            .enqueue_space_page_publication(&key, body.expected_revision, &request)
+            .await
+            .map_err(errors::mutation)?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "Page changed or publication is pending. Reload before publishing.",
+                )
+            })?;
         if matches!(op.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

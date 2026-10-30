@@ -15,6 +15,17 @@ pub async fn enqueue_space_page(
 ) -> Result<Option<Operation>> {
     enqueue(pool, "space_page", space, Some(key), expected, request).await
 }
+
+/// Capture a supporting-Page publication in the caller's authority transaction.
+pub(crate) async fn enqueue_space_page_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    key: &str,
+    expected: i64,
+    request: &str,
+) -> Result<Option<Operation>> {
+    enqueue_in(tx, "space_page", space, Some(key), expected, request).await
+}
 pub async fn enqueue_space_navigation(
     pool: &Pool,
     space: &str,

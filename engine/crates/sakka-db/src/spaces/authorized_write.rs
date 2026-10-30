@@ -205,6 +205,27 @@ impl SpaceWrite {
         Ok(page)
     }
 
+    /// Capture a supporting-Page publication before releasing current authority.
+    pub async fn enqueue_space_page_publication(
+        mut self,
+        key: &str,
+        expected: i64,
+        request: &str,
+    ) -> Result<Option<crate::publications::Operation>> {
+        let operation = crate::publications::enqueue_space_page_in(
+            &mut self.tx,
+            &self.row.slug,
+            key,
+            expected,
+            request,
+        )
+        .await?;
+        if operation.is_some() {
+            self.tx.commit().await?;
+        }
+        Ok(operation)
+    }
+
     /// Capture a Portal publication before releasing current authority.
     pub async fn enqueue_portal_publication(
         mut self,
