@@ -192,7 +192,7 @@ async fn save(
     }))
 }
 
-async fn begin_current_write(
+pub(crate) async fn begin_current_write(
     state: &AppState,
     user: &AuthUser,
     headers: &HeaderMap,

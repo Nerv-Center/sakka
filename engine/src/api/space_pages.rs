@@ -6,7 +6,7 @@ use crate::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{delete, get, post},
 };
 use sakka_content::{
@@ -19,6 +19,9 @@ use serde::Deserialize;
 use std::sync::Arc;
 pub(crate) mod errors;
 mod preview;
+
+#[cfg(test)]
+mod tests;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -206,21 +209,18 @@ async fn save(
     State(state): State<Arc<AppState>>,
     Path((space, key)): Path<(String, String)>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SpacePageEditorState>, ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
     let previous = load(&state, &space, &key).await?;
     validate(&state, &user, &space, &body.draft, &previous.draft).await?;
-    sakka_db::space_pages::save_state(
-        &state.pool,
-        &space,
-        &key,
-        &body.draft,
-        body.expected_revision,
-    )
-    .await
-    .map_err(errors::mutation)?
-    .ok_or_else(|| ApiError::conflict("Page changed. Reload before saving."))?;
+    let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    writer
+        .save_space_page(&key, &body.draft, body.expected_revision)
+        .await
+        .map_err(errors::mutation)?
+        .ok_or_else(|| ApiError::conflict("Page changed. Reload before saving."))?;
     Ok(Json(load(&state, &space, &key).await?))
 }
 async fn remove(

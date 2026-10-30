@@ -101,30 +101,45 @@ pub async fn save_state(
     expected: i64,
 ) -> Result<Option<StoredSpacePage>> {
     draft.validate(space)?;
+    let mut tx = references::begin_write(pool).await?;
+    let saved = save_state_in(&mut tx, space, key, draft, expected).await?;
+    if saved.is_some() {
+        tx.commit().await?;
+    }
+    Ok(saved)
+}
+
+/// Save a Page and its routes in the caller's authority transaction.
+pub(crate) async fn save_state_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    key: &str,
+    draft: &SpacePageDraft,
+    expected: i64,
+) -> Result<Option<StoredSpacePage>> {
+    draft.validate(space)?;
     let mut draft = draft.clone();
     draft.document.space = None;
-    let mut tx = references::begin_write(pool).await?;
-    require_blog(&mut tx, space).await?;
+    require_blog(&mut **tx, space).await?;
     // Check the revision before reserving or changing a route.
     let current:Option<Row>=sqlx::query_as(sq("SELECT id,page_key,space_slug,draft_json,revision,published_revision,published_slug FROM space_pages WHERE space_slug=$1 AND page_key=$2 AND revision=$3"))
-        .bind(space).bind(key).bind(expected).fetch_optional(&mut *tx).await?;
+        .bind(space).bind(key).bind(expected).fetch_optional(&mut **tx).await?;
     let Some(current) = current else {
         return Ok(None);
     };
-    check_category_route(&mut tx, space, &draft.slug).await?;
+    check_category_route(&mut **tx, space, &draft.slug).await?;
     sqlx::query(sq("UPDATE space_pages SET draft_slug=$1,draft_title=$2,draft_json=$3,revision=revision+1 WHERE id=$4"))
-        .bind(&draft.slug).bind(&draft.title).bind(serde_json::to_string(&draft)?).bind(current.id).execute(&mut *tx).await?;
-    reserve(&mut tx, current.id).await?;
-    let owner = references::ensure(&mut tx, "space", "", "", space).await?;
+        .bind(&draft.slug).bind(&draft.title).bind(serde_json::to_string(&draft)?).bind(current.id).execute(&mut **tx).await?;
+    reserve(&mut **tx, current.id).await?;
+    let owner = references::ensure(&mut **tx, "space", "", "", space).await?;
     references::rekey(
-        &mut tx,
+        &mut **tx,
         key,
         &owner.key,
         "",
         current.published_slug.as_deref().unwrap_or(&draft.slug),
     )
     .await?;
-    tx.commit().await?;
     Ok(Some(StoredSpacePage {
         id: current.id,
         key: ContentKey::try_from(key.to_owned())?,

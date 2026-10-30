@@ -179,6 +179,22 @@ impl SpaceWrite {
         Ok(saved)
     }
 
+    /// Save a supporting Page and its routes while current authority is locked.
+    pub async fn save_space_page(
+        mut self,
+        key: &str,
+        draft: &sakka_content::space_page::SpacePageDraft,
+        expected: i64,
+    ) -> Result<Option<crate::space_pages::StoredSpacePage>> {
+        let saved =
+            crate::space_pages::save_state_in(&mut self.tx, &self.row.slug, key, draft, expected)
+                .await?;
+        if saved.is_some() {
+            self.tx.commit().await?;
+        }
+        Ok(saved)
+    }
+
     /// Capture a Portal publication before releasing current authority.
     pub async fn enqueue_portal_publication(
         mut self,
