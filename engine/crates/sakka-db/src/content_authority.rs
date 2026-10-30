@@ -17,6 +17,31 @@ pub enum BeginContentWrite<'a> {
     NotOwner,
 }
 
+/// Current instance administrator authority for a content-reference write.
+pub enum BeginAdminContentWrite<'a> {
+    Granted(sqlx::Transaction<'a, Db>),
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Hold the presenting administrator's credential and role through a local
+/// source mutation. The global token retains its middleware-checked authority.
+pub async fn begin_admin<'a>(
+    pool: &'a Pool,
+    actor: GrantActor<'_>,
+) -> Result<BeginAdminContentWrite<'a>> {
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        crate::grant_authority::GrantStatus::Current => Ok(BeginAdminContentWrite::Granted(tx)),
+        crate::grant_authority::GrantStatus::CredentialRevoked => {
+            Ok(BeginAdminContentWrite::CredentialRevoked)
+        }
+        crate::grant_authority::GrantStatus::AuthorityRevoked => {
+            Ok(BeginAdminContentWrite::AuthorityRevoked)
+        }
+    }
+}
+
 /// Enter the content-reference write transaction, then check the presenting
 /// credential, current space writer grant, and optional post ownership.
 /// Lock order is publication queue, user, space, post.

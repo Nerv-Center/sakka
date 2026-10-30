@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use serde::Serialize;
 
 use crate::api::auth::AuthUser;
@@ -118,14 +119,50 @@ pub async fn list(
     Ok(Json(entries))
 }
 
+/// Hold current instance administrator authority through a Trash mutation.
+async fn begin_admin_trash_write<'a>(
+    state: &'a AppState,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<sakka_db::Transaction<'a>, ApiError> {
+    use sakka_db::content_authority::BeginAdminContentWrite;
+    use sakka_db::grant_authority::GrantActor;
+
+    let presenting_hash = super::presented_credential_hash(headers, state.is_https);
+    let actor = if auth_user.id == 0 {
+        GrantActor::GlobalToken
+    } else {
+        let hash = presenting_hash
+            .as_deref()
+            .ok_or_else(|| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
+        GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: hash,
+        }
+    };
+    match sakka_db::content_authority::begin_admin(&state.pool, actor).await? {
+        BeginAdminContentWrite::Granted(tx) => Ok(tx),
+        BeginAdminContentWrite::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        BeginAdminContentWrite::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
+    }
+}
+
 /// Restore a trashed post back to content/.
 pub async fn restore(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
 ) -> Result<Json<TrashedPost>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+    let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
 
     let trash_path = state
         .project_dir
@@ -170,7 +207,6 @@ pub async fn restore(
     let content = fm
         .serialize_with_body(&body)
         .map_err(|e| anyhow::anyhow!(e))?;
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     sakka_db::posts::restore_in(
         &mut tx,
         &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
@@ -225,11 +261,14 @@ pub async fn restore(
 /// Permanently delete a trashed post.
 pub async fn destroy(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+    let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
 
     let trash_path = state
         .project_dir
@@ -246,7 +285,6 @@ pub async fn destroy(
     }
 
     let raw = std::fs::read(&trash_path)?;
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
     std::fs::remove_file(&trash_path)?;
     if let Err(error) = tx.commit().await {
@@ -289,3 +327,6 @@ fn clean_empty_parents(root: &std::path::Path, file: &std::path::Path) {
         dir = d.parent();
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -229,7 +229,7 @@ async fn trash_and_restore_endpoints_retain_the_selected_destination() {
         State(state.clone()),
         Extension(user.clone()),
         Path(("game".into(), "news".into(), "hello".into())),
-        headers,
+        headers.clone(),
     )
     .await
     .unwrap();
@@ -243,7 +243,9 @@ async fn trash_and_restore_endpoints_retain_the_selected_destination() {
     );
     let _ = crate::api::trash::restore(
         State(state.clone()),
+        Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
     )
     .await
     .unwrap();
@@ -353,15 +355,17 @@ async fn purge_does_not_leave_a_reusable_trashed_identity() {
     let headers = current_headers(&state, &user).await;
     let _ = delete(
         State(state.clone()),
-        Extension(user),
+        Extension(user.clone()),
         Path(("game".into(), "news".into(), "hello".into())),
-        headers,
+        headers.clone(),
     )
     .await
     .unwrap();
     let _ = crate::api::trash::destroy(
         State(state.clone()),
+        Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
     )
     .await
     .unwrap();
