@@ -215,3 +215,90 @@ async fn current_admin_without_operator_grant_can_save_encoding_preset() {
         1
     );
 }
+
+async fn seed_video(state: &crate::serve::AppState) {
+    sakka_db::media::upsert(
+        &state.pool,
+        &sakka_db::media::MediaRow {
+            filename: "movie.mp4".into(),
+            content_type: "video/mp4".into(),
+            size: 100,
+            sha256: "a".repeat(64),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn held_manual_encoding_submit_cannot_queue_after_password_change() {
+    let (_tmp, state, actor, session) = fixture().await;
+    seed_video(&state).await;
+    let payload = json!({"filenames":["movie.mp4"],"recipe":recipe(),"preset":null});
+    let encoded = payload.to_string();
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    body_tx.send(Ok(Bytes::from_static(b"{"))).await.unwrap();
+    let app = crate::api::router(state.clone());
+    let held = request(
+        Method::POST,
+        "/admin/encoding/submit",
+        &session,
+        Body::from_stream(ObservedBody {
+            rx: body_rx,
+            started: started.clone(),
+        }),
+    );
+    let in_flight = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(held).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+        .await
+        .expect("encoding submission reached body extraction");
+    sakka_db::users::update_password_by_id(&state.pool, actor, "synthetic-new-hash")
+        .await
+        .unwrap();
+    body_tx
+        .send(Ok(Bytes::from(encoded[1..].to_string())))
+        .await
+        .unwrap();
+    drop(body_tx);
+    assert_eq!(in_flight.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::baitai_jobs::list_recent(&state.pool, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn current_admin_without_operator_grant_can_submit_encoding() {
+    let (_tmp, state, _, session) = fixture().await;
+    seed_video(&state).await;
+    let response = crate::api::router(state.clone())
+        .oneshot(request(
+            Method::POST,
+            "/admin/encoding/submit",
+            &session,
+            Body::from(
+                json!({"filenames":["movie.mp4"],"recipe":recipe(),"preset":null}).to_string(),
+            ),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        sakka_db::baitai_jobs::list_recent(&state.pool, 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}

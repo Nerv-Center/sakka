@@ -10,11 +10,15 @@
 
 use std::sync::Arc;
 
+use axum::http::HeaderMap;
 use baitai_types::{BlenderParams, JobKind, JobOutput, VideoParams};
 use sakka_auth::media_cap::{CapOp, create_media_cap};
 use sakka_media as media;
 
-use crate::serve::AppState;
+use crate::{
+    api::{ApiError, auth::AuthUser},
+    serve::AppState,
+};
 
 /// Submit-time cap TTL. Must cover worst-case queue wait + the lease window so a
 /// job that waits before being claimed still has a valid cap. Tunable.
@@ -181,13 +185,72 @@ pub async fn submit(
     created_by: Option<i64>,
     created_by_key: Option<i64>,
 ) -> anyhow::Result<i64> {
-    let media_filename = media_row.filename.as_str();
-    let backend = media_row.backend.as_str();
+    let source_version = prepare_source(state, media_row, kind, params_json).await?;
+    submit_prepared(
+        state,
+        media_row,
+        space,
+        kind,
+        quality,
+        params_json,
+        created_by,
+        created_by_key,
+        &source_version,
+        None,
+    )
+    .await
+}
 
-    // Defense-in-depth: this is the single chokepoint where a job's signed caps
-    // are minted, so refuse any path that could escape the backend here — even
-    // if a caller forgot to validate. Callers should validate first for a proper
-    // 4xx; this is the backstop.
+/// Submit a manual encoding job with current administrator authority held at
+/// acceptance. The outer error denies a revoked actor; the inner error remains
+/// one per-file queue failure for the batch response.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn submit_admin(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
+    space: Option<&str>,
+    kind: JobKind,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    auth_user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<anyhow::Result<i64>, ApiError> {
+    let source_version = match prepare_source(state, media_row, kind, params_json).await {
+        Ok(source_version) => source_version,
+        Err(error) => return Ok(Err(error)),
+    };
+    let mut writer =
+        super::settings_scoped::begin_current_admin_write(state, auth_user, headers, false).await?;
+    let result = submit_prepared(
+        state,
+        media_row,
+        space,
+        kind,
+        quality,
+        params_json,
+        created_by,
+        None,
+        &source_version,
+        Some(&mut writer),
+    )
+    .await;
+    match result {
+        Ok(id) => Ok(writer.commit().await.map(|()| id)),
+        Err(error) => Ok(Err(error)),
+    }
+}
+
+async fn prepare_source(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
+    kind: JobKind,
+    params_json: Option<&str>,
+) -> anyhow::Result<String> {
+    let media_filename = media_row.filename.as_str();
+
+    // Both submit paths prepare here before minting signed caps. Refuse paths
+    // that could escape the backend even if a caller forgot to validate.
     if crate::api::baitai_handler::is_unsafe_media_filename(media_filename) {
         anyhow::bail!("invalid media filename");
     }
@@ -195,7 +258,24 @@ pub async fn submit(
     if derive_outputs(kind, media_filename, params_json).is_empty() {
         anyhow::bail!("invalid encoding output specification");
     }
-    let source_version = current_source_version(state, media_row).await?;
+    current_source_version(state, media_row).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn submit_prepared(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
+    space: Option<&str>,
+    kind: JobKind,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    created_by_key: Option<i64>,
+    source_version: &str,
+    writer: Option<&mut sakka_db::settings::admin_write::AdminWrite>,
+) -> anyhow::Result<i64> {
+    let media_filename = media_row.filename.as_str();
+    let backend = media_row.backend.as_str();
 
     // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
     // worker can reach Sakka's media-cap endpoint across hosts) and submit the
@@ -211,7 +291,7 @@ pub async fn submit(
             state.share_secret.as_bytes(),
             &base,
             media_row,
-            &source_version,
+            source_version,
             kind,
             params_json,
             SUBMIT_CAP_TTL_SECS,
@@ -233,26 +313,43 @@ pub async fn submit(
         state.share_secret.as_bytes(),
         "",
         media_row,
-        &source_version,
+        source_version,
         kind,
         params_json,
         SUBMIT_CAP_TTL_SECS,
     );
     let outputs_json = serde_json::to_string(&outputs).ok();
-    sakka_db::baitai_jobs::enqueue_with_refs(
-        &state.pool,
-        media_filename,
-        space,
-        backend,
-        kind.as_str(),
-        quality,
-        params_json,
-        created_by,
-        created_by_key,
-        Some(&download_url),
-        outputs_json.as_deref(),
-    )
-    .await
+    if let Some(writer) = writer {
+        writer
+            .enqueue_encoding_job(
+                media_filename,
+                space,
+                backend,
+                kind.as_str(),
+                quality,
+                params_json,
+                created_by,
+                created_by_key,
+                Some(&download_url),
+                outputs_json.as_deref(),
+            )
+            .await
+    } else {
+        sakka_db::baitai_jobs::enqueue_with_refs(
+            &state.pool,
+            media_filename,
+            space,
+            backend,
+            kind.as_str(),
+            quality,
+            params_json,
+            created_by,
+            created_by_key,
+            Some(&download_url),
+            outputs_json.as_deref(),
+        )
+        .await
+    }
 }
 
 pub(crate) async fn current_source_version(

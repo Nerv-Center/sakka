@@ -154,6 +154,40 @@ pub async fn enqueue_with_refs(
     download_url: Option<&str>,
     outputs_json: Option<&str>,
 ) -> Result<i64> {
+    let mut tx = crate::begin_write(pool).await?;
+    let id = enqueue_with_refs_in(
+        &mut tx,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+        created_by,
+        created_by_key,
+        download_url,
+        outputs_json,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Insert a job under a caller-held write transaction.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn enqueue_with_refs_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    created_by_key: Option<i64>,
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
@@ -172,7 +206,7 @@ pub async fn enqueue_with_refs(
     .bind(created_by_key)
     .bind(download_url)
     .bind(outputs_json)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await?;
     Ok(id)
 }

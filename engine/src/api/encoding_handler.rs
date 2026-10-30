@@ -345,6 +345,7 @@ pub struct EncodingBatchResponse {
 pub async fn submit(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<SubmitEncodingRequest>,
 ) -> Result<Json<EncodingBatchResponse>, ApiError> {
     req.recipe.validate().map_err(ApiError::bad_request)?;
@@ -416,7 +417,7 @@ pub async fn submit(
         params[ENCODING_METADATA_KEY] = serde_json::to_value(metadata)?;
         let params_json = params.to_string();
         let space = sakka_media::scoped_prefix(&name);
-        let outcome = super::baitai_submit::submit(
+        let outcome = super::baitai_submit::submit_admin(
             &state,
             row,
             space,
@@ -424,9 +425,10 @@ pub async fn submit(
             i64::from(req.recipe.quality),
             Some(&params_json),
             Some(user.id).filter(|id| *id != 0),
-            None,
+            &user,
+            &headers,
         )
-        .await;
+        .await?;
         let (job_id, error) = match outcome {
             Ok(id) => {
                 super::baitai_admin_handler::emit(&state, id, "pending", 0);

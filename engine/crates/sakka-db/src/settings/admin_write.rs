@@ -185,6 +185,37 @@ impl AdminWrite {
         crate::encoding_presets::set_default_if_present_in(&mut self.tx, kind, preset_id).await
     }
 
+    /// Queue an encoding job while current administrator authority is held.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_encoding_job(
+        &mut self,
+        media_filename: &str,
+        space: Option<&str>,
+        backend: &str,
+        kind: &str,
+        quality: i64,
+        params_json: Option<&str>,
+        created_by: Option<i64>,
+        created_by_key: Option<i64>,
+        download_url: Option<&str>,
+        outputs_json: Option<&str>,
+    ) -> Result<i64> {
+        crate::baitai_jobs::enqueue_with_refs_in(
+            &mut self.tx,
+            media_filename,
+            space,
+            backend,
+            kind,
+            quality,
+            params_json,
+            created_by,
+            created_by_key,
+            download_url,
+            outputs_json,
+        )
+        .await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,
