@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConnectionInfo",
+  "type": "object",
+  "properties": {
+    "currentRevision": {
+      "type": "string"
+    },
+    "disabled": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "space": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "space",
+    "label",
+    "currentRevision",
+    "disabled"
+  ]
+}

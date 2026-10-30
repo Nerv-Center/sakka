@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SnapshotCandidate",
+  "type": "object",
+  "properties": {
+    "bindingId": {
+      "type": "string"
+    },
+    "connectionId": {
+      "type": "string"
+    },
+    "connectionRevision": {
+      "type": "string"
+    },
+    "expiresAt": {
+      "type": "string"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/TableSnapshotV1"
+    },
+    "startingSnapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StartingSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "target": {
+      "$ref": "#/$defs/SourceTarget"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "target",
+    "bindingId",
+    "connectionId",
+    "connectionRevision",
+    "startingSnapshot",
+    "snapshot",
+    "expiresAt"
+  ],
+  "$defs": {
+    "SourceTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "postId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "postId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "draftSessionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "draft"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "draftSessionId"
+          ]
+        }
+      ]
+    },
+    "StartingSnapshot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sha256"
+      ]
+    },
+    "TableSnapshotV1": {
+      "description": "Captured data owned by one source revision.",
+      "type": "object",
+      "properties": {
+        "csvUtf8": {
+          "description": "Exact canonical CSV UTF-8 bytes as a string.",
+          "type": "string"
+        },
+        "fetchedAt": {
+          "description": "Original RFC3339 UTC capture timestamp.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Canonical lowercase hyphenated UUID.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lowercase SHA-256 of the canonical CSV bytes.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "csvUtf8",
+        "sha256",
+        "fetchedAt"
+      ]
+    }
+  }
+}

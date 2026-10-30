@@ -177,6 +177,7 @@ fn windows_compiles_real_typst_with_yaml_and_virtual_helpers() {
     })
     .unwrap();
     let request = crate::compiler_process::CompileRequest {
+        data: vec![],
         body: include_str!("../../../benches/fixtures/compiler/small.typ").into(),
         modules: vec![(
             "helpers.typ".into(),

@@ -54,6 +54,7 @@ def find_binary(profile: str) -> Path:
 
 def build_frontend() -> None:
     """Build CMS frontend (pnpm run build). Exits on failure."""
+    subprocess.run([sys.executable, str(SCRIPT_DIR / "_editor_syntax.py")], cwd=REPO_ROOT, check=True)
     print("Building CMS frontend...")
     pnpm = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
     result = subprocess.run([pnpm, "run", "build"], cwd=WEB_DIR)

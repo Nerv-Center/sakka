@@ -1,0 +1,423 @@
+//! Captured managed-post publication and durable route claims; no filesystem I/O.
+use super::Operation;
+use crate::post_documents::{DocumentActor, DocumentError, PostLocation};
+use crate::{Db, Pool, begin_write, sq};
+use sakka_content::content::{
+    published_inputs::{PublishedInputOverlay, PublishedPostInput},
+    source_envelope::SourceEnvelope,
+};
+use sakka_content::navigation::routes::portable_key;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+type Tx<'a> = sqlx::Transaction<'a, Db>;
+fn id(value: &str) -> Result<(), DocumentError> {
+    if uuid::Uuid::parse_str(value)
+        .ok()
+        .is_none_or(|parsed| parsed.to_string() != value)
+    {
+        return Err(DocumentError::Invalid(
+            "Invalid publication identity".into(),
+        ));
+    }
+    Ok(())
+}
+fn revision(value: &str) -> Result<i64, DocumentError> {
+    let number = value
+        .parse::<i64>()
+        .map_err(|_| DocumentError::Invalid("Invalid publication revision".into()))?;
+    if number <= 0 || number.to_string() != value {
+        return Err(DocumentError::Invalid(
+            "Invalid publication revision".into(),
+        ));
+    }
+    Ok(number)
+}
+fn hash(raw: &str) -> String {
+    Sha256::digest(raw.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+fn stored(message: &str) -> DocumentError {
+    DocumentError::Storage(anyhow::anyhow!("{message}"))
+}
+fn decode(json: &str) -> Result<PublishedPostInput, DocumentError> {
+    let input: PublishedPostInput =
+        serde_json::from_str(json).map_err(|e| DocumentError::Storage(e.into()))?;
+    input
+        .validate()
+        .map_err(|e| DocumentError::Storage(e.into()))?;
+    Ok(input)
+}
+pub(crate) async fn authorize(
+    tx: &mut Tx<'_>,
+    actor: &DocumentActor,
+    post: &str,
+) -> Result<(), DocumentError> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT space,owner_id FROM post_document_heads WHERE post_id=$1 AND deleted_at IS NULL FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql =
+        "SELECT space,owner_id FROM post_document_heads WHERE post_id=$1 AND deleted_at IS NULL";
+    let row: Option<(String, Option<i64>)> = sqlx::query_as(sq(sql))
+        .bind(post)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let (space, owner) = row.ok_or(DocumentError::Missing)?;
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
+    let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
+        .bind(actor.user_id)
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some((global, role, kind)) = row else {
+        return Err(DocumentError::Denied);
+    };
+    if !crate::permissions::is_write_role(&role)
+        || kind != "blog"
+        || (owner != Some(actor.user_id) && global != "admin")
+    {
+        return Err(DocumentError::Denied);
+    }
+    Ok(())
+}
+/// A request explicitly selects a retained revision, independently of the current draft.
+pub async fn enqueue_post(
+    pool: &Pool,
+    actor: &DocumentActor,
+    post: &str,
+    expected: &str,
+    request: &str,
+) -> Result<Operation, DocumentError> {
+    let mut tx = begin_write(pool).await?;
+    let (operation, _) = enqueue_in(&mut tx, actor, post, expected, request).await?;
+    tx.commit().await?;
+    Ok(operation)
+}
+/// Admit inside the caller's write transaction; `true` means a new queue row.
+pub(crate) async fn enqueue_in(
+    tx: &mut Tx<'_>,
+    actor: &DocumentActor,
+    post: &str,
+    expected: &str,
+    request: &str,
+) -> Result<(Operation, bool), DocumentError> {
+    id(post)?;
+    id(request)?;
+    let expected = revision(expected)?;
+    let now = crate::sidebars::lock_queue(tx).await?;
+    authorize(tx, actor, post).await?;
+    sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
+    let resource: i64 = sqlx::query_scalar(sq(
+        "SELECT id FROM post_publication_resources WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(&mut **tx)
+    .await?;
+    let old:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE request_id=$1")).bind(request).fetch_optional(&mut **tx).await?;
+    if let Some(op) = old {
+        let creator: Option<i64> = sqlx::query_scalar(sq(
+            "SELECT requested_by FROM post_publication_claims WHERE operation_id=$1",
+        ))
+        .bind(&op.id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if op.resource_kind != "post"
+            || op.resource_id != resource
+            || op.revision != expected
+            || creator != Some(actor.user_id)
+        {
+            return Err(DocumentError::Conflict);
+        }
+        return Ok((op, false));
+    }
+    let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
+    if let Some(op) = pending {
+        if op.revision != expected {
+            return Err(DocumentError::Conflict);
+        }
+        return Ok((op, false));
+    }
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if count >= 64 {
+        return Err(DocumentError::Conflict);
+    }
+    let source:Option<(String,String,String,String,String)>=sqlx::query_as(sq("SELECT raw_post,source_hash,space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2")).bind(post).bind(expected).fetch_optional(&mut **tx).await?;
+    let (raw, source_hash, space, category, slug) = source.ok_or(DocumentError::Missing)?;
+    if hash(&raw) != source_hash {
+        return Err(stored("Stored source hash mismatch"));
+    }
+    let original = SourceEnvelope::parse(raw)?;
+    let mut document = original.draft();
+    document.metadata.draft = false;
+    document.metadata.publish_at = None;
+    let envelope = original.apply(&document)?;
+    let input = PublishedPostInput::new(
+        post.into(),
+        expected.to_string(),
+        PostLocation {
+            space,
+            category,
+            slug,
+        },
+        envelope,
+    )?;
+    reserve_route(tx, post, &input.location).await?;
+    let json = serde_json::to_string(&input).map_err(|e| DocumentError::Storage(e.into()))?;
+    let op = Operation {
+        id: uuid::Uuid::new_v4().to_string(),
+        resource_kind: "post".into(),
+        resource_id: resource,
+        revision: expected,
+        snapshot_json: json,
+        status: "queued".into(),
+        generation: None,
+        details: None,
+    };
+    sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    Ok((op, true))
+}
+/// Decode only the operation's immutable capture, never a draft head or file.
+pub(super) async fn input(pool: &Pool, op: &Operation) -> anyhow::Result<PublishedPostInput> {
+    anyhow::ensure!(
+        op.resource_kind == "post",
+        "Unsupported publication resource"
+    );
+    let input = decode(&op.snapshot_json)?;
+    let post: String = sqlx::query_scalar(sq(
+        "SELECT post_id FROM post_publication_resources WHERE id=$1",
+    ))
+    .bind(op.resource_id)
+    .fetch_one(pool)
+    .await?;
+    anyhow::ensure!(
+        post == input.post_id && op.revision.to_string() == input.revision,
+        "Post publication identity mismatch"
+    );
+    Ok(input)
+}
+/// Call under the global queue lock before assigning a current or public route.
+pub(crate) async fn assert_route_available(
+    tx: &mut Tx<'_>,
+    location: &PostLocation,
+    owner: Option<&str>,
+) -> Result<(), DocumentError> {
+    let head:Vec<String>=sqlx::query_scalar(sq("SELECT post_id FROM post_document_heads WHERE space=$1 AND ((category_key=$2 AND slug_key=$3) OR (category=$4 AND slug=$5)) AND deleted_at IS NULL")).bind(&location.space).bind(portable_key(&location.category)).bind(portable_key(&location.slug)).bind(&location.category).bind(&location.slug).fetch_all(&mut **tx).await?;
+    if head.iter().any(|post| Some(post.as_str()) != owner) {
+        return Err(DocumentError::Conflict);
+    }
+    let reserved: Vec<String> = sqlx::query_scalar(sq(
+        "SELECT post_id FROM post_route_reservations WHERE space=$1 AND ((category_key=$2 AND slug_key=$3) OR (category=$4 AND slug=$5))",
+    ))
+    .bind(&location.space)
+    .bind(portable_key(&location.category))
+    .bind(portable_key(&location.slug))
+    .bind(&location.category)
+    .bind(&location.slug)
+    .fetch_all(&mut **tx)
+    .await?;
+    if reserved.iter().any(|post| Some(post.as_str()) != owner) {
+        return Err(DocumentError::Conflict);
+    }
+    if owner.is_some() && head.is_empty() && reserved.is_empty() {
+        let legacy: Option<String> = sqlx::query_scalar(sq(
+            "SELECT slug FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind(&location.space)
+        .bind(&location.category)
+        .bind(&location.slug)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if legacy.is_some() {
+            return Err(DocumentError::Conflict);
+        }
+    }
+    Ok(())
+}
+pub(crate) async fn reserve_route(
+    tx: &mut Tx<'_>,
+    post: &str,
+    location: &PostLocation,
+) -> Result<(), DocumentError> {
+    assert_route_available(tx, location, Some(post)).await?;
+    sqlx::query(sq("INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(space,category,slug) DO UPDATE SET category_key=excluded.category_key,slug_key=excluded.slug_key")).bind(&location.space).bind(&location.category).bind(&location.slug).bind(post).bind(sakka_content::navigation::routes::portable_key(&location.category)).bind(sakka_content::navigation::routes::portable_key(&location.slug)).execute(&mut **tx).await?;
+    Ok(())
+}
+async fn required_routes(
+    tx: &mut Tx<'_>,
+) -> Result<Vec<(String, String, String, String)>, DocumentError> {
+    Ok(sqlx::query_as("SELECT s.post_id,s.space,s.category,s.slug FROM post_published_sources s WHERE NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id) UNION SELECT h.post_id,r.space,r.category,r.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id) UNION SELECT c.post_id,c.space,c.category,c.slug FROM post_publication_claims c JOIN publication_operations o ON o.id=c.operation_id WHERE o.status IN ('queued','building') UNION SELECT post_id,space,category,slug FROM post_document_external_aliases UNION SELECT e.post_id,e.space,e.category,e.slug FROM post_export_routes e JOIN post_export_generations g ON g.generation=e.generation WHERE g.finalized=FALSE OR e.generation=(SELECT active_generation FROM post_export_state WHERE id=1)").fetch_all(&mut **tx).await?)
+}
+/// Drop only claims unreferenced by published, pending, active or unfinished exports.
+pub(crate) async fn reconcile_routes(tx: &mut Tx<'_>) -> Result<(), DocumentError> {
+    let invalid:i64=sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads h WHERE h.published_revision IS NOT NULL AND NOT EXISTS(SELECT 1 FROM post_published_sources s WHERE s.post_id=h.post_id AND s.revision=h.published_revision)").fetch_one(&mut **tx).await?;
+    if invalid != 0 {
+        return Err(stored("Published post source is missing"));
+    }
+    let required = required_routes(tx).await?;
+    let required_set: BTreeSet<_> = required.iter().cloned().collect();
+    let current: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT post_id,space,category,slug FROM post_route_reservations")
+            .fetch_all(&mut **tx)
+            .await?;
+    for (post, space, category, slug) in current {
+        if !required_set.contains(&(post.clone(), space.clone(), category.clone(), slug.clone())) {
+            sqlx::query(sq("DELETE FROM post_route_reservations WHERE space=$1 AND category=$2 AND slug=$3 AND post_id=$4")).bind(space).bind(category).bind(slug).bind(post).execute(&mut **tx).await?;
+        }
+    }
+    for (post, space, category, slug) in required {
+        reserve_route(
+            tx,
+            &post,
+            &PostLocation {
+                space,
+                category,
+                slug,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+/// Build an immutable overlay from published captures or frozen eligible baselines.
+pub async fn list_published_inputs(
+    pool: &Pool,
+    override_input: Option<&PublishedPostInput>,
+) -> Result<PublishedInputOverlay, DocumentError> {
+    let mut tx = begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    let mut overlay = PublishedInputOverlay::default();
+    let locations:Vec<(String,String,String)>=sqlx::query_as("SELECT space,category,slug FROM post_document_heads UNION SELECT r.space,r.category,r.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision UNION SELECT space,category,slug FROM post_route_reservations").fetch_all(&mut **tx).await?;
+    for (space, category, slug) in locations {
+        overlay.suppressed.insert(PostLocation {
+            space,
+            category,
+            slug,
+        });
+    }
+    let mut selected = BTreeMap::new();
+    let published:Vec<(String,i64)>=sqlx::query_as("SELECT s.input_json,h.published_revision FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id WHERE NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)").fetch_all(&mut **tx).await?;
+    for (json, revision) in published {
+        let input = decode(&json)?;
+        if input.revision != revision.to_string() {
+            return Err(stored("Published revision mismatch"));
+        }
+        selected.insert(input.post_id.clone(), input);
+    }
+    let baselines:Vec<(String,i64,String,String,String,String,String,String)>=sqlx::query_as("SELECT h.post_id,h.legacy_baseline_revision,h.legacy_baseline_hash,r.raw_post,r.space,r.category,r.slug,r.source_hash FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)").fetch_all(&mut **tx).await?;
+    for (post, revision, baseline_hash, raw, space, category, slug, source_hash) in baselines {
+        if hash(&raw) != baseline_hash || baseline_hash != source_hash {
+            return Err(stored("Legacy baseline hash mismatch"));
+        }
+        let input = PublishedPostInput::new(
+            post.clone(),
+            revision.to_string(),
+            PostLocation {
+                space,
+                category,
+                slug,
+            },
+            SourceEnvelope::parse(raw)?,
+        )?;
+        selected.insert(post, input);
+    }
+    if let Some(input) = override_input {
+        input.validate()?;
+        let pending:Option<String>=sqlx::query_scalar(sq("SELECT o.snapshot_json FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=$1 AND o.status IN ('queued','building')")).bind(&input.post_id).fetch_optional(&mut **tx).await?;
+        if pending.as_deref().map(decode).transpose()?.as_ref() != Some(input) {
+            return Err(DocumentError::Conflict);
+        }
+        selected.insert(input.post_id.clone(), input.clone());
+    }
+    overlay.posts = selected.into_values().collect();
+    for input in &overlay.posts {
+        overlay.suppressed.insert(input.location.clone());
+    }
+    overlay.validate()?;
+    tx.commit().await?;
+    Ok(overlay)
+}
+/// Explicit engine retirement after public deletion/export cleanup; history remains intact.
+pub async fn retire_public_post(pool: &Pool, post: &str) -> Result<(), DocumentError> {
+    id(post)?;
+    let mut tx = begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM post_publication_claims c JOIN publication_operations o ON o.id=c.operation_id WHERE c.post_id=$1 AND o.status IN ('queued','building')")).bind(post).fetch_one(&mut **tx).await?;
+    if pending != 0 {
+        return Err(DocumentError::Conflict);
+    }
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    reconcile_routes(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<()> {
+    let value: serde_json::Value = serde_json::from_str(&op.snapshot_json)?;
+    if value.get("kind").is_some() {
+        let input: PostRemovalInput = serde_json::from_value(value)?;
+        return removal::promote_removal(tx, op, &input).await;
+    }
+    let input = decode(&op.snapshot_json)?;
+    anyhow::ensure!(
+        op.revision.to_string() == input.revision,
+        "Post publication revision mismatch"
+    );
+    let generation = op
+        .generation
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("Post generation is missing"))?;
+    let active: Option<String> =
+        sqlx::query_scalar("SELECT active_generation FROM post_export_state WHERE id=1")
+            .fetch_one(&mut **tx)
+            .await?;
+    anyhow::ensure!(
+        active.as_deref() == Some(generation),
+        "Post export generation is not active"
+    );
+    let receipt = crate::post_exports::get_in(tx, generation)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Post export receipt is missing"))?;
+    anyhow::ensure!(
+        receipt.finalized && receipt.overlay.posts.iter().any(|i| i == &input),
+        "Post exports are not finalized for this input"
+    );
+    crate::posts::index_published_in(tx, &input).await?;
+    sqlx::query(sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(post_id) DO UPDATE SET revision=excluded.revision,input_json=excluded.input_json,operation_id=excluded.operation_id,generation=excluded.generation,space=excluded.space,category=excluded.category,slug=excluded.slug")).bind(&input.post_id).bind(op.revision).bind(&op.snapshot_json).bind(&op.id).bind(generation).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    let changed = sqlx::query(sq(
+        "UPDATE post_document_heads SET published_revision=$1 WHERE post_id=$2",
+    ))
+    .bind(op.revision)
+    .bind(&input.post_id)
+    .execute(&mut **tx)
+    .await?;
+    anyhow::ensure!(
+        changed.rows_affected() == 1,
+        "Published post no longer exists"
+    );
+    sqlx::query(sq("DELETE FROM post_public_retirements WHERE post_id=$1"))
+        .bind(&input.post_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+#[cfg(test)]
+mod tests;
+
+mod publication_reads;
+pub use publication_reads::published_post_ids;
+
+mod removal;
+pub use removal::{
+    PostRemovalInput, PostRemovalKind, enqueue_post_removal, operation_for_actor, removal_input,
+};
+
+mod public_reads;
+pub use public_reads::read_public_inputs;

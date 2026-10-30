@@ -1,0 +1,191 @@
+//! Retry-safe source saves reference immutable revisions rather than another editable document.
+use super::*;
+#[derive(sqlx::FromRow)]
+struct Receipt {
+    revision: i64,
+    request_hash: String,
+    published_revision: Option<i64>,
+    schedule_json: Option<String>,
+}
+/// Commit the immutable source and its exact acknowledgement reference together.
+pub async fn save_document_once(
+    pool: &Pool,
+    actor: &DocumentActor,
+    post: &str,
+    expected: &str,
+    request: &str,
+    document: DocumentDraft,
+) -> Result<PostDocumentState, DocumentError> {
+    valid_id(post)?;
+    valid_id(request)?;
+    let expected = revision(expected)?;
+    let mut tx = begin_write(pool).await?;
+    let mut head = load_head(&mut tx, post, true).await?;
+    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let request_hash = hash(
+        &serde_json::to_vec(&(expected, &document))
+            .map_err(|e| DocumentError::Storage(e.into()))?,
+    );
+    let receipt:Option<Receipt>=sqlx::query_as(sq("SELECT revision,request_hash,published_revision,schedule_json FROM post_document_save_receipts WHERE post_id=$1 AND actor_id=$2 AND request_id=$3"))
+ .bind(post).bind(actor.user_id).bind(request).fetch_optional(&mut **tx).await?;
+    if let Some(receipt) = receipt {
+        if receipt.request_hash != request_hash {
+            return Err(DocumentError::Conflict);
+        }
+        let location:(String,String,String)=sqlx::query_as(sq("SELECT space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2"))
+   .bind(post).bind(receipt.revision).fetch_one(&mut **tx).await?;
+        head.space = location.0;
+        head.category = location.1;
+        head.slug = location.2;
+        head.published_revision = receipt.published_revision;
+        let mut result = state_at(&mut tx, &head, receipt.revision).await?;
+        result.schedule = receipt
+            .schedule_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| DocumentError::Storage(e.into()))?;
+        tx.commit().await?;
+        return Ok(result);
+    }
+    let result =
+        super::mutations::save_authorized_in(&mut tx, actor, &mut head, expected, document).await?;
+    let schedule = result
+        .schedule
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| DocumentError::Storage(e.into()))?;
+    sqlx::query(sq("INSERT INTO post_document_save_receipts(post_id,actor_id,request_id,request_hash,revision,published_revision,schedule_json,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)"))
+  .bind(post).bind(actor.user_id).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(chrono::Utc::now().timestamp()).execute(&mut **tx).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{cleanup, pool};
+    async fn setup() -> (Pool, DocumentActor, PostDocumentState) {
+        let p = pool().await;
+        sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+            .execute(&p)
+            .await
+            .unwrap();
+        let actor = DocumentActor {
+            user_id: crate::users::create(&p, "save-owner", "fake", crate::users::Role::User)
+                .await
+                .unwrap(),
+        };
+        crate::permissions::set(&p, actor.user_id, "news", "author")
+            .await
+            .unwrap();
+        let document = SourceEnvelope::parse(
+            r#"---
+title = "Source" # keep
+date = "2026-10-27"
+unknown = 17
+---
+Original 😀
+"#
+            .replace('\n', "\r\n"),
+        )
+        .unwrap()
+        .draft();
+        let state = create_document(
+            &p,
+            &actor,
+            CreateDocumentRequest {
+                space: "news".into(),
+                category: "articles".into(),
+                slug: "source".into(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+                draft_session_id: uuid::Uuid::new_v4().to_string(),
+                document,
+            },
+        )
+        .await
+        .unwrap();
+        (p, actor, state)
+    }
+    #[tokio::test]
+    async fn saved_put_retry_returns_the_original_ack_after_later_private_save() {
+        let (p, a, first) = setup().await;
+        let request = uuid::Uuid::new_v4().to_string();
+        let mut wanted = first.document.clone();
+        wanted.body = "Saved A 😀\r\n".into();
+        let ack = save_document_once(&p, &a, &first.post_id, "1", &request, wanted.clone())
+            .await
+            .unwrap();
+        assert_eq!(ack.draft_revision, "2");
+        let mut later = ack.document.clone();
+        later.body = "Later private B\n".into();
+        save_document(&p, &a, &first.post_id, "2", later)
+            .await
+            .unwrap();
+        let replay = save_document_once(&p, &a, &first.post_id, "1", &request, wanted.clone())
+            .await
+            .unwrap();
+        assert_eq!(replay, ack);
+        assert_eq!(
+            get_document(&p, &a, &first.post_id)
+                .await
+                .unwrap()
+                .document
+                .body,
+            "Later private B\n"
+        );
+        wanted.body = "Forged reuse".into();
+        assert!(matches!(
+            save_document_once(&p, &a, &first.post_id, "1", &request, wanted).await,
+            Err(DocumentError::Conflict)
+        ));
+        crate::permissions::set(&p, a.user_id, "news", "reader")
+            .await
+            .unwrap();
+        assert!(matches!(
+            save_document_once(&p, &a, &first.post_id, "1", &request, first.document).await,
+            Err(DocumentError::Denied)
+        ));
+        cleanup(p).await;
+    }
+    #[tokio::test]
+    async fn saved_put_noop_has_an_immutable_retry_ack() {
+        let (p, a, first) = setup().await;
+        let request = uuid::Uuid::new_v4().to_string();
+        let ack = save_document_once(
+            &p,
+            &a,
+            &first.post_id,
+            "1",
+            &request,
+            first.document.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ack.draft_revision, "1");
+        let mut later = ack.document.clone();
+        later.metadata.title = "Later title".into();
+        save_document(&p, &a, &first.post_id, "1", later)
+            .await
+            .unwrap();
+        assert_eq!(
+            save_document_once(&p, &a, &first.post_id, "1", &request, first.document)
+                .await
+                .unwrap(),
+            ack
+        );
+        cleanup(p).await;
+    }
+    #[tokio::test]
+    async fn saved_put_rejects_invalid_request_ids_before_mutating_source() {
+        let (p, a, first) = setup().await;
+        let mut wanted = first.document.clone();
+        wanted.body = "Must not save".into();
+        assert!(matches!(
+            save_document_once(&p, &a, &first.post_id, "1", "not-a-request-id", wanted).await,
+            Err(DocumentError::Invalid(_))
+        ));
+        assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), first);
+        cleanup(p).await;
+    }
+}

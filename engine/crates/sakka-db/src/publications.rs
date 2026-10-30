@@ -7,6 +7,7 @@ use sakka_content::publication_operation::{PublicationOperation, PublicationStat
 mod dependencies;
 mod owned;
 mod portals;
+pub mod posts;
 pub use owned::{
     enqueue_space_navigation, enqueue_space_page, latest_space_navigation, latest_space_page,
 };
@@ -63,6 +64,8 @@ pub async fn page_input(pool: &Pool, op: &Operation) -> Result<crate::page_draft
 }
 
 pub enum Input {
+    PostRemoval(posts::PostRemovalInput),
+    Post(sakka_content::content::published_inputs::PublishedPostInput),
     Page(crate::page_drafts::PublishedPage),
     Sidebar(sakka_content::sidebar_document::SidebarSnapshot),
     SpacePortal(sakka_content::space_portal::PortalSnapshot),
@@ -71,6 +74,14 @@ pub enum Input {
 }
 
 pub async fn input(pool: &Pool, op: &Operation) -> Result<Input> {
+    if op.resource_kind == "post" {
+        if let Some(removal) = posts::removal_input(pool, op).await? {
+            return Ok(Input::PostRemoval(removal));
+        }
+    }
+    if op.resource_kind == "post" {
+        return Ok(Input::Post(posts::input(pool, op).await?));
+    }
     if matches!(op.resource_kind.as_str(), "space_page" | "space_navigation") {
         return owned::input(pool, op).await;
     }
@@ -243,8 +254,22 @@ pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
 pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let op: Operation = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1 AND status='building'"))
+    let op: Operation = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1"))
         .bind(id).fetch_one(&mut *tx).await?;
+    if op.resource_kind == "post" && op.status == "succeeded" {
+        tx.commit().await?;
+        return Ok(());
+    }
+    ensure!(op.status == "building", "Publication was not building");
+    if op.resource_kind == "post" {
+        posts::promote(&mut tx, &op).await?;
+        sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
+            .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+        posts::reconcile_routes(&mut tx).await?;
+        tx.commit().await?;
+        prune(pool).await?;
+        return Ok(());
+    }
     let sql = match op.resource_kind.as_str() {
         "page" => "UPDATE page_drafts SET published_json=$1,published_revision=$2 WHERE page_id=$3",
         "sidebar" => "UPDATE sidebars SET published_json=$1,published_revision=$2 WHERE id=$3",
@@ -292,6 +317,12 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
     );
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    let activated: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations o JOIN post_export_generations g ON g.generation=o.generation JOIN post_export_state s ON s.active_generation=g.generation WHERE o.id=$1 AND o.resource_kind='post' AND o.status='building' AND g.finalized=TRUE"))
+        .bind(id).fetch_one(&mut *tx).await?;
+    ensure!(
+        activated == 0,
+        "Activated post publication must be reconciled"
+    );
     sqlx::query(crate::sq("UPDATE publication_operations SET status=$1,details=$2,updated_at=$3 WHERE id=$4 AND status IN ('queued','building')"))
         .bind(status).bind(details).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
     let sidebar: Option<i64> = sqlx::query_scalar(crate::sq(
@@ -307,6 +338,7 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
         crate::content_dependencies::clear(&mut tx,&kind,resource,"pending").await?;
         if kind=="space_page" {crate::space_pages::reserve(&mut tx,resource).await?;}
     }
+    posts::reconcile_routes(&mut tx).await?;
     tx.commit().await?;
     prune(pool).await
 }

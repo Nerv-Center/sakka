@@ -1,0 +1,226 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createRecoveryStore, mergeRecoveryRecord, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
+import type { SaveFlight } from './save-flight'
+import type { DocumentDraft } from './document-types'
+
+const draftId = '11111111-1111-4111-8111-111111111111'
+const postId = '22222222-2222-4222-8222-222222222222'
+const key: RecoveryKey = { userId: 'alice', space: 'notes', target: { kind: 'draft', draftSessionId: draftId } }
+const postKey: RecoveryKey = { ...key, target: { kind: 'post', postId } }
+function document(body = 'a\r\n😀é\rb'): DocumentDraft {
+  return { body, frontmatter: { raw: '[post]\r\nunknown = "preserve"', bodySeparator: '\r\n\r\n' },
+    metadata: { title: 'Title', tags: ['tag'], summary: '', byline: '', draft: true, date: '', publishAt: null,
+      visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
+}
+const record = (revision = 7): RecoveryRecord => ({ version: 1, baseRevision: null, snapshot: { revision, document: document() } })
+class Storage implements RecoveryStorage {
+  records = new Map<string, unknown>()
+  failure: unknown
+  readGate: Promise<void> | undefined
+  async read(key: string) { await this.readGate; if (this.failure) throw this.failure; return structuredClone(this.records.get(key)) }
+  async write(key: string, value: RecoveryRecord, update?: RecoveryWrite) { if (this.failure) throw this.failure; const actual = mergeRecoveryRecord(this.records.get(key), value, update); this.records.set(key, structuredClone(actual)); return actual }
+  async removeIfRevision(key: string, revision: number) {
+    if (this.failure) throw this.failure
+    const value = this.records.get(key) as RecoveryRecord | undefined
+    if (value?.snapshot.revision !== revision || value.pendingSave) return false
+    return this.records.delete(key)
+  }
+  async rekey(from: string, to: string, value: RecoveryRecord, update?: RecoveryWrite) {
+    if (this.failure) throw this.failure
+    const actual = mergeRecoveryRecord(this.records.get(from), value, update); this.records.set(to, structuredClone(actual)); this.records.delete(from); return actual
+  }
+}
+function setup(storage = new Storage()) {
+  const recovery = createRecoveryStore(storage)
+  recovery.setScope({ userId: 'alice', space: 'notes' })
+  return { recovery, storage }
+}
+
+describe('whole-document recovery', () => {
+  it('persists one exact versioned snapshot with no mutation leaks', async () => {
+    const { recovery, storage } = setup()
+    const input = record()
+    expect(await recovery.saveRecovery(key, input)).toMatchObject({ operation: 'save', saved: true })
+    input.snapshot.document.body = 'caller mutation'
+    const first = await recovery.readRecovery(key)
+    expect(first.record).toEqual(record())
+    first.record!.snapshot.document.metadata.tags.push('reader mutation')
+    expect((await recovery.readRecovery(key)).record).toEqual(record())
+    expect(storage.records.size).toBe(1)
+  })
+
+  it('exposes the original storage error, memory fallback and actual unsaved result', async () => {
+    const { recovery, storage } = setup()
+    const error = new DOMException('Quota full', 'QuotaExceededError'); storage.failure = error
+    const outcome = await recovery.saveRecovery(key, record())
+    expect(outcome).toMatchObject({ operation: 'save', saved: false, error, fallback: { saved: true, storage: 'memory' } })
+    expect(outcome.error).toBe(error)
+    expect((await recovery.readRecovery(key)).record).toEqual(record())
+    expect(storage.records.size).toBe(0)
+  })
+
+  it('does not expose cached documents across logout, users, spaces or target kinds', async () => {
+    const { recovery } = setup()
+    await recovery.saveRecovery(key, record())
+    recovery.setScope(null)
+    await expect(recovery.readRecovery(key)).rejects.toMatchObject({ code: 'scope' })
+    recovery.setScope({ userId: 'bob', space: 'notes' })
+    await expect(recovery.readRecovery(key)).rejects.toMatchObject({ code: 'scope' })
+    expect((await recovery.readRecovery({ ...key, userId: 'bob' })).record).toBeUndefined()
+    recovery.setScope({ userId: 'alice', space: 'other' })
+    await expect(recovery.readRecovery(key)).rejects.toMatchObject({ code: 'scope' })
+    recovery.setScope({ userId: 'alice', space: 'notes' })
+    expect((await recovery.readRecovery({ ...key, target: { kind: 'post', postId: draftId } })).record).toBeUndefined()
+    expect((await recovery.readRecovery(key)).record).toEqual(record())
+  })
+
+  it('blocks a pending storage read when the account changes before completion', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record())
+    const fresh = setup(storage).recovery
+    let release!: () => void; storage.readGate = new Promise(resolve => { release = resolve })
+    const pending = fresh.readRecovery(key)
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'scope' })
+    fresh.setScope({ userId: 'bob', space: 'notes' }); release()
+    await rejected
+  })
+
+  it('retains memory recovery when conditional removal fails', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record())
+    const error = new DOMException('Read only', 'ReadOnlyError'); storage.failure = error
+    const result = await recovery.removeRecovery(key, 7)
+    expect(result).toMatchObject({ operation: 'clear', saved: false, removed: false, fallback: { saved: true, storage: 'memory' } })
+    expect(result.error).toBe(error)
+    expect((await recovery.readRecovery(key)).record).toEqual(record())
+  })
+  it('clears only the exact acknowledged local revision', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record(8))
+    expect(await recovery.removeRecovery(key, 7)).toMatchObject({ saved: true, removed: false })
+    expect((await recovery.readRecovery(key)).record?.snapshot.revision).toBe(8)
+    expect(await recovery.removeRecovery(key, 8)).toMatchObject({ saved: true, removed: true })
+    expect((await recovery.readRecovery(key)).record).toBeUndefined()
+    expect(storage.records.size).toBe(0)
+  })
+
+  it('rekeys draft recovery atomically and routes later writes to the adopted post', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record(7))
+    expect(await recovery.rekeyRecovery(key, postKey, { ...record(8), baseRevision: '12' })).toMatchObject({ saved: true })
+    await recovery.saveRecovery(key, { ...record(9), baseRevision: '12' })
+    expect((await recovery.readRecovery(postKey)).record?.snapshot.revision).toBe(9)
+    expect(storage.records.size).toBe(1)
+  })
+
+  it('retains exact bytes in memory when atomic rekey fails', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record())
+    const error = new Error('Transaction aborted'); storage.failure = error
+    expect(await recovery.rekeyRecovery(key, postKey, { ...record(8), baseRevision: '12' }))
+      .toMatchObject({ operation: 'rekey', saved: false, error, fallback: { saved: true } })
+    expect((await recovery.readRecovery(postKey)).record).toEqual({ ...record(8), baseRevision: '12' })
+    expect(storage.records.size).toBe(1)
+  })
+
+  it('rejects malformed, oversized or nonserializable recovery without replacing valid bytes', async () => {
+    const { recovery } = setup()
+    await recovery.saveRecovery(key, record())
+    const bad = [ { ...record(), version: 2 }, { ...record(), baseRevision: 'not a revision' },
+      { ...record(), snapshot: { revision: -1, document: document() } },
+      { ...record(), snapshot: { revision: 8, document: document('a'.repeat(4 * 1024 * 1024 + 1)) } },
+      { ...record(), snapshot: { revision: 8, document: { ...document(), frontmatter: { raw: '\u0000'.repeat(2 * 1024 * 1024), bodySeparator: '' } } } },
+      { ...record(), extra: () => true } ]
+    for (const value of bad) await expect(recovery.saveRecovery(key, value as RecoveryRecord)).rejects.toMatchObject({ code: expect.stringMatching(/invalid_record|limit/) })
+    expect((await recovery.readRecovery(key)).record).toEqual(record())
+  })
+
+  it('never overwrites an unsupported stored version while reading it', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record())
+    for (const stored of storage.records.keys()) storage.records.set(stored, { ...record(), version: 99 })
+    const fresh = setup(storage).recovery
+    await expect(fresh.readRecovery(key)).rejects.toMatchObject({ code: 'invalid_record' })
+    expect([...storage.records.values()]).toEqual([{ ...record(), version: 99 }])
+  })
+
+  it('retries a failed rekey without deleting the adopted post or losing newer bytes', async () => {
+    const { recovery, storage } = setup()
+    await recovery.saveRecovery(key, record(7))
+    storage.failure = new Error('First rekey failed')
+    await recovery.rekeyRecovery(key, postKey, { ...record(8), baseRevision: '12' })
+    await recovery.saveRecovery(key, { ...record(9), baseRevision: '12' })
+    storage.failure = undefined
+    await recovery.rekeyRecovery(key, postKey, { ...record(8), baseRevision: '12' })
+    const fresh = setup(storage).recovery
+    expect((await fresh.readRecovery(postKey)).record?.snapshot.revision).toBe(9)
+    expect((await fresh.readRecovery(key)).record).toBeUndefined()
+    expect(storage.records.size).toBe(1)
+  })
+
+
+  it('reports the real native-storage unavailability and keeps the exact memory record', async () => {
+    vi.stubGlobal('indexedDB', undefined)
+    try {
+      const recovery = createRecoveryStore(); recovery.setScope({ userId: 'alice', space: 'notes' })
+      const result = await recovery.saveRecovery(key, record())
+      expect(result).toMatchObject({ operation: 'save', saved: false, fallback: { saved: true, storage: 'memory' } })
+      expect(result.error).toBeInstanceOf(Error)
+      expect((await recovery.readRecovery(key)).record).toEqual(record())
+    } finally { vi.unstubAllGlobals() }
+  })
+
+
+  it('preserves an unresolved flight through later writes and rejects replacement or target relabelling', async () => {
+    const { recovery, storage } = setup()
+    const flight: SaveFlight = { requestId: postId, target: key.target, requested: record(7).snapshot, expectedRevision: null }
+    await recovery.beginSave(key, flight, record(7))
+    await recovery.saveRecovery(key, record(8))
+    expect((await recovery.readRecovery(key)).record?.pendingSave).toEqual(flight)
+    const changed = { ...flight, requested: { ...flight.requested, document: document('tampered request') } }
+    await expect(recovery.saveRecovery(key, { ...record(9), pendingSave: changed })).rejects.toMatchObject({ code: 'invalid_record' })
+    expect((await recovery.readRecovery(key)).record?.pendingSave).toEqual(flight)
+    const reopened = setup(storage).recovery
+    expect((await reopened.readRecovery(key)).record?.pendingSave).toEqual(flight)
+    await expect(reopened.beginSave(postKey, flight, record(9))).rejects.toMatchObject({ code: 'invalid_record' })
+    reopened.setScope({ userId: 'bob', space: 'notes' })
+    await expect(reopened.readRecovery(key)).rejects.toMatchObject({ code: 'scope' })
+  })
+
+  it('does not clear an unresolved request merely because its source revision matches', async () => {
+    const { recovery } = setup()
+    const flight: SaveFlight = { requestId: postId, target: key.target, requested: record(7).snapshot, expectedRevision: null }
+    await recovery.beginSave(key, flight, record(7))
+    expect(await recovery.removeRecovery(key, 7)).toMatchObject({ saved: true, removed: false })
+    expect((await recovery.readRecovery(key)).record?.pendingSave).toEqual(flight)
+    await expect(recovery.acknowledgeRecovery(key, { ...flight, requestId: draftId }, { ...record(8), baseRevision: '12' }, postKey))
+      .rejects.toMatchObject({ code: 'invalid_record' })
+    expect((await recovery.readRecovery(key)).record?.pendingSave).toEqual(flight)
+    expect(await recovery.acknowledgeRecovery(key, flight, { ...record(8), baseRevision: '12' }, postKey)).toMatchObject({ saved: true })
+    const after = (await recovery.readRecovery(postKey)).record!
+    expect(after.pendingSave).toBeUndefined()
+    expect(after.snapshot.revision).toBe(8)
+  })
+
+  it('bounds both snapshots and validates the entire immutable pending payload', async () => {
+    const { recovery } = setup()
+    const flight: SaveFlight = { requestId: postId, target: key.target, requested: record(7).snapshot, expectedRevision: null }
+    for (const invalid of [ { ...flight, requestId: 'invalid' }, { ...flight, target: { kind: 'post', postId: 'invalid' } },
+      { ...flight, requested: { ...flight.requested, document: document('😀'.repeat(1024 * 1024 + 1)) } } ]) {
+      await expect(recovery.beginSave(key, invalid as SaveFlight, record(7))).rejects.toMatchObject({ code: expect.stringMatching(/invalid_record|limit/) })
+    }
+    expect((await recovery.readRecovery(key)).record).toBeUndefined()
+  })
+
+
+  it('admits two individually bounded source snapshots without accepting an unbounded retry payload', async () => {
+    const { recovery } = setup()
+    const full = record(7); full.snapshot.document = document('a'.repeat(4 * 1024 * 1024))
+    const flight: SaveFlight = { requestId: postId, target: key.target, requested: full.snapshot, expectedRevision: null }
+    expect(await recovery.beginSave(key, flight, full)).toMatchObject({ saved: true })
+    const stored = (await recovery.readRecovery(key)).record!
+    expect(stored.snapshot.document.body.length).toBe(4 * 1024 * 1024)
+    expect(stored.pendingSave?.requested.document.body.length).toBe(4 * 1024 * 1024)
+  })
+
+})

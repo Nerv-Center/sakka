@@ -200,6 +200,7 @@ pub async fn preview(
                     .unwrap_or_else(|| graph.config().media.base_url());
                 let source = &graph.content(id).typst_body;
                 let request = CompileRequest {
+                    data: vec![],
                     body: source.clone(),
                     modules: load_modules(&project, source.len())?,
                     spoiler_labels_json: default_spoiler_labels_json(),

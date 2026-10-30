@@ -1,0 +1,156 @@
+import { tableExtensions, type TableViewOptions } from './tiptap-table-view'
+import { cellNode, isTable } from './table-projection'
+import type { TableBindingV1 } from './document-types'
+import { Node, type Extensions } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import type { Node as PMNode, Schema } from '@tiptap/pm/model'
+import { inlineNodes } from './projection'
+import type { EditableNode, InlineMark, LiteralRun, Projection, SourceDiagnostic } from './types'
+
+export type PreviewOutput = { revision: number; dependencyKey: string; html: string }
+export type PreviewState = { status: 'idle' } | { status: 'loading' | 'current' | 'stale' | 'error'; revision: number; dependencyKey: string; lastGood?: PreviewOutput; diagnostics?: SourceDiagnostic[] }
+
+export type VisualRun = { from: number; to: number; block: EditableNode; run: LiteralRun; table?: { block: number; cell: number } }
+export type VisualFrame = { projection: Projection; doc: PMNode; runs: VisualRun[] }
+export type SourceLocator = { block: number; inline?: number }
+export type PresentationOptions = TableViewOptions & { requestSource?: (locator: SourceLocator) => void; sourceLabel?: string; editSourceLabel?: string }
+
+/** Presentation-only schema: no editor-owned history or automatic source transforms. */
+export function visualExtensions(options: PresentationOptions = {}): Extensions {
+  function opaque(name: string, inline: boolean) {
+    return Node.create({ name, group: inline ? 'inline' : 'block', inline, atom: true, isolating: true, selectable: true,
+      addAttributes: () => ({ block: { default: 0 }, inline: { default: null } }),
+      parseHTML: () => [{ tag: inline ? 'span[data-source-opaque]' : 'div[data-source-opaque]' }],
+      renderHTML: () => [inline ? 'span' : 'div', { 'data-source-opaque': '', contenteditable: 'false' }, options.sourceLabel ?? 'Typst'],
+      renderText: () => '\ufffc',
+      addNodeView: () => ({ node }) => {
+        const dom = document.createElement(inline ? 'span' : 'div')
+        dom.dataset.sourceOpaque = ''; dom.contentEditable = 'false'
+        dom.className = inline ? 'visual-opaque-inline' : 'visual-opaque-block'
+        const label = document.createElement('span'); label.textContent = options.sourceLabel ?? 'Typst'
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = options.editSourceLabel ?? 'Edit source'
+        button.addEventListener('click', () => options.requestSource?.({ block: Number(node.attrs.block), ...(node.attrs.inline === null ? {} : { inline: Number(node.attrs.inline) }) }))
+        dom.append(label, button)
+        return { dom, stopEvent: event => event.target instanceof Element && !!event.target.closest('button') }
+      },
+    })
+  }
+  return [StarterKit.configure({ undoRedo: false, trailingNode: false, codeBlock: false, heading: { levels: [1, 2, 3] },
+    link: { autolink: false, openOnClick: false, linkOnPaste: false, HTMLAttributes: { target: null, rel: null } } }),
+  opaque('sourceOpaque', false), opaque('sourceOpaqueInline', true), ...tableExtensions(options)]
+}
+
+/** The only document builder is from proved source projection, never editor HTML. */
+export function present(projection: Projection, schema: Schema, body: string, bindings: readonly TableBindingV1[] = []): VisualFrame {
+  const blocks: PMNode[] = [], runs: VisualRun[] = []
+  const raw = new TextEncoder().encode(body), decoder = new TextDecoder()
+  projection = { ...projection, nodes: projection.mode === 'source'
+    ? [{ kind: 'opaque', range: { from: 0, to: raw.length }, reason: 'source_only' }]
+    : projection.nodes.map(linkBoundaryCarets) }
+  let position = 0, enumeration = 0
+  for (const [blockIndex, node] of projection.nodes.entries()) {
+    const whitespace = decoder.decode(raw.subarray(node.range.from, node.range.to)).trim() === ''
+    if (projection.mode === 'visual' && whitespace && node.range.from !== node.range.to && (node.kind === 'opaque' || projection.nodes.length > 1)) continue
+    if (node.kind === 'opaque') {
+      const block = schema.nodes.sourceOpaque!.create({ block: blockIndex })
+      blocks.push(block); position += block.nodeSize; enumeration = 0; continue
+    }
+    if (node.role === 'rule') {
+      const block = schema.nodes.horizontalRule!.create()
+      blocks.push(block); position += block.nodeSize; enumeration = 0; continue
+    }
+    if (isTable(node)) {
+      const table = node.table, binding = table.kind === 'synced' ? bindings.find(value => value.id === table.bindingId) : undefined
+      const attributes = { block: blockIndex, columns: table.columns, rows: table.kind === 'literal' ? table.cells.length/table.columns : 0,
+        header: !!table.header, structuralFresh: node.structuralRevision === undefined || node.structuralRevision === projection.revision, presentation: table.presentation.map(value => ({ name: value.name, value: value.value })),
+        ...(table.kind === 'synced' ? { bindingId: table.bindingId, snapshot: binding?.snapshot ?? null, resolution: binding?.resolution ?? null } : {}) }
+      let block: PMNode
+      if (table.kind === 'synced') block = schema.nodes.sourceTable!.create(attributes)
+      else {
+        const rows: PMNode[] = []; let rowPosition = position+1
+        for (let row = 0; row < table.cells.length/table.columns; row++) {
+          const cells: PMNode[] = []; let cellPosition = rowPosition+1
+          for (let column = 0; column < table.columns; column++) {
+            const index = row * table.columns+column, cell = cellNode(table.cells[index]!)
+            const content = presentInline(cell, schema, cellPosition+2, blockIndex, runs, { block: blockIndex, cell: index })
+            const paragraph = schema.nodes.paragraph!.create(null, content)
+            const projected = schema.nodes[table.header && !row ? 'tableHeader' : 'tableCell']!.create(null, paragraph)
+            cells.push(projected); cellPosition += projected.nodeSize
+          }
+          const projected = schema.nodes.tableRow!.create(null, cells); rows.push(projected); rowPosition += projected.nodeSize
+        }
+        block = schema.nodes.table!.create(attributes, rows)
+      }
+      blocks.push(block); position += block.nodeSize; enumeration = 0; continue
+    }
+    const inset = node.role === 'listItem' ? 3 : node.role === 'quote' ? 2 : 1
+    const content = presentInline(node, schema, position + inset, blockIndex, runs)
+    let block = node.role === 'heading' ? schema.nodes.heading!.create({ level: node.level }, content) : schema.nodes.paragraph!.create(null, content)
+    if (node.role === 'quote') block = schema.nodes.blockquote!.create(null, block)
+    if (node.role === 'listItem') {
+      enumeration = node.ordered ? node.number ?? enumeration + 1 : 0
+      block = schema.nodes[node.ordered ? 'orderedList' : 'bulletList']!.create(node.ordered ? { start: enumeration } : null, schema.nodes.listItem!.create(null, block))
+    } else enumeration = 0
+    blocks.push(block); position += block.nodeSize
+  }
+  if (!blocks.length) {
+    blocks.push(schema.nodes.paragraph!.create())
+    if (!body && projection.mode === 'visual') {
+      const block: EditableNode = { kind: 'editable', range: { from: 0, to: 0 }, text: '' }
+      const run = inlineNodes(block)[0] as LiteralRun
+      runs.push({ from: 1, to: 1, block, run })
+      projection = { ...projection, nodes: [block] }
+    }
+  }
+  return { projection, doc: schema.topNodeType.create(null, blocks), runs }
+}
+
+
+function presentInline(node: EditableNode, schema: Schema, inside: number, blockIndex: number, runs: VisualRun[], table?: VisualRun['table']): PMNode[] {
+  const content: PMNode[] = []
+    const children = inlineNodes(node), following: (LiteralRun | undefined)[] = []
+    let next: LiteralRun | undefined, previous: LiteralRun | undefined
+    for (let index = children.length-1; index >= 0; index--) { following[index] = next; const child = children[index]!; if (child.kind === 'text') next = child }
+    for (const [inlineIndex, child] of children.entries()) {
+      if (child.kind === 'text') {
+        runs.push({ from: inside, to: inside + child.text.length, block: node, run: child, ...(table ? { table } : {}) })
+        if (child.text) {
+          const marks = presentMarks(child.marks, schema)
+          content.push(schema.text(child.text, marks)); inside += child.text.length
+        }
+        previous = child
+      } else {
+        const scopes = [...(previous?.marks ?? []), ...(following[inlineIndex]?.marks ?? [])].filter((mark, index, all) =>
+          mark.contentRange.from <= child.range.from && mark.contentRange.to >= child.range.to && !all.slice(0, index).some(prior => prior.kind === mark.kind && prior.range.from === mark.range.from && prior.range.to === mark.range.to))
+        const next = child.kind === 'break' ? schema.nodes.hardBreak!.create(null, null, presentMarks(scopes, schema)) : schema.nodes.sourceOpaqueInline!.create({ block: blockIndex, inline: inlineIndex })
+        content.push(next); inside += next.nodeSize
+      }
+    }
+  return content
+}
+
+/** Non-inclusive links have a proved caret outside their literal wrapper. */
+function linkBoundaryCarets(node: Projection['nodes'][number]): Projection['nodes'][number] {
+  if (node.kind !== 'editable') return node
+  if (isTable(node)) {
+    if (node.table.kind === 'synced') return node
+    return { ...node, table: { ...node.table, cells: node.table.cells.map(cell => {
+      const projected = linkBoundaryCarets(cellNode(cell)) as EditableNode
+      return projected.children ? { ...cell, children: projected.children } : cell
+    }) } }
+  }
+  const children = inlineNodes(node), first = children[0], last = children.at(-1)
+  const content = node.contentRange ?? node.range
+  const empty = (at: number): LiteralRun => ({ kind: 'text', text: '', range: { from: at, to: at }, marks: [],
+    maps: [{ kind: 'identity', range: { from: at, to: at }, display: { from: 0, to: 0 } }] })
+  const start = first?.kind === 'text' && first.marks.length === 1 ? first.marks[0] : undefined
+  const end = last?.kind === 'text' && last.marks.length === 1 ? last.marks[0] : undefined
+  const before = start?.kind === 'link' && start.range.from === content.from
+  const after = end?.kind === 'link' && end.range.to === content.to
+  return before || after ? { ...node, children: [...(before ? [empty(content.from)] : []), ...children, ...(after ? [empty(content.to)] : [])] } : node
+}
+
+/** Translate only source-proved marks to the presentation schema. */
+export function presentMarks(marks: InlineMark[], schema: Schema) {
+  return marks.map(mark => schema.marks[{ strong: 'bold', emphasis: 'italic', code: 'code', link: 'link' }[mark.kind]]!.create(mark.href ? { href: mark.href } : undefined))
+}

@@ -3,6 +3,7 @@ use std::io::Cursor;
 
 fn request() -> CompileRequest {
     CompileRequest {
+        data: vec![],
         body: "= 桜\n#import \"helpers.typ\": greet\n#greet(\"夜\")".into(),
         modules: vec![(
             "helpers.typ".into(),
@@ -108,7 +109,7 @@ fn virtual_sources_and_unicode_survive_transport() {
 
 #[test]
 fn oversized_manifest_is_rejected_before_payload_read() {
-    let mut wire = b"SAKKAC01".to_vec();
+    let mut wire = b"SAKKAC02".to_vec();
     wire.extend(u64::MAX.to_be_bytes());
     assert!(matches!(
         read_request(&mut Cursor::new(wire)),
@@ -148,7 +149,7 @@ fn reserved_escaping_and_duplicate_module_names_are_rejected() {
 
 fn raw_request(manifest: serde_json::Value, data: &[u8]) -> Vec<u8> {
     let json = serde_json::to_vec(&manifest).unwrap();
-    let mut bytes = b"SAKKAC01".to_vec();
+    let mut bytes = b"SAKKAC02".to_vec();
     bytes.extend((json.len() as u64).to_be_bytes());
     bytes.extend(json);
     bytes.extend(data);
@@ -167,18 +168,17 @@ fn request_boundaries_reject_truncation_trailing_data_and_invalid_utf8() {
     }
     valid.push(0);
     assert!(read_request(&mut Cursor::new(valid)).is_err());
-    let manifest =
-        serde_json::json!({"body_bytes":1, "modules":[], "labels":"{}", "media":"/media"});
+    let manifest = serde_json::json!({"body_bytes":1, "data":[],"modules":[], "labels":"{}", "media":"/media"});
     assert!(read_request(&mut Cursor::new(raw_request(manifest, &[255]))).is_err());
 }
 
 #[test]
 fn source_lengths_and_counts_are_checked_before_payload_allocation() {
     for manifest in [
-        serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES + 1, "modules":[], "labels":"", "media":""}),
-        serde_json::json!({"body_bytes":0, "modules":[{"name":"a.typ", "bytes":u64::MAX}], "labels":"", "media":""}),
-        serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES, "modules":[{"name":"a.typ", "bytes":MAX_SOURCE_BYTES}], "labels":"", "media":""}),
-        serde_json::json!({"body_bytes":0, "modules":(0..257).map(|n| serde_json::json!({"name":format!("{n}.typ"), "bytes":0})).collect::<Vec<_>>(), "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES + 1, "data":[],"modules":[], "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":0, "data":[],"modules":[{"name":"a.typ", "bytes":u64::MAX}], "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES, "data":[],"modules":[{"name":"a.typ", "bytes":MAX_SOURCE_BYTES}], "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":0, "data":[],"modules":(0..257).map(|n| serde_json::json!({"name":format!("{n}.typ"), "bytes":0})).collect::<Vec<_>>(), "labels":"", "media":""}),
     ] {
         assert!(matches!(
             read_request(&mut Cursor::new(raw_request(manifest, &[]))),
@@ -241,12 +241,12 @@ fn response_rejects_bad_order_and_truncation() {
 fn unknown_versions_fields_and_excessive_json_depth_are_rejected() {
     let mut wire = Vec::new();
     write_request(&mut wire, &request()).unwrap();
-    wire[7] = b'2';
+    wire[7] = b'3';
     assert!(read_request(&mut Cursor::new(wire)).is_err());
-    let extra = serde_json::json!({"body_bytes":0,"modules":[],"labels":"","media":"","path":"/etc/shadow"});
+    let extra = serde_json::json!({"body_bytes":0,"data":[],"modules":[],"labels":"","media":"","path":"/etc/shadow"});
     assert!(read_request(&mut Cursor::new(raw_request(extra, &[]))).is_err());
     let deep = format!("{}0{}", "[".repeat(200), "]".repeat(200));
-    let mut wire = b"SAKKAC01".to_vec();
+    let mut wire = b"SAKKAC02".to_vec();
     wire.extend((deep.len() as u64).to_be_bytes());
     wire.extend(deep.as_bytes());
     assert!(read_request(&mut Cursor::new(wire)).is_err());
@@ -258,4 +258,89 @@ proptest::proptest! {
         let _ = read_request(&mut Cursor::new(&bytes));
         let _ = read_response(&mut Cursor::new(&bytes));
     }
+}
+
+#[test]
+fn version_two_frame_carries_virtual_csv_without_disk_reads() {
+    let csv = "Name,Value\n0012,桜\n".as_bytes();
+    let manifest = serde_json::json!({"body_bytes":0,"modules":[],"data":[{"path":"/sakka-data/11111111-2222-4333-8444-555555555555.csv","bytes":csv.len()}],"labels":"{}","media":"/media"});
+    let json = serde_json::to_vec(&manifest).unwrap();
+    let mut wire = b"SAKKAC02".to_vec();
+    wire.extend((json.len() as u64).to_be_bytes());
+    wire.extend(json);
+    wire.extend(csv);
+    let decoded = read_request(&mut Cursor::new(wire));
+    let decoded = decoded.unwrap();
+    assert_eq!(decoded.data.len(), 1);
+    assert_eq!(decoded.data[0].bytes, csv);
+    let mut roundtrip = Vec::new();
+    write_request(&mut roundtrip, &decoded).unwrap();
+    assert_eq!(read_request(&mut Cursor::new(roundtrip)).unwrap(), decoded);
+}
+
+#[test]
+fn version_one_is_rejected_and_data_lengths_are_checked_before_payload() {
+    let mut old = b"SAKKAC01".to_vec();
+    old.extend(0u64.to_be_bytes());
+    assert!(matches!(
+        read_request(&mut Cursor::new(old)),
+        Err(CompileError::InvalidInput(_))
+    ));
+    let path = "/sakka-data/11111111-2222-4333-8444-555555555555.csv";
+    for data in [
+        serde_json::json!([{"path":path,"bytes":u64::MAX}]),
+        serde_json::json!([{"path":path,"bytes":1024*1024+1}]),
+        serde_json::json!(
+            (0..33)
+                .map(|_| serde_json::json!({"path":path,"bytes":0}))
+                .collect::<Vec<_>>()
+        ),
+    ] {
+        let manifest =
+            serde_json::json!({"body_bytes":0,"modules":[],"data":data,"labels":"","media":""});
+        assert!(matches!(
+            read_request(&mut Cursor::new(raw_request(manifest, &[]))),
+            Err(CompileError::InputLimit)
+        ));
+    }
+    for data in [
+        serde_json::json!([{"path":"/sakka-data/../host.csv","bytes":0}]),
+        serde_json::json!([{"path":path,"bytes":0},{"path":path,"bytes":0}]),
+    ] {
+        let manifest =
+            serde_json::json!({"body_bytes":0,"modules":[],"data":data,"labels":"","media":""});
+        assert!(matches!(
+            read_request(&mut Cursor::new(raw_request(manifest, &[]))),
+            Err(CompileError::InvalidInput(_))
+        ));
+    }
+}
+
+#[test]
+fn csv_payload_is_bounded_utf8_and_counts_toward_the_entire_frame() {
+    let path = "/sakka-data/11111111-2222-4333-8444-555555555555.csv";
+    let manifest = serde_json::json!({"body_bytes":0,"modules":[],"data":[{"path":path,"bytes":1}],"labels":"","media":""});
+    assert!(matches!(
+        read_request(&mut Cursor::new(raw_request(manifest.clone(), &[255]))),
+        Err(CompileError::InvalidInput(_))
+    ));
+    assert!(read_request(&mut Cursor::new(raw_request(manifest, &[]))).is_err());
+    let combined = serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES,"modules":[{"name":"a.typ","bytes":MAX_SOURCE_BYTES-MAX_DOCUMENT_BYTES}],"data":[{"path":path,"bytes":1}],"labels":"","media":""});
+    assert!(matches!(
+        read_request(&mut Cursor::new(raw_request(combined, &[]))),
+        Err(CompileError::InputLimit)
+    ));
+    let mut request = request();
+    request
+        .data
+        .push(sakka_content::compiler::virtual_inputs::VirtualDataFile {
+            path: path.into(),
+            bytes: vec![255],
+        });
+    let mut wire = Vec::new();
+    assert!(matches!(
+        write_request(&mut wire, &request),
+        Err(CompileError::InvalidInput(_))
+    ));
+    assert!(wire.is_empty());
 }

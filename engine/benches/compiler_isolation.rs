@@ -36,6 +36,7 @@ fn transport(c: &mut Criterion) {
         ),
     ] {
         let request = compiler_process::CompileRequest {
+            data: vec![],
             body,
             modules,
             spoiler_labels_json: "{}".into(),
@@ -81,6 +82,7 @@ fn compilation(c: &mut Criterion) {
                     compiler_process::supervisor::shared()
                         .compile(
                             compiler_process::CompileRequest {
+                                data: vec![],
                                 body: black_box(source).to_owned(),
                                 modules: modules.clone(),
                                 spoiler_labels_json: labels.clone(),

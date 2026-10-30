@@ -9,6 +9,7 @@ use sakka_db::publications;
 use std::path::PathBuf;
 mod exports;
 pub(super) mod owned_exports;
+pub(super) mod post_exports;
 
 pub(super) async fn reconcile(
     pool: &sakka_db::Pool,
@@ -17,6 +18,7 @@ pub(super) async fn reconcile(
 ) -> Result<()> {
     let active = generation.active_id()?;
     if let Some(active) = active.as_deref() {
+        post_exports::finalize(pool, active, project).await?;
         owned_exports::finalize(pool, active, project).await?;
     }
     for op in publications::building(pool).await? {
@@ -33,6 +35,21 @@ pub(super) async fn reconcile(
             .await?;
         }
     }
+    let unfinished = sakka_db::post_exports::unfinished_generations(pool).await?;
+    for id in unfinished {
+        if active.as_deref() != Some(id.as_str()) {
+            sakka_db::post_exports::abandon(pool, &id).await?;
+        }
+    }
+    let post_active = match active.as_deref() {
+        Some(id) if sakka_db::post_exports::get(pool, id).await?.is_some() => Some(id),
+        _ => None,
+    };
+    // A CLI generation deliberately has no export receipt. Retain the last
+    // finalized source-mirror receipt so the next server build can clean it up.
+    if let Some(id) = post_active {
+        sakka_db::post_exports::retain_active(pool, Some(id)).await?;
+    }
     sakka_db::space_exports::retain_active(pool, None).await?;
     Ok(())
 }
@@ -43,6 +60,8 @@ pub(super) async fn build(
     pool: sakka_db::Pool,
 ) -> Result<BuildReport> {
     let writer = generation.keep_writer();
+    let activation_probe = generation.activation_probe();
+    let generation_id = generation.id().to_owned();
     reconcile(&pool, &generation, &project).await?;
     let op = match publications::next_queued_id(&pool).await? {
         Some(id) => publications::get(&pool, &id).await?,
@@ -81,6 +100,13 @@ pub(super) async fn build(
         // for reconciliation instead of falsely reporting a failed publication.
         return result;
     }
+    if result.is_err()
+        && !abandon_failed_generation(&pool, &activation_probe, &generation_id).await?
+    {
+        return result.map_err(|error| {
+            anyhow::Error::new(crate::builder::enrichment::ActivatedBuildError::new(error))
+        });
+    }
     if let Some(op) = &op {
         match &result {
             Ok(_) => {
@@ -102,11 +128,23 @@ pub(super) async fn build(
         }
     }
     if result.is_ok() {
+        sakka_db::post_exports::retain_active(&pool, Some(&generation_id)).await?;
         sakka_db::space_exports::retain_active(&pool, None).await?;
     }
     drop(writer);
     result
 }
 
+async fn abandon_failed_generation(
+    pool: &sakka_db::Pool,
+    probe: &crate::publication::ActivationProbe,
+    id: &str,
+) -> Result<bool> {
+    if probe.active_id()?.as_deref() == Some(id) {
+        return Ok(false);
+    }
+    sakka_db::post_exports::abandon(pool, id).await?;
+    Ok(true)
+}
 #[cfg(test)]
 mod tests;

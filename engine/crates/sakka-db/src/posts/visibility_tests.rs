@@ -187,11 +187,22 @@ async fn scheduled_posts_are_absent_before_public_feed_pagination() {
     .unwrap();
 
     assert_eq!(slugs(list_public(&pool, 1, 0).await.unwrap()), ["due"]);
-    assert_eq!(slugs(list_readable(&pool, author, 100, 0).await.unwrap()), ["due", "public"]);
-    let outsider = crate::users::create(&pool, "scheduled-outsider", "hash", crate::users::Role::User)
-        .await
-        .unwrap();
-    assert_eq!(slugs(list_readable(&pool, outsider, 100, 0).await.unwrap()), ["due"]);
+    assert_eq!(
+        slugs(list_readable(&pool, author, 100, 0).await.unwrap()),
+        ["due", "public"]
+    );
+    let outsider = crate::users::create(
+        &pool,
+        "scheduled-outsider",
+        "hash",
+        crate::users::Role::User,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        slugs(list_readable(&pool, outsider, 100, 0).await.unwrap()),
+        ["due"]
+    );
     let tags: Vec<_> = list_tags_public(&pool)
         .await
         .unwrap()
@@ -292,31 +303,10 @@ async fn upgrade_makes_unrecognized_rows_private_until_their_file_is_reread() {
             ),
         )
         .unwrap();
-        upsert(
-            &pool,
-            &PostRow {
-                space: "blog".into(),
-                category: "general".into(),
-                slug: slug.into(),
-                title: slug.into(),
-                date: "2026-01-01".into(),
-                summary: None,
-                draft: false,
-                sticky: false,
-                visibility: Default::default(),
-                publish_at: None,
-                content_type: "post".into(),
-                parent_category: None,
-                parent_slug: None,
-                tags: "[]".into(),
-                file_mtime: file_mtime_ms(&path).unwrap(),
-                author_id: None,
-                license: None,
-                cover: None,
-            },
-        )
-        .await
-        .unwrap();
+        // Seed the historical schema directly; current mutation admission requires
+        // the managed identity tables installed by later migrations.
+        sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,tags,file_mtime,visibility) VALUES('blog','general',$1,$2,'2026-01-01','[]',$3,'public')"))
+            .bind(slug).bind(slug).bind(file_mtime_ms(&path).unwrap()).execute(&pool).await.unwrap();
         sqlx::query(crate::sq(
             "UPDATE posts SET visibility = $1 WHERE slug = $2",
         ))

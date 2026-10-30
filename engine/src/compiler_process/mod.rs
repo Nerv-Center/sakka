@@ -62,13 +62,7 @@ impl ProcessPolicy {
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub(crate) struct CompileRequest {
-    pub body: String,
-    pub modules: Vec<(String, String)>,
-    pub spoiler_labels_json: String,
-    pub media_base: String,
-}
+pub(crate) use sakka_content::compiler::virtual_inputs::DocumentCompileInput as CompileRequest;
 
 #[derive(Debug)]
 pub(crate) enum CompileError {

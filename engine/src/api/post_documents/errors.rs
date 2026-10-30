@@ -1,0 +1,80 @@
+//! Stable authoring errors preserve HTTP status without disclosing storage details.
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use sakka_db::post_documents::DocumentError;
+#[derive(Debug)]
+pub(crate) struct AuthoringError {
+    pub status: StatusCode,
+    pub code: &'static str,
+    pub message: String,
+}
+impl AuthoringError {
+    pub(crate) fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+    pub(crate) fn invalid(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid", message)
+    }
+}
+impl IntoResponse for AuthoringError {
+    fn into_response(self) -> Response {
+        let mut response = (
+            self.status,
+            Json(serde_json::json!({"code":self.code,"error":self.message})),
+        )
+            .into_response();
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+        response
+    }
+}
+impl From<DocumentError> for AuthoringError {
+    fn from(error: DocumentError) -> Self {
+        match error {
+            DocumentError::Denied => {
+                Self::new(StatusCode::FORBIDDEN, "denied", "Document access denied")
+            }
+            DocumentError::Missing => {
+                Self::new(StatusCode::NOT_FOUND, "missing", "Document not found")
+            }
+            DocumentError::Conflict => Self::new(
+                StatusCode::CONFLICT,
+                "conflict",
+                "Document changed. Reload before saving.",
+            ),
+            DocumentError::Expired => Self::new(
+                StatusCode::CONFLICT,
+                "expired",
+                "Table snapshot expired. Refresh the table or import it once.",
+            ),
+            DocumentError::SourceChanged => Self::new(
+                StatusCode::CONFLICT,
+                "source_changed",
+                "Table source changed. Refresh the table.",
+            ),
+            DocumentError::Limit => Self::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "limit",
+                "Document limit exceeded",
+            ),
+            DocumentError::InvalidLegacy => {
+                Self::invalid("Invalid legacy source. Download the source to repair it.")
+            }
+            DocumentError::Invalid(message) => Self::invalid(message),
+            DocumentError::Storage(_) => Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                "Document storage failed. Try again.",
+            ),
+        }
+    }
+}

@@ -1,0 +1,398 @@
+import { prepareTableImport } from './table-import'
+import { CellSelection } from '@tiptap/pm/tables'
+import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
+import { prepareTableEdit, type TableOperation } from './table-preview'
+import { isTable } from './table-projection'
+import type { Editor } from '@tiptap/core'
+import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
+import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
+import { present, presentMarks, type VisualFrame, type VisualRun } from './tiptap-presentation'
+import { advanceCommandProjection } from './tiptap-projection'
+import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
+import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
+
+export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'inlineMark'; mark: 'strong' | 'emphasis' | 'code'; action: 'add' | 'remove' } | { kind: 'link'; href: string }
+export interface VisualEditorAdapter {
+  destroy(): void; updateProjection(): boolean; readonly composing: boolean; settled(): Promise<void>
+  run(command: VisualCommand): boolean; undo(): boolean; redo(): boolean
+  selection(): RawSelection | undefined; restoreSelection(selection: RawSelection): boolean
+  requestSource(block: number, inline?: number): ByteRange | undefined
+  tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
+}
+export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void }
+type Composition = { state: EditorState; frame: VisualFrame; revision: number }
+type Cached = { body: string; projection: Projection }
+type SelectionHint = { raw: RawSelection; anchor: number; head: number; revision: number }
+
+/** Own source first, then dispatch through ProseMirror's public view hook. */
+export function attachVisualEditor(editor: Editor, session: SourceSession, getProjection: () => Projection, options: VisualEditorOptions = {}): VisualEditorAdapter {
+  const view = editor.view, originalDispatch = view.props.dispatchTransaction!.bind(view)
+  const originalEvents = view.props.handleDOMEvents, originalKeydown = view.props.handleKeyDown
+  let frame = present(getProjection(), editor.schema, session.snapshot().document.body, session.snapshot().document.tableSources)
+  let destroyed = false, committing = false, sequence = 0, composition: Composition | undefined
+  let endTimer: ReturnType<typeof setTimeout> | undefined, pendingSelection: RawSelection | undefined, deferredChange: AppliedTransaction | undefined
+  let selectionHint: SelectionHint | undefined
+  const waiters: (() => void)[] = [], cache: Cached[] = []
+  const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
+  function remember(body: string, projection: Projection) {
+    const existing = cache.findIndex(entry => entry.body === body)
+    if (existing >= 0) cache.splice(existing, 1)
+    cache.push({ body, projection })
+    while (cache.length > 8 || cache.reduce((sum, entry) => sum + entry.projection.byteLength, 0) > 2 * 1024 * 1024) cache.shift()
+  }
+  function mappedPosition(raw: number): number | undefined {
+    for (const item of frame.runs) { const display = rawToDisplay(item.run, raw); if (display !== undefined) return item.from + display }
+    return undefined
+  }
+  function selection(): RawSelection | undefined {
+    const current = editor.state.selection
+    if (selectionHint && selectionHint.revision === frame.projection.revision && selectionHint.anchor === current.anchor && selectionHint.head === current.head) return { ...selectionHint.raw }
+    const anchor = mappedRaw(frame, current.anchor, current.$anchor.marks()), head = mappedRaw(frame, current.head, current.$head.marks())
+    return anchor === undefined || head === undefined ? undefined : { anchor, head, affinity: 'after' }
+  }
+  function install(next: VisualFrame, selected?: RawSelection): void {
+    frame = next
+    const anchor = selected ? mappedPosition(selected.anchor) : undefined, head = selected ? mappedPosition(selected.head) : undefined
+    let transaction = editor.state.tr
+    if (!editor.state.doc.eq(next.doc)) transaction = transaction.replaceWith(0, editor.state.doc.content.size, next.doc.content)
+    if (selected && anchor !== undefined && head !== undefined) transaction = selectRaw(transaction, selected, anchor, head)
+    else if (transaction.docChanged) transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
+    if (transaction.docChanged || transaction.selectionSet) originalDispatch(transaction.setMeta('addToHistory', false))
+    const editable = next.projection.mode === 'visual' && next.runs.length > 0
+    if (editor.isEditable !== editable) editor.setEditable(editable, false)
+  }
+  function selectRaw(transaction: Transaction, raw: RawSelection, anchor: number, head: number): Transaction {
+    transaction.setSelection(TextSelection.create(transaction.doc, anchor, head))
+    // A link's inner and outer carets share a PM position; retain raw provenance.
+    selectionHint = { raw: { ...raw }, anchor, head, revision: frame.projection.revision }
+    if (anchor === head) {
+      const item = frame.runs.find(item => rawToDisplay(item.run, raw.anchor) !== undefined)
+      if (item) transaction.setStoredMarks(presentMarks(item.run.marks, editor.schema))
+    }
+    return transaction
+  }
+  function updateProjection(): boolean {
+    if (destroyed || composition) return false
+    const snapshot = session.snapshot(), projection = getProjection()
+    if (projection.revision !== snapshot.revision || projection.revision < frame.projection.revision) return false
+    const selected = pendingSelection ?? selection(); pendingSelection = undefined
+    install(present(projection, editor.schema, snapshot.document.body, snapshot.document.tableSources), selected)
+    remember(snapshot.document.body, frame.projection)
+    return true
+  }
+  function synchronize(change: AppliedTransaction): void {
+    pendingSelection = change.selectionAfter
+    if (composition) { deferredChange = change; return }
+    if (updateProjection()) return
+    const cached = cache.find(entry => entry.body === change.document.body)
+    if (cached) {
+      const projection = { ...cached.projection, revision: change.revision }
+      install(present(projection, editor.schema, change.document.body, change.document.tableSources), pendingSelection)
+      pendingSelection = undefined
+    } else if (editor.isEditable) editor.setEditable(false, false)
+  }
+  const unsubscribe = session.subscribe(change => { if (!destroyed && !committing) synchronize(change) })
+
+  function commit(intent: VisualIntent, transaction: Transaction | undefined, before = frame): boolean {
+    const snapshot = session.snapshot()
+    const planned = planVisualEdit(before.projection, intent, snapshot)
+    if ('kind' in planned) { options.onRejected?.(planned); return false }
+    const commandProjection = intent.kind === 'replace' ? undefined : advanceCommandProjection(before.projection, intent, planned.edits, snapshot.revision + 1, snapshot.document.body)
+    if (intent.kind !== 'replace' && !commandProjection) { report('unsupported_edit'); return false }
+    const commandFrame = commandProjection ? present(commandProjection, editor.schema, applyPlannedEdits(snapshot.document.body, planned.edits), snapshot.document.tableSources) : undefined
+    if (commandFrame && transaction && !samePresentation(commandFrame.doc, transaction.doc)) { report('unsupported_edit'); return false }
+    remember(snapshot.document.body, before.projection)
+    committing = true
+    let change: AppliedTransaction
+    try {
+      const result = session.transact(planned)
+      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      change = result
+    } finally { committing = false }
+    const advanced = commandProjection ? { ...commandProjection, revision: change.revision } : advanceLiteralProjection(before.projection, change)
+    if (!('kind' in advanced)) {
+      frame = commandFrame ? { ...commandFrame, projection: { ...commandFrame.projection, revision: change.revision } } : present(advanced, editor.schema, change.document.body, change.document.tableSources)
+      remember(change.document.body, frame.projection)
+      if (transaction) {
+        if (!transaction.doc.eq(frame.doc)) {
+          const { anchor, head } = transaction.selection
+          transaction.replaceWith(0, transaction.doc.content.size, frame.doc.content)
+          transaction.setSelection(TextSelection.create(transaction.doc, anchor, head))
+        }
+        originalDispatch(transaction.setMeta('addToHistory', false))
+      } else install(frame, change.selectionAfter)
+    } else if (transaction) {
+      originalDispatch(transaction.setMeta('addToHistory', false))
+      if (editor.isEditable) editor.setEditable(false, false)
+    }
+    return true
+  }
+  function literalTransaction(base: EditorState, next: PMNode, selectedFrame: VisualFrame, historyGroup?: string): VisualIntent | undefined {
+    let from = base.doc.content.findDiffStart(next.content)
+    if (from === null) return undefined
+    const ends = base.doc.content.findDiffEnd(next.content)
+    if (!ends) return undefined
+    let to = ends.a, newTo = ends.b
+    const overlap = from - Math.min(to, newTo)
+    if (overlap > 0) { to += overlap; newTo += overlap }
+    const marks = base.selection.empty && base.selection.head === from && base.storedMarks ? base.storedMarks : base.doc.resolve(from).marks()
+    let item = findRun(selectedFrame, from, to, marks)
+    if (!item) return undefined
+    // A shared high surrogate can be the diff prefix; include the whole scalar.
+    if (displayToRaw(item.run, from-item.from) === undefined && from > item.from) from--
+    if (displayToRaw(item.run, to-item.from) === undefined && to < item.to) { to++; newTo++ }
+    item = findRun(selectedFrame, from, to, marks)
+    if (!item) return undefined
+    const content = next.slice(from, newTo).content
+    let text = '', valid = true
+    content.forEach(node => { if (!node.isText) valid = false; else text += node.text })
+    if (!valid) return undefined
+    if (text && !matchingMarks(item, marks)) return undefined
+    const expected = base.tr.replaceWith(from, to, text ? editor.schema.text(text, marks) : Fragment.empty).doc
+    if (!expected.eq(next)) return undefined
+    return { kind: 'replace', text, ...target(item, from, to), historyGroup: historyGroup ?? `visual-block:${item.block.range.from}` }
+  }
+  function dispatch(transaction: Transaction): void {
+    if (destroyed) return
+    if (!transaction.before.eq(editor.state.doc)) { report('stale_revision'); return }
+    if (transaction.selectionSet) selectionHint = undefined
+    if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { report('unsupported_edit'); return }
+    if (composition || !transaction.docChanged) { originalDispatch(transaction.setMeta('addToHistory', false)); return }
+    const step = transaction.steps.length === 1 ? transaction.steps[0] : undefined
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
+      const item = findRun(frame, step.from, step.to)
+      const name = step.mark.type.name
+      if (item && ['bold', 'italic', 'code'].includes(name)) {
+        const mark = ({ bold: 'strong', italic: 'emphasis', code: 'code' } as const)[name as 'bold' | 'italic' | 'code']
+        commit({ kind: 'inlineMark', mark, action: step instanceof AddMarkStep ? 'add' : 'remove', ...target(item, step.from, step.to) }, transaction)
+        return
+      }
+    }
+    const intent = literalTransaction(editor.state, transaction.doc, frame)
+    if (!intent) { report('unsupported_edit'); view.updateState(view.state); return }
+    if (!commit(intent, transaction)) view.updateState(view.state)
+  }
+  function synchronizeDOMSelection(): void {
+    // Native navigation can precede the browser's deferred selectionchange event.
+    const selected = view.dom.ownerDocument.getSelection()
+    if (!view.hasFocus() || !selected?.anchorNode || !selected.focusNode
+      || !view.dom.contains(selected.anchorNode) || !view.dom.contains(selected.focusNode)) return
+    const anchor = view.posAtDOM(selected.anchorNode, selected.anchorOffset), head = view.posAtDOM(selected.focusNode, selected.focusOffset)
+    if (anchor === editor.state.selection.anchor && head === editor.state.selection.head) return
+    const $anchor = editor.state.doc.resolve(anchor), $head = editor.state.doc.resolve(head)
+    if (!$anchor.parent.inlineContent || !$head.parent.inlineContent) return
+    selectionHint = undefined
+    originalDispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, anchor, head)).setMeta('addToHistory', false))
+  }
+  function run(command: VisualCommand): boolean {
+    if (destroyed || composition) return false
+    const selected = editor.state.selection, item = findRun(frame, selected.from, selected.to)
+    if (!item) { report('unsupported_edit'); return false }
+    if (item.table && command.kind === 'paragraph') command = { kind: 'break' }
+    let transaction: Transaction | undefined = editor.state.tr
+    // Paragraph structure and its caret come from the proved source transformation.
+    if (command.kind === 'paragraph') transaction = undefined
+    else if (command.kind === 'break') {
+      transaction = transaction.replaceWith(selected.from, selected.to, editor.schema.nodes.hardBreak!.create(null, null, presentMarks(item.run.marks, editor.schema)))
+      transaction.setSelection(TextSelection.create(transaction.doc, selected.from+1))
+    } else if (command.kind === 'heading') transaction = transaction.setBlockType(selected.from, selected.to, editor.schema.nodes[command.level ? 'heading' : 'paragraph']!, command.level ? { level: command.level } : null)
+    else if (command.kind === 'inlineMark') {
+      const mark = editor.schema.marks[{ strong: 'bold', emphasis: 'italic', code: 'code' }[command.mark]]!.create()
+      transaction = command.action === 'add' ? transaction.addMark(selected.from, selected.to, mark) : transaction.removeMark(selected.from, selected.to, mark)
+    } else if (command.kind === 'link') transaction = transaction.addMark(selected.from, selected.to, editor.schema.marks.link!.create({ href: command.href }))
+    session.closeHistoryGroup()
+    const accepted = commit({ ...command, ...target(item, selected.anchor, selected.head), historyGroup: `visual-command:${++sequence}` }, transaction)
+    session.closeHistoryGroup()
+    return accepted
+  }
+  function tableSelection(block?: number): TableSelection | undefined {
+    const selected = editor.state.selection
+    const position = selected instanceof CellSelection ? selected.$headCell.pos+2 : selected.head
+    const item = findRun(frame, position, position), locator = item?.table
+    const index = block ?? locator?.block
+    if (index === undefined) return undefined
+    const node = frame.projection.nodes[index]
+    if (!node || !isTable(node)) return undefined
+    const cell = locator?.block === index ? locator.cell : 0
+    return { revision: frame.projection.revision, node, row: Math.floor(cell/node.table.columns), column: cell % node.table.columns }
+  }
+  function applyTable(operation: TableOperation, block?: number): boolean {
+    if (destroyed || composition) return false
+    const selected = tableSelection(block)
+    if (!selected) { report('unsupported_edit'); return false }
+    const snapshot = session.snapshot(), prepared = prepareTableEdit(frame.projection, selected, operation, snapshot)
+    if ('kind' in prepared) { options.onRejected?.(prepared); return false }
+    const priorSelection = selection()
+    if (priorSelection) prepared.transaction.selection = priorSelection
+    if (operation.kind === 'command' && ['style', 'header'].includes(operation.command.kind)) delete prepared.transaction.selectionAfter
+    session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
+    committing = true
+    let change: AppliedTransaction
+    try {
+      const result = session.transact(prepared.transaction)
+      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      change = result
+    } finally { committing = false; session.closeHistoryGroup() }
+    const projection = { ...prepared.projection, revision: change.revision }
+    install(present(projection, editor.schema, change.document.body, change.document.tableSources), change.selectionAfter)
+    remember(change.document.body, frame.projection)
+    return true
+  }
+  function importTable(input: ParsedTable, provenance?: ImportProvenance): boolean {
+    if (destroyed || composition) return false
+    const priorSelection = selection()
+    if (!priorSelection) { report('unsupported_edit'); return false }
+    const snapshot = session.snapshot(), prepared = prepareTableImport(frame.projection, input, provenance, snapshot, priorSelection)
+    if ('kind' in prepared) { options.onRejected?.(prepared); return false }
+    session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
+    committing = true
+    let change: AppliedTransaction
+    try {
+      const result = session.transact(prepared.transaction)
+      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      change = result
+    } finally { committing = false; session.closeHistoryGroup() }
+    install(present({ ...prepared.projection, revision: change.revision }, editor.schema, change.document.body, change.document.tableSources), change.selectionAfter)
+    remember(change.document.body, frame.projection)
+    return true
+  }
+  function tabCell(backward: boolean): boolean {
+    const target = tableSelection()
+    if (!target || target.node.table.kind !== 'literal') return false
+    const columns = target.node.table.columns, cells = target.node.table.cells
+    const index = target.row * columns + target.column + (backward ? -1 : 1)
+    if (index < 0) return false
+    let next = cells[index]
+    if (!next) {
+      if (!applyTable({ kind: 'command', command: { kind: 'row', action: 'insert', index: cells.length/columns } })) return true
+      const current = tableSelection()
+      if (current?.node.table.kind === 'literal') next = current.node.table.cells[index]
+    }
+    if (next) {
+      const at = mappedPosition(next.contentRange.from)
+      if (at !== undefined) originalDispatch(selectRaw(editor.state.tr, { anchor: next.contentRange.from, head: next.contentRange.from, affinity: 'after' }, at, at))
+    }
+    return true
+  }
+  function finishComposition(): void {
+    const pending = composition
+    if (!pending || destroyed) return
+    composition = undefined; endTimer = undefined
+    if (pending.revision !== session.snapshot().revision) {
+      report('stale_revision'); install(pending.frame)
+      if (deferredChange) synchronize(deferredChange)
+    }
+    else if (!pending.state.doc.eq(editor.state.doc)) {
+      const intent = literalTransaction(pending.state, editor.state.doc, pending.frame, `visual-composition:${++sequence}`)
+      if (!intent || !commit(intent, undefined, pending.frame)) {
+        if (!intent) report('unsupported_edit')
+        install(pending.frame)
+      }
+    }
+    deferredChange = undefined
+    session.closeHistoryGroup(); options.onCompositionChange?.(false)
+    updateProjection()
+    for (const resolve of waiters.splice(0)) resolve()
+  }
+  function startComposition(): void {
+    if (endTimer) { clearTimeout(endTimer); endTimer = undefined }
+    if (composition || destroyed) return
+    session.closeHistoryGroup()
+    composition = { state: editor.state, frame, revision: session.snapshot().revision }
+    options.onCompositionChange?.(true)
+  }
+  const undo = () => !composition && !!session.undo(), redo = () => !composition && !!session.redo()
+  view.setProps({ dispatchTransaction: dispatch,
+    handleKeyDown(view, event) {
+      if (event.isComposing || composition) return false
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { if (event.shiftKey) redo(); else undo(); event.preventDefault(); return true }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { redo(); event.preventDefault(); return true }
+      if (event.key === 'Tab' && tabCell(event.shiftKey)) { event.preventDefault(); return true }
+      if (event.key === 'Enter') { synchronizeDOMSelection(); run({ kind: event.shiftKey ? 'break' : 'paragraph' }); event.preventDefault(); return true }
+      return originalKeydown?.(view, event) ?? false
+    },
+    handleDOMEvents: { ...originalEvents,
+      paste(view, event) {
+        if (!tableSelection()) return originalEvents?.paste?.(view, event) ?? false
+        event.preventDefault()
+        if (composition) { report('unsupported_edit'); return true }
+        const data = event.clipboardData
+        if (!data) { report('unsupported_edit'); return true }
+        const parsed = parseClipboardTable({ text: data.getData('text/plain'), html: data.getData('text/html') }, TABLE_LIMITS)
+        if ('kind' in parsed) report(parsed.code === 'limit' ? 'limit' : 'unsupported_edit')
+        else applyTable({ kind: 'paste', input: parsed })
+        return true
+      },
+      compositionstart(view, event) { startComposition(); return originalEvents?.compositionstart?.(view, event) ?? false },
+      compositionend(view, event) { if (endTimer) clearTimeout(endTimer); endTimer = setTimeout(finishComposition, 50); return originalEvents?.compositionend?.(view, event) ?? false },
+    },
+  })
+  install(frame); remember(session.snapshot().document.body, frame.projection)
+  return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable,
+    table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
+    settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
+    restoreSelection(selected) {
+      if (composition) return false
+      const anchor = mappedPosition(selected.anchor), head = mappedPosition(selected.head)
+      if (anchor === undefined || head === undefined) return false
+      originalDispatch(selectRaw(editor.state.tr, selected, anchor, head)); return true
+    },
+    requestSource(block, inline) {
+      const node = frame.projection.nodes[block]
+      if (!node) return undefined
+      if (inline === undefined) return { ...node.range }
+      if (node.kind !== 'editable') return undefined
+      const child = node.children?.[inline]
+      return child?.kind === 'opaque' ? { ...child.range } : undefined
+    },
+    destroy() {
+      if (destroyed) return
+      destroyed = true; if (endTimer) clearTimeout(endTimer)
+      composition = undefined; unsubscribe(); cache.length = 0
+      view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown })
+      for (const resolve of waiters.splice(0)) resolve()
+      session.closeHistoryGroup()
+    },
+  }
+}
+function findRun(frame: VisualFrame, from: number, to: number, marks?: readonly Mark[]): VisualRun | undefined {
+  const candidates = frame.runs.filter(item => from >= item.from && to <= item.to)
+  return marks && from === to ? candidates.find(item => matchingMarks(item, marks)) : candidates[0]
+}
+function matchingMarks(item: VisualRun, marks: readonly Mark[]): boolean {
+  const names = { strong: 'bold', emphasis: 'italic', code: 'code', link: 'link' }
+  return marks.length === item.run.marks.length && item.run.marks.every(mark => marks.some(value => value.type.name === names[mark.kind] && (mark.kind !== 'link' || value.attrs.href === mark.href)))
+}
+function mappedRaw(frame: VisualFrame, position: number, marks: readonly Mark[]): number | undefined {
+  const item = findRun(frame, position, position, marks)
+  return item ? displayToRaw(item.run, position-item.from) : undefined
+}
+function target(item: VisualRun, anchor: number, head: number) {
+  return { nodeRange: item.block.range, selection: { runRange: item.run.range, anchor: anchor-item.from, head: head-item.from, affinity: 'after' as const } }
+}
+
+/** Rebuild only the proposed source patch for structural preview, never from PM content. */
+function applyPlannedEdits(body: string, edits: RawEdit[]): string {
+  const raw = new TextEncoder().encode(body), decoder = new TextDecoder('utf-8', { fatal: true })
+  const parts: string[] = []
+  let from = 0
+  for (const edit of edits) { parts.push(decoder.decode(raw.subarray(from, edit.range.from)), edit.insert); from = edit.range.to }
+  parts.push(decoder.decode(raw.subarray(from)))
+  return parts.join('')
+}
+/** Opaque locator indices may change when a known command splits its preceding run. */
+function samePresentation(source: PMNode, proposed: PMNode): boolean {
+  if (source.type !== proposed.type) return false
+  if (source.type.name === 'sourceOpaque' || source.type.name === 'sourceOpaqueInline') return true
+  const table = source.type.name === 'table'
+  if (table) {
+    const { block: _sourceBlock, structuralFresh: _sourceFresh, ...sourceAttrs } = source.attrs
+    const { block: _proposedBlock, structuralFresh: _proposedFresh, ...proposedAttrs } = proposed.attrs
+    if (JSON.stringify(sourceAttrs) !== JSON.stringify(proposedAttrs)) return false
+  }
+  if ((!table && !source.sameMarkup(proposed)) || source.text !== proposed.text || source.childCount !== proposed.childCount) return false
+  for (let index = 0; index < source.childCount; index++) if (!samePresentation(source.child(index), proposed.child(index))) return false
+  return true
+}

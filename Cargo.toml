@@ -6,6 +6,7 @@ members = [
     "engine/crates/sakka-css",
     "engine/crates/sakka-db",
     "engine/crates/sakka-content",
+    "engine/crates/sakka-editor-syntax",
     "engine/crates/sakka-git",
     "engine/crates/sakka-media",
     "engine/crates/baitai-types",
@@ -28,7 +29,7 @@ license = "AGPL-3.0-or-later"
 [workspace.dependencies]
 # Serde + schema
 serde        = { version = "1", features = ["derive"] }
-serde_json   = "1"
+serde_json   = { version = "1", features = ["raw_value"] }
 schemars     = "1"
 # Async runtime + streams
 tokio        = "1"

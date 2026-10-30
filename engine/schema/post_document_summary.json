@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostDocumentSummary",
+  "type": "object",
+  "properties": {
+    "draftRevision": {
+      "type": "string"
+    },
+    "location": {
+      "$ref": "#/$defs/PostLocation"
+    },
+    "postId": {
+      "type": "string"
+    },
+    "publishedRevision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "postId",
+    "location",
+    "draftRevision",
+    "publishedRevision"
+  ],
+  "$defs": {
+    "PostLocation": {
+      "description": "Captured content location; a document UUID is independent of this route.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "space",
+        "category",
+        "slug"
+      ]
+    }
+  }
+}

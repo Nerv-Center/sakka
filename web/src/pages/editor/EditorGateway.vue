@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
+import { getMySpacePermission, getSettings, getSpace, listCategories, listSpaces } from '../../api/client'
+import { adoptPostDocument, resolvePostDocument, type PostDocumentState } from '../../api/post-documents'
+import { useAuth } from '../../composables/useAuth'
+import { validUuid } from '../../editor/visual/recovery'
+import { toErrorMessage } from '../../utils/error'
+import type { CategoryInfo, SpaceInfo } from '../../api/types'
+import EditorDocument from './EditorDocument.vue'
+import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
+
+const route = useRoute(), router = useRouter(), auth = useAuth()
+const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
+const loading = ref(true), error = ref(''), draftSessionId = ref(''), category = ref(''), editorKey = ref(0)
+const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
+function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>) {
+  return JSON.stringify([auth.user.value?.id, location.params.space, location.params.category, location.params.slug,
+    location.params.slug ? '' : typeof location.query.draft === 'string' ? location.query.draft : ''])
+}
+const scopeKey = computed(() => routeScope(route))
+let generation = 0, internalScope: string | undefined
+async function load() {
+  const epoch = ++generation; loading.value = true; error.value = ''; current.value = undefined; initial.value = undefined
+  try {
+    const name = String(route.params.space ?? ''), space = name ? await getSpace(name) : (await listSpaces())[0]
+    if (epoch !== generation) return
+    if (!space) throw new Error('Create a space before writing an article.')
+    current.value = space
+    if (space.space_type === 'notes' || space.space_type === 'wiki') return
+    const [items, permission, settings] = await Promise.all([listCategories(space.slug), getMySpacePermission(space.slug), getSettings()])
+    if (epoch !== generation) return
+    if (!permission.can_write) throw new Error('You do not have permission to edit articles in this space.')
+    categories.value = items; category.value = String(route.params.category ?? '') || items[0]?.slug || ''
+    lsp.value = { enabled: settings.config.editor?.tinymist_lsp ?? false, projectRootUri: settings.project_root_uri ?? '' }
+    const slug = String(route.params.slug ?? '')
+    if (slug) {
+      const resolved = await resolvePostDocument(space.slug, category.value, slug)
+      const state = resolved ?? await adoptPostDocument(space.slug, category.value, slug)
+      if (epoch !== generation) return
+      initial.value = state; category.value = state.location.category; draftSessionId.value = ''
+    } else {
+      const query = typeof route.query.draft === 'string' ? route.query.draft : ''
+      draftSessionId.value = validUuid(query) ? query : crypto.randomUUID()
+      if (query !== draftSessionId.value) {
+        const query = { ...route.query, draft: draftSessionId.value }
+        internalScope = routeScope({ params: route.params, query })
+        const failure = await router.replace({ path: route.path, query })
+        if (failure) internalScope = undefined
+        if (epoch !== generation) return
+      }
+    }
+    editorKey.value++
+  } catch (reason) { if (epoch === generation) error.value = toErrorMessage(reason) }
+  finally { if (epoch === generation) loading.value = false }
+}
+function back() { void router.push(current.value ? `/s/${encodeURIComponent(current.value.slug)}/posts` : '/home') }
+function saved(state: PostDocumentState) {
+  const path = `/write/${encodeURIComponent(state.location.space)}/${encodeURIComponent(state.location.category)}/${encodeURIComponent(state.location.slug)}`
+  if (route.path === path) return
+  // The live owner has already accepted this identity. Updating its URL must not remount it.
+  if (editor.value?.owner?.saved.value?.postId === state.postId && current.value?.slug === state.location.space) {
+    internalScope = routeScope({ params: { space: state.location.space, category: state.location.category, slug: state.location.slug }, query: {} })
+  }
+  void router.replace({ path }).then(failure => { if (failure) internalScope = undefined }).catch(() => { internalScope = undefined })
+}
+function restored(state: PostDocumentState) { initial.value = state; editorKey.value++ }
+async function canLeave() { return await editor.value?.canLeave() ?? true }
+onBeforeRouteLeave(canLeave)
+onBeforeRouteUpdate(async to => {
+  if (routeScope(to) === internalScope) return true
+  if (routeScope(to) === scopeKey.value) return true
+  return canLeave()
+})
+const stopLogout = auth.onBeforeLogout(canLeave)
+watch(scopeKey, key => { if (key === internalScope) { internalScope = undefined; return }; void load() }, { immediate: true })
+onBeforeUnmount(() => { generation++; stopLogout() })
+</script>
+<template>
+  <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
+  <EditorDocument v-else-if="current?.space_type === 'notes' || current?.space_type === 'wiki'" />
+  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :draft-session-id="draftSessionId" :initial="initial" :lsp="lsp" @back="back" @saved="saved" @restored="restored" @attachments="router.push('/admin/media')" />
+</template>
+<style scoped>
+.gateway-state { min-height: 100dvh; padding: 48px; background: var(--admin-bg); color: var(--admin-fg); }
+.gateway-state button { min-height: 44px; margin-right: 8px; padding: 8px 15px; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-surface); color: var(--admin-fg); cursor: pointer; }
+</style>

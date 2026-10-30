@@ -2,14 +2,15 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
 
+use super::post_documents::PrivateJson;
 use super::responses::DeletedName;
 use super::{ApiError, validate_slug};
 
@@ -24,21 +25,50 @@ pub struct TrashedPost {
     pub space: String,
     pub category: String,
     pub deleted_at: String,
+    #[serde(rename = "managedPostId", skip_serializing_if = "Option::is_none")]
+    pub managed_post_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
 }
 
-/// List trashed posts by walking .trash/ directory.
+/// List retained managed documents and legacy .trash/ files.
 ///
-/// Per the locked RBAC model, an editor restricted to specific spaces must not
-/// see trashed posts from spaces they have no write access to.
+/// The route retains its existing Admin gate. Both sources are further scoped
+/// to the actor's current space write permission.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
-) -> Result<Json<Vec<TrashedPost>>, ApiError> {
+) -> Result<PrivateJson<Vec<TrashedPost>>, ApiError> {
     let trash_dir = state.project_dir.join(".trash");
-    let mut entries = Vec::new();
+    let retained = sakka_db::post_documents::list_retained_documents(
+        &state.pool,
+        &sakka_db::post_documents::DocumentActor {
+            user_id: auth_user.id,
+        },
+    )
+    .await
+    .map_err(|_| ApiError::service_unavailable("Retained Trash is unavailable"))?;
+    let mut entries: Vec<TrashedPost> = retained
+        .into_iter()
+        .map(|entry| TrashedPost {
+            slug: entry.location.slug,
+            title: entry.metadata.title,
+            date: entry.metadata.date,
+            tags: entry.metadata.tags,
+            summary: Some(entry.metadata.summary),
+            draft: entry.metadata.draft,
+            space: entry.location.space,
+            category: entry.location.category,
+            deleted_at: chrono::DateTime::from_timestamp(entry.deleted_at, 0)
+                .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                .unwrap_or_default(),
+            managed_post_id: Some(entry.post_id),
+            revision: Some(entry.revision),
+        })
+        .collect();
 
     if !trash_dir.exists() {
-        return Ok(Json(entries));
+        return Ok(PrivateJson(entries));
     }
 
     let allowed_spaces: std::collections::HashSet<String> =
@@ -108,6 +138,8 @@ pub async fn list(
                     space: space.clone(),
                     category: category.clone(),
                     deleted_at: fm.deleted_at.unwrap_or_default(),
+                    managed_post_id: None,
+                    revision: None,
                 });
             }
         }
@@ -116,7 +148,7 @@ pub async fn list(
     // Sort by deleted_at descending (most recent first)
     entries.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
 
-    Ok(Json(entries))
+    Ok(PrivateJson(entries))
 }
 
 /// Hold current instance administrator authority through a Trash mutation.
@@ -255,10 +287,112 @@ pub async fn restore(
         space,
         category,
         deleted_at: String::new(),
+        managed_post_id: None,
+        revision: None,
     }))
 }
 
 /// Permanently delete a trashed post.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DestroyQuery {
+    managed_post_id: Option<String>,
+    revision: Option<String>,
+}
+
+/// Dispatch an existing Trash row by its durable identity when available.
+pub async fn destroy_route(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+    Query(query): Query<DestroyQuery>,
+    headers: HeaderMap,
+) -> Result<Json<DeletedName>, ApiError> {
+    let (post, revision) = match (query.managed_post_id, query.revision) {
+        (Some(post), Some(revision)) => (post, revision),
+        (None, None) => {
+            return destroy(
+                State(state),
+                Extension(auth_user),
+                Path((space, category, slug)),
+                headers,
+            )
+            .await;
+        }
+        _ => {
+            return Err(ApiError::bad_request(
+                "Managed Trash identity and revision are both required",
+            ));
+        }
+    };
+    let current = sakka_db::users::find_by_id(&state.pool, auth_user.id)
+        .await?
+        .ok_or_else(|| ApiError::forbidden("Admin access required"))?;
+    if current.role != "admin" {
+        return Err(ApiError::forbidden("Admin access required"));
+    }
+    let actor = sakka_db::post_documents::DocumentActor {
+        user_id: auth_user.id,
+    };
+    let current = sakka_db::post_documents::get_retained_document(&state.pool, &actor, &post)
+        .await
+        .map_err(managed_trash_error)?;
+    if current.location.space != space
+        || current.location.category != category
+        || current.location.slug != slug
+    {
+        return Err(ApiError::conflict(
+            "Trash row no longer matches this document",
+        ));
+    }
+    let locations = sakka_db::post_documents::retained_source_locations(&state.pool, &actor, &post)
+        .await
+        .map_err(managed_trash_error)?;
+    for location in locations {
+        validate_slug(&location.space)?;
+        validate_slug(&location.category)?;
+        validate_slug(&location.slug)?;
+        for root in ["content", ".trash"] {
+            let path = state
+                .project_dir
+                .join(root)
+                .join(&location.space)
+                .join(&location.category)
+                .join(format!("{}.typ", location.slug));
+            match std::fs::symlink_metadata(&path) {
+                Ok(_) => {
+                    return Err(ApiError::conflict(format!(
+                        "External source still exists at {}/{}/{}",
+                        location.space, location.category, location.slug
+                    )));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => {
+                    return Err(ApiError::service_unavailable(
+                        "Cannot verify source absence",
+                    ));
+                }
+            }
+        }
+    }
+    sakka_db::post_documents::purge_retained_document(&state.pool, &actor, &post, &revision)
+        .await
+        .map_err(managed_trash_error)?;
+    Ok(Json(DeletedName { deleted: slug }))
+}
+
+fn managed_trash_error(error: sakka_db::post_documents::DocumentError) -> ApiError {
+    use sakka_db::post_documents::DocumentError;
+    match error {
+        DocumentError::Denied => ApiError::forbidden("Document access denied"),
+        DocumentError::Missing => ApiError::not_found("Retained document not found"),
+        DocumentError::Invalid(reason) => ApiError::conflict(reason),
+        DocumentError::Conflict => ApiError::conflict("Retained document changed"),
+        other => ApiError::service_unavailable(other),
+    }
+}
+
+/// Permanently delete a legacy filesystem trash row.
 pub async fn destroy(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,

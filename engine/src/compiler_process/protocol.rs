@@ -4,11 +4,15 @@ use super::{
     CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, MAX_DOCUMENT_BYTES, MAX_HTML_BYTES,
     MAX_MANIFEST_BYTES, MAX_MODULES, MAX_SOURCE_BYTES,
 };
+use sakka_content::compiler::virtual_inputs::{
+    MAX_DATA_BYTES, MAX_DATA_FILES, VirtualDataFile, valid_virtual_data_path, validate_virtual_data,
+};
+use sakka_content::source_error::SourceError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::{BufReader, BufWriter, Read, Write};
 
-const REQUEST_MAGIC: &[u8; 8] = b"SAKKAC01";
+const REQUEST_MAGIC: &[u8; 8] = b"SAKKAC02";
 // Coalesce short headers and helper modules without copying a complete frame.
 // Large payloads pass straight through. This is not a protocol size limit.
 const IO_BUFFER_BYTES: usize = 8 * 1024;
@@ -22,9 +26,17 @@ struct Module {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DataFile {
+    path: String,
+    bytes: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Manifest {
     body_bytes: u64,
     modules: Vec<Module>,
+    data: Vec<DataFile>,
     labels: String,
     media: String,
 }
@@ -53,7 +65,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), CompileError> {
     if manifest.body_bytes > MAX_DOCUMENT_BYTES as u64 {
         return Err(CompileError::InputLimit);
     }
-    if manifest.modules.len() > MAX_MODULES {
+    if manifest.modules.len() > MAX_MODULES || manifest.data.len() > MAX_DATA_FILES {
         return Err(CompileError::InputLimit);
     }
     let mut total = manifest.body_bytes;
@@ -69,6 +81,21 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), CompileError> {
             return Err(CompileError::InputLimit);
         }
     }
+    let mut data_bytes = 0u64;
+    for file in &manifest.data {
+        if !valid_virtual_data_path(&file.path) || !names.insert(file.path.to_lowercase()) {
+            return Err(invalid("Invalid or duplicate virtual CSV path"));
+        }
+        data_bytes = data_bytes
+            .checked_add(file.bytes)
+            .ok_or(CompileError::InputLimit)?;
+        total = total
+            .checked_add(file.bytes)
+            .ok_or(CompileError::InputLimit)?;
+        if data_bytes > MAX_DATA_BYTES as u64 || total > MAX_SOURCE_BYTES as u64 {
+            return Err(CompileError::InputLimit);
+        }
+    }
     Ok(())
 }
 
@@ -81,6 +108,10 @@ fn request_manifest(request: &CompileRequest) -> Result<Vec<u8>, CompileError> {
     if request.body.len() > MAX_DOCUMENT_BYTES || request.modules.len() > MAX_MODULES {
         return Err(CompileError::InputLimit);
     }
+    validate_virtual_data(&request.data).map_err(|error| match error {
+        SourceError::Limit => CompileError::InputLimit,
+        _ => invalid("Invalid virtual CSV input"),
+    })?;
     let mut source_bytes = request.body.len();
     for (name, source) in &request.modules {
         if !valid_module_name(name) {
@@ -112,6 +143,14 @@ fn request_manifest(request: &CompileRequest) -> Result<Vec<u8>, CompileError> {
                 bytes: body.len() as u64,
             })
             .collect(),
+        data: request
+            .data
+            .iter()
+            .map(|file| DataFile {
+                path: file.path.clone(),
+                bytes: file.bytes.len() as u64,
+            })
+            .collect(),
         labels: request.spoiler_labels_json.clone(),
         media: request.media_base.clone(),
     };
@@ -139,6 +178,9 @@ pub(crate) fn write_request(
         .map_err(io_error)?;
     for (_, source) in &request.modules {
         output.write_all(source.as_bytes()).map_err(io_error)?;
+    }
+    for file in &request.data {
+        output.write_all(&file.bytes).map_err(io_error)?;
     }
     output.flush().map_err(io_error)
 }
@@ -172,11 +214,20 @@ pub(crate) fn read_request(input: &mut impl Read) -> Result<CompileRequest, Comp
         let source = read_utf8(&mut input, module.bytes, MAX_SOURCE_BYTES)?;
         modules.push((module.name, source));
     }
+    let mut data = Vec::with_capacity(manifest.data.len());
+    for file in manifest.data {
+        let bytes = read_utf8(&mut input, file.bytes, MAX_DATA_BYTES)?.into_bytes();
+        data.push(VirtualDataFile {
+            path: file.path,
+            bytes,
+        });
+    }
     let mut extra = [0];
     if input.read(&mut extra).map_err(io_error)? != 0 {
         return Err(invalid("Unexpected data after compiler request"));
     }
     Ok(CompileRequest {
+        data,
         body,
         modules,
         spoiler_labels_json: manifest.labels,

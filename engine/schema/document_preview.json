@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DocumentPreview",
+  "type": "object",
+  "properties": {
+    "dependencyFingerprint": {
+      "type": "string"
+    },
+    "dependencyKey": {
+      "type": "string"
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PreviewDiagnostic"
+      }
+    },
+    "html": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "localRevision": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "dependencyFingerprint",
+    "localRevision",
+    "dependencyKey",
+    "html",
+    "diagnostics"
+  ],
+  "$defs": {
+    "PreviewDiagnostic": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ]
+    }
+  }
+}
