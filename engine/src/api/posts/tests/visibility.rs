@@ -402,10 +402,12 @@ async fn trashing_a_public_post_closes_the_public_output_gate() {
     );
 
     let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let headers = current_headers(&state, &author).await;
     let Json(result) = delete(
         State(state.clone()),
         Extension(author),
         Path(("blog".into(), "general".into(), "trash-later".into())),
+        headers,
     )
     .await
     .unwrap();

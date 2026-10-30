@@ -590,3 +590,283 @@ async fn current_writer_can_update_and_removed_writer_cannot() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn stale_presenting_session_cannot_trash_post_after_password_change() {
+    let (tmp, state, session) = fixture().await;
+    let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "general",
+        "keep-post",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    let source = tmp
+        .path()
+        .join("content/held-content/general/keep-post.typ");
+    let trash = tmp.path().join(".trash/held-content/general/keep-post.typ");
+    let app = crate::api::router(state.clone());
+    let change = crate::api::rbac_http_test::put_request(
+        "/auth/password",
+        Some(&session),
+        serde_json::json!({
+            "current": "test-password-xyz",
+            "new": "Synthetic-New-Trash-Password-8111!"
+        }),
+    );
+    assert_eq!(app.oneshot(change).await.unwrap().status(), StatusCode::OK);
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    let result = crate::api::posts::delete(
+        axum::extract::State(state),
+        axum::Extension(crate::api::auth::AuthUser {
+            id: user_id,
+            username: "held-content-admin".into(),
+            role: "admin".into(),
+        }),
+        axum::extract::Path(("held-content".into(), "general".into(), "keep-post".into())),
+        headers,
+    )
+    .await;
+    let status = result.err().map_or(StatusCode::OK, |error| error.0);
+    eprintln!("stale presenting session post trash: {status}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(source.is_file());
+    assert!(!trash.exists());
+}
+
+#[tokio::test]
+async fn post_trash_conflict_keeps_source_and_existing_trash() {
+    let (tmp, state, session) = fixture().await;
+    let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "general",
+        "keep-post",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    let source = tmp
+        .path()
+        .join("content/held-content/general/keep-post.typ");
+    let original = std::fs::read(&source).unwrap();
+    let trash = tmp.path().join(".trash/held-content/general/keep-post.typ");
+    std::fs::create_dir_all(trash.parent().unwrap()).unwrap();
+    std::fs::write(&trash, b"existing trash").unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    let error = crate::api::posts::delete(
+        axum::extract::State(state),
+        axum::Extension(crate::api::auth::AuthUser {
+            id: user_id,
+            username: "held-content-admin".into(),
+            role: "admin".into(),
+        }),
+        axum::extract::Path(("held-content".into(), "general".into(), "keep-post".into())),
+        headers,
+    )
+    .await
+    .err()
+    .expect("existing Trash filename must be rejected");
+    assert_eq!(error.0, StatusCode::CONFLICT);
+    assert_eq!(std::fs::read(source).unwrap(), original);
+    assert_eq!(std::fs::read(trash).unwrap(), b"existing trash");
+}
+
+#[tokio::test]
+async fn removed_post_writer_cannot_trash_source() {
+    let (tmp, state, session) = fixture().await;
+    let user_id = sakka_db::users::find_by_username(&state.pool, "held-content-admin")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "general",
+        "keep-post",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    sakka_db::permissions::delete(&state.pool, user_id, "held-content")
+        .await
+        .unwrap();
+    let source = tmp
+        .path()
+        .join("content/held-content/general/keep-post.typ");
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    let error = crate::api::posts::delete(
+        axum::extract::State(state),
+        axum::Extension(crate::api::auth::AuthUser {
+            id: user_id,
+            username: "held-content-admin".into(),
+            role: "admin".into(),
+        }),
+        axum::extract::Path(("held-content".into(), "general".into(), "keep-post".into())),
+        headers,
+    )
+    .await
+    .err()
+    .expect("removed writer must be rejected");
+    assert_eq!(error.0, StatusCode::FORBIDDEN);
+    assert!(source.is_file());
+    assert!(
+        !tmp.path()
+            .join(".trash/held-content/general/keep-post.typ")
+            .exists()
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn held_post_trash_serializes_password_change_until_source_move_commits() {
+    use std::io::Write;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::init(tmp.path()).await.unwrap();
+    let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "held-content", "public").await;
+    let (user_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "held-content-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    crate::api::rbac_http_test::grant_space_role(
+        &state.pool,
+        user_id,
+        "held-content",
+        "space-admin",
+    )
+    .await;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-content",
+        "general",
+        "fifo-post",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    let source = tmp
+        .path()
+        .join("content/held-content/general/fifo-post.typ");
+    let original = std::fs::read(&source).unwrap();
+    std::fs::remove_file(&source).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let (opened_tx, opened_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let writer_source = source.clone();
+    let writer = std::thread::spawn(move || {
+        let mut pipe = std::fs::OpenOptions::new()
+            .write(true)
+            .open(writer_source)
+            .unwrap();
+        opened_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        pipe.write_all(&original).unwrap();
+    });
+    let delete_state = state.clone();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    let held = tokio::spawn(async move {
+        crate::api::posts::delete(
+            axum::extract::State(delete_state),
+            axum::Extension(crate::api::auth::AuthUser {
+                id: user_id,
+                username: "held-content-admin".into(),
+                role: "admin".into(),
+            }),
+            axum::extract::Path(("held-content".into(), "general".into(), "fifo-post".into())),
+            headers,
+        )
+        .await
+    });
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || opened_rx.recv().unwrap()),
+    )
+    .await
+    .expect("post delete reached the source FIFO")
+    .unwrap();
+
+    let change_pool = state.pool.clone();
+    let (change_started_tx, change_started_rx) = tokio::sync::oneshot::channel();
+    let change = tokio::spawn(async move {
+        change_started_tx.send(()).unwrap();
+        sakka_db::users::update_password_by_id(&change_pool, user_id, "new")
+            .await
+            .unwrap();
+    });
+    change_started_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let change_waited_for_delete = !change.is_finished();
+    release_tx.send(()).unwrap();
+    let result = held.await.unwrap();
+    let status = result.err().map_or(StatusCode::OK, |error| error.0);
+    change.await.unwrap();
+    writer.join().unwrap();
+    eprintln!("post trash status: {status}; password change waited: {change_waited_for_delete}");
+    assert_eq!(status, StatusCode::OK);
+    assert!(change_waited_for_delete);
+    assert!(!source.exists());
+    assert!(
+        tmp.path()
+            .join(".trash/held-content/general/fifo-post.typ")
+            .is_file()
+    );
+    let app = crate::api::router(state);
+    assert_eq!(
+        app.oneshot(crate::api::rbac_http_test::get_request(
+            "/auth/me",
+            Some(&session)
+        ))
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}

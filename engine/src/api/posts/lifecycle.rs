@@ -161,6 +161,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
@@ -169,6 +170,15 @@ pub async fn delete(
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
+    let mut tx = crate::api::begin_content_write(
+        &state.pool,
+        &headers,
+        state.is_https,
+        &auth_user,
+        &space,
+        Some((&category, &slug)),
+    )
+    .await?;
 
     let path = state
         .project_dir
@@ -205,7 +215,6 @@ pub async fn delete(
             "A post with this name is already in Trash",
         ));
     }
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
     sakka_db::posts::remove_in(
         &mut tx,
         &space,

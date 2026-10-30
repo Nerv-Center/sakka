@@ -3,7 +3,7 @@ use crate::api::auth::AuthUser;
 use tempfile::TempDir;
 
 mod direct_auth;
-pub(crate) use direct_auth::{create, seed_space, update};
+pub(crate) use direct_auth::{create, headers as current_headers, seed_space, update};
 
 pub(crate) async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     let pool = sakka_db::test_support::pool().await;
@@ -232,6 +232,7 @@ async fn delete_bypasses_space_write_permission() {
         State(state),
         Extension(user),
         Path(("restricted".into(), "general".into(), "doomed".into())),
+        HeaderMap::new(),
     )
     .await;
 

@@ -779,6 +779,7 @@ async fn update_self_reference_via_simultaneous_rename_rejected() {
 async fn trash_destroy_orphans_children() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -815,10 +816,12 @@ async fn trash_destroy_orphans_children() {
 
     // Step 1: soft-delete parent. This moves the file to .trash/ and
     // removes parent's DB row, but must NOT touch the child's refs.
+    let headers = current_headers(&state, &auth_user).await;
     let _ = delete(
         State(state.clone()),
         Extension(auth_user.clone()),
         Path(("docs".into(), "general".into(), "parent_post".into())),
+        headers,
     )
     .await
     .expect("soft delete must succeed");
@@ -884,6 +887,7 @@ async fn trash_destroy_orphans_children() {
 async fn soft_trash_then_restore_preserves_child_subtree() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -920,10 +924,12 @@ async fn soft_trash_then_restore_preserves_child_subtree() {
 
     // Step 1: soft-delete parent. File moves to .trash/, parent's DB
     // row is removed, but child.parent_slug must stay set.
+    let headers = current_headers(&state, &auth_user).await;
     let _ = delete(
         State(state.clone()),
         Extension(auth_user.clone()),
         Path(("docs".into(), "general".into(), "parent_post".into())),
+        headers,
     )
     .await
     .expect("soft delete must succeed");

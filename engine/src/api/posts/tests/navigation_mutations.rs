@@ -224,10 +224,12 @@ async fn trash_and_restore_endpoints_retain_the_selected_destination() {
     .await
     .unwrap()
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = delete(
         State(state.clone()),
         Extension(user.clone()),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
     )
     .await
     .unwrap();
@@ -348,10 +350,12 @@ async fn purge_does_not_leave_a_reusable_trashed_identity() {
     .await
     .unwrap()
     .unwrap();
+    let headers = current_headers(&state, &user).await;
     let _ = delete(
         State(state.clone()),
         Extension(user),
         Path(("game".into(), "news".into(), "hello".into())),
+        headers,
     )
     .await
     .unwrap();

@@ -15,7 +15,7 @@ pub(crate) async fn seed_space(state: &AppState, slug: &str) {
         .unwrap();
 }
 
-async fn headers(state: &AppState, user: &AuthUser) -> HeaderMap {
+pub(crate) async fn headers(state: &AppState, user: &AuthUser) -> HeaderMap {
     let token = sakka_auth::generate_token();
     sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
         .await
