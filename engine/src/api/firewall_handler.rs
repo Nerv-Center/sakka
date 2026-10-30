@@ -8,12 +8,14 @@ use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::api::{ApiError, auth::AuthUser};
 use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
+use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
 
+#[cfg(test)]
+mod inflight_remove_tests;
 #[cfg(test)]
 mod inflight_write_tests;
 
@@ -249,12 +251,18 @@ pub async fn add_allowlist(
 /// `DELETE /api/admin/firewall/allowlist/{ip}`
 pub async fn remove_allowlist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip).await?;
     if removed {
         refresh_firewall_snapshot(&state).await?;
     }
+    writer.commit().await?;
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -294,12 +302,18 @@ pub async fn add_blocklist(
 /// `DELETE /api/admin/firewall/blocklist/{ip}`
 pub async fn remove_blocklist(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
+    let writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+            .await?;
     let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip).await?;
     if removed {
         refresh_firewall_snapshot(&state).await?;
     }
+    writer.commit().await?;
     Ok(Json(RemovedResponse { removed }))
 }
 
@@ -623,9 +637,14 @@ mod tests {
             .await
             .unwrap();
 
-        let Json(result) = remove_allowlist(State(state.clone()), Path("10.0.0.2".to_string()))
-            .await
-            .unwrap();
+        let Json(result) = remove_allowlist(
+            State(state.clone()),
+            global_admin(),
+            HeaderMap::new(),
+            Path("10.0.0.2".to_string()),
+        )
+        .await
+        .unwrap();
         assert!(result.removed);
 
         let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
@@ -770,9 +789,14 @@ mod tests {
             .await
             .unwrap();
 
-        let Json(result) = remove_blocklist(State(state.clone()), Path("203.0.113.51".to_string()))
-            .await
-            .unwrap();
+        let Json(result) = remove_blocklist(
+            State(state.clone()),
+            global_admin(),
+            HeaderMap::new(),
+            Path("203.0.113.51".to_string()),
+        )
+        .await
+        .unwrap();
         assert!(result.removed);
 
         let Json(list) = list_blocklist(State(state), no_pagination()).await.unwrap();
