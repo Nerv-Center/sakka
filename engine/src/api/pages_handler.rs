@@ -343,7 +343,11 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
+    Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("page-delete", &auth_user.username).await;
     let _guard = editor::publication_guard().await;
     if sakka_db::publications::latest_page(&state.pool, &slug)
         .await?
@@ -353,13 +357,13 @@ pub async fn delete(
             "Wait for publication to finish before deleting this page",
         ));
     }
-    let deleted = sakka_db::pages::delete(&state.pool, &slug)
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let deleted = writer.delete(&slug).await?;
 
     if !deleted {
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
+    writer.commit().await?;
 
     state.build_queue.build_background();
 

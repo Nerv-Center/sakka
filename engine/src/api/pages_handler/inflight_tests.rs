@@ -293,3 +293,37 @@ async fn invalid_page_request_and_global_token_do_not_write() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn held_delete_cannot_remove_page_after_password_revokes_operator() {
+    let (_tmp, state, user_id, session) = fixture().await;
+    seed_page(&state).await;
+    let app = crate::api::router(state.clone());
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("page-delete", "page-operator");
+    let request = Request::builder()
+        .method("DELETE")
+        .uri("/admin/pages/synthetic-page")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held delete must pass route admission")
+        .unwrap();
+    sakka_db::users::update_password_by_id(&state.pool, user_id, "new-hash")
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::pages::get_by_slug(&state.pool, "synthetic-page")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

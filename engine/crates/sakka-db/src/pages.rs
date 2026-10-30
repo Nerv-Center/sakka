@@ -114,6 +114,14 @@ impl PageWrite {
         crate::publications::enqueue_page_in(&mut self.tx, slug, expected, request_id).await
     }
 
+    /// Remove a Page and its publication references while current operator
+    /// authority is held. The queue lock follows the user lock, as it does for
+    /// other authorized Page writes.
+    pub async fn delete(&mut self, slug: &str) -> Result<bool, sqlx::Error> {
+        crate::sidebars::lock_queue(&mut self.tx).await?;
+        delete_in(&mut self.tx, slug).await
+    }
+
     /// Publish the page mutation and release the operator's user-row lock.
     pub async fn commit(self) -> Result<(), sqlx::Error> {
         self.tx.commit().await
@@ -318,22 +326,27 @@ async fn update_in(
 
 pub async fn delete(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
     let mut tx = crate::content_references::begin_write(pool).await?;
+    let deleted = delete_in(&mut tx, slug).await?;
+    tx.commit().await?;
+    Ok(deleted)
+}
+
+async fn delete_in(tx: &mut sqlx::Transaction<'_, Db>, slug: &str) -> Result<bool, sqlx::Error> {
     let removed: Option<i64> = sqlx::query_scalar(crate::sq("DELETE FROM pages WHERE slug = $1 AND NOT EXISTS (SELECT 1 FROM publication_operations o WHERE o.resource_kind='page' AND o.resource_id=pages.id AND o.status IN ('queued','building')) RETURNING id"))
         .bind(slug)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
     if let Some(id) = removed {
-        crate::content_dependencies::clear(&mut tx, "page", id, "published").await?;
-        crate::content_dependencies::clear(&mut tx, "page", id, "pending").await?;
+        crate::content_dependencies::clear(tx, "page", id, "published").await?;
+        crate::content_dependencies::clear(tx, "page", id, "pending").await?;
         // Pages have no public-build revision trigger. Close the publication
         // gate in this transaction so old generated HTML cannot outlive delete.
         sqlx::query(
             "UPDATE public_build_state SET revision=revision+1, privacy_revision=revision+1 WHERE id=1",
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
     Ok(removed.is_some())
 }
 
