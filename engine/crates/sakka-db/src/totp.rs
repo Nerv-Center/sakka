@@ -96,6 +96,37 @@ pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Remove TOTP only while the presenting credential and verified password
+/// remain current. The user lock serializes this change with password
+/// replacement, which revokes the user's sessions and personal tokens.
+pub async fn delete_if_credential_and_password_current(
+    pool: &Pool,
+    user_id: i64,
+    presenting_hash: &str,
+    verified_password_hash: &str,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    let current_hash: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT password_hash FROM users WHERE id = $1"))
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if current_hash.as_deref() != Some(verified_password_hash) {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query(crate::sq("DELETE FROM user_totp WHERE user_id = $1"))
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// Returns `true` if the user has a TOTP secret enrolled.
 pub async fn has_totp(pool: &Pool, user_id: i64) -> Result<bool> {
     let row: (i64,) = sqlx::query_as(crate::sq(

@@ -19,6 +19,8 @@ use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
 
 #[cfg(test)]
+mod delete_revocation_tests;
+#[cfg(test)]
 mod enrollment_revocation_tests;
 
 // ---------------------------------------------------------------------------
@@ -390,6 +392,7 @@ pub struct DeleteTotpRequest {
 pub async fn delete_totp(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<DeleteTotpRequest>,
 ) -> Result<StatusCode, ApiError> {
     // Verify current password before allowing MFA removal
@@ -409,7 +412,23 @@ pub async fn delete_totp(
         ));
     }
 
-    sakka_db::totp::delete(&state.pool, auth_user.id).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("totp-delete", &auth_user.username).await;
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "credential revoked".into()))?;
+    if !sakka_db::totp::delete_if_credential_and_password_current(
+        &state.pool,
+        auth_user.id,
+        &presenting_hash,
+        &user.password_hash,
+    )
+    .await?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "credential revoked".into(),
+        ));
+    }
 
     // Audit log
     let pool = state.pool.clone();
@@ -876,6 +895,7 @@ mod tests {
         let status_code = delete_totp(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(DeleteTotpRequest {
                 password: "password12345".to_string(),
             }),
@@ -898,6 +918,7 @@ mod tests {
         let err = delete_totp(
             State(state.clone()),
             Extension(make_auth_user(uid)),
+            session_headers(&state, uid).await,
             Json(DeleteTotpRequest {
                 password: "wrong-password".to_string(),
             }),
