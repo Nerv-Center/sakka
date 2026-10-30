@@ -4,6 +4,8 @@ use super::*;
 use crate::api::auth::AuthUser;
 use tempfile::TempDir;
 
+mod revoke_revocation;
+
 async fn test_headers(state: &AppState, user: &AuthUser) -> HeaderMap {
     let mut headers = HeaderMap::new();
     if user.id != 0
@@ -330,6 +332,7 @@ async fn test_revoke_deletes_invitation() {
     let status = revoke(
         State(state.clone()),
         Extension(admin_user(0)),
+        HeaderMap::new(),
         Path(created.token_hash.clone()),
     )
     .await
@@ -358,6 +361,7 @@ async fn test_revoke_nonexistent_returns_404() {
     let err = revoke(
         State(state),
         Extension(admin_user(0)),
+        HeaderMap::new(),
         Path("nonexistent_hash".into()),
     )
     .await
@@ -503,6 +507,8 @@ async fn space_revoke_refuses_cross_space_invite() {
 
     let err = revoke_for_space(
         State(state.clone()),
+        Extension(admin_user(0)),
+        HeaderMap::new(),
         Path(("tech".to_string(), "cook_del".to_string())),
     )
     .await

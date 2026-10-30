@@ -376,6 +376,8 @@ async fn space_revoke_deletes_own_space_invite() {
 
     let status = revoke_for_space(
         State(state.clone()),
+        Extension(admin_user(0)),
+        HeaderMap::new(),
         Path(("tech".to_string(), "tech_del".to_string())),
     )
     .await
@@ -388,4 +390,3 @@ async fn space_revoke_deletes_own_space_invite() {
             .is_none()
     );
 }
-

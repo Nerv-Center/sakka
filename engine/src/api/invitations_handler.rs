@@ -532,6 +532,8 @@ pub async fn list_for_space(
 /// cannot revoke another space's invite (returns 404 to avoid revealing it).
 pub async fn revoke_for_space(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((space, token_hash)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     // Verify the invite exists AND is scoped to THIS space before deleting.
@@ -548,12 +550,14 @@ pub async fn revoke_for_space(
         return Err(ApiError::not_found("invitation not found"));
     }
 
-    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
-    if found {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("invitation not found"))
-    }
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("space-invite-delete", &user.username).await;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = invitation_delete_actor(&user, hash.as_deref())?;
+    let result =
+        sakka_db::invitations::delete_one_authorized(&state.pool, &token_hash, actor, Some(&space))
+            .await?;
+    invitation_delete_status(result)
 }
 
 /// `DELETE /api/admin/invitations/expired`
@@ -561,8 +565,25 @@ pub async fn revoke_for_space(
 /// Purges all expired invitations from the database. Admin only.
 pub async fn purge_expired(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    sakka_db::invitations::delete_expired(&state.pool).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("invite-purge", &user.username).await;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = invitation_delete_actor(&user, hash.as_deref())?;
+    match sakka_db::invitations::delete_expired_authorized(&state.pool, actor).await? {
+        sakka_db::grant_authority::GrantStatus::Current => {}
+        sakka_db::grant_authority::GrantStatus::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::grant_authority::GrantStatus::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
+    }
     Ok(Json(serde_json::json!({ "purged": true })))
 }
 
@@ -661,14 +682,49 @@ pub async fn update_invitation(
 pub async fn revoke(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(token_hash): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     authority::require_invitation(&state, &user, &token_hash).await?;
-    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
-    if found {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("invitation not found"))
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("admin-invite-delete", &user.username).await;
+    let hash = super::presented_credential_hash(&headers, state.is_https);
+    let actor = invitation_delete_actor(&user, hash.as_deref())?;
+    let result =
+        sakka_db::invitations::delete_one_authorized(&state.pool, &token_hash, actor, None).await?;
+    invitation_delete_status(result)
+}
+
+fn invitation_delete_actor<'a>(
+    user: &AuthUser,
+    presenting_hash: Option<&'a str>,
+) -> Result<sakka_db::grant_authority::GrantActor<'a>, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    if user.id == 0 {
+        return Ok(GrantActor::GlobalToken);
+    }
+    let hash = presenting_hash
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
+    Ok(GrantActor::Personal {
+        user_id: user.id,
+        presenting_hash: hash,
+    })
+}
+
+fn invitation_delete_status(
+    result: sakka_db::invitations::AuthorizedDelete,
+) -> Result<StatusCode, ApiError> {
+    use sakka_db::invitations::AuthorizedDelete;
+    match result {
+        AuthorizedDelete::Deleted => Ok(StatusCode::NO_CONTENT),
+        AuthorizedDelete::Missing => Err(ApiError::not_found("invitation not found")),
+        AuthorizedDelete::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        AuthorizedDelete::AuthorityRevoked => {
+            Err(ApiError::forbidden("Invitation authority revoked"))
+        }
     }
 }
 

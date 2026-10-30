@@ -5,6 +5,7 @@ use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::test_support::pool as test_database;
 
 mod mac_policy;
+mod revocation;
 
 async fn make_user(pool: &Pool) -> i64 {
     crate::users::create(pool, "inviter", "$2b$hash", crate::users::Role::Admin)
@@ -67,9 +68,14 @@ async fn authorized_update_checks_both_old_and_new_private_scopes() {
         message: None,
     };
     assert!(matches!(
-        update_authorized(&pool, "site-to-private-update", &from_site, GrantActor::GlobalToken)
-            .await
-            .unwrap(),
+        update_authorized(
+            &pool,
+            "site-to-private-update",
+            &from_site,
+            GrantActor::GlobalToken
+        )
+        .await
+        .unwrap(),
         AuthorizedUpdate::AuthorityRevoked
     ));
     let from_private = UpdateParams {
