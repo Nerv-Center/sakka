@@ -416,3 +416,78 @@ async fn space_page_publish_rechecks_current_writer_and_idempotency() {
     .unwrap();
     assert_eq!(count, 1);
 }
+
+#[tokio::test]
+async fn held_delete_cannot_remove_space_page_after_password_revocation() {
+    let (_tmp, state, session, key, _) = fixture().await;
+    let app = crate::api::router(state.clone());
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("space-page-delete", "page-writer");
+    let request = Request::builder()
+        .method("DELETE")
+        .uri(format!("/spaces/news/pages/{key}"))
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .expect("held space Page delete must pass route admission")
+        .unwrap();
+    let user = sakka_db::users::find_by_username(&state.pool, "page-writer")
+        .await
+        .unwrap()
+        .unwrap();
+    sakka_db::users::update_password_by_id(&state.pool, user.id, "new-hash")
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        sakka_db::space_pages::get(&state.pool, "news", &key)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let reference_state: i64 = sqlx::query_scalar(sakka_db::sq(
+        "SELECT state FROM content_references WHERE key=$1",
+    ))
+    .bind(&key)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(reference_state, 0);
+}
+
+#[tokio::test]
+async fn current_space_writer_can_delete_supporting_page() {
+    let (_tmp, state, session, key, _) = fixture().await;
+    let app = crate::api::router(state.clone());
+    let request = Request::builder()
+        .method("DELETE")
+        .uri(format!("/spaces/news/pages/{key}"))
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(request).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        sakka_db::space_pages::get(&state.pool, "news", &key)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let reference_state: i64 = sqlx::query_scalar(sakka_db::sq(
+        "SELECT state FROM content_references WHERE key=$1",
+    ))
+    .bind(&key)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(reference_state, 2);
+}

@@ -230,10 +230,15 @@ async fn remove(
     State(state): State<Arc<AppState>>,
     Path((space, key)): Path<(String, String)>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
     load(&state, &space, &key).await?;
-    if !sakka_db::space_pages::delete(&state.pool, &space, &key)
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("space-page-delete", &user.username).await;
+    let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    if !writer
+        .delete_space_page(&key)
         .await
         .map_err(errors::mutation)?
     {

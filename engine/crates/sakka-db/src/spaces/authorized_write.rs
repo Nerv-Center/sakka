@@ -195,6 +195,16 @@ impl SpaceWrite {
         Ok(saved)
     }
 
+    /// Delete a supporting Page while current credential, customization, and
+    /// space authority remain locked through the reference and privacy writes.
+    pub async fn delete_space_page(mut self, key: &str) -> Result<bool> {
+        let deleted = crate::space_pages::delete_in(&mut self.tx, &self.row.slug, key).await?;
+        if deleted {
+            self.tx.commit().await?;
+        }
+        Ok(deleted)
+    }
+
     /// Create a supporting Page while current space authority is locked.
     pub async fn create_space_page(
         mut self,

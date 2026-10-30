@@ -1,6 +1,6 @@
 //! Owner-scoped supporting page drafts and published snapshots.
 use crate::{
-    Pool,
+    Db, Pool,
     content_references::{self as references, Connection, ReferenceState},
     sq,
 };
@@ -213,28 +213,41 @@ pub(crate) async fn reserve(conn: &mut Connection, id: i64) -> Result<()> {
 
 pub async fn delete(pool: &Pool, space: &str, key: &str) -> Result<bool> {
     let mut tx = references::begin_write(pool).await?;
+    let deleted = delete_in(&mut tx, space, key).await?;
+    if deleted {
+        tx.commit().await?;
+    }
+    Ok(deleted)
+}
+
+/// Delete a supporting Page while the caller holds the publication queue and
+/// any required space authority locks in this transaction.
+pub(crate) async fn delete_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+    key: &str,
+) -> Result<bool> {
     let row: Option<(i64, Option<i64>)> = sqlx::query_as(sq(
         "SELECT id,published_revision FROM space_pages WHERE space_slug=$1 AND page_key=$2",
     ))
     .bind(space)
     .bind(key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     let Some((id, published_revision)) = row else {
         return Ok(false);
     };
-    let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_page' AND resource_id=$1 AND status IN ('queued','building')")).bind(id).fetch_one(&mut *tx).await?;
+    let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_page' AND resource_id=$1 AND status IN ('queued','building')")).bind(id).fetch_one(&mut **tx).await?;
     ensure!(pending == 0, "Wait for page publication before deleting it");
-    crate::content_dependencies::clear(&mut tx, "space_page", id, "published").await?;
+    crate::content_dependencies::clear(tx, "space_page", id, "published").await?;
     sqlx::query(sq("DELETE FROM space_pages WHERE id=$1"))
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    references::set_state(&mut tx, key, ReferenceState::Deleted).await?;
+    references::set_state(tx, key, ReferenceState::Deleted).await?;
     if published_revision.is_some() {
-        crate::build_revision::mark_privacy_change_in(&mut tx).await?;
+        crate::build_revision::mark_privacy_change_in(tx).await?;
     }
-    tx.commit().await?;
     Ok(true)
 }
 
