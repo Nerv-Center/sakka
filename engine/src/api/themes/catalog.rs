@@ -147,6 +147,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&name)?;
 
@@ -208,6 +209,10 @@ pub async fn delete(
         }
     }
 
+    let mut authority =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+
     // The stored settings go with the folder, so a later theme with this
     // name doesn't inherit them. Move the folder aside first (a rename on the
     // same volume), then delete the rows; if that fails, put the folder back.
@@ -221,10 +226,19 @@ pub async fn delete(
         tokio::fs::create_dir_all(parent).await?;
     }
     tokio::fs::rename(&target, &trash).await?;
-    if let Err(error) = sakka_db::theme_configs::delete_theme(&state.pool, &name).await {
+    if let Err(error) = authority.delete_theme_configs(&name).await {
         if let Err(restore) = tokio::fs::rename(&trash, &target).await {
             tracing::error!(
                 "Theme '{name}' kept its settings but its folder is at {}: {restore}",
+                trash.display()
+            );
+        }
+        return Err(error.into());
+    }
+    if let Err(error) = authority.commit().await {
+        if let Err(restore) = tokio::fs::rename(&trash, &target).await {
+            tracing::error!(
+                "Theme '{name}' commit failed; its folder is at {}: {restore}",
                 trash.display()
             );
         }
@@ -534,3 +548,6 @@ pub(super) mod tests {
         assert!(settings.is_empty(), "{settings:?}");
     }
 }
+
+#[cfg(test)]
+mod inflight_delete_tests;

@@ -113,6 +113,7 @@ async fn a_new_theme_with_a_deleted_themes_name_starts_without_its_settings() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        operator_headers(&state).await,
     )
     .await
     .unwrap();
@@ -184,6 +185,7 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        operator_headers(&state).await,
     )
     .await
     .err()
@@ -250,6 +252,7 @@ async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings()
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
     )
     .await;
 
@@ -279,6 +282,7 @@ async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
         State(state.clone()),
         Extension(admin_auth()),
         Path("harbour".to_string()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
     )
     .await;
 
@@ -322,6 +326,7 @@ async fn the_theme_the_settings_use_cannot_be_deleted() {
             State(state.clone()),
             Extension(admin_auth()),
             Path("harbour".to_string()),
+            crate::api::themes::catalog::tests::operator_headers(&state).await,
         )
         .await
         .err()

@@ -129,6 +129,15 @@ impl AdminWrite {
         crate::theme_configs::replace_theme_in(&mut self.tx, theme, rows).await
     }
 
+    /// Delete every setting of a theme while current operator authority is held.
+    pub async fn delete_theme_configs(&mut self, theme: &str) -> Result<u64> {
+        let result = sqlx::query(sq("DELETE FROM theme_configs WHERE theme_slug=$1"))
+            .bind(theme)
+            .execute(&mut **self.tx)
+            .await?;
+        Ok(result.rows_affected())
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,
