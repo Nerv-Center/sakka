@@ -16,24 +16,21 @@ pub enum AuthorShareOutcome {
     PostUnavailable,
 }
 
-/// Grant a draft share only while the presenting credential and authorship
-/// remain current. The user, space, and post locks serialize revocation,
-/// private-space membership changes, and post ownership changes with the grant.
-pub async fn add_if_current_author(
-    pool: &Pool,
+/// Hold the author, space and post rows in that order for a share mutation.
+/// The same check guards both granting and removing a draft reader.
+async fn check_current_author(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
     author_id: i64,
     presenting_hash: &str,
     space_slug: &str,
     category_slug: &str,
     post_slug: &str,
-    target_id: i64,
-) -> Result<AuthorShareOutcome> {
-    let mut tx = crate::begin_write(pool).await?;
-    if !crate::users::lock_active_credential(&mut tx, author_id, presenting_hash).await? {
-        return Ok(AuthorShareOutcome::CredentialRevoked);
+) -> Result<std::result::Result<(), AuthorShareOutcome>> {
+    if !crate::users::lock_active_credential(tx, author_id, presenting_hash).await? {
+        return Ok(Err(AuthorShareOutcome::CredentialRevoked));
     }
-    let Some(visibility) = crate::grant_authority::lock_space(&mut tx, space_slug).await? else {
-        return Ok(AuthorShareOutcome::PostUnavailable);
+    let Some(visibility) = crate::grant_authority::lock_space(tx, space_slug).await? else {
+        return Ok(Err(AuthorShareOutcome::PostUnavailable));
     };
     if !matches!(visibility.as_str(), "public" | "unlisted") {
         let member: Option<i64> = sqlx::query_scalar(crate::sq(
@@ -46,7 +43,7 @@ pub async fn add_if_current_author(
         .fetch_optional(&mut **tx)
         .await?;
         if member.is_none() {
-            return Ok(AuthorShareOutcome::PostUnavailable);
+            return Ok(Err(AuthorShareOutcome::PostUnavailable));
         }
     }
     #[cfg(feature = "postgres")]
@@ -61,7 +58,35 @@ pub async fn add_if_current_author(
         .fetch_optional(&mut **tx)
         .await?;
     if post_author != Some(Some(author_id)) {
-        return Ok(AuthorShareOutcome::PostUnavailable);
+        return Ok(Err(AuthorShareOutcome::PostUnavailable));
+    }
+    Ok(Ok(()))
+}
+
+/// Grant a draft share only while the presenting credential and authorship
+/// remain current. The user, space, and post locks serialize revocation,
+/// private-space membership changes, and post ownership changes with the grant.
+pub async fn add_if_current_author(
+    pool: &Pool,
+    author_id: i64,
+    presenting_hash: &str,
+    space_slug: &str,
+    category_slug: &str,
+    post_slug: &str,
+    target_id: i64,
+) -> Result<AuthorShareOutcome> {
+    let mut tx = crate::begin_write(pool).await?;
+    if let Err(denied) = check_current_author(
+        &mut tx,
+        author_id,
+        presenting_hash,
+        space_slug,
+        category_slug,
+        post_slug,
+    )
+    .await?
+    {
+        return Ok(denied);
     }
     sqlx::query(crate::sq(
         "INSERT INTO post_shares (space_slug, category_slug, post_slug, user_id)
@@ -74,6 +99,46 @@ pub async fn add_if_current_author(
     .bind(target_id)
     .execute(&mut **tx)
     .await?;
+    tx.commit().await?;
+    Ok(AuthorShareOutcome::Granted)
+}
+
+/// Remove a named reader only while the presenting credential and authorship
+/// remain current. A missing target is an authorized no-op.
+pub async fn remove_if_current_author(
+    pool: &Pool,
+    author_id: i64,
+    presenting_hash: &str,
+    space_slug: &str,
+    category_slug: &str,
+    post_slug: &str,
+    target_id: Option<i64>,
+) -> Result<AuthorShareOutcome> {
+    let mut tx = crate::begin_write(pool).await?;
+    if let Err(denied) = check_current_author(
+        &mut tx,
+        author_id,
+        presenting_hash,
+        space_slug,
+        category_slug,
+        post_slug,
+    )
+    .await?
+    {
+        return Ok(denied);
+    }
+    if let Some(target_id) = target_id {
+        sqlx::query(crate::sq(
+            "DELETE FROM post_shares
+             WHERE space_slug=$1 AND category_slug=$2 AND post_slug=$3 AND user_id=$4",
+        ))
+        .bind(space_slug)
+        .bind(category_slug)
+        .bind(post_slug)
+        .bind(target_id)
+        .execute(&mut **tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(AuthorShareOutcome::Granted)
 }

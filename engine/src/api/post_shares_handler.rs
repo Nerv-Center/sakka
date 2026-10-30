@@ -141,6 +141,7 @@ pub async fn add_share(
 pub async fn remove_share(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path((space, category, slug, username)): Path<(String, String, String, String)>,
 ) -> Result<Json<Vec<SharedUser>>, ApiError> {
     validate_slug(&space)?;
@@ -148,13 +149,37 @@ pub async fn remove_share(
     validate_slug(&slug)?;
     require_post_author(&state, &auth_user, &space, &category, &slug).await?;
 
-    if let Some(target) = sakka_db::users::find_by_username(&state.pool, &username)
+    let target = sakka_db::users::find_by_username(&state.pool, &username)
         .await
-        .map_err(|e| ApiError::internal(format!("user lookup failed: {e}")))?
-    {
-        sakka_db::post_shares::remove(&state.pool, &space, &category, &slug, target.id)
-            .await
-            .map_err(|e| ApiError::internal(format!("remove share failed: {e}")))?;
+        .map_err(|e| ApiError::internal(format!("user lookup failed: {e}")))?;
+    if target.is_some() {
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("draft-share-remove", &auth_user.username)
+            .await;
+    }
+    let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError::from_auth(super::auth_core::AuthError::InvalidCredentials))?;
+    let outcome = sakka_db::post_shares::remove_if_current_author(
+        &state.pool,
+        auth_user.id,
+        &presenting_hash,
+        &space,
+        &category,
+        &slug,
+        target.map(|row| row.id),
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("remove share failed: {e}")))?;
+    match outcome {
+        sakka_db::post_shares::AuthorShareOutcome::Granted => {}
+        sakka_db::post_shares::AuthorShareOutcome::CredentialRevoked => {
+            return Err(ApiError::from_auth(
+                super::auth_core::AuthError::InvalidCredentials,
+            ));
+        }
+        sakka_db::post_shares::AuthorShareOutcome::PostUnavailable => {
+            return Err(ApiError::not_found("Post not found"));
+        }
     }
 
     list_shares(
@@ -164,3 +189,6 @@ pub async fn remove_share(
     )
     .await
 }
+
+#[cfg(test)]
+mod tests;
