@@ -389,7 +389,9 @@ async fn upload(filename: &str, bytes: &[u8]) -> Multipart {
 #[tokio::test]
 async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
     use crate::api::settings::tests_support::admin_auth;
-    use crate::api::themes::catalog::tests::{finish_build, project_state, serves_stylesheet};
+    use crate::api::themes::catalog::tests::{
+        finish_build, operator_headers, project_state, serves_stylesheet,
+    };
 
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
@@ -398,7 +400,12 @@ async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
 
     let imported = tokio::time::timeout(
         std::time::Duration::from_millis(500),
-        import(State(state.clone()), Extension(admin_auth()), package),
+        import(
+            State(state.clone()),
+            Extension(admin_auth()),
+            operator_headers(&state).await,
+            package,
+        ),
     )
     .await;
     drop(writer);
@@ -590,6 +597,7 @@ async fn importing_an_export_restores_its_settings() {
     let _ = import(
         State(state.clone()),
         Extension(admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         upload("restored.zip", &bytes).await,
     )
     .await
@@ -628,6 +636,7 @@ async fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
     let error = import(
         State(state.clone()),
         Extension(admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         upload("badsettings.zip", &bad).await,
     )
     .await
@@ -716,9 +725,22 @@ async fn an_import_whose_settings_cannot_be_stored_removes_the_theme() {
         ),
     ]);
     let upload = upload("unstored.zip", &package).await;
-    state.pool.close().await;
+    let headers = crate::api::themes::catalog::tests::operator_headers(&state).await;
+    sqlx::query(
+        "CREATE TRIGGER fail_import_setting BEFORE INSERT ON theme_configs \
+         BEGIN SELECT RAISE(FAIL, 'synthetic import setting failure'); END",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
 
-    let result = import(State(state.clone()), Extension(admin_auth()), upload).await;
+    let result = import(
+        State(state.clone()),
+        Extension(admin_auth()),
+        headers,
+        upload,
+    )
+    .await;
 
     assert!(result.is_err());
     assert!(!state.project_dir.join("themes/unstored").exists());

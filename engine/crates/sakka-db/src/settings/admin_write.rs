@@ -120,6 +120,15 @@ impl AdminWrite {
         crate::theme_configs::copy_theme_in(&mut self.tx, from, to).await
     }
 
+    /// Replace an imported theme's settings while current operator authority is held.
+    pub async fn replace_theme_configs(
+        &mut self,
+        theme: &str,
+        rows: &[crate::theme_configs::ThemeConfigRow],
+    ) -> Result<()> {
+        crate::theme_configs::replace_theme_in(&mut self.tx, theme, rows).await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,
