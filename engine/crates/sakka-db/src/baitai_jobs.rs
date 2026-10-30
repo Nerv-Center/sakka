@@ -500,6 +500,19 @@ pub async fn retry_with_refs(
     download_url: &str,
     outputs_json: &str,
 ) -> Result<bool> {
+    retry_with_refs_in(pool, id, download_url, outputs_json).await
+}
+
+/// Retry a failed job within the caller's current-authority transaction.
+pub async fn retry_with_refs_in<'e, E>(
+    executor: E,
+    id: i64,
+    download_url: &str,
+    outputs_json: &str,
+) -> Result<bool>
+where
+    E: sqlx::Executor<'e, Database = crate::Db>,
+{
     let result = sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET status='pending', attempts=0, progress=0,
          claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
@@ -508,7 +521,7 @@ pub async fn retry_with_refs(
     .bind(download_url)
     .bind(outputs_json)
     .bind(id)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(result.rows_affected() == 1)
 }

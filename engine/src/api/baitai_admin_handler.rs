@@ -219,6 +219,7 @@ pub async fn render_job(
 pub async fn retry_job(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
     // Proxy to the hub when configured. The hub emits its own state change,
@@ -274,6 +275,10 @@ pub async fn retry_job(
         if outputs.is_empty() {
             return Err(ApiError::bad_request("Invalid job output specification"));
         }
+        let admission =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+                .await?;
+        admission.commit().await?;
         let retried = crate::api::baitai_client::retry_with_refs(
             hub_url,
             admin_key,
@@ -344,8 +349,14 @@ pub async fn retry_job(
         return Err(ApiError::bad_request("Invalid job output specification"));
     }
     let outputs_json = serde_json::to_string(&outputs)?;
-    if sakka_db::baitai_jobs::retry_with_refs(&state.pool, id, &download_url, &outputs_json).await?
-    {
+    let mut admission =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    let retried = admission
+        .retry_encoding_job(id, &download_url, &outputs_json)
+        .await?;
+    admission.commit().await?;
+    if retried {
         emit(&state, id, "pending", 0);
         Ok(Json(RetryResponse { retried: true }))
     } else {
@@ -517,6 +528,9 @@ mod tests;
 
 #[cfg(test)]
 mod cancel_authority_tests;
+
+#[cfg(test)]
+mod retry_authority_tests;
 
 /// The admin queue, proxied from a standalone hub. With a hub configured,
 /// `list_jobs`/`cancel_job` act on the HUB's queue (not Sakka's in-tree DB),

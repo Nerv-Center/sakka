@@ -51,6 +51,39 @@ async fn retry_with_refs_preserves_snapshot_and_updates_only_a_failed_job() {
     );
 }
 
+#[tokio::test]
+async fn retry_with_refs_rolls_back_with_authority_transaction() {
+    let pool = test_database().await;
+    let token = make_token(&pool, "rollback-retry").await;
+    let id = enqueue_with_refs(
+        &pool,
+        "rollback.png",
+        None,
+        "local",
+        "avif",
+        80,
+        None,
+        None,
+        None,
+        Some("old-source"),
+        Some("old-output"),
+    )
+    .await
+    .unwrap();
+    claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
+    mark_failed(&pool, id, "failed", 0).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        retry_with_refs_in(&mut *tx, id, "new-source", "new-output")
+            .await
+            .unwrap()
+    );
+    tx.rollback().await.unwrap();
+    let row = get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(row.status, "failed");
+    assert_eq!(row.download_url.as_deref(), Some("old-source"));
+}
+
 /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
 /// `mark_done` only transitions a `processing` job, so the claim is required.
 async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {

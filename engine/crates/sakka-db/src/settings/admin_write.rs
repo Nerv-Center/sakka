@@ -226,6 +226,17 @@ impl AdminWrite {
         crate::media_cap_revocations::insert_many_in(&mut self.tx, hashes, expires_at).await
     }
 
+    /// Retry a failed local encoding job while current administrator authority
+    /// is held through the queue update.
+    pub async fn retry_encoding_job(
+        &mut self,
+        id: i64,
+        download_url: &str,
+        outputs_json: &str,
+    ) -> Result<bool> {
+        crate::baitai_jobs::retry_with_refs_in(&mut **self.tx, id, download_url, outputs_json).await
+    }
+
     /// Read a theme configuration inside the authorized write transaction.
     pub async fn get_theme_config(
         &mut self,
