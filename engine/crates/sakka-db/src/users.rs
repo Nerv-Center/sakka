@@ -1,9 +1,11 @@
 use super::{Pool, q};
 use anyhow::Result;
 
+mod authorized_delete;
 mod authorized_role;
 mod profile;
 mod registration;
+pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};
 pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
 pub use profile::update_profile_with_credential;
 pub use registration::{RegistrationAdmission, create_if_registration_open};

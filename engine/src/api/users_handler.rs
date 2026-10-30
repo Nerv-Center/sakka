@@ -169,6 +169,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedId>, ApiError> {
     if id == auth_user.id {
         return Err(ApiError::bad_request("Cannot delete your own account"));
@@ -180,15 +181,48 @@ pub async fn delete(
 
     crate::api::operator_access::protect_account(&state.pool, &auth_user, id).await?;
 
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("account-delete", &auth_user.username).await;
+    let presenting_hash = if auth_user.id == 0 {
+        None
+    } else {
+        Some(
+            super::presented_credential_hash(&headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
     let pool = state.pool.clone();
-    let deleted = state
+    let actor_id = auth_user.id;
+    let outcome = state
         .session_cache
         .revoke_user_after(id, async move {
-            sakka_db::users::delete_preserving_admin(&pool, id).await
+            let actor = match presenting_hash.as_deref() {
+                Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+                    user_id: actor_id,
+                    presenting_hash: hash,
+                },
+                None => sakka_db::grant_authority::GrantActor::GlobalToken,
+            };
+            sakka_db::users::delete_preserving_admin_authorized(&pool, id, actor).await
         })
         .await?;
-    if !deleted {
-        return Err(ApiError::bad_request("Cannot delete the last admin"));
+    match outcome {
+        sakka_db::users::AuthorizedDelete::Deleted => {}
+        sakka_db::users::AuthorizedDelete::LastAdmin => {
+            return Err(ApiError::bad_request("Cannot delete the last admin"));
+        }
+        sakka_db::users::AuthorizedDelete::TargetMissing => {
+            return Err(ApiError::not_found(format!("User {} not found", id)));
+        }
+        sakka_db::users::AuthorizedDelete::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        sakka_db::users::AuthorizedDelete::AuthorityRevoked => {
+            return Err(ApiError::forbidden("Administrator permission required"));
+        }
     }
     // Cascade: remove any space-level permissions for the deleted user.
     let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
@@ -207,6 +241,8 @@ pub async fn delete(
     Ok(Json(DeletedId { deleted: id }))
 }
 
+#[cfg(test)]
+mod inflight_delete_tests;
 #[cfg(test)]
 mod inflight_role_tests;
 
@@ -247,6 +283,27 @@ mod tests {
             role: "admin".into(),
             username: "admin".into(),
         }
+    }
+
+    async fn delete_as(
+        state: Arc<AppState>,
+        actor_id: i64,
+        target_id: i64,
+    ) -> Result<Json<DeletedId>, ApiError> {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, actor_id, 3600).await?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={token}").parse().unwrap(),
+        );
+        super::delete(
+            State(state),
+            Extension(admin_user(actor_id)),
+            Path(target_id),
+            headers,
+        )
+        .await
     }
 
     #[tokio::test]
@@ -355,13 +412,7 @@ mod tests {
         .await
         .unwrap();
 
-        let Json(resp) = delete(
-            State(state.clone()),
-            Extension(admin_user(admin_id)),
-            Path(user_id),
-        )
-        .await
-        .unwrap();
+        let Json(resp) = delete_as(state.clone(), admin_id, user_id).await.unwrap();
 
         assert_eq!(resp.deleted, user_id);
         assert!(
@@ -416,13 +467,7 @@ mod tests {
                 .await
                 .is_some()
         );
-        let Json(deleted) = delete(
-            State(state.clone()),
-            Extension(admin_user(operator)),
-            Path(target),
-        )
-        .await
-        .unwrap();
+        let Json(deleted) = delete_as(state.clone(), operator, target).await.unwrap();
         assert_eq!(deleted.deleted, target);
 
         let response = app.oneshot(request()).await.unwrap();
@@ -727,14 +772,10 @@ mod tests {
         .await
         .unwrap();
 
-        let err = delete(
-            State(state),
-            Extension(admin_user(admin_id)),
-            Path(admin_id),
-        )
-        .await
-        .err()
-        .unwrap_or_else(|| panic!("should be rejected"));
+        let err = delete_as(state, admin_id, admin_id)
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -753,11 +794,16 @@ mod tests {
         .await
         .unwrap();
 
-        // Use a different admin id as the caller so self-delete check passes
-        let err = delete(State(state), Extension(admin_user(999)), Path(admin_id))
-            .await
-            .err()
-            .unwrap_or_else(|| panic!("should be rejected"));
+        // The global token can address an administrator without self-deletion.
+        let err = delete(
+            State(state),
+            Extension(admin_user(0)),
+            Path(admin_id),
+            HeaderMap::new(),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("should be rejected"));
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
