@@ -40,16 +40,32 @@ pub async fn save_state(
     expected: i64,
 ) -> Result<Option<StoredPortal>> {
     draft.validate(space)?;
+    let mut tx = pool.begin().await?;
+    let saved = save_state_in(&mut tx, space, draft, expected).await?;
+    if saved.is_some() {
+        tx.commit().await?;
+    }
+    Ok(saved)
+}
+
+/// Save a Portal draft in the caller's authority transaction.
+pub(crate) async fn save_state_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    draft: &SpacePortalDraft,
+    expected: i64,
+) -> Result<Option<StoredPortal>> {
+    draft.validate(space)?;
     // Ownership lives in the cascading FK, never a stale copy in the document.
     let mut draft = draft.clone();
     draft.document.space = None;
     let json = serde_json::to_string(&draft)?;
     let row: Option<(i64, i64, Option<i64>)> = if expected == 0 {
         sqlx::query_as(crate::sq("INSERT INTO space_portals (space_slug,draft_json) SELECT slug,$1 FROM spaces WHERE slug=$2 ON CONFLICT (space_slug) DO NOTHING RETURNING id,revision,published_revision"))
-            .bind(json).bind(space).fetch_optional(pool).await?
+            .bind(json).bind(space).fetch_optional(&mut **tx).await?
     } else {
         sqlx::query_as(crate::sq("UPDATE space_portals SET draft_json=$1,revision=revision+1 WHERE space_slug=$2 AND revision=$3 RETURNING id,revision,published_revision"))
-            .bind(json).bind(space).bind(expected).fetch_optional(pool).await?
+            .bind(json).bind(space).bind(expected).fetch_optional(&mut **tx).await?
     };
     Ok(row.map(|(id, revision, published_revision)| StoredPortal {
         id,

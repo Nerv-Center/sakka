@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tower::ServiceExt;
 
+mod inflight_save;
 mod owned;
 
 async fn app() -> (tempfile::TempDir, Arc<crate::serve::AppState>, String) {

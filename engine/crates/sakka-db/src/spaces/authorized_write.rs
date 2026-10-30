@@ -164,6 +164,21 @@ impl SpaceWrite {
         Ok(operation)
     }
 
+    /// Save a Portal draft while current space authority remains locked.
+    pub async fn save_portal(
+        mut self,
+        draft: &sakka_content::space_portal::SpacePortalDraft,
+        expected: i64,
+    ) -> Result<Option<crate::space_portals::StoredPortal>> {
+        let saved =
+            crate::space_portals::save_state_in(&mut self.tx, &self.row.slug, draft, expected)
+                .await?;
+        if saved.is_some() {
+            self.tx.commit().await?;
+        }
+        Ok(saved)
+    }
+
     /// Persist the current-row edit and optional theme assignment atomically.
     pub async fn save(mut self, row: &SpaceRow, theme: ThemeChange) -> Result<()> {
         super::update_in(&mut self.tx, &self.row.slug, row).await?;

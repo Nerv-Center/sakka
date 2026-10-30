@@ -8,7 +8,7 @@ use crate::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
 use sakka_content::{
@@ -173,25 +173,78 @@ async fn save(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SpacePortalEditorState>, ApiError> {
     let row = authorize(&state, &user, &space).await?;
     let previous = load(&state, &row).await?;
     validate(&state, &user, &space, &body.draft, &previous.draft).await?;
-    let saved = sakka_db::space_portals::save_state(
-        &state.pool,
-        &space,
-        &body.draft,
-        body.expected_revision,
-    )
-    .await?
-    .ok_or_else(|| ApiError::conflict("Portal changed. Reload before saving."))?;
+    let writer = begin_current_write(&state, &user, &headers, &space).await?;
+    let saved = writer
+        .save_portal(&body.draft, body.expected_revision)
+        .await?
+        .ok_or_else(|| ApiError::conflict("Portal changed. Reload before saving."))?;
     Ok(Json(SpacePortalEditorState {
         draft: saved.draft,
         revision: saved.revision,
         published_revision: saved.published_revision,
         ..previous
     }))
+}
+
+async fn begin_current_write(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+    space: &str,
+) -> Result<sakka_db::spaces::authorized_write::SpaceWrite, ApiError> {
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::spaces::authorized_write::BeginSpaceWrite;
+
+    let hash = if user.id == 0 {
+        None
+    } else {
+        Some(
+            crate::api::presented_credential_hash(headers, state.is_https)
+                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
+        )
+    };
+    let actor = match hash.as_deref() {
+        Some(presenting_hash) => GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash,
+        },
+        None => GrantActor::GlobalToken,
+    };
+    let mut writer =
+        match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, space)
+            .await?
+        {
+            BeginSpaceWrite::Granted(writer) => writer,
+            BeginSpaceWrite::CredentialRevoked => {
+                return Err(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "Credential revoked".into(),
+                ));
+            }
+            BeginSpaceWrite::DeniedPublic => {
+                return Err(ApiError::forbidden(
+                    "Space administrator permission required",
+                ));
+            }
+            BeginSpaceWrite::HiddenOrMissing => return Err(ApiError::not_found("Space not found")),
+        };
+    if !writer.can_customize().await? {
+        return Err(ApiError::forbidden(
+            "Space customization is disabled by the instance administrator",
+        ));
+    }
+    if writer.row().space_type != "blog" {
+        return Err(ApiError::bad_request(
+            "Portal, Pages and Navigation require a blog space",
+        ));
+    }
+    Ok(writer)
 }
 
 async fn publish(
