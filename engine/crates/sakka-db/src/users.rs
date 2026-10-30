@@ -1,7 +1,9 @@
 use super::{Pool, q};
 use anyhow::Result;
 
+mod profile;
 mod registration;
+pub use profile::update_profile_with_credential;
 pub use registration::{RegistrationAdmission, create_if_registration_open};
 pub(crate) use registration::{
     registration_open_in, registration_policy_row_in, role_mac_decision_in,
