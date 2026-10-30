@@ -130,6 +130,7 @@ async fn create(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<(StatusCode, Json<SpacePageEditorState>), ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
@@ -162,7 +163,9 @@ async fn create(
         &SpacePageDraft::blank(&body.title, &body.slug),
     )
     .await?;
-    let page = sakka_db::space_pages::create(&state.pool, &space, &draft)
+    let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    let page = writer
+        .create_space_page(&draft)
         .await
         .map_err(errors::mutation)?;
     Ok((

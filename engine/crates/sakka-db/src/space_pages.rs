@@ -68,20 +68,31 @@ pub(crate) async fn require_blog(conn: &mut Connection, space: &str) -> Result<(
 
 pub async fn create(pool: &Pool, space: &str, draft: &SpacePageDraft) -> Result<StoredSpacePage> {
     draft.validate(space)?;
+    let mut tx = references::begin_write(pool).await?;
+    let page = create_in(&mut tx, space, draft).await?;
+    tx.commit().await?;
+    Ok(page)
+}
+
+/// Create a Page, its identity, and routes in the caller's authority transaction.
+pub(crate) async fn create_in(
+    tx: &mut crate::Transaction<'_>,
+    space: &str,
+    draft: &SpacePageDraft,
+) -> Result<StoredSpacePage> {
+    draft.validate(space)?;
     let mut draft = draft.clone();
     draft.document.space = None;
-    let mut tx = references::begin_write(pool).await?;
-    require_blog(&mut tx, space).await?;
-    check_category_route(&mut tx, space, &draft.slug).await?;
-    let owner = references::ensure(&mut tx, "space", "", "", space).await?;
-    let key = references::ensure(&mut tx, "page", &owner.key, "", &draft.slug)
+    require_blog(&mut **tx, space).await?;
+    check_category_route(&mut **tx, space, &draft.slug).await?;
+    let owner = references::ensure(&mut **tx, "space", "", "", space).await?;
+    let key = references::ensure(&mut **tx, "page", &owner.key, "", &draft.slug)
         .await?
         .key;
     let json = serde_json::to_string(&draft)?;
     let id:i64=sqlx::query_scalar(sq("INSERT INTO space_pages(page_key,space_slug,draft_slug,draft_title,draft_json) VALUES($1,$2,$3,$4,$5) RETURNING id"))
-        .bind(&key).bind(space).bind(&draft.slug).bind(&draft.title).bind(json).fetch_one(&mut *tx).await?;
-    reserve(&mut tx, id).await?;
-    tx.commit().await?;
+        .bind(&key).bind(space).bind(&draft.slug).bind(&draft.title).bind(json).fetch_one(&mut **tx).await?;
+    reserve(&mut **tx, id).await?;
     Ok(StoredSpacePage {
         id,
         key: ContentKey::try_from(key)?,

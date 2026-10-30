@@ -1,4 +1,4 @@
-//! A Page save must keep its writer's credential current through persistence.
+//! Page writes must keep their writer's credential current through persistence.
 
 use super::*;
 use axum::{
@@ -28,7 +28,7 @@ impl tokio_stream::Stream for ObservedBody {
     }
 }
 
-async fn fixture() -> (tempfile::TempDir, Arc<AppState>, String, String, Value) {
+async fn base_fixture() -> (tempfile::TempDir, Arc<AppState>, String) {
     let tmp = tempfile::tempdir().unwrap();
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
@@ -40,6 +40,11 @@ async fn fixture() -> (tempfile::TempDir, Arc<AppState>, String, String, Value) 
     )
     .await;
     crate::api::rbac_http_test::grant_space_role(&state.pool, id, "news", "space-admin").await;
+    (tmp, state, session)
+}
+
+async fn fixture() -> (tempfile::TempDir, Arc<AppState>, String, String, Value) {
+    let (tmp, state, session) = base_fixture().await;
     let app = crate::api::router(state.clone());
     let created = app
         .oneshot(crate::api::rbac_http_test::post_request(
@@ -176,4 +181,108 @@ async fn space_page_save_rechecks_current_writer_and_revision() {
         .await
         .unwrap();
     assert_eq!(stale.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn space_page_create_rechecks_revoked_session() {
+    let (_tmp, state, session) = base_fixture().await;
+    let app = crate::api::router(state.clone());
+    let marker = "CTF{space_page_created_after_password_revocation}";
+    let payload = json!({"title":marker,"slug":"synthetic-page"}).to_string();
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    tx.send(Ok(Bytes::copy_from_slice(&payload.as_bytes()[..1])))
+        .await
+        .unwrap();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/spaces/news/pages")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::from_stream(ObservedBody {
+            rx,
+            started: started.clone(),
+        }))
+        .unwrap();
+    let held = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap() }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .expect("Page create reached body extraction");
+    let changed = app
+        .clone()
+        .oneshot(crate::api::rbac_http_test::put_request(
+            "/auth/password",
+            Some(&session),
+            json!({
+                "current":"test-password-xyz",
+                "new":"Synthetic-New-Page-Create-Password-2814!"
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert_eq!(
+        app.clone()
+            .oneshot(crate::api::rbac_http_test::get_request(
+                "/spaces/news/pages",
+                Some(&session)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    tx.send(Ok(Bytes::copy_from_slice(&payload.as_bytes()[1..])))
+        .await
+        .unwrap();
+    drop(tx);
+    assert_eq!(held.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let count: i64 = sqlx::query_scalar(sakka_db::sq(
+        "SELECT COUNT(*) FROM space_pages WHERE space_slug='news' AND draft_title=$1",
+    ))
+    .bind(marker)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn space_page_create_rechecks_current_writer_and_slug_conflict() {
+    let (_tmp, state, session) = base_fixture().await;
+    let app = crate::api::router(state.clone());
+    let body = json!({
+        "title":"CTF{space_page_created_after_password_revocation}",
+        "slug":"synthetic-page"
+    });
+    let created = app
+        .clone()
+        .oneshot(crate::api::rbac_http_test::post_request(
+            "/spaces/news/pages",
+            Some(&session),
+            body.clone(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let count: i64 = sqlx::query_scalar(sakka_db::sq(
+        "SELECT COUNT(*) FROM space_pages WHERE space_slug='news' AND draft_title=$1",
+    ))
+    .bind("CTF{space_page_created_after_password_revocation}")
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    let duplicate = app
+        .oneshot(crate::api::rbac_http_test::post_request(
+            "/spaces/news/pages",
+            Some(&session),
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(duplicate.status(), StatusCode::CONFLICT);
 }
