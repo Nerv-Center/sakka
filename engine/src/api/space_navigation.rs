@@ -85,6 +85,20 @@ async fn save(
 ) -> Result<Json<NavigationEditorState>, ApiError> {
     space_portals::authorize(&state, &user, &space).await?;
     body.draft.validate().map_err(ApiError::bad_request)?;
+    let writer = begin_current_write(&state, &user, &headers, &space).await?;
+    writer
+        .save_navigation(&body.draft, body.expected_revision)
+        .await?
+        .ok_or_else(|| ApiError::conflict("Navigation changed. Reload before saving."))?;
+    Ok(Json(load(&state, &space).await?))
+}
+
+async fn begin_current_write(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+    space: &str,
+) -> Result<sakka_db::spaces::authorized_write::SpaceWrite, ApiError> {
     use sakka_db::grant_authority::GrantActor;
     use sakka_db::spaces::authorized_write::BeginSpaceWrite;
     let hash = if user.id == 0 {
@@ -102,27 +116,24 @@ async fn save(
         },
         None => GrantActor::GlobalToken,
     };
-    let mut writer = match sakka_db::spaces::authorized_write::begin_authorized_write(
-        &state.pool,
-        actor,
-        &space,
-    )
-    .await?
-    {
-        BeginSpaceWrite::Granted(writer) => writer,
-        BeginSpaceWrite::CredentialRevoked => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "Credential revoked".into(),
-            ));
-        }
-        BeginSpaceWrite::DeniedPublic => {
-            return Err(ApiError::forbidden(
-                "Space administrator permission required",
-            ));
-        }
-        BeginSpaceWrite::HiddenOrMissing => return Err(ApiError::not_found("Space not found")),
-    };
+    let mut writer =
+        match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, space)
+            .await?
+        {
+            BeginSpaceWrite::Granted(writer) => writer,
+            BeginSpaceWrite::CredentialRevoked => {
+                return Err(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "Credential revoked".into(),
+                ));
+            }
+            BeginSpaceWrite::DeniedPublic => {
+                return Err(ApiError::forbidden(
+                    "Space administrator permission required",
+                ));
+            }
+            BeginSpaceWrite::HiddenOrMissing => return Err(ApiError::not_found("Space not found")),
+        };
     if !writer.can_customize().await? {
         return Err(ApiError::forbidden(
             "Space customization is disabled by the instance administrator",
@@ -133,11 +144,7 @@ async fn save(
             "Portal, Pages and Navigation require a blog space",
         ));
     }
-    writer
-        .save_navigation(&body.draft, body.expected_revision)
-        .await?
-        .ok_or_else(|| ApiError::conflict("Navigation changed. Reload before saving."))?;
-    Ok(Json(load(&state, &space).await?))
+    Ok(writer)
 }
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct NavigationCatalog {
@@ -175,6 +182,7 @@ async fn publish(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     tokio::spawn(async move {
@@ -184,19 +192,17 @@ async fn publish(
             .draft
             .validate_slots(&theme_catalog(&state, &space).await?.slots)
             .map_err(ApiError::bad_request)?;
-        let op = sakka_db::publications::enqueue_space_navigation(
-            &state.pool,
-            &space,
-            body.expected_revision,
-            &request_id(body.request_id)?,
-        )
-        .await
-        .map_err(crate::api::space_pages::errors::mutation)?
-        .ok_or_else(|| {
-            ApiError::conflict(
-                "Navigation changed or publication is pending. Reload before publishing.",
-            )
-        })?;
+        let request = request_id(body.request_id)?;
+        let writer = begin_current_write(&state, &user, &headers, &space).await?;
+        let op = writer
+            .enqueue_navigation_publication(body.expected_revision, &request)
+            .await
+            .map_err(crate::api::space_pages::errors::mutation)?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "Navigation changed or publication is pending. Reload before publishing.",
+                )
+            })?;
         if matches!(op.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }
