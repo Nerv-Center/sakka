@@ -1,7 +1,7 @@
 //! Removal admission and activation are separate durable boundaries.
 use super::*;
 #[tokio::test]
-async fn post_removal_tombstones_atomically_but_keeps_public_a_until_active_finalization() {
+async fn post_removal_tombstones_and_withdraws_public_a_atomically_on_admission() {
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
@@ -30,9 +30,12 @@ async fn post_removal_tombstones_atomically_but_keeps_public_a_until_active_fina
         post_documents::get_document(&p, &a, &first.post_id).await,
         Err(DocumentError::Missing)
     ));
-    assert_eq!(
-        list_published_inputs(&p, None).await.unwrap().posts,
-        vec![input]
+    assert!(
+        list_published_inputs(&p, None)
+            .await
+            .unwrap()
+            .posts
+            .is_empty()
     );
     assert_eq!(
         enqueue_post_removal(&p, &a, &first.post_id, "1", &key)

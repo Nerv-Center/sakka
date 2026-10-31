@@ -614,3 +614,5 @@ async fn post_publications_global_queue_capacity_rolls_back_new_resource_and_rou
 mod revision_tests;
 
 mod removal_tests;
+
+mod public_output_tests;

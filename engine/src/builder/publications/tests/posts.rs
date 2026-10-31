@@ -398,7 +398,7 @@ async fn private_post_or_space_removes_only_previous_public_mirror_after_activat
 }
 
 #[tokio::test]
-async fn managed_removal_keeps_public_a_until_activation_and_never_publishes_private_b() {
+async fn managed_removal_closes_public_a_on_admission_and_never_publishes_private_b() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(
         tmp.path().join("sakka.toml"),
@@ -441,16 +441,17 @@ async fn managed_removal_keeps_public_a_until_activation_and_never_publishes_pri
             .join("blogs/news/articles/entry/index.html")
             .exists()
     );
-    assert_eq!(
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&pool)
+            .await
+            .unwrap()
+    );
+    assert!(
         publications::posts::list_published_inputs(&pool, None)
             .await
             .unwrap()
-            .posts[0]
-            .envelope
-            .draft()
-            .metadata
-            .title,
-        "Captured A"
+            .posts
+            .is_empty()
     );
     build(
         tmp.path().to_owned(),
@@ -467,6 +468,11 @@ async fn managed_removal_keeps_public_a_until_activation_and_never_publishes_pri
             .exists()
     );
     assert!(!tmp.path().join("content/news/articles/entry.typ").exists());
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&pool)
+            .await
+            .unwrap()
+    );
     assert!(
         publications::posts::list_published_inputs(&pool, None)
             .await

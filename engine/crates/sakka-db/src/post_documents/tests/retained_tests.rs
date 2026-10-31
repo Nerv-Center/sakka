@@ -428,11 +428,10 @@ async fn purge_keeps_adopted_public_baseline_after_successful_removal() {
     crate::publications::start(&p, &removal.id, "adopted-baseline-removal")
         .await
         .unwrap();
-    let mut overlay = crate::publications::posts::list_published_inputs(&p, None)
+    let overlay = crate::publications::posts::list_published_inputs(&p, None)
         .await
         .unwrap();
-    assert_eq!(overlay.posts.len(), 1);
-    overlay.posts.clear();
+    assert!(overlay.posts.is_empty());
     let mut tx = crate::begin_write(&p).await.unwrap();
     crate::post_exports::record_in(
         &mut tx,

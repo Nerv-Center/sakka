@@ -1,6 +1,7 @@
-//! Captured public removal retains source history until its output generation is active.
+//! Captured removal takes a post out of public reach on admission and retains its source history.
 use super::*;
 use serde::{Deserialize, Serialize};
+const RETAINED_ROUTES: &str = "SELECT space,category,slug FROM post_route_reservations WHERE post_id=$1 UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PostRemovalKind {
@@ -154,8 +155,33 @@ pub async fn enqueue_post_removal(
     .execute(&mut **tx)
     .await?;
     sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state IN ('waiting','blocked')")).bind(post).execute(&mut **tx).await?;
+    if currently_public(&mut tx, post).await? {
+        let routes: Vec<(String, String, String)> = sqlx::query_as(sq(RETAINED_ROUTES))
+            .bind(post)
+            .bind(post)
+            .fetch_all(&mut **tx)
+            .await?;
+        for route in routes {
+            delete_index_row(&mut tx, route).await?;
+        }
+        withdraw_public_source(&mut tx, post).await?;
+    }
     tx.commit().await?;
     Ok(op)
+}
+async fn delete_index_row(
+    tx: &mut Tx<'_>,
+    (space, category, slug): (String, String, String),
+) -> Result<(), sqlx::Error> {
+    sqlx::query(sq(
+        "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 pub(super) async fn promote_removal(
     tx: &mut Tx<'_>,
@@ -196,7 +222,11 @@ pub(super) async fn promote_removal(
             && !receipt.exported_post_ids.contains(&input.post_id),
         "Removal exports are not finalized"
     );
-    let routes:Vec<(String,String,String)>=sqlx::query_as(sq("SELECT space,category,slug FROM post_route_reservations WHERE post_id=$1 UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2")).bind(&input.post_id).bind(&input.post_id).fetch_all(&mut **tx).await?;
+    let routes: Vec<(String, String, String)> = sqlx::query_as(sq(RETAINED_ROUTES))
+        .bind(&input.post_id)
+        .bind(&input.post_id)
+        .fetch_all(&mut **tx)
+        .await?;
     for (space, category, slug) in routes {
         anyhow::ensure!(
             receipt.overlay.suppressed.contains(&PostLocation {
@@ -206,14 +236,7 @@ pub(super) async fn promote_removal(
             }),
             "Removal receipt does not suppress retained location"
         );
-        sqlx::query(sq(
-            "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
-        ))
-        .bind(space)
-        .bind(category)
-        .bind(slug)
-        .execute(&mut **tx)
-        .await?;
+        delete_index_row(tx, (space, category, slug)).await?;
     }
     sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(&input.post_id).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
     Ok(())

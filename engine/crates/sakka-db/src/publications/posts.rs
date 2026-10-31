@@ -3,6 +3,8 @@ use super::Operation;
 use crate::post_documents::{DocumentActor, DocumentError, PostLocation};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
+    frontmatter::Frontmatter,
+    graph::is_future_publish_at,
     published_inputs::{PublishedInputOverlay, PublishedPostInput},
     source_envelope::SourceEnvelope,
 };
@@ -82,6 +84,32 @@ pub(crate) async fn authorize(
     {
         return Err(DocumentError::Denied);
     }
+    Ok(())
+}
+fn publicly_readable(frontmatter: &Frontmatter) -> bool {
+    !frontmatter.draft
+        && frontmatter.visibility.is_readable_without_grant()
+        && !is_future_publish_at(frontmatter)
+}
+/// Whether the source readers get for this post today needs no grant.
+async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+    let published: Option<String> = sqlx::query_scalar(sq("SELECT s.input_json FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id AND h.published_revision=s.revision WHERE s.post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
+    if let Some(json) = published {
+        return Ok(publicly_readable(&decode(&json)?.envelope.frontmatter()?));
+    }
+    let baseline: Option<String> = sqlx::query_scalar(sq("SELECT r.raw_post FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1 AND h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
+    Ok(match baseline {
+        Some(raw) => publicly_readable(&SourceEnvelope::parse(raw)?.frontmatter()?),
+        None => false,
+    })
+}
+/// Readers and later generations stop getting this post's source, and the active
+/// generation stays closed until a newer one has activated. A failed build leaves
+/// the post withdrawn. Call last in the transaction: the gate takes the revision
+/// that this transaction's public changes end on.
+async fn withdraw_public_source(tx: &mut Tx<'_>, post: &str) -> Result<(), DocumentError> {
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    crate::build_revision::mark_privacy_change_in(tx).await?;
     Ok(())
 }
 /// A request explicitly selects a retained revision, independently of the current draft.
@@ -184,6 +212,15 @@ pub(crate) async fn enqueue_in(
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
     sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    if currently_public(tx, post).await? && !publicly_readable(&input.envelope.frontmatter()?) {
+        crate::posts::index_published_in(tx, &input)
+            .await
+            .map_err(|e| match e.downcast_ref::<sqlx::Error>() {
+                Some(sqlx::Error::Protocol(reason)) => DocumentError::Invalid(reason.clone()),
+                _ => DocumentError::Storage(e),
+            })?;
+        withdraw_public_source(tx, post).await?;
+    }
     Ok((op, true))
 }
 /// Decode only the operation's immutable capture, never a draft head or file.
