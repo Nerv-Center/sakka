@@ -55,6 +55,17 @@ mod tests {
     use super::*;
     use crate::{firewall, test_support};
 
+    async fn applied_versions(pool: &Pool) -> Vec<i64> {
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    fn source_versions(migrations: &sqlx::migrate::Migrator) -> Vec<i64> {
+        migrations.iter().map(|m| m.version).collect()
+    }
+
     #[tokio::test]
     async fn shared_database_keeps_migration_histories_separate_on_restart() {
         let main = test_support::pool().await;
@@ -71,18 +82,14 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let content_migrations: i64 =
-            sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
-                .fetch_one(&main)
-                .await
-                .unwrap();
-        let firewall_migrations: i64 =
-            sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
-                .fetch_one(&reopened)
-                .await
-                .unwrap();
-        assert!(content_migrations >= 86);
-        assert_eq!(firewall_migrations, 5);
+        assert_eq!(
+            applied_versions(&main).await,
+            source_versions(&sqlx::migrate!("./migrations-pg"))
+        );
+        assert_eq!(
+            applied_versions(&reopened).await,
+            source_versions(&sqlx::migrate!("./firewall-migrations-pg"))
+        );
         test_support::cleanup(reopened).await;
         test_support::cleanup(main).await;
     }
