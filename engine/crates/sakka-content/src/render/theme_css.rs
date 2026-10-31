@@ -107,15 +107,7 @@ pub fn read_identity_css(theme_dir: &Path) -> anyhow::Result<Option<String>> {
 /// written, so a reader still sees every rule the theme wrote itself.
 pub fn read_theme_style(themes_dir: &Path, theme: &str) -> Option<String> {
     let static_dir = themes_dir.join(theme).join("static");
-    let chain: Vec<PathBuf> = crate::render::templates::theme_directories(themes_dir, theme)
-        .map(|folders| {
-            folders
-                .into_iter()
-                .map(|folder| folder.join("static"))
-                .filter(|folder| folder.is_dir())
-                .collect()
-        })
-        .unwrap_or_else(|_| vec![static_dir.clone()]);
+    let chain = static_chain(themes_dir, theme);
     match read_bundled_theme_css(&static_dir, &chain) {
         Ok(css) => Some(css),
         Err(error) => {
@@ -124,6 +116,38 @@ pub fn read_theme_style(themes_dir: &Path, theme: &str) -> Option<String> {
             Some(css)
         }
     }
+}
+
+/// The bundled text of the stylesheet `theme` publishes: its own `style.css`,
+/// or with none its nearest ancestor's, with imports resolved across the
+/// theme's chain so the theme's own parts win. When bundling fails the entry is
+/// returned as written. None when the chain has no stylesheet.
+pub fn read_published_style(themes_dir: &Path, theme: &str) -> Option<String> {
+    let static_dir = themes_dir.join(theme).join("static");
+    if !style_files(&static_dir).ok()?.is_empty() {
+        return read_theme_style(themes_dir, theme);
+    }
+    let entry = inherited_style(themes_dir, theme).ok()??;
+    match inline_theme_imports(&entry, &static_chain(themes_dir, theme)) {
+        Ok(css) => Some(css),
+        Err(error) => {
+            eprintln!("WARNING: theme {theme}: style.css read without its imports: {error:#}");
+            Some(entry)
+        }
+    }
+}
+
+/// The theme's `static/` folders, root first, as the builder overlays them.
+fn static_chain(themes_dir: &Path, theme: &str) -> Vec<PathBuf> {
+    crate::render::templates::theme_directories(themes_dir, theme)
+        .map(|folders| {
+            folders
+                .into_iter()
+                .map(|folder| folder.join("static"))
+                .filter(|folder| folder.is_dir())
+                .collect()
+        })
+        .unwrap_or_else(|_| vec![themes_dir.join(theme).join("static")])
 }
 
 /// A marker-block edit to one file of a theme's own `static/` folder.
@@ -160,13 +184,7 @@ pub fn upsert_style_block(
 ) -> std::io::Result<StyleBlockEdit> {
     use crate::render::card_blocks::upsert_block;
     let (open, close) = markers(kind, key);
-    let static_dir = themes_dir.join(theme).join("static");
-    let mut files = style_files(&static_dir)?;
-    if files.is_empty()
-        && let Some(inherited) = inherited_style(themes_dir, theme)?
-    {
-        files = style_files_from(&static_dir, inherited);
-    }
+    let files = own_style_files(themes_dir, theme)?;
     if let Some((file, css)) = files.iter().find(|(_, css)| holds(css, &open, &close)) {
         return Ok(StyleBlockEdit {
             file: file.clone(),
@@ -204,12 +222,13 @@ pub fn upsert_style_block(
 /// theme's own stylesheet that holds it, as [`upsert_style_block`] finds it.
 /// None when no file holds it.
 pub fn remove_style_block(
-    static_dir: &Path,
+    themes_dir: &Path,
+    theme: &str,
     kind: &str,
     key: &str,
 ) -> std::io::Result<Option<StyleBlockEdit>> {
     let (open, close) = markers(kind, key);
-    Ok(style_files(static_dir)?
+    Ok(style_files(&themes_dir.join(theme).join("static"))?
         .into_iter()
         .find(|(_, css)| holds(css, &open, &close))
         .map(|(file, css)| StyleBlockEdit {
@@ -227,6 +246,22 @@ fn markers(kind: &str, key: &str) -> (String, String) {
 
 fn holds(css: &str, open: &str, close: &str) -> bool {
     crate::render::card_blocks::extract_block(css, open, close).is_some()
+}
+
+/// `(path, text)` of the files [`upsert_style_block`] edits for `theme`: its own
+/// `style.css` and the parts it imports, or with no `style.css` the text of its
+/// nearest ancestor's, standing in for the file a first write creates, and the
+/// parts of it the theme overrides. Readers use the same list, so an editor
+/// always sees what a save would replace.
+pub fn own_style_files(themes_dir: &Path, theme: &str) -> std::io::Result<Vec<(String, String)>> {
+    let static_dir = themes_dir.join(theme).join("static");
+    let files = style_files(&static_dir)?;
+    if !files.is_empty() {
+        return Ok(files);
+    }
+    Ok(inherited_style(themes_dir, theme)?
+        .map(|inherited| style_files_from(&static_dir, inherited))
+        .unwrap_or_default())
 }
 
 /// `(path, text)` of `static_dir/style.css` and the files of the same folder

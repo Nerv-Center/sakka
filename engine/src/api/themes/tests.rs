@@ -760,6 +760,119 @@ async fn removing_a_child_theme_block_keeps_the_inherited_rules() {
     assert!(!built.contains("outline-offset:7px"));
 }
 
+async fn read_card(state: &Arc<AppState>, theme: &str, key: &str) -> String {
+    let Json(card) = get_card(
+        State(state.clone()),
+        Path((theme.to_string(), key.to_string())),
+    )
+    .await
+    .unwrap();
+    card.css
+}
+
+async fn read_section(state: &Arc<AppState>, theme: &str, key: &str) -> String {
+    let Json(section) = get_section(
+        State(state.clone()),
+        Path((theme.to_string(), key.to_string())),
+    )
+    .await
+    .unwrap();
+    section.css
+}
+
+/// The card and section editors show the block that applies, whether or not
+/// the theme has been edited, so a save starts from the rules in force.
+#[tokio::test]
+async fn a_child_theme_reads_the_block_that_applies_before_and_after_an_edit() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = terminal_site(tmp.path()).await;
+    let glass = read_card(&state, "vanilla-base", "glass").await;
+    let grid = read_section(&state, "vanilla-base", "grid").await;
+    assert!(glass.contains("min-height: 16rem;"), "{glass}");
+    assert!(grid.contains("padding-bottom: 1rem;"), "{grid}");
+
+    assert_eq!(
+        read_card(&state, "terminal", "glass").await,
+        glass,
+        "unedited"
+    );
+    assert_eq!(
+        read_section(&state, "terminal", "grid").await,
+        grid,
+        "unedited"
+    );
+
+    edit_card(
+        &state,
+        "terminal",
+        "goo",
+        ".space-card--goo { outline-offset: 9px; }",
+    )
+    .await;
+
+    assert_eq!(
+        read_card(&state, "terminal", "glass").await,
+        glass,
+        "edited"
+    );
+    assert_eq!(
+        read_section(&state, "terminal", "grid").await,
+        grid,
+        "edited"
+    );
+    assert_eq!(
+        read_card(&state, "terminal", "goo").await,
+        ".space-card--goo { outline-offset: 9px; }"
+    );
+}
+
+/// A saved block in a part file the child overrides is what the editor reads,
+/// so a save cannot replace rules the editor never showed. Blocks the child
+/// does not override still read as inherited.
+#[tokio::test]
+async fn a_child_theme_reads_its_own_part_file() {
+    const OWN: &str = ".space-card--glass { color: red; }";
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = site_on_theme(tmp.path(), "mine", |theme| {
+        std::fs::create_dir_all(theme.join("static/style")).unwrap();
+        std::fs::write(
+            theme.join("theme.toml"),
+            "name = \"Mine\"\ninherits = \"vanilla-base\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            theme.join("static/style/cards.css"),
+            format!("/* >>> sakka-card:glass */\n{OWN}\n/* <<< sakka-card:glass */\n"),
+        )
+        .unwrap();
+    })
+    .await;
+    let grid = read_section(&state, "vanilla-base", "grid").await;
+
+    assert_eq!(read_card(&state, "mine", "glass").await, OWN);
+    assert_eq!(read_section(&state, "mine", "grid").await, grid);
+
+    edit_card(
+        &state,
+        "mine",
+        "glass",
+        ".space-card--glass { color: blue; }",
+    )
+    .await;
+
+    assert_eq!(
+        read_card(&state, "mine", "glass").await,
+        ".space-card--glass { color: blue; }"
+    );
+    assert!(
+        !state
+            .project_dir
+            .join("themes/mine/static/style.css")
+            .exists(),
+        "the ancestor's entry keeps applying"
+    );
+}
+
 /// A child theme's own `style.css` is a deliberate replacement of the parent's:
 /// an edit adds to it and brings nothing in.
 #[tokio::test]

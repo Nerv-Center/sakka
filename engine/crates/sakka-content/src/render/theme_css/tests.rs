@@ -204,13 +204,13 @@ fn style_block_edits_go_to_the_file_that_holds_the_block() {
                 .into(),
         }
     );
-    let edit = remove_style_block(&tmp.path().join("mine/static"), "sakka-section", "grid")
+    let edit = remove_style_block(tmp.path(), "mine", "sakka-section", "grid")
         .unwrap()
         .unwrap();
     assert_eq!(edit.file, "style/sections.css");
     assert!(!edit.css.contains("sakka-section:grid"), "{}", edit.css);
     assert_eq!(
-        remove_style_block(&tmp.path().join("mine/static"), "sakka-card", "nope").unwrap(),
+        remove_style_block(tmp.path(), "mine", "sakka-card", "nope").unwrap(),
         None
     );
 }
@@ -379,7 +379,7 @@ fn a_first_style_write_follows_the_inherited_imports_and_order() {
     assert_eq!(read_card_css(tmp.path(), "child", "glass"), ".g {}");
 
     // Removing the block leaves the imports behind.
-    let removed = remove_style_block(&static_dir, "sakka-card", "glass")
+    let removed = remove_style_block(tmp.path(), "child", "sakka-card", "glass")
         .unwrap()
         .unwrap();
     assert_eq!(removed.file, "style.css");
@@ -420,21 +420,79 @@ fn a_first_style_write_uses_a_part_file_the_theme_already_has() {
     let static_dir = child_of_split_base(tmp.path());
     write(
         &static_dir.join("style/cards.css"),
-        "/* >>> sakka-card:glass */
-.mine {}
-/* <<< sakka-card:glass */
-",
+        "/* >>> sakka-card:glass */\n.mine {}\n/* <<< sakka-card:glass */\n",
     );
+    assert_eq!(read_card_css(tmp.path(), "child", "glass"), ".mine {}");
 
     let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
 
     assert_eq!(edit.file, "style/cards.css");
     assert_eq!(
         edit.css,
-        "/* >>> sakka-card:glass */
-.g {}
-/* <<< sakka-card:glass */
-"
+        "/* >>> sakka-card:glass */\n.g {}\n/* <<< sakka-card:glass */\n"
+    );
+    write(&static_dir.join(&edit.file), &edit.css);
+    assert_eq!(read_card_css(tmp.path(), "child", "glass"), ".g {}");
+}
+
+/// The answer for an inherited block does not depend on whether the theme has
+/// been edited: the same block before and after an edit to another key.
+#[test]
+fn an_inherited_block_reads_the_same_before_and_after_an_edit() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    let inherited = ".section--grid { gap: 1rem; }";
+    assert_eq!(
+        read_section_css(tmp.path(), "child", "grid"),
+        inherited,
+        "unedited"
+    );
+
+    let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
+    write(&static_dir.join(&edit.file), &edit.css);
+
+    assert_eq!(
+        read_section_css(tmp.path(), "child", "grid"),
+        inherited,
+        "edited"
+    );
+}
+
+/// A theme's own `style.css` replaces its parent's, so a block only the parent
+/// holds does not apply to it and reads as nothing.
+#[test]
+fn a_replaced_stylesheet_reads_no_inherited_block() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    write(&static_dir.join("style.css"), ".mine { color: red; }\n");
+
+    assert_eq!(read_section_css(tmp.path(), "child", "grid"), "");
+}
+
+/// The block reader goes through `read_inside` like the writer: a linked
+/// `style.css` that resolves outside the theme is not read.
+#[test]
+fn the_block_reader_does_not_follow_a_symlink_out_of_the_theme() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let outside = tmp.path().join("outside.css");
+    write(
+        &outside,
+        "/* >>> sakka-card:glass */\n.secret {}\n/* <<< sakka-card:glass */\n",
+    );
+    let static_dir = tmp.path().join("themes/mine/static");
+    std::fs::create_dir_all(&static_dir).unwrap();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&outside, static_dir.join("style.css"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&outside, static_dir.join("style.css"));
+    if linked.is_err() {
+        // Creating a link needs a privilege this Windows account may not hold.
+        return;
+    }
+
+    assert_eq!(
+        read_card_css(&tmp.path().join("themes"), "mine", "glass"),
+        ""
     );
 }
 

@@ -170,8 +170,8 @@ pub async fn put_card(
 
     // Ensure static/ exists before resolving its child path (resolve_theme_file
     // canonicalizes the parent directory and fails if it is absent).
-    let static_dir = state.project_dir.join("themes").join(&name).join("static");
-    std::fs::create_dir_all(&static_dir)?;
+    let themes_dir = state.project_dir.join("themes");
+    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
@@ -185,7 +185,7 @@ pub async fn put_card(
     // The block goes where the theme's stylesheet keeps it (style.css or a
     // file it imports), so the edit replaces the rules that apply.
     let edit = sakka_content::render::theme_css::upsert_style_block(
-        &state.project_dir.join("themes"),
+        &themes_dir,
         &name,
         "sakka-card",
         &key,
@@ -251,7 +251,6 @@ pub async fn delete_card(
     }
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let static_dir = state.project_dir.join("themes").join(&name).join("static");
     let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
         remove_block(
             &source,
@@ -261,7 +260,8 @@ pub async fn delete_card(
     });
     // From whichever of style.css and the files it imports holds the block.
     let css = sakka_content::render::theme_css::remove_style_block(
-        &static_dir,
+        &state.project_dir.join("themes"),
+        &name,
         "sakka-card",
         &key,
     )?
@@ -534,8 +534,8 @@ pub async fn put_section(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
 
-    let static_dir = state.project_dir.join("themes").join(&name).join("static");
-    std::fs::create_dir_all(&static_dir)?;
+    let themes_dir = state.project_dir.join("themes");
+    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
@@ -549,7 +549,7 @@ pub async fn put_section(
     // The block goes where the theme's stylesheet keeps it (style.css or a
     // file it imports), so the edit replaces the rules that apply.
     let edit = sakka_content::render::theme_css::upsert_style_block(
-        &state.project_dir.join("themes"),
+        &themes_dir,
         &name,
         "sakka-section",
         &key,
@@ -585,7 +585,6 @@ pub async fn delete_section(
     }
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let static_dir = state.project_dir.join("themes").join(&name).join("static");
     let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
         remove_block(
             &source,
@@ -595,7 +594,8 @@ pub async fn delete_section(
     });
     // From whichever of style.css and the files it imports holds the block.
     let css = sakka_content::render::theme_css::remove_style_block(
-        &static_dir,
+        &state.project_dir.join("themes"),
+        &name,
         "sakka-section",
         &key,
     )?

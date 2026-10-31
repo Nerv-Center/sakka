@@ -205,22 +205,22 @@ pub fn read_hero_deco_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     read_style_block(themes_dir, theme, "sakka-hero-deco", key)
 }
 
-/// The body of the `/* >>> <kind>:<key> */` block of `theme`'s stylesheet, or
-/// "". A block in the theme's own `style.css` wins, because that is where the
-/// theme editor saves one; otherwise the block is looked up in the bundled
-/// text, which holds the files `style.css` imports.
+/// The body of the `/* >>> <kind>:<key> */` block that applies to `theme`, or
+/// "". A block in the files the theme editor writes wins, because that is the
+/// one a save replaces; otherwise the block is looked up in the bundled text of
+/// the stylesheet the theme publishes, so an inherited block reads the same
+/// whether or not the theme has been edited.
 fn read_style_block(themes_dir: &Path, theme: &str, kind: &str, key: &str) -> String {
+    use crate::render::theme_css;
     let open = format!("/* >>> {kind}:{key} */");
     let close = format!("/* <<< {kind}:{key} */");
     let extract = |css: &str| crate::render::card_blocks::extract_block(css, &open, &close);
-    let own = themes_dir.join(theme).join("static/style.css");
-    let Ok(css) = std::fs::read_to_string(own) else {
-        return String::new();
-    };
-    extract(&css)
+    theme_css::own_style_files(themes_dir, theme)
+        .unwrap_or_default()
+        .iter()
+        .find_map(|(_, css)| extract(css))
         .or_else(|| {
-            crate::render::theme_css::read_theme_style(themes_dir, theme)
-                .and_then(|bundled| extract(&bundled))
+            theme_css::read_published_style(themes_dir, theme).and_then(|bundled| extract(&bundled))
         })
         .unwrap_or_default()
 }
