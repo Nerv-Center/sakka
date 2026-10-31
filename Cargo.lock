@@ -155,7 +155,7 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 [[package]]
 name = "app-web"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=091d134e48d66d90ded993dfc007f5168e1a18b7#091d134e48d66d90ded993dfc007f5168e1a18b7"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2#4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2"
 dependencies = [
  "argon2",
  "axum",
@@ -163,7 +163,10 @@ dependencies = [
  "http-body-util",
  "password-hash",
  "rand 0.10.2",
+ "sakka-monitor 0.1.0",
  "sakka-security 0.1.0",
+ "schemars",
+ "serde",
  "sha2 0.11.0",
  "subtle",
  "tokio",
@@ -4950,7 +4953,6 @@ dependencies = [
  "futures-channel",
  "futures-core",
  "futures-util",
- "h2",
  "http",
  "http-body",
  "http-body-util",
@@ -5384,7 +5386,7 @@ dependencies = [
  "sakka-db",
  "sakka-git",
  "sakka-media",
- "sakka-monitor",
+ "sakka-monitor 1.0.0-rc.26",
  "sakka-security 1.0.0-rc.26",
  "schemars",
  "serde",
@@ -5541,18 +5543,26 @@ dependencies = [
 
 [[package]]
 name = "sakka-monitor"
-version = "1.0.0-rc.26"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2#4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2"
 dependencies = [
  "sentry",
  "serde",
- "toml 1.1.2+spec-1.1.0",
  "tracing",
+]
+
+[[package]]
+name = "sakka-monitor"
+version = "1.0.0-rc.26"
+dependencies = [
+ "sakka-monitor 0.1.0",
+ "toml 1.1.2+spec-1.1.0",
 ]
 
 [[package]]
 name = "sakka-security"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=091d134e48d66d90ded993dfc007f5168e1a18b7#091d134e48d66d90ded993dfc007f5168e1a18b7"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2#4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2"
 dependencies = [
  "chrono",
  "hmac 0.13.0",
@@ -5675,9 +5685,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sentry"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82719d9cd9d2686541dc49875f7944ab71348edfcc6a5686414b22ea0b6d9b29"
+checksum = "e7c2c887f17023c9462a4202176efc33ca7228f9c30c0141c765ab534ab2d36b"
 dependencies = [
  "cfg_aliases",
  "httpdate",
@@ -5693,9 +5703,9 @@ dependencies = [
 
 [[package]]
 name = "sentry-backtrace"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "317271b821fcca9fc661f66aa8afe93058578d05cca4bd09615fe28a16c8b4cb"
+checksum = "c391d4330f3b37fdddf2b928151244e8c2dc0cfea1740e455cc8942af436f919"
 dependencies = [
  "backtrace",
  "regex",
@@ -5704,9 +5714,9 @@ dependencies = [
 
 [[package]]
 name = "sentry-contexts"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bae5c2f69cd0f7a1543846b4df412ba8ea1aa2ec4eb5333f125332cec8d4868"
+checksum = "654dacb94135c713e1dcbff01314a83d333f0e62f76b91fed5ab87415075530c"
 dependencies = [
  "hostname",
  "libc",
@@ -5718,11 +5728,11 @@ dependencies = [
 
 [[package]]
 name = "sentry-core"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8c44ee52fa3d30581f951b57aec754ef9cd70186df5fb788367804360c48097"
+checksum = "edcb294ca821e5c5624edaf33535eb18b06ef4f8675201d3e4d81ce325741692"
 dependencies = [
- "rand 0.9.5",
+ "rand 0.10.2",
  "sentry-types",
  "serde",
  "serde_json",
@@ -5731,9 +5741,9 @@ dependencies = [
 
 [[package]]
 name = "sentry-tracing"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27bdb405dbdfb1dd8b1cca46db8afe7ddd28dd4a55108b27b893170cc614912c"
+checksum = "ec67c296aadc41d4d41b64738908c51cacddf99edebe7a2b476f9bf40de93ff5"
 dependencies = [
  "bitflags",
  "sentry-backtrace",
@@ -5744,13 +5754,13 @@ dependencies = [
 
 [[package]]
 name = "sentry-types"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1be93ef0435a5ab91f88178fb7681249437e875d004f996ecb35be94dc99a0e0"
+checksum = "83d84a36b6bdeeb7813976fb899fca45d94540d2e2b80eac91ba66b4c654d8f0"
 dependencies = [
  "debugid",
  "hex",
- "rand 0.9.5",
+ "rand 0.10.2",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

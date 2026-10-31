@@ -1,5 +1,5 @@
 [package]
-name    = "sakka-monitor"
+name = "sakka-monitor"
 version.workspace = true
 edition.workspace = true
 publish = false
@@ -9,15 +9,11 @@ workspace = true
 
 [features]
 default = []
-sentry  = ["dep:sentry"]
-log     = ["dep:tracing"]
+sentry = ["shared-monitor/sentry"]
+log = ["shared-monitor/log"]
 
 [dependencies]
-serde = { workspace = true }
-
-# Optional backends
-sentry  = { version = "0.48", optional = true, default-features = false, features = ["backtrace", "contexts", "reqwest", "rustls"] }
-tracing = { workspace = true, optional = true }
+shared-monitor.workspace = true
 
 [dev-dependencies]
-toml = { workspace = true }
+toml.workspace = true

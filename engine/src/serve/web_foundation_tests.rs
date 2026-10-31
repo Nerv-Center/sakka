@@ -308,6 +308,7 @@ async fn shared_outer_runtime_headers_cover_a_sakka_firewall_rejection() {
         state,
         headers,
         Vec::new(),
+        &Default::default(),
     )
     .into_router();
     let request = Request::builder()

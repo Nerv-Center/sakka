@@ -1,149 +1,12 @@
-//! Error reporting for Sakka.
-//!
-//! Ships with a noop backend by default (zero overhead). Enable a backend
-//! via feature flags:
-//!
-//! - `--features sentry`  → Sentry / Bugsink (Sentry-compatible DSN)
-//! - `--features log`     → stdout via tracing (for dev)
-//!
-//! Bugsink uses the Sentry SDK under the hood — just point the DSN at your
-//! Bugsink instance instead of sentry.io.
-
-use serde::Deserialize;
-
-// ── Config ──────────────────────────────────────────────────────────────────
-
-/// `[monitoring]` section in sakka.toml.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct MonitorConfig {
-    /// Enable error reporting. Default false.
-    pub enabled: bool,
-    /// DSN / endpoint URL for the error reporting service.
-    pub dsn: String,
-    /// Optional environment tag (e.g. "production", "staging").
-    pub environment: Option<String>,
-    /// Sample rate for error events (0.0–1.0). Default 1.0.
-    pub sample_rate: Option<f32>,
-}
-
-// ── Backend trait ────────────────────────────────────────────────────────────
-
-/// Trait implemented by each error reporting backend.
-pub trait MonitorBackend: Send + Sync {
-    /// Report an error with a message and optional metadata.
-    fn report_error(&self, message: &str, context: Option<&str>);
-
-    /// Flush any buffered events (call before shutdown).
-    fn flush(&self);
-}
-
-// ── Noop backend (default, zero overhead) ───────────────────────────────────
-
-/// Does nothing. Used when no feature is enabled or monitoring is disabled.
-pub struct NoopBackend;
-
-impl MonitorBackend for NoopBackend {
-    #[inline]
-    fn report_error(&self, _message: &str, _context: Option<&str>) {}
-
-    #[inline]
-    fn flush(&self) {}
-}
-
-// ── Sentry backend ──────────────────────────────────────────────────────────
-
-#[cfg(feature = "sentry")]
-mod sentry_backend {
-    use super::*;
-
-    /// Guard that keeps the Sentry client alive. Drop it on shutdown.
-    pub struct SentryBackend {
-        _guard: sentry::ClientInitGuard,
-    }
-
-    impl SentryBackend {
-        pub fn init(config: &MonitorConfig) -> Self {
-            let guard = sentry::init(sentry::ClientOptions {
-                dsn: config.dsn.parse().ok(),
-                environment: config.environment.clone().map(Into::into),
-                sample_rate: config.sample_rate.unwrap_or(1.0),
-                release: Some(env!("CARGO_PKG_VERSION").into()),
-                ..Default::default()
-            });
-            Self { _guard: guard }
-        }
-    }
-
-    impl MonitorBackend for SentryBackend {
-        fn report_error(&self, message: &str, context: Option<&str>) {
-            sentry::with_scope(
-                |scope| {
-                    if let Some(ctx) = context {
-                        scope.set_extra("context", ctx.into());
-                    }
-                },
-                || sentry::capture_message(message, sentry::Level::Error),
-            );
-        }
-
-        fn flush(&self) {
-            // sentry 0.48 removed the free `sentry::flush`; flush through the
-            // current hub's client instead (no-op when uninitialised).
-            if let Some(client) = sentry::Hub::current().client() {
-                client.flush(Some(std::time::Duration::from_secs(2)));
-            }
-        }
-    }
-}
-
-// ── Log backend (tracing) ───────────────────────────────────────────────────
-
-#[cfg(feature = "log")]
-mod log_backend {
-    use super::*;
-
-    pub struct LogBackend;
-
-    impl MonitorBackend for LogBackend {
-        fn report_error(&self, message: &str, context: Option<&str>) {
-            if let Some(ctx) = context {
-                tracing::error!(context = ctx, "{}", message);
-            } else {
-                tracing::error!("{}", message);
-            }
-        }
-
-        fn flush(&self) {}
-    }
-}
-
-// ── Factory ─────────────────────────────────────────────────────────────────
-
-/// Create the appropriate backend based on config and compiled features.
+//! Sakka compatibility facade for shared optional error reporting.
+//! Configuration and backend selection are portable; this facade supplies the
+//! application release for callers of the historical factory.
+#![warn(missing_docs)]
+pub use shared_monitor::{MonitorBackend, MonitorConfig, NoopBackend, create_backend_with_release};
+/// Retain Sakka's factory while identifying the actual application release.
 pub fn create_backend(config: &MonitorConfig) -> Box<dyn MonitorBackend> {
-    if !config.enabled || config.dsn.is_empty() {
-        return Box::new(NoopBackend);
-    }
-
-    #[cfg(feature = "sentry")]
-    {
-        return Box::new(sentry_backend::SentryBackend::init(config));
-    }
-
-    #[cfg(feature = "log")]
-    {
-        return Box::new(log_backend::LogBackend);
-    }
-
-    #[cfg(not(any(feature = "sentry", feature = "log")))]
-    {
-        Box::new(NoopBackend)
-    }
+    create_backend_with_release(config, concat!("sakka@", env!("CARGO_PKG_VERSION")))
 }
-
-// ── Tests ───────────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,5 +183,15 @@ mod tests {
     fn boxed_backend_is_send_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Box<dyn MonitorBackend>>();
+    }
+    #[test]
+    fn portable_factory_accepts_the_explicit_host_release() {
+        let config = MonitorConfig {
+            enabled: false,
+            ..Default::default()
+        };
+        let backend = create_backend_with_release(&config, "sakka-fixture@1.2.3");
+        backend.report_error("local disabled fixture", None);
+        backend.flush();
     }
 }

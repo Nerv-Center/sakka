@@ -144,8 +144,8 @@ serve = [
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
-monitor = ["dep:sakka-monitor"]
-monitor-sentry = ["monitor", "sakka-monitor/sentry"]
+monitor = ["dep:sakka-monitor", "app-web?/monitor"]
+monitor-sentry = ["monitor", "sakka-monitor/sentry", "app-web?/monitor-sentry"]
 
 [[bench]]
 name = "compiler_isolation"

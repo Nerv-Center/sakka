@@ -204,6 +204,12 @@ fn firewall_unavailable_response() -> axum::response::Response {
 
 #[cfg(test)]
 pub(crate) fn apply_global_limits(app: axum::Router, state: ApiState) -> axum::Router {
-    crate::serve::web_config::outer(app, state, axum::http::HeaderMap::new(), Vec::new())
-        .into_router()
+    crate::serve::web_config::outer(
+        app,
+        state,
+        axum::http::HeaderMap::new(),
+        Vec::new(),
+        &Default::default(),
+    )
+    .into_router()
 }

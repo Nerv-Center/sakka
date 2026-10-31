@@ -681,7 +681,7 @@ pub fn run(
         // + reputation and the general per-IP rate limit, so a blocklisted or
         // geo-blocked IP is denied the public surface too, not only /api. These
         // sit outermost so a blocked IP is rejected before any other work.
-        let app = web_config::outer(app, global_limit_state, (*security_headers).clone(), maintenance);
+        let app = web_config::outer(app, global_limit_state, (*security_headers).clone(), maintenance, &config.monitoring);
 
         // When no api_token_hash is configured, the auth middleware injects a
         // synthetic `__dev__` admin user for unauthenticated requests
