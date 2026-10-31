@@ -640,11 +640,11 @@ async fn table_sources_waiting_cas_reads_the_committed_revision_before_classifyi
     sqlx::query("UPDATE table_source_connections SET current_revision=2,label='Committed holder' WHERE id=$1")
         .bind(ID).execute(&mut *holder).await.unwrap();
     let waiter_pool = pool.clone();
-    let actor = a.admin;
+    let actor = acting(&pool, a.admin).await;
     let waiter = tokio::spawn(async move {
         update(
             &waiter_pool,
-            actor,
+            actor.grant(),
             "news",
             ID,
             1,
