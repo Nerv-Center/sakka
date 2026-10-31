@@ -1,7 +1,7 @@
 //! Held authoring writes must not commit once the presenting credential or grant is gone.
 use crate::api::{
     auth::AuthUser,
-    content_write_revocation_tests::finish_after_revocation,
+    content_write_revocation_tests::{finish_after_change, finish_after_revocation},
     rbac_http_test::{
         create_test_user, grant_space_role, make_state, post_request, put_request,
         seed_post_with_file, seed_space,
@@ -117,6 +117,24 @@ impl Fixture {
 
     async fn revoked(&self, method: &str, path: &str, body: Value) -> StatusCode {
         finish_after_revocation(self.app.clone(), &self.session, method, path, body).await
+    }
+
+    async fn without_grant(&self, method: &str, path: &str, body: Value) -> StatusCode {
+        let pool = self.state.pool.clone();
+        let user_id = self.user_id;
+        finish_after_change(
+            self.app.clone(),
+            &self.session,
+            method,
+            path,
+            body,
+            async move {
+                sakka_db::permissions::delete(&pool, user_id, SPACE)
+                    .await
+                    .unwrap();
+            },
+        )
+        .await
     }
 
     async fn count(&self, sql: &'static str) -> i64 {
@@ -489,4 +507,88 @@ async fn admitted_write_without_a_presented_credential_is_rejected() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(f.draft_revision().await, 1);
+}
+
+#[tokio::test]
+async fn held_save_without_a_grant_is_denied_in_a_public_space_and_hidden_in_a_private_one() {
+    for (visibility, role, expected) in [
+        ("public", Role::User, StatusCode::FORBIDDEN),
+        ("unlisted", Role::User, StatusCode::FORBIDDEN),
+        ("private", Role::User, StatusCode::NOT_FOUND),
+        ("private", Role::Admin, StatusCode::NOT_FOUND),
+    ] {
+        let f = Fixture::new(visibility, role).await;
+        let status = f
+            .without_grant(
+                "PUT",
+                &f.document_path(),
+                json!({"requestId": request_id(), "expectedRevision": "1", "document": document("Late")}),
+            )
+            .await;
+        assert_eq!(status, expected, "{visibility}");
+        assert_eq!(f.draft_revision().await, 1);
+    }
+}
+
+#[tokio::test]
+async fn held_publish_without_a_grant_is_denied_in_a_public_space_and_hidden_in_a_private_one() {
+    for (visibility, expected) in [
+        ("public", StatusCode::FORBIDDEN),
+        ("private", StatusCode::NOT_FOUND),
+    ] {
+        let f = Fixture::new(visibility, Role::User).await;
+        let status = f
+            .without_grant(
+                "POST",
+                &format!("{}/publish", f.document_path()),
+                json!({"expectedRevision": "1", "requestId": request_id()}),
+            )
+            .await;
+        assert_eq!(status, expected, "{visibility}");
+        assert_eq!(f.count(OPERATIONS).await, 0);
+    }
+}
+
+#[tokio::test]
+async fn held_removal_without_a_grant_is_denied_in_a_public_space_and_hidden_in_a_private_one() {
+    for (visibility, expected) in [
+        ("public", StatusCode::FORBIDDEN),
+        ("private", StatusCode::NOT_FOUND),
+    ] {
+        let f = Fixture::new(visibility, Role::User).await;
+        let status = f
+            .without_grant(
+                "DELETE",
+                &f.document_path(),
+                json!({"expectedRevision": "1", "requestId": request_id()}),
+            )
+            .await;
+        assert_eq!(status, expected, "{visibility}");
+        assert_eq!(f.head_location().await.1, None);
+    }
+}
+
+#[tokio::test]
+async fn held_preview_without_a_grant_is_denied_in_a_public_space_and_hidden_in_a_private_one() {
+    for (visibility, expected) in [
+        ("public", StatusCode::FORBIDDEN),
+        ("private", StatusCode::NOT_FOUND),
+    ] {
+        let f = Fixture::new(visibility, Role::User).await;
+        let before = f.count(SESSIONS).await;
+        let status = f
+            .without_grant(
+                "POST",
+                &format!("/spaces/{SPACE}/post-documents/preview"),
+                json!({
+                    "draftSessionId": request_id(),
+                    "document": document("Preview"),
+                    "localRevision": 1,
+                    "dependencyKey": "key",
+                }),
+            )
+            .await;
+        assert_eq!(status, expected, "{visibility}");
+        assert_eq!(f.count(SESSIONS).await, before);
+    }
 }

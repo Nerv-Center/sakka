@@ -1,7 +1,7 @@
 //! Held table source writes must not commit once the presenting credential or grant is gone.
 use super::tests::{FixtureClock, FixtureDns, configuration, fixture_router};
 use crate::api::{
-    content_write_revocation_tests::finish_after_revocation,
+    content_write_revocation_tests::{finish_after_change, finish_after_revocation},
     rbac_http_test::{create_test_user, grant_space_role, make_state, post_request, seed_space},
 };
 use crate::table_sources::{
@@ -9,6 +9,7 @@ use crate::table_sources::{
     service::SourceFetchContext,
 };
 use axum::{
+    Router,
     body::to_bytes,
     http::{Request, StatusCode},
 };
@@ -82,6 +83,23 @@ impl Fixture {
             .fetch_one(&self.state.pool)
             .await
             .unwrap()
+    }
+
+    async fn without_grant(
+        &self,
+        app: Router,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> StatusCode {
+        let pool = self.state.pool.clone();
+        let user_id = self.user_id;
+        finish_after_change(app, &self.session, method, path, body, async move {
+            sakka_db::permissions::delete(&pool, user_id, SPACE)
+                .await
+                .unwrap();
+        })
+        .await
     }
 }
 
@@ -215,4 +233,46 @@ async fn snapshot_fetched_after_password_change_stores_no_candidate() {
     release_tx.send(()).unwrap();
     assert_eq!(held.await.unwrap(), StatusCode::UNAUTHORIZED);
     assert_eq!(f.count(CANDIDATES).await, 0);
+}
+
+#[tokio::test]
+async fn held_source_update_without_a_grant_is_denied_in_a_public_space_and_hidden_in_a_private_one()
+ {
+    for (visibility, expected) in [
+        ("public", StatusCode::FORBIDDEN),
+        ("private", StatusCode::NOT_FOUND),
+    ] {
+        let f = Fixture::new(visibility).await;
+        let status = f
+            .without_grant(
+                crate::api::router(f.state.clone()),
+                "PUT",
+                &f.item(),
+                update_body(),
+            )
+            .await;
+        assert_eq!(status, expected, "{visibility}");
+        assert_eq!(f.head().await, (1, false));
+    }
+}
+
+#[tokio::test]
+async fn held_snapshot_without_a_grant_is_denied_in_a_public_space_and_hidden_in_a_private_one() {
+    for (visibility, expected) in [
+        ("public", StatusCode::FORBIDDEN),
+        ("private", StatusCode::NOT_FOUND),
+    ] {
+        let f = Fixture::new(visibility).await;
+        let (app, calls) = fixture_router(f.state.clone());
+        let status = f
+            .without_grant(
+                app,
+                "POST",
+                &format!("{}/snapshot", f.item()),
+                snapshot_body(),
+            )
+            .await;
+        assert_eq!(status, expected, "{visibility}");
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
 }

@@ -56,6 +56,20 @@ pub(crate) async fn lock_space(
     Ok(visibility)
 }
 
+/// Whether a caller holding no grant in `space` must not learn that it exists:
+/// the space is missing or private. A readable space answers with a denial.
+pub(crate) async fn hidden_without_grant(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+) -> Result<bool, sqlx::Error> {
+    let visibility: Option<String> =
+        sqlx::query_scalar(sq("SELECT visibility FROM spaces WHERE slug=$1"))
+            .bind(space)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(!visibility.is_some_and(|v| matches!(v.as_str(), "public" | "unlisted")))
+}
+
 /// Check the actor's current grant authority under the same transaction as
 /// the grant. `None` means a site-wide grant requiring a system administrator.
 pub(crate) async fn current(

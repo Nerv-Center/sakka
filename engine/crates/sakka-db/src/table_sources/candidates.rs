@@ -169,7 +169,13 @@ async fn membership(tx: &mut Tx, actor: i64, space: &str) -> Result<String, Cand
         .fetch_optional(&mut **tx)
         .await?;
     let Some((global, role, kind)) = row else {
-        return Err(CandidateError::Denied);
+        return Err(
+            if crate::grant_authority::hidden_without_grant(tx, space).await? {
+                CandidateError::Missing
+            } else {
+                CandidateError::Denied
+            },
+        );
     };
     if !crate::permissions::is_write_role(&role) || kind != "blog" {
         return Err(CandidateError::Denied);

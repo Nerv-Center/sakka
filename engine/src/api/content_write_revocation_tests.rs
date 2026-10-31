@@ -83,7 +83,7 @@ pub(super) async fn finish_after_revocation(
     .await
 }
 
-async fn finish_after_change<F: Future<Output = ()>>(
+pub(super) async fn finish_after_change<F: Future<Output = ()>>(
     app: Router,
     session: &str,
     method: &str,

@@ -155,6 +155,9 @@ async fn authorize(
         .bind(space)
         .fetch_optional(&mut **tx)
         .await?;
+    if role.is_none() && crate::grant_authority::hidden_without_grant(tx, space).await? {
+        return Err(ConnectionError::Missing);
+    }
     let allowed = role.is_some_and(|role| {
         if admin {
             role == "space-admin"

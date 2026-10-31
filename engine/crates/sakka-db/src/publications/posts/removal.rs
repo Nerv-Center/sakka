@@ -69,7 +69,7 @@ pub async fn enqueue_post_removal(
         .fetch_optional(&mut **tx)
         .await?;
     let Some((global, role, kind)) = auth else {
-        return Err(DocumentError::Denied);
+        return Err(crate::post_documents::no_grant(&mut tx, &space).await?);
     };
     if !crate::permissions::is_write_role(&role)
         || kind != "blog"

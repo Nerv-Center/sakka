@@ -112,6 +112,19 @@ pub(crate) async fn hold_credential(
         Err(DocumentError::CredentialRevoked)
     }
 }
+/// The answer for a caller with no grant row in `space`.
+pub(crate) async fn no_grant(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+) -> Result<DocumentError, DocumentError> {
+    Ok(
+        if crate::grant_authority::hidden_without_grant(tx, space).await? {
+            DocumentError::Missing
+        } else {
+            DocumentError::Denied
+        },
+    )
+}
 pub(super) async fn authorize(
     tx: &mut Tx,
     actor: &DocumentActor,
@@ -128,7 +141,7 @@ pub(super) async fn authorize(
         .fetch_optional(&mut **tx)
         .await?;
     let Some((global, role, kind)) = row else {
-        return Err(DocumentError::Denied);
+        return Err(no_grant(tx, &location.space).await?);
     };
     if !crate::permissions::is_write_role(&role)
         || owner.is_some_and(|id| id != Some(actor.user_id) && global != "admin")

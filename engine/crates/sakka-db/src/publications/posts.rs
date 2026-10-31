@@ -70,11 +70,11 @@ pub(crate) async fn authorize(
     let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
     let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
         .bind(actor.user_id)
-        .bind(space)
+        .bind(&space)
         .fetch_optional(&mut **tx)
         .await?;
     let Some((global, role, kind)) = row else {
-        return Err(DocumentError::Denied);
+        return Err(crate::post_documents::no_grant(tx, &space).await?);
     };
     if !crate::permissions::is_write_role(&role)
         || kind != "blog"

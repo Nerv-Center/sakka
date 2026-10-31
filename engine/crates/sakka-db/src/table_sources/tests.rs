@@ -549,7 +549,7 @@ async fn table_sources_space_rename_and_deletion_keep_identity_and_cascade_histo
     );
     assert!(matches!(
         get(&pool, a.admin, "news", ID).await,
-        Err(ConnectionError::Denied)
+        Err(ConnectionError::Missing)
     ));
     crate::spaces::delete(&pool, "renamed").await.unwrap();
     assert_eq!(revisions(&pool).await, 0);
@@ -577,7 +577,7 @@ async fn table_sources_exact_text_limits_and_ghost_membership_are_explicit() {
             &mapping()
         )
         .await,
-        Err(ConnectionError::Denied)
+        Err(ConnectionError::Missing)
     ));
     let prefix = "https://example.com/";
     let endpoint = format!("{prefix}{}", "x".repeat(4096 - prefix.len()));
