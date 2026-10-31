@@ -103,9 +103,10 @@ document.querySelectorAll('.sp-redacted:not([data-enhanced]), .sakka-spoiler-red
     el.dataset.enhanced = '1';
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-pressed', 'false');
     el.setAttribute('aria-label', 'Redacted — click to reveal');
     el.addEventListener('click', function() {
-        el.classList.toggle('revealed');
+        el.setAttribute('aria-pressed', String(el.classList.toggle('revealed')));
         el.setAttribute('aria-label',
             el.classList.contains('revealed') ? 'Click to re-hide' : 'Redacted — click to reveal');
     });

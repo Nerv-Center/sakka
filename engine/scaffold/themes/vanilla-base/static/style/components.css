@@ -398,12 +398,12 @@ table.sortable th:hover { background: var(--border); }
     transition: background 0.25s ease;
     user-select: none;
 }
-.sp-redacted.revealed > .sp-redacted-text, .sakka-spoiler-redacted.revealed > .sakka-spoiler-redacted-text {
+.sp-redacted.revealed > .sp-redacted-text, .sakka-spoiler-redacted[aria-pressed="true"] > .sakka-spoiler-redacted-text {
     background: transparent;
     user-select: auto;
 }
 .sp-redacted:not(.revealed):hover > .sp-redacted-text,
-.sakka-spoiler-redacted:not(.revealed):hover > .sakka-spoiler-redacted-text {
+.sakka-spoiler-redacted:not([aria-pressed="true"]):hover > .sakka-spoiler-redacted-text {
     opacity: 70%;
 }
 

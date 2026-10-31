@@ -704,7 +704,7 @@ description = "The control that hides the content again."
 
 [[objects.parts]]
 name = "redacted"
-description = "An inline redacted span. It has no block around it and does not carry the object class."
+description = "An inline redacted span. It has no block around it and does not carry the object class. It has aria-pressed=\"true\" while revealed."
 
 [[objects.parts]]
 name = "redacted-text"

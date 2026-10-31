@@ -634,6 +634,23 @@ test('standard_selectors_match_their_legacy_twins', async ({ page }) => {
   await checkTwins(page, `/blogs/${COMPONENTS_SPACE}/`, PAGE_TWINS, PAGE_PROBES)
 })
 
+test('standard_selectors_match_their_legacy_twins_in_each_state', async ({ page }) => {
+  await checkTwins(page, `/blogs/example/general/${COMPONENT_POST}/`, POST_TWINS, POST_PROBES, async () => {
+    await page.evaluate(() => {
+      for (const toggle of document.querySelectorAll<HTMLInputElement>('.sakka-spoiler-toggle')) toggle.checked = true
+      document.querySelector<HTMLElement>('.sakka-spoiler-redacted')!.click()
+      document.querySelector<HTMLElement>('.sakka-compare-play')!.click()
+    })
+    await expect(page.locator('.sakka-compare-play.is-playing')).toBeAttached()
+  })
+  await checkTwins(page, `/blogs/${COMPONENTS_SPACE}/`, PAGE_TWINS, [
+    ...PAGE_PROBES, '.sakka-video-dialog', '.sakka-video-close',
+  ], async () => {
+    await page.locator('.sakka-video-open').click()
+    await expect(page.locator('.sakka-video-dialog')).toBeVisible()
+  })
+})
+
 test('section_css_sizes_the_prose_inside_it', async ({ page }) => {
   await page.goto(`/blogs/${PROSE_SPACE}/`, { waitUntil: 'load' })
   const size = (el: Element) => getComputedStyle(el).fontSize

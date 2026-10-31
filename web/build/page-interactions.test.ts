@@ -132,8 +132,13 @@ describe('authored page interactions', () => {
     try {
       const span = c.document.querySelector('span')!
       expect(span.getAttribute('role')).toBe('button')
+      expect(span.getAttribute('aria-pressed')).toBe('false')
       span.click()
       expect(span.classList.contains('revealed')).toBe(true)
+      expect(span.getAttribute('aria-pressed')).toBe('true')
+      span.click()
+      expect(span.classList.contains('revealed')).toBe(false)
+      expect(span.getAttribute('aria-pressed')).toBe('false')
     } finally { await c.window.happyDOM.close() }
   })
 
@@ -150,4 +155,5 @@ describe('authored page interactions', () => {
       expect(c.document.querySelector('button')!.style.display).toBe('none')
     } finally { await c.window.happyDOM.close() }
   })
+})
 })

@@ -311,7 +311,7 @@ Class: `sakka-spoiler`
 - `sakka-spoiler-button`: The overlay that reveals the content.
 - `sakka-spoiler-button-label`: The text on the overlay.
 - `sakka-spoiler-rehide`: The control that hides the content again.
-- `sakka-spoiler-redacted`: An inline redacted span. It has no block around it and does not carry the object class.
+- `sakka-spoiler-redacted`: An inline redacted span. It has no block around it and does not carry the object class. It has aria-pressed="true" while revealed.
 - `sakka-spoiler-redacted-text`: The covered text inside a redacted span.
 
 #### Variants
