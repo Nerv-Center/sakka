@@ -250,8 +250,13 @@ pub fn upsert_style_block(
 /// None when no file holds it, which includes a block only the chain supplies:
 /// with no `style.css` of the theme's own, the ancestor's text that stands in
 /// for it in [`own_style_files`] is not searched, so a removal never creates
-/// one. A parent that does not resolve leaves nothing to search either; unlike
-/// a write, a removal cannot hide inherited rules, so it is not refused.
+/// one.
+///
+/// A theme with no `style.css` of its own finds its parts through the ancestor's
+/// entry. If that file exists but cannot be read, the removal fails. If the
+/// parent does not resolve, there is no entry to follow: the removal is not
+/// refused, since it cannot hide inherited rules, but it returns None and a
+/// block in one of the theme's own part files stays there.
 pub fn remove_style_block(
     themes_dir: &Path,
     theme: &str,
@@ -345,8 +350,8 @@ fn style_files_from(static_dir: &Path, entry: String) -> Vec<(String, String)> {
 /// ancestor has a `style.css`.
 ///
 /// An error when what the theme inherits cannot be told: a parent that does not
-/// resolve, a manifest that cannot be parsed, or a stylesheet that exists but
-/// cannot be read. Writing only the block then would hide the inherited rules.
+/// resolve, a manifest that cannot be read or fails validation, or a stylesheet
+/// that exists but cannot be read. Writing only the block then would hide the inherited rules.
 fn inherited_style(themes_dir: &Path, theme: &str) -> Result<Option<String>, StyleWriteError> {
     use crate::render::manifest::ThemeManifest;
     // theme_directories reads a malformed manifest as "no parent", so each one
@@ -356,7 +361,8 @@ fn inherited_style(themes_dir: &Path, theme: &str) -> Result<Option<String>, Sty
             eprintln!("WARNING: theme {theme}: {error:#}");
             let name = folder.file_name().unwrap_or_default().to_string_lossy();
             StyleWriteError::Inheritance(format!(
-                "The theme.toml of theme '{name}' cannot be read. Correct the file and save again."
+                "The theme.toml of theme '{name}' cannot be read or is not valid. \
+                 Correct the file and save again."
             ))
         })
     };

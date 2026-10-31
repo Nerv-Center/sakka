@@ -521,6 +521,7 @@ fn a_theme_with_an_unparsable_manifest_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("theme.toml"), "{error}");
+    assert!(error.contains("cannot be read or is not valid"), "{error}");
     assert!(!error.contains(&*tmp.path().to_string_lossy()), "{error}");
 
     write(
