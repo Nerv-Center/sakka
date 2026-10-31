@@ -656,7 +656,7 @@ description = "Maximum width of a post body."
 name = "leading"
 var = "--leading"
 kind = "number"
-description = "Line height of the text."
+description = "Line height of a post body."
 
 [[objects]]
 name = "toc"

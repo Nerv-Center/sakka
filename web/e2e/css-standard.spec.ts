@@ -190,6 +190,7 @@ test.beforeAll(async ({ request }) => {
   await removePortalSpace(request, PROSE_SPACE, [])
   expect(await seedPortalSpace(request, 'CSS standard prose', [], [
     { id: 'prose', name: 'Prose', type: 'text', body: PROSE_HTML },
+    { id: 'sized', name: 'Sized', type: 'text', body: '<p>Sized</p>', css: '& { font-size: 2rem }', css_enabled: true },
   ])).toBe(PROSE_SPACE)
   await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
   const created = await request.post('/api/admin/pages', {
@@ -345,7 +346,34 @@ test('prose_styles_apply_to_page_content', async ({ page }) => {
   }
 })
 
-test('reader_settings_stay_off_pages_with_prose', async ({ page }) => {
+test('section_css_sizes_the_prose_inside_it', async ({ page }) => {
+  await page.goto(`/blogs/${PROSE_SPACE}/`, { waitUntil: 'load' })
+  const size = (el: Element) => getComputedStyle(el).fontSize
+  expect(await page.locator('[data-page-section="sized"]').evaluate(size)).toBe('32px')
+  expect(await page.locator('[data-page-section="sized"] .page-prose').evaluate(size)).toBe('32px')
+  expect(await page.locator('[data-page-section="sized"] .page-prose p').evaluate(size)).toBe('32px')
+})
+
+test('reader_text_size_only_changes_posts', async ({ page }) => {
+  const size = (el: Element) => getComputedStyle(el).fontSize
+  const sizes = async () => {
+    const out: Record<string, string> = {}
+    for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
+      await page.goto(path, { waitUntil: 'load' })
+      out[path] = await page.locator('.sakka-prose p').first().evaluate(size)
+    }
+    await page.goto(`/blogs/example/general/${FULL_POST}/`, { waitUntil: 'load' })
+    out.post = await page.locator('.post-body p').first().evaluate(size)
+    return out
+  }
+  const { post: normalPost, ...normalPages } = await sizes()
+  await page.evaluate(() => localStorage.setItem('reader-settings', JSON.stringify({ fontsize: 'large' })))
+  const { post: largePost, ...largePages } = await sizes()
+  expect(largePages).toEqual(normalPages)
+  expect(largePost).not.toBe(normalPost)
+})
+
+test('reader_bar_stays_off_pages_with_prose', async ({ page }) => {
   for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
     await page.goto(path, { waitUntil: 'load' })
     await expect(page.locator('.sakka-prose').first(), path).toBeAttached()
