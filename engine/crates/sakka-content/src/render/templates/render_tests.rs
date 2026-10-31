@@ -805,10 +805,10 @@ fn carousel_hero_keeps_its_legacy_classes_beside_the_standard_ones() {
             ("slide-panel", "sakka-hero-panel"),
             ("slide-caption", "sakka-hero-caption"),
             ("item-cta", "sakka-hero-cta"),
-        ("item-kicker", "sakka-hero-kicker"),
-        ("item-summary", "sakka-hero-summary"),
-        ("item-title", "sakka-hero-title"),
-        ("item-media", "sakka-hero-media"),
+            ("item-kicker", "sakka-hero-kicker"),
+            ("item-summary", "sakka-hero-summary"),
+            ("item-title", "sakka-hero-title"),
+            ("item-media", "sakka-hero-media"),
             ("carousel-prev", "sakka-carousel-prev"),
             ("carousel-next", "sakka-carousel-next"),
             ("carousel-dots", "sakka-carousel-dots"),
@@ -855,9 +855,7 @@ fn each_hero_has_its_own_scroll_target() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../scaffold/themes/vanilla-base")
             .join(page);
-        let source = std::fs::read_to_string(path).unwrap().replace("
-", "
-");
+        let source = std::fs::read_to_string(path).unwrap();
         assert!(source.contains(INCLUDE), "{page} does not pass hero_index");
     }
     std::fs::write(theme.join("base.html"), "{% block content %}{% endblock %}").unwrap();
