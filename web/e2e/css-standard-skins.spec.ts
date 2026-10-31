@@ -6,7 +6,10 @@ import { finishBuildId } from './_build'
 import { removePortalSpace, seedPortalSpace } from './_portal'
 
 // The built-in skins select every element by its old name and its standard
-// name, so either name alone gives the look both give.
+// name. On post and index pages, where the base theme's rules also carry both
+// names, either name alone gives the look both give. Section styles in the base
+// theme use the old names only, so on a space page the two selectors are compared
+// by the elements they return.
 
 const standard = JSON.parse(readFileSync(fileURLToPath(new URL('./data/css-standard.json', import.meta.url)), 'utf8')) as {
   legacy: { class: string; reason: string }[]
@@ -15,6 +18,10 @@ const standard = JSON.parse(readFileSync(fileURLToPath(new URL('./data/css-stand
 const SKINS = ['terminal', 'codex', 'editorial']
 const SECTION_STYLES = ['grid', 'list', 'masonry', 'columns', 'hero', 'lead']
 const POSTS = ['css-standard-skins-first', 'css-standard-skins-second', 'css-standard-skins-third']
+const FLOOR_SEEN = 35
+
+// A variable only the skin's own stylesheet defines.
+const SKIN_VARIABLE: Record<string, string> = { terminal: '--tp-bg', codex: '--cx-gold', editorial: '--ed-paper' }
 
 type Pair = [legacy: string, name: string]
 
@@ -38,11 +45,14 @@ const POST_PAGE: Pair[] = [
   ['tags', 'sakka-post-tags'],
   ['tag', 'sakka-post-tag'],
   ['post-body', 'sakka-prose'],
+  ['toc-float', 'sakka-toc'],
+  ['toc-float-label', 'sakka-toc-label'],
+]
+// Only a post with neighbours has these, and hello-world has none.
+const POST_NAV: Pair[] = [
   ['post-nav', 'sakka-post-nav'],
   ['post-nav-prev', 'sakka-post-nav-prev'],
   ['post-nav-next', 'sakka-post-nav-next'],
-  ['toc-float', 'sakka-toc'],
-  ['toc-float-label', 'sakka-toc-label'],
 ]
 const SPACE_PAGE: Pair[] = [
   ...SECTION_STYLES.map((style): Pair => [`section--${style}`, `sakka-card-list--${style}`]),
@@ -60,6 +70,14 @@ const INDEX_PAGE: Pair[] = [
   ['space-header-desc', 'sakka-space-header-desc'],
 ]
 
+const SPACE_SELECTORS: Pair[] = [
+  ...SPACE_PAGE.map(([old, name]): Pair => [`.${old}`, `.${name}`]),
+  ['.footer-title', '.sakka-site-footer-text:has(+ .sakka-site-footer-powered)'],
+  ['.content-wrap', '.sakka-content'],
+]
+// The seeded posts have no summary or cover, and no section here shows an eyebrow.
+const SPACE_ABSENT = ['.item-desc', '.item-media', '.item-eyebrow']
+
 async function finishSave(request: APIRequestContext, response: APIResponse) {
   expect(response.ok(), await response.text()).toBe(true)
   const { build_id: buildId } = await response.json() as { build_id?: string }
@@ -68,14 +86,16 @@ async function finishSave(request: APIRequestContext, response: APIResponse) {
 
 async function look(page: Page, pairs: Pair[]) {
   return page.evaluate((names) => {
+    // A box's used height follows its content: the base theme's accordion rule
+    // selects .post-body alone, so stripping that name changes the height of the
+    // post around an accordion, not any rule on the post itself.
+    const layout = new Set(['block-size', 'height', 'perspective-origin', 'transform-origin'])
     const read = (el: Element, pseudo?: string) => {
-      const s = getComputedStyle(el, pseudo)
-      return [
-        s.content, s.display, s.position, s.margin, s.padding, s.borderTop, s.borderLeft, s.borderRadius, s.backgroundColor,
-        s.color, s.fontFamily, s.fontSize, s.fontWeight, s.letterSpacing, s.textTransform, s.boxShadow, s.opacity,
-      ].join(' | ')
+      const style = getComputedStyle(el, pseudo)
+      const names = Array.from(style).filter((name) => !layout.has(name))
+      return Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name)]))
     }
-    const out: Record<string, string> = {}
+    const out: Record<string, Record<string, string>> = {}
     for (const name of names) {
       for (const [index, el] of [...document.querySelectorAll(`[data-probe~="${name}"]`)].slice(0, 2).entries()) {
         out[`${name} ${index}`] = read(el)
@@ -87,28 +107,56 @@ async function look(page: Page, pairs: Pair[]) {
   }, pairs.map(([, name]) => name))
 }
 
-/** With either set of names stripped, every element keeps the look it has with both. */
-async function expectTwins(page: Page, path: string, pairs: Pair[], minimum: number, strip: readonly (0 | 1)[] = [0, 1]) {
-  for (const stripped of strip) {
+async function expectSkinActive(page: Page, skin: string) {
+  const value = await page.evaluate((name) => getComputedStyle(document.body).getPropertyValue(name), SKIN_VARIABLE[skin]!)
+  expect(value, `${skin} is the page's theme`).not.toBe('')
+}
+
+/**
+ * With either set of names stripped, every element keeps the look it has with
+ * both. Each pair must find an element, apart from the names in `absent`.
+ */
+async function expectTwins(page: Page, skin: string, path: string, pairs: Pair[], absent: string[] = []) {
+  for (const stripped of [0, 1] as const) {
     await page.goto(path, { waitUntil: 'networkidle' })
+    await expectSkinActive(page, skin)
     await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important }' })
-    await page.evaluate((list) => {
+    const missing = await page.evaluate((list) => list.flatMap(([, name]) => {
       // Elements are marked before a name goes, so the same ones are read after it.
-      for (const [, name] of list) {
-        for (const el of document.querySelectorAll(`.${name}`)) {
-          el.setAttribute('data-probe', `${el.getAttribute('data-probe') ?? ''} ${name}`.trim())
-        }
-      }
-    }, pairs)
+      const elements = [...document.querySelectorAll(`.${name}`)]
+      for (const el of elements) el.setAttribute('data-probe', `${el.getAttribute('data-probe') ?? ''} ${name}`.trim())
+      return elements.length ? [] : [name!]
+    }), pairs)
+    expect(missing, `${path} names with no element`).toEqual(absent)
+    // The layout setting's post width selects .post-body alone, and no skin rule sets it.
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll<HTMLElement>('.post-body')) el.style.maxWidth = getComputedStyle(el).maxWidth
+    })
     const both = await look(page, pairs)
-    expect(Object.keys(both).length, `${path} probes`).toBeGreaterThanOrEqual(minimum)
     await page.evaluate((names) => {
       for (const name of names) {
         for (const el of document.querySelectorAll(`.${name}`)) el.classList.remove(name)
       }
     }, pairs.map((pair) => pair[stripped]))
-    expect(await look(page, pairs), `${path} with the ${stripped ? 'standard' : 'old'} names stripped`).toEqual(both)
+    const after = await look(page, pairs)
+    const changed = Object.entries(both).flatMap(([key, style]) => Object.entries(style).flatMap(([name, value]) => (
+      after[key]?.[name] === value ? [] : [`${key} ${name}: ${value} became ${after[key]?.[name]}`]
+    )))
+    expect(changed, `${path} with the ${stripped ? 'standard' : 'old'} names stripped`).toEqual([])
   }
+}
+
+/** Each old selector and its twin return the same elements, and at least one unless named in `absent`. */
+async function expectSameElements(page: Page, skin: string, path: string, pairs: Pair[], absent: string[]) {
+  await page.goto(path, { waitUntil: 'networkidle' })
+  await expectSkinActive(page, skin)
+  const results = await page.evaluate((list) => list.map(([old, twin]) => {
+    const olds = [...document.querySelectorAll(old!)]
+    const twins = [...document.querySelectorAll(twin!)]
+    return { old: old!, twin, olds: olds.length, same: olds.length === twins.length && olds.every((el) => twins.includes(el)) }
+  }), pairs)
+  expect(results.filter(({ same }) => !same), path).toEqual([])
+  expect(results.filter(({ olds }) => olds === 0).map(({ old }) => old), `${path} selectors with no element`).toEqual(absent)
 }
 
 test.describe('Built-in skins', () => {
@@ -137,10 +185,10 @@ test.describe('Built-in skins', () => {
     test(`${skin}_selectors_match_their_old_twins`, async ({ page, request }) => {
       test.setTimeout(240_000)
       await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': skin } }))
-      await expectTwins(page, '/blogs/example/general/hello-world/', [...SHELL, ...POST_PAGE], 40)
-      // The base theme's section styles use the old names only, so stripping those changes the look.
-      await expectTwins(page, `/blogs/${space}/`, [...SHELL, ...SPACE_PAGE], 40, [1])
-      await expectTwins(page, '/blogs/example/', [...SHELL, ...INDEX_PAGE], 20)
+      await expectTwins(page, skin, '/blogs/example/general/hello-world/', [...SHELL, ...POST_PAGE])
+      await expectTwins(page, skin, `/blogs/${space}/general/${POSTS[1]}/`, POST_NAV)
+      await expectSameElements(page, skin, `/blogs/${space}/`, SPACE_SELECTORS, SPACE_ABSENT)
+      await expectTwins(page, skin, '/blogs/example/', [...SHELL, ...INDEX_PAGE])
     })
   }
 
@@ -150,12 +198,17 @@ test.describe('Built-in skins', () => {
       return match ? [[old, match[1]!]] : []
     })
     expect(renamed.length).toBeGreaterThan(100)
+    const seen = new Set<string>()
     for (const path of ['/', '/blogs/', '/blogs/example/', '/blogs/example/general/', '/blogs/example/general/hello-world/', `/blogs/${space}/`]) {
       await page.goto(path, { waitUntil: 'networkidle' })
-      const alone = await page.evaluate((pairs) => pairs.flatMap(([old, name]) => (
-        [...document.querySelectorAll(`.${CSS.escape(old!)}`)].some((el) => !el.classList.contains(name!)) ? [old!] : []
-      )), renamed)
-      expect(alone, path).toEqual([])
+      const found = await page.evaluate((pairs) => pairs.flatMap(([old, name]) => {
+        const elements = [...document.querySelectorAll(`.${CSS.escape(old!)}`)]
+        return elements.length ? [{ old: old!, alone: elements.some((el) => !el.classList.contains(name!)) }] : []
+      }), renamed)
+      expect(found.filter(({ alone }) => alone).map(({ old }) => old), path).toEqual([])
+      for (const { old } of found) seen.add(old)
     }
+    console.log(`renamed names seen: ${seen.size} of ${renamed.length}`)
+    expect(seen.size).toBeGreaterThanOrEqual(FLOOR_SEEN)
   })
 })

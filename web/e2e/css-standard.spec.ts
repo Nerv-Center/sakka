@@ -461,8 +461,9 @@ async function inEachSkin(request: APIRequestContext, check: () => Promise<void>
   const setTheme = async (theme: unknown) => finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': theme } }))
   const { values } = await (await request.get('/api/settings/instance')).json() as { values: Record<string, unknown> }
   try {
-    for (const skin of ['terminal', 'codex', 'editorial']) {
+    for (const [skin, variable] of [['terminal', '--tp-bg'], ['codex', '--cx-gold'], ['editorial', '--ed-paper']] as const) {
       await setTheme(skin)
+      expect(await (await request.get('/static/style.css')).text(), skin).toContain(`${variable}:`)
       await check()
     }
   } finally {
