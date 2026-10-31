@@ -43,6 +43,7 @@ kill target="all":
     {{python}} scripts/_processes.py kill {{target}}
 
 # `just test` (all), `just test engine` (Rust), `just test web` (Vitest).
+# `just test postgres` (sakka-db; needs SAKKA_TEST_DATABASE_URL) is not part of all.
 
 # Run test suites.
 test scope="all":

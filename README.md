@@ -225,6 +225,10 @@ just test            # all
 just test engine     # cargo test --workspace
 just test web        # pnpm test
 
+# sakka-db against PostgreSQL. `just test` leaves this out because it needs a
+# server; the database must be disposable, since tests leave schemas behind.
+SAKKA_TEST_DATABASE_URL=postgres://... just test postgres
+
 # Other recipes: just --list
 ```
 

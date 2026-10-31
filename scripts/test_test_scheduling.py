@@ -182,5 +182,52 @@ class TestScheduling(unittest.TestCase):
         self.assertIn("compiler_process", records)
         self.assertIn("serial failure", result.stdout)
 
+
+POSTGRES_FIXTURE = r'''#![cfg(test)]
+#[test]
+fn builds_postgres_alone() {
+    assert!(cfg!(feature = "postgres") && !cfg!(feature = "sqlite"));
+    assert_eq!(std::env::var("SAKKA_TEST_DATABASE_URL").unwrap(), "postgres://fixture");
+    assert!(std::env::var("POSTGRES_FIXTURE_FAIL").is_err(), "postgres failure");
+}
+'''
+
+
+@unittest.skipUnless(shutil.which("cargo"), "Cargo is required for scope regressions")
+class TestPostgresScope(unittest.TestCase):
+    def run_scope(self, **variables: str) -> tuple[subprocess.CompletedProcess[str], bool]:
+        with tempfile.TemporaryDirectory(prefix="sakka-test-postgres-") as directory:
+            fixture = Path(directory)
+            (fixture / "scripts").mkdir()
+            for name in ("_tests.py", "_test_workers.py"):
+                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
+            (fixture / "src").mkdir()
+            (fixture / "Cargo.toml").write_text('[workspace]\n[package]\nname = "sakka-db"\nversion = "0.0.0"\nedition = "2024"\n[features]\ndefault = ["sqlite"]\nsqlite = []\npostgres = []\n', encoding="utf-8")
+            (fixture / "Cargo.lock").write_text('version = 4\n[[package]]\nname = "sakka-db"\nversion = "0.0.0"\n', encoding="utf-8")
+            (fixture / "src/lib.rs").write_text(POSTGRES_FIXTURE, encoding="utf-8")
+            env = {key: value for key, value in os.environ.items() if key != "SAKKA_TEST_DATABASE_URL"}
+            env.update(variables, CARGO_TARGET_DIR=str(fixture / "target"), RUST_TEST_THREADS="2")
+            result = subprocess.run([sys.executable, str(fixture / "scripts/_tests.py"), "postgres"],
+                                    cwd=fixture, env=env, capture_output=True,
+                                    text=True, encoding="utf-8", timeout=90)
+            return result, (fixture / "target").exists()
+
+    def test_missing_database_url_stops_before_building(self):
+        result, built = self.run_scope()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("SAKKA_TEST_DATABASE_URL", result.stderr)
+        self.assertFalse(built)
+
+    def test_runs_the_crate_with_only_the_postgres_feature(self):
+        result, _ = self.run_scope(SAKKA_TEST_DATABASE_URL="postgres://fixture")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed", result.stdout)
+
+    def test_failure_is_reported(self):
+        result, _ = self.run_scope(SAKKA_TEST_DATABASE_URL="postgres://fixture", POSTGRES_FIXTURE_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAILED: postgres", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,11 +6,16 @@ Usage:
     python scripts/_tests.py all
     python scripts/_tests.py engine     # cargo test --workspace
     python scripts/_tests.py web        # pnpm test (Vitest)
+    python scripts/_tests.py postgres   # sakka-db against PostgreSQL
+
+`all` leaves out postgres, which needs a server. Set SAKKA_TEST_DATABASE_URL to
+a disposable database: the tests create schemas there and do not remove them all.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,21 +51,45 @@ def run_rust_tests(threads: int) -> int:
     return result.returncode
 
 
+def run_postgres_tests(threads: int) -> int:
+    print(f"Running sakka-db PostgreSQL tests ({threads} workers)...", flush=True)
+    result = subprocess.run(
+        ["cargo", "test", "-p", "sakka-db", "--no-default-features", "--features", "postgres",
+         "--lib", "--locked", "--", f"--test-threads={threads}"],
+        cwd=REPO_ROOT,
+    )
+    return result.returncode
+
+
+def test_workers() -> int:
+    try:
+        threads, reason = select_test_workers()
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        sys.exit(2)
+    print(f"Test worker selection: {threads} ({reason})", flush=True)
+    return threads
+
+
 def main() -> None:
     scope = sys.argv[1] if len(sys.argv) > 1 else "all"
-    if scope not in ("all", "engine", "web"):
-        print("usage: _tests.py [all|engine|web]", file=sys.stderr)
+    if scope not in ("all", "engine", "web", "postgres"):
+        print("usage: _tests.py [all|engine|web|postgres]", file=sys.stderr)
         sys.exit(2)
 
     failed: list[str] = []
 
-    if scope in ("all", "engine"):
-        try:
-            threads, reason = select_test_workers()
-        except ValueError as error:
-            print(error, file=sys.stderr)
+    if scope == "postgres":
+        if not os.environ.get("SAKKA_TEST_DATABASE_URL"):
+            print("SAKKA_TEST_DATABASE_URL is not set. Point it at a disposable PostgreSQL database.", file=sys.stderr)
             sys.exit(2)
-        print(f"Test worker selection: {threads} ({reason})", flush=True)
+        if run_postgres_tests(test_workers()) != 0:
+            failed.append("postgres")
+        else:
+            print("PostgreSQL tests passed.")
+
+    if scope in ("all", "engine"):
+        threads = test_workers()
         print("Preparing native compiler isolation tests...")
         result = subprocess.run(
             ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
