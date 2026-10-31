@@ -123,9 +123,7 @@ pub async fn list_in_space(
 
     let rows = sakka_db::post_documents::list_management_posts(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor {
-            user_id: auth_user.id,
-        },
+        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
         Some(&space_slug),
         limit,
         offset,
@@ -160,9 +158,7 @@ pub async fn list_readable(
 
     let rows = sakka_db::post_documents::list_management_posts(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor {
-            user_id: auth_user.id,
-        },
+        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
         None,
         limit,
         offset,

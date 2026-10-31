@@ -162,6 +162,7 @@ pub async fn schedule_post(
     let due = canonical_due_at(&request.due_at)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    crate::post_documents::hold_credential(&mut tx, actor).await?;
     normalize_in(&mut tx).await?;
     crate::publications::posts::authorize(&mut tx, actor, post).await?;
     let receipt:Option<(String,i64,i64,Option<i64>,String,String)>=sqlx::query_as(sq("SELECT post_id,actor_id,saved_revision,expected_version,due_at,result_json FROM post_schedule_requests WHERE request_id=$1")).bind(&request.request_id).fetch_optional(&mut **tx).await?;
@@ -235,6 +236,7 @@ pub async fn cancel_schedule(
     let expected = version(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    crate::post_documents::hold_credential(&mut tx, actor).await?;
     normalize_in(&mut tx).await?;
     crate::publications::posts::authorize(&mut tx, actor, post).await?;
     let mut current = row(&mut tx, post).await?.ok_or(DocumentError::Missing)?;
@@ -283,9 +285,7 @@ pub async fn dispatch_due_posts(pool: &Pool, now: DateTime<Utc>) -> Result<usize
         if count >= 64 {
             break;
         }
-        let actor = DocumentActor {
-            user_id: schedule.requested_by,
-        };
+        let actor = DocumentActor::without_credential(schedule.requested_by);
         let result = crate::publications::posts::enqueue_in(
             &mut tx,
             &actor,

@@ -98,6 +98,20 @@ pub(super) fn write_error(e: sqlx::Error) -> DocumentError {
         DocumentError::from(e)
     }
 }
+pub(crate) async fn hold_credential(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: &DocumentActor,
+) -> Result<(), DocumentError> {
+    if actor
+        .holds_credential(tx)
+        .await
+        .map_err(DocumentError::Storage)?
+    {
+        Ok(())
+    } else {
+        Err(DocumentError::CredentialRevoked)
+    }
+}
 pub(super) async fn authorize(
     tx: &mut Tx,
     actor: &DocumentActor,

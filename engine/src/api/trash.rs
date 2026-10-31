@@ -42,9 +42,7 @@ pub async fn list(
     let trash_dir = state.project_dir.join(".trash");
     let retained = sakka_db::post_documents::list_retained_documents(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor {
-            user_id: auth_user.id,
-        },
+        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable("Retained Trash is unavailable"))?;
@@ -331,9 +329,7 @@ pub async fn destroy_route(
     if current.role != "admin" {
         return Err(ApiError::forbidden("Admin access required"));
     }
-    let actor = sakka_db::post_documents::DocumentActor {
-        user_id: auth_user.id,
-    };
+    let actor = sakka_db::post_documents::DocumentActor::without_credential(auth_user.id);
     let current = sakka_db::post_documents::get_retained_document(&state.pool, &actor, &post)
         .await
         .map_err(managed_trash_error)?;
@@ -384,6 +380,9 @@ pub async fn destroy_route(
 fn managed_trash_error(error: sakka_db::post_documents::DocumentError) -> ApiError {
     use sakka_db::post_documents::DocumentError;
     match error {
+        DocumentError::CredentialRevoked => {
+            ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials)
+        }
         DocumentError::Denied => ApiError::forbidden("Document access denied"),
         DocumentError::Missing => ApiError::not_found("Retained document not found"),
         DocumentError::Invalid(reason) => ApiError::conflict(reason),

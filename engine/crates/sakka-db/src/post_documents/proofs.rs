@@ -35,6 +35,7 @@ impl From<crate::table_sources::candidates::CandidateError> for DocumentError {
     fn from(e: crate::table_sources::candidates::CandidateError) -> Self {
         use crate::table_sources::candidates::CandidateError as E;
         match e {
+            E::CredentialRevoked => Self::CredentialRevoked,
             E::Denied => Self::Denied,
             E::Missing => Self::Missing,
             E::Conflict => Self::Conflict,

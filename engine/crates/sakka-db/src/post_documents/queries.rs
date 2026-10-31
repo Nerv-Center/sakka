@@ -234,16 +234,16 @@ mod tests {
             .execute(&p)
             .await
             .unwrap();
-        let a = DocumentActor {
-            user_id: crate::users::create(&p, "reader-owner", "fake", crate::users::Role::User)
+        let a = DocumentActor::without_credential(
+            crate::users::create(&p, "reader-owner", "fake", crate::users::Role::User)
                 .await
                 .unwrap(),
-        };
-        let b = DocumentActor {
-            user_id: crate::users::create(&p, "other-author", "fake", crate::users::Role::User)
+        );
+        let b = DocumentActor::without_credential(
+            crate::users::create(&p, "other-author", "fake", crate::users::Role::User)
                 .await
                 .unwrap(),
-        };
+        );
         for uid in [a.user_id, b.user_id] {
             crate::permissions::set(&p, uid, "news", "author")
                 .await

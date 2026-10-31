@@ -46,6 +46,7 @@ pub async fn purge_retained_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    hold_credential(&mut tx, actor).await?;
     let head = load_retained_head(&mut tx, post, true).await?;
     authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
     let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))

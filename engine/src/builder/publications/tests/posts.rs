@@ -11,11 +11,11 @@ async fn fixture(project: &std::path::Path) -> (sakka_db::Pool, DocumentActor, P
         .execute(&pool)
         .await
         .unwrap();
-    let actor = DocumentActor {
-        user_id: sakka_db::users::create(&pool, "writer", "test", sakka_db::users::Role::User)
+    let actor = DocumentActor::without_credential(
+        sakka_db::users::create(&pool, "writer", "test", sakka_db::users::Role::User)
             .await
             .unwrap(),
-    };
+    );
     sakka_db::permissions::set(&pool, actor.user_id, "news", "author")
         .await
         .unwrap();

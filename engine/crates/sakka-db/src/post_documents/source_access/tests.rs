@@ -21,7 +21,7 @@ async fn fixture() -> (Pool, DocumentActor, PostLocation) {
         category: "general".into(),
         slug: "raw".into(),
     };
-    (pool, DocumentActor { user_id: owner }, location)
+    (pool, DocumentActor::without_credential(owner), location)
 }
 
 async fn seed_legacy(pool: &Pool, actor: &DocumentActor) {
@@ -54,7 +54,7 @@ async fn legacy_owner_is_fresh_and_unknown_owner_requires_admin() {
         .await
         .unwrap();
     assert!(matches!(
-        select_source(&pool, &DocumentActor { user_id: other }, &location).await,
+        select_source(&pool, &DocumentActor::without_credential(other), &location).await,
         Err(DocumentError::Denied)
     ));
     match select_source(&pool, &owner, &location).await.unwrap() {
@@ -84,7 +84,7 @@ async fn legacy_owner_is_fresh_and_unknown_owner_requires_admin() {
     crate::permissions::set(&pool, admin, "news", "author")
         .await
         .unwrap();
-    match select_source(&pool, &DocumentActor { user_id: admin }, &location)
+    match select_source(&pool, &DocumentActor::without_credential(admin), &location)
         .await
         .unwrap()
     {

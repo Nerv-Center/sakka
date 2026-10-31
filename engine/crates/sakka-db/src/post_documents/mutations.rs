@@ -31,6 +31,7 @@ pub async fn create_document(
         hash(&serde_json::to_vec(&request).map_err(|e| DocumentError::Storage(e.into()))?);
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    hold_credential(&mut tx, actor).await?;
     lock_key(
         &mut tx,
         &format!(
@@ -126,6 +127,7 @@ pub async fn save_document(
     valid_id(post)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
+    hold_credential(&mut tx, actor).await?;
     let mut head = load_head(&mut tx, post, true).await?;
     authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
     let result = save_authorized_in(&mut tx, actor, &mut head, expected, document).await?;
@@ -183,6 +185,7 @@ pub async fn adopt_legacy_post(
     valid_location(location)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    hold_credential(&mut tx, actor).await?;
     lock_key(
         &mut tx,
         &format!(
@@ -265,6 +268,7 @@ pub async fn restore_revision(
     let saved = revision(saved)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    hold_credential(&mut tx, actor).await?;
     let mut h = load_retained_head(&mut tx, post, true).await?;
     let location = h.location();
     authorize(&mut tx, actor, &location, Some(h.owner_id)).await?;
@@ -352,6 +356,7 @@ pub async fn move_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    hold_credential(&mut tx, actor).await?;
     let mut h = load_head(&mut tx, post, true).await?;
     authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
     if h.space != location.space {
@@ -406,6 +411,7 @@ pub async fn tombstone_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    hold_credential(&mut tx, actor).await?;
     let h = load_head(&mut tx, post, true).await?;
     authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
     if h.draft_revision != expected {

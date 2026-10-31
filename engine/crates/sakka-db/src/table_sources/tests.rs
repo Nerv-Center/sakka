@@ -3,6 +3,9 @@ use crate::test_support::{cleanup, pool, reject_write};
 use crate::users::Role;
 use sakka_content::content::table_sources::{CsvDelimiter, JsonColumn, MissingCell};
 
+fn acting(id: i64) -> crate::post_documents::DocumentActor {
+    crate::post_documents::DocumentActor::without_credential(id)
+}
 const ID: &str = "12345678-1234-4abc-8abc-123456789abc";
 const ENDPOINT: &str = "https://example.com/old.csv";
 fn mapping() -> TableMappingV1 {
@@ -63,9 +66,17 @@ async fn fixture() -> (crate::Pool, Actors) {
     )
 }
 async fn seed(pool: &crate::Pool, actor: i64) -> ConnectionConfig {
-    create(pool, actor, "news", ID, "Original", ENDPOINT, &mapping())
-        .await
-        .unwrap()
+    create(
+        pool,
+        &acting(actor),
+        "news",
+        ID,
+        "Original",
+        ENDPOINT,
+        &mapping(),
+    )
+    .await
+    .unwrap()
 }
 async fn revisions(pool: &crate::Pool) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM table_source_connection_revisions")
@@ -89,7 +100,7 @@ async fn table_sources_create_list_get_and_immutable_revision_freeze() {
     };
     let next = update(
         &pool,
-        a.admin,
+        &acting(a.admin),
         "news",
         ID,
         1,
@@ -126,9 +137,10 @@ async fn table_sources_cas_conflict_and_concurrent_writes_have_no_partial_revisi
     seed(&pool, a.admin).await;
     let one = mapping();
     let two = mapping();
+    let admin = acting(a.admin);
     let (left, right) = tokio::join!(
-        update(&pool, a.admin, "news", ID, 1, "Left", ENDPOINT, &one),
-        update(&pool, a.admin, "news", ID, 1, "Right", ENDPOINT, &two)
+        update(&pool, &admin, "news", ID, 1, "Left", ENDPOINT, &one),
+        update(&pool, &admin, "news", ID, 1, "Right", ENDPOINT, &two)
     );
     assert_ne!(left.is_ok(), right.is_ok());
     assert!(
@@ -137,13 +149,23 @@ async fn table_sources_cas_conflict_and_concurrent_writes_have_no_partial_revisi
     );
     assert_eq!(revisions(&pool).await, 2);
     assert!(matches!(
-        update(&pool, a.admin, "news", ID, 1, "Stale", ENDPOINT, &mapping()).await,
+        update(
+            &pool,
+            &acting(a.admin),
+            "news",
+            ID,
+            1,
+            "Stale",
+            ENDPOINT,
+            &mapping()
+        )
+        .await,
         Err(ConnectionError::Conflict)
     ));
     assert!(matches!(
         create(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             "Duplicate",
@@ -178,7 +200,7 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
         assert!(matches!(
             create(
                 &pool,
-                actor,
+                &acting(actor),
                 "news",
                 "00000000-0000-0000-0000-000000000000",
                 "Denied",
@@ -189,11 +211,21 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
             Err(ConnectionError::Denied)
         ));
         assert!(matches!(
-            update(&pool, actor, "news", ID, 1, "Denied", ENDPOINT, &mapping()).await,
+            update(
+                &pool,
+                &acting(actor),
+                "news",
+                ID,
+                1,
+                "Denied",
+                ENDPOINT,
+                &mapping()
+            )
+            .await,
             Err(ConnectionError::Denied)
         ));
         assert!(matches!(
-            disable(&pool, actor, "news", ID, 1).await,
+            disable(&pool, &acting(actor), "news", ID, 1).await,
             Err(ConnectionError::Denied)
         ));
     }
@@ -204,7 +236,7 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
     assert!(matches!(
         update(
             &pool,
-            a.outsider,
+            &acting(a.outsider),
             "other",
             ID,
             1,
@@ -233,7 +265,7 @@ async fn table_sources_revoked_or_deleted_actor_is_denied_using_fresh_membership
     assert!(matches!(
         update(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             1,
@@ -257,7 +289,7 @@ async fn table_sources_revoked_or_deleted_actor_is_denied_using_fresh_membership
     assert!(
         update(
             &pool,
-            a.author,
+            &acting(a.author),
             "news",
             ID,
             1,
@@ -292,20 +324,24 @@ async fn table_sources_revoked_or_deleted_actor_is_denied_using_fresh_membership
 async fn table_sources_disabled_state_retains_frozen_configs_and_never_auto_enables() {
     let (pool, a) = fixture().await;
     seed(&pool, a.admin).await;
-    let disabled = disable(&pool, a.admin, "news", ID, 1).await.unwrap();
+    let disabled = disable(&pool, &acting(a.admin), "news", ID, 1)
+        .await
+        .unwrap();
     assert_eq!(disabled.revision, 2);
     assert!(disabled.connection.disabled);
     assert!(matches!(
-        disable(&pool, a.admin, "news", ID, 1).await,
+        disable(&pool, &acting(a.admin), "news", ID, 1).await,
         Err(ConnectionError::Conflict)
     ));
     assert_eq!(
-        disable(&pool, a.admin, "news", ID, 2).await.unwrap(),
+        disable(&pool, &acting(a.admin), "news", ID, 2)
+            .await
+            .unwrap(),
         disabled
     );
     let next = update(
         &pool,
-        a.admin,
+        &acting(a.admin),
         "news",
         ID,
         2,
@@ -332,7 +368,16 @@ async fn table_sources_revision_insert_failure_rolls_back_initial_connection() {
     let (pool, a) = fixture().await;
     reject_write(&pool, "table_source_connection_revisions", "INSERT").await;
     assert!(matches!(
-        create(&pool, a.admin, "news", ID, "Failed", ENDPOINT, &mapping()).await,
+        create(
+            &pool,
+            &acting(a.admin),
+            "news",
+            ID,
+            "Failed",
+            ENDPOINT,
+            &mapping()
+        )
+        .await,
         Err(ConnectionError::Storage(_))
     ));
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM table_source_connections")
@@ -351,7 +396,7 @@ async fn table_sources_pointer_write_failure_rolls_back_appended_revision() {
     assert!(matches!(
         update(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             1,
@@ -375,14 +420,23 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
         "12345678-1234-4ABC-8ABC-123456789ABC",
     ] {
         assert!(matches!(
-            create(&pool, a.admin, "news", id, "Label", ENDPOINT, &mapping()).await,
+            create(
+                &pool,
+                &acting(a.admin),
+                "news",
+                id,
+                "Label",
+                ENDPOINT,
+                &mapping()
+            )
+            .await,
             Err(ConnectionError::Invalid(_))
         ));
     }
     assert!(matches!(
         create(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             &"x".repeat(257),
@@ -395,7 +449,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
     assert!(matches!(
         create(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             "Label",
@@ -415,7 +469,16 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
         header: true,
     };
     assert!(matches!(
-        create(&pool, a.admin, "news", ID, "Label", ENDPOINT, &invalid).await,
+        create(
+            &pool,
+            &acting(a.admin),
+            "news",
+            ID,
+            "Label",
+            ENDPOINT,
+            &invalid
+        )
+        .await,
         Err(ConnectionError::Invalid(_))
     ));
     assert_eq!(revisions(&pool).await, 0);
@@ -435,7 +498,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
     assert!(matches!(
         update(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             i64::MAX,
@@ -504,14 +567,23 @@ async fn table_sources_exact_text_limits_and_ghost_membership_are_explicit() {
         .await
         .unwrap();
     assert!(matches!(
-        create(&pool, a.admin, "ghost", ID, "Label", ENDPOINT, &mapping()).await,
+        create(
+            &pool,
+            &acting(a.admin),
+            "ghost",
+            ID,
+            "Label",
+            ENDPOINT,
+            &mapping()
+        )
+        .await,
         Err(ConnectionError::Denied)
     ));
     let prefix = "https://example.com/";
     let endpoint = format!("{prefix}{}", "x".repeat(4096 - prefix.len()));
     let created = create(
         &pool,
-        a.admin,
+        &acting(a.admin),
         "news",
         ID,
         &"x".repeat(256),
@@ -537,7 +609,7 @@ async fn table_sources_exact_text_limits_and_ghost_membership_are_explicit() {
     assert!(matches!(
         update(
             &pool,
-            a.admin,
+            &acting(a.admin),
             "news",
             ID,
             1,

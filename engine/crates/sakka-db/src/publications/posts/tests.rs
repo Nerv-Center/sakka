@@ -10,11 +10,11 @@ async fn fixture() -> (Pool, DocumentActor, post_documents::PostDocumentState) {
         .execute(&p)
         .await
         .unwrap();
-    let a = DocumentActor {
-        user_id: crate::users::create(&p, "author", "test", crate::users::Role::User)
+    let a = DocumentActor::without_credential(
+        crate::users::create(&p, "author", "test", crate::users::Role::User)
             .await
             .unwrap(),
-    };
+    );
     crate::permissions::set(&p, a.user_id, "news", "author")
         .await
         .unwrap();
@@ -245,11 +245,11 @@ async fn post_publications_pending_route_survives_private_move_and_failed_work_r
 #[tokio::test]
 async fn post_publications_fresh_roles_owner_and_request_scope_are_required() {
     let (p, a, first) = fixture().await;
-    let other = DocumentActor {
-        user_id: crate::users::create(&p, "other", "test", crate::users::Role::User)
+    let other = DocumentActor::without_credential(
+        crate::users::create(&p, "other", "test", crate::users::Role::User)
             .await
             .unwrap(),
-    };
+    );
     crate::permissions::set(&p, other.user_id, "news", "space-admin")
         .await
         .unwrap();

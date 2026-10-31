@@ -176,6 +176,7 @@ pub async fn accept_external_proposal(
     valid_id(post)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
+    hold_credential(&mut tx, actor).await?;
     let mut h = load_head(&mut tx, post, true).await?;
     authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
     if h.draft_revision != expected {

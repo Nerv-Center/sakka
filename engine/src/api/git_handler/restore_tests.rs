@@ -263,7 +263,7 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
     .unwrap()
     .unwrap()
     .to_string();
-    let actor = sakka_db::post_documents::DocumentActor { user_id: uid };
+    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
     let location = sakka_db::post_documents::PostLocation {
         space: "news".into(),
         category: "general".into(),

@@ -107,7 +107,7 @@ async fn post_publication_status_rechecks_owner_and_survives_removal_tombstone()
     assert!(matches!(
         operation_for_actor(
             &p,
-            &DocumentActor { user_id: other },
+            &DocumentActor::without_credential(other),
             &first.post_id,
             &op.id
         )

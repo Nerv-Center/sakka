@@ -109,17 +109,28 @@ async fn retained_source_rechecks_owner_and_reused_location_conflicts_without_mu
         .await
         .unwrap();
     assert!(matches!(
-        get_revision(&p, &DocumentActor { user_id: other }, &first.post_id, "1").await,
+        get_revision(
+            &p,
+            &DocumentActor::without_credential(other),
+            &first.post_id,
+            "1"
+        )
+        .await,
         Err(DocumentError::Denied)
     ));
     assert!(matches!(
-        get_retained_document(&p, &DocumentActor { user_id: other }, &first.post_id).await,
+        get_retained_document(
+            &p,
+            &DocumentActor::without_credential(other),
+            &first.post_id
+        )
+        .await,
         Err(DocumentError::Denied)
     ));
     assert!(matches!(
         revision_metadata_newest(
             &p,
-            &DocumentActor { user_id: other },
+            &DocumentActor::without_credential(other),
             &first.post_id,
             None,
             50
@@ -255,7 +266,7 @@ async fn purge_needs_admin_and_rejects_live_or_publication_references() {
     crate::permissions::set(&p, admin_id, "news", "space-admin")
         .await
         .unwrap();
-    let admin = DocumentActor { user_id: admin_id };
+    let admin = DocumentActor::without_credential(admin_id);
     assert!(matches!(
         purge_retained_document(&p, &admin, &first.post_id, "1").await,
         Err(DocumentError::Conflict)
@@ -304,7 +315,7 @@ async fn purge_keeps_retired_publication_source_history() {
     crate::permissions::set(&p, admin_id, "news", "space-admin")
         .await
         .unwrap();
-    let admin = DocumentActor { user_id: admin_id };
+    let admin = DocumentActor::without_credential(admin_id);
     assert!(matches!(
         purge_retained_document(&p, &admin, &first.post_id, "1").await,
         Err(DocumentError::Invalid(_))
@@ -330,7 +341,7 @@ async fn purge_accepts_completed_never_published_removal_but_keeps_operation_unt
     crate::permissions::set(&p, admin_id, "news", "space-admin")
         .await
         .unwrap();
-    let admin = DocumentActor { user_id: admin_id };
+    let admin = DocumentActor::without_credential(admin_id);
     let op = crate::publications::posts::enqueue_post_removal(
         &p,
         &owner,

@@ -1,6 +1,6 @@
 //! Transactional connection mutations and scoped reads; no network policy or I/O.
 use super::{ConnectionConfig, ConnectionError, ConnectionSummary};
-use crate::{Db, Pool, begin_write, sq};
+use crate::{Db, Pool, begin_write, post_documents::DocumentActor, sq};
 use sakka_content::content::table_sources::{TableMappingV1, validate_mapping};
 use sakka_content::source_error::SourceError;
 
@@ -124,6 +124,20 @@ fn write_error(error: sqlx::Error) -> ConnectionError {
         ConnectionError::Storage(error.into())
     }
 }
+async fn hold(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: &DocumentActor,
+) -> Result<(), ConnectionError> {
+    if actor
+        .holds_credential(tx)
+        .await
+        .map_err(ConnectionError::Storage)?
+    {
+        Ok(())
+    } else {
+        Err(ConnectionError::CredentialRevoked)
+    }
+}
 async fn authorize(
     tx: &mut sqlx::Transaction<'_, Db>,
     actor: i64,
@@ -200,7 +214,7 @@ async fn insert_revision(
 /// `endpoint` must already be approved by the engine; this store performs no network checks.
 pub async fn create(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     id: &str,
     label: &str,
@@ -211,9 +225,10 @@ pub async fn create(
     valid_id(id)?;
     let config = configuration(label, endpoint, mapping)?;
     let mut tx = begin_write(pool).await?;
-    authorize(&mut tx, actor, space, true).await?;
+    hold(&mut tx, actor).await?;
+    authorize(&mut tx, actor.user_id, space, true).await?;
     sqlx::query(sq("INSERT INTO table_source_connections(id,space_slug,label,current_revision,disabled,created_by) VALUES($1,$2,$3,1,FALSE,$4)"))
-        .bind(id).bind(space).bind(&config.label).bind(actor).execute(&mut **tx).await.map_err(write_error)?;
+        .bind(id).bind(space).bind(&config.label).bind(actor.user_id).execute(&mut **tx).await.map_err(write_error)?;
     let created_at = chrono::Utc::now().timestamp();
     insert_revision(
         &mut tx,
@@ -291,7 +306,7 @@ pub async fn list(
 /// Append a configuration revision using compare-and-swap. Disabled sources stay disabled.
 pub async fn update(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     id: &str,
     expected: i64,
@@ -306,7 +321,7 @@ pub async fn update(
 /// The state transition appends a revision; repeating it at its current revision is a no-op.
 pub async fn disable(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     id: &str,
     expected: i64,
@@ -315,7 +330,7 @@ pub async fn disable(
 }
 async fn change(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     id: &str,
     expected: i64,
@@ -326,7 +341,8 @@ async fn change(
     valid_id(id)?;
     valid_revision(expected)?;
     let mut tx = begin_write(pool).await?;
-    authorize(&mut tx, actor, space, true).await?;
+    hold(&mut tx, actor).await?;
+    authorize(&mut tx, actor.user_id, space, true).await?;
     let mut row = current(&mut tx, space, id, true).await?;
     if row.current_revision != expected {
         return Err(ConnectionError::Conflict);

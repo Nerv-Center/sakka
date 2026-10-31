@@ -19,6 +19,13 @@ impl AuthoringError {
             message: message.into(),
         }
     }
+    pub(crate) fn credential_revoked() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "credential_revoked",
+            "Session is no longer valid. Sign in again.",
+        )
+    }
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid", message)
     }
@@ -40,6 +47,7 @@ impl IntoResponse for AuthoringError {
 impl From<DocumentError> for AuthoringError {
     fn from(error: DocumentError) -> Self {
         match error {
+            DocumentError::CredentialRevoked => Self::credential_revoked(),
             DocumentError::Denied => {
                 Self::new(StatusCode::FORBIDDEN, "denied", "Document access denied")
             }

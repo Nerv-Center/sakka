@@ -8,11 +8,11 @@ async fn fixture() -> (Pool, DocumentActor, String) {
         .execute(&p)
         .await
         .unwrap();
-    let a = DocumentActor {
-        user_id: crate::users::create(&p, "author", "test", crate::users::Role::User)
+    let a = DocumentActor::without_credential(
+        crate::users::create(&p, "author", "test", crate::users::Role::User)
             .await
             .unwrap(),
-    };
+    );
     crate::permissions::set(&p, a.user_id, "news", "author")
         .await
         .unwrap();

@@ -159,11 +159,11 @@ mod tests {
             .execute(&p)
             .await
             .unwrap();
-        let actor = DocumentActor {
-            user_id: db::users::create(&p, "owner", "fake", db::users::Role::User)
+        let actor = DocumentActor::without_credential(
+            db::users::create(&p, "owner", "fake", db::users::Role::User)
                 .await
                 .unwrap(),
-        };
+        );
         db::permissions::set(&p, actor.user_id, "news", "author")
             .await
             .unwrap();

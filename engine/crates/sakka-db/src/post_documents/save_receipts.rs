@@ -20,6 +20,7 @@ pub async fn save_document_once(
     valid_id(request)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
+    hold_credential(&mut tx, actor).await?;
     let mut head = load_head(&mut tx, post, true).await?;
     authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
     let request_hash = hash(
@@ -71,11 +72,11 @@ mod tests {
             .execute(&p)
             .await
             .unwrap();
-        let actor = DocumentActor {
-            user_id: crate::users::create(&p, "save-owner", "fake", crate::users::Role::User)
+        let actor = DocumentActor::without_credential(
+            crate::users::create(&p, "save-owner", "fake", crate::users::Role::User)
                 .await
                 .unwrap(),
-        };
+        );
         crate::permissions::set(&p, actor.user_id, "news", "author")
             .await
             .unwrap();

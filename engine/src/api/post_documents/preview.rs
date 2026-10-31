@@ -61,7 +61,7 @@ async fn render(
     }
     candidates::validate_preview(
         &state.pool,
-        user.id,
+        &actor(&user),
         &space,
         &target,
         &document.table_sources,

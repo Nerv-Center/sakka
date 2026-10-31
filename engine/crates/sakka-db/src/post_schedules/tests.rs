@@ -20,11 +20,11 @@ fn req(due: &str) -> ScheduleRequest {
     }
 }
 async fn seed(p: &Pool, name: &str) -> (DocumentActor, post_documents::PostDocumentState) {
-    let a = DocumentActor {
-        user_id: crate::users::create(p, name, "test", crate::users::Role::User)
+    let a = DocumentActor::without_credential(
+        crate::users::create(p, name, "test", crate::users::Role::User)
             .await
             .unwrap(),
-    };
+    );
     crate::permissions::set(p, a.user_id, "news", "author")
         .await
         .unwrap();
@@ -57,11 +57,11 @@ async fn seed_legacy_schedule_document(p: &Pool, name: &str, raw: &str) -> (Docu
         .execute(p)
         .await
         .unwrap();
-    let actor = DocumentActor {
-        user_id: crate::users::create(p, name, "test", crate::users::Role::User)
+    let actor = DocumentActor::without_credential(
+        crate::users::create(p, name, "test", crate::users::Role::User)
             .await
             .unwrap(),
-    };
+    );
     crate::permissions::set(p, actor.user_id, "news", "author")
         .await
         .unwrap();
@@ -435,11 +435,11 @@ async fn post_schedules_versions_ids_and_utc_year_are_bounded() {
 #[tokio::test]
 async fn post_schedules_current_owner_and_membership_guard_every_action() {
     let (p, a, s) = fixture().await;
-    let other = DocumentActor {
-        user_id: crate::users::create(&p, "other", "test", crate::users::Role::Admin)
+    let other = DocumentActor::without_credential(
+        crate::users::create(&p, "other", "test", crate::users::Role::Admin)
             .await
             .unwrap(),
-    };
+    );
     assert!(matches!(
         schedule_post(&p, &other, &s.post_id, req("2026-10-27T12:00:00Z")).await,
         Err(DocumentError::Denied)

@@ -118,7 +118,7 @@ pub(crate) async fn create(
     approved_endpoint(&body.endpoint)?;
     let config = store::create(
         &state.pool,
-        user.id,
+        &DocumentActor::without_credential(user.id),
         &space,
         &uuid::Uuid::new_v4().to_string(),
         &body.label,
@@ -138,7 +138,7 @@ pub(crate) async fn update(
     approved_endpoint(&body.endpoint)?;
     let config = store::update(
         &state.pool,
-        user.id,
+        &DocumentActor::without_credential(user.id),
         &space,
         &id,
         revision(&body.expected_revision)?,
@@ -158,7 +158,7 @@ pub(crate) async fn disable(
     let body = request(body)?;
     let config = store::disable(
         &state.pool,
-        user.id,
+        &DocumentActor::without_credential(user.id),
         &space,
         &id,
         revision(&body.expected_revision)?,
@@ -181,7 +181,7 @@ pub(crate) async fn snapshot(
         service::fetch_snapshot(
             &context,
             &state.pool,
-            &DocumentActor { user_id: user.id },
+            &DocumentActor::without_credential(user.id),
             &space,
             &id,
             body,
@@ -192,6 +192,7 @@ pub(crate) async fn snapshot(
 impl From<ConnectionError> for AuthoringError {
     fn from(error: ConnectionError) -> Self {
         match error {
+            ConnectionError::CredentialRevoked => Self::credential_revoked(),
             ConnectionError::Denied => Self::new(
                 StatusCode::FORBIDDEN,
                 "denied",
@@ -222,6 +223,7 @@ impl From<ConnectionError> for AuthoringError {
 impl From<CandidateError> for AuthoringError {
     fn from(error: CandidateError) -> Self {
         match error {
+            CandidateError::CredentialRevoked => Self::credential_revoked(),
             CandidateError::Denied => Self::new(
                 StatusCode::FORBIDDEN,
                 "denied",

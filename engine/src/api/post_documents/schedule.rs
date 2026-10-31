@@ -35,7 +35,7 @@ pub(crate) async fn schedule_post(
     Ok(PrivateJson(
         post_schedules::schedule_post(
             &state.pool,
-            &DocumentActor { user_id: user.id },
+            &DocumentActor::without_credential(user.id),
             &post,
             body,
         )
@@ -52,7 +52,7 @@ pub(crate) async fn cancel_schedule(
     Ok(PrivateJson(
         post_schedules::cancel_schedule(
             &state.pool,
-            &DocumentActor { user_id: user.id },
+            &DocumentActor::without_credential(user.id),
             &post,
             &body.expected_schedule_version,
         )

@@ -14,7 +14,7 @@ async fn fixture() -> (crate::Pool, DocumentActor) {
     crate::permissions::set(&p, id, "news", "author")
         .await
         .unwrap();
-    (p, DocumentActor { user_id: id })
+    (p, DocumentActor::without_credential(id))
 }
 fn request() -> CreateDocumentRequest {
     CreateDocumentRequest {
@@ -115,7 +115,12 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
         .await
         .unwrap();
     assert!(matches!(
-        get_document(&p, &DocumentActor { user_id: other }, &first.post_id).await,
+        get_document(
+            &p,
+            &DocumentActor::without_credential(other),
+            &first.post_id
+        )
+        .await,
         Err(DocumentError::Denied)
     ));
     crate::permissions::delete(&p, a.user_id, "news")
@@ -128,7 +133,7 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
     let admin = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
         .await
         .unwrap();
-    let actor = DocumentActor { user_id: admin };
+    let actor = DocumentActor::without_credential(admin);
     assert!(matches!(
         get_document(&p, &actor, &first.post_id).await,
         Err(DocumentError::Denied)
@@ -157,7 +162,7 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
     crate::permissions::set(&p, id, "news", "author")
         .await
         .unwrap();
-    let admin = DocumentActor { user_id: id };
+    let admin = DocumentActor::without_credential(id);
     let first = adopt_legacy_post(&p, &admin, &loc, RAW, chrono::Utc::now())
         .await
         .unwrap();
@@ -407,7 +412,7 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
     assert!(matches!(
         adopt_legacy_post(
             &p,
-            &DocumentActor { user_id: other },
+            &DocumentActor::without_credential(other),
             &loc,
             RAW,
             chrono::Utc::now()

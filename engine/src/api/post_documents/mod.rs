@@ -14,7 +14,7 @@ pub(crate) use contracts::DocumentPreview;
 use contracts::*;
 use errors::AuthoringError;
 fn actor(user: &AuthUser) -> DocumentActor {
-    DocumentActor { user_id: user.id }
+    DocumentActor::without_credential(user.id)
 }
 /// Authoring responses must not be retained in shared or browser HTTP caches.
 pub(crate) struct PrivateJson<T>(pub T);

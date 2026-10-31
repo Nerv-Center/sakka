@@ -173,7 +173,12 @@ async fn identity_proposal_accept_requires_current_owner_and_head_then_saves_pri
         .await
         .unwrap();
     assert!(matches!(
-        list_external_proposals(&p, &DocumentActor { user_id: other }, &managed.post_id).await,
+        list_external_proposals(
+            &p,
+            &DocumentActor::without_credential(other),
+            &managed.post_id
+        )
+        .await,
         Err(DocumentError::Denied)
     ));
     assert!(matches!(

@@ -30,7 +30,7 @@ pub(crate) async fn publish_post(
     tokio::spawn(async move {
         let operation = sakka_db::publications::posts::enqueue_post(
             &state.pool,
-            &DocumentActor { user_id: user.id },
+            &DocumentActor::without_credential(user.id),
             &post,
             &request.expected_revision,
             &request.request_id,

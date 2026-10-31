@@ -49,6 +49,7 @@ pub async fn enqueue_post_removal(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
+    crate::post_documents::hold_credential(&mut tx, actor).await?;
     #[cfg(feature = "postgres")]
     let sql = "SELECT space,category,slug,owner_id,draft_revision FROM post_document_heads WHERE post_id=$1 FOR UPDATE";
     #[cfg(feature = "sqlite")]

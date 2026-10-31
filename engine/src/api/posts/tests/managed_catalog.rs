@@ -104,7 +104,7 @@ async fn managed_catalog_http_saved_new_draft_returns_to_posts_and_stays_private
 }
 
 async fn promote(pool: &sakka_db::Pool, uid: i64, post: &str) {
-    let actor = sakka_db::post_documents::DocumentActor { user_id: uid };
+    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
     let operation = sakka_db::publications::posts::enqueue_post(
         pool,
         &actor,

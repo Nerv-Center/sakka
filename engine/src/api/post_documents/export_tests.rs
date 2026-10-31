@@ -23,7 +23,7 @@ async fn export_tests_private_source_is_exact_protected_and_never_written_to_con
     let doc = SourceEnvelope::parse(raw.clone()).unwrap().draft();
     let created = store::create_document(
         &state.pool,
-        &DocumentActor { user_id: uid },
+        &DocumentActor::without_credential(uid),
         CreateDocumentRequest {
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -96,7 +96,7 @@ async fn export_tests_bundle_restores_chosen_history_as_new_private_identity() {
     for space in ["news", "copy"] {
         grant_space_role(&state.pool, uid, space, "author").await;
     }
-    let actor = DocumentActor { user_id: uid };
+    let actor = DocumentActor::without_credential(uid);
     let raw = r#"---
 title = "A" # keep
 date = "2026-10-27"

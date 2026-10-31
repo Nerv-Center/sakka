@@ -113,12 +113,10 @@ async fn scoped_legacy_missing_space_is_absent_from_media_listing() {
     std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
     std::fs::write(orphan, b"private flag").unwrap();
 
-    let axum::Json(entries) = crate::api::media::list(
-        axum::extract::State(state),
-        axum::Extension(outsider),
-    )
-    .await
-    .unwrap();
+    let axum::Json(entries) =
+        crate::api::media::list(axum::extract::State(state), axum::Extension(outsider))
+            .await
+            .unwrap();
     assert!(
         !entries.iter().any(|entry| entry.name == "orphan/flag.txt"),
         "media listing must not disclose files scoped to a missing space"

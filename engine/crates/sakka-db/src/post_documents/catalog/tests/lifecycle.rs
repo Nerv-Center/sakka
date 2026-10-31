@@ -35,7 +35,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
     crate::permissions::set(&p, other, "news", "author")
         .await
         .unwrap();
-    let other = DocumentActor { user_id: other };
+    let other = DocumentActor::without_credential(other);
     let mut request = request("Recreated private", "moved");
     request.category = "drafts".into();
     let recreated = create_document(&p, &other, request).await.unwrap();

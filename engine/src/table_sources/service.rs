@@ -63,15 +63,9 @@ pub(crate) async fn fetch_snapshot(
     connection: &str,
     request: SnapshotRequest,
 ) -> Result<SnapshotCandidate, SourceFetchError> {
-    let prepared = candidates::prepare_snapshot(
-        pool,
-        actor.user_id,
-        space,
-        connection,
-        request,
-        (context.now)(),
-    )
-    .await?;
+    let prepared =
+        candidates::prepare_snapshot(pool, actor, space, connection, request, (context.now)())
+            .await?;
     let mapping = &prepared.config().mapping;
     let format = match mapping {
         TableMappingV1::Csv {
@@ -88,15 +82,7 @@ pub(crate) async fn fetch_snapshot(
         super::fetch::download_table(&context.transport, &prepared.config().endpoint, format)
             .await?;
     let table = normalize_table(&bytes, mapping)?;
-    Ok(candidates::issue_snapshot(
-        pool,
-        actor.user_id,
-        space,
-        prepared,
-        &table,
-        (context.now)(),
-    )
-    .await?)
+    Ok(candidates::issue_snapshot(pool, actor, space, prepared, &table, (context.now)()).await?)
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-fn configuration() -> Value {
+pub(super) fn configuration() -> Value {
     json!({"label":"Public sample","endpoint":"https://example.com/table.csv","mapping":{"kind":"csv","delimiter":",","header":true}})
 }
 async fn body(response: Response) -> Value {
@@ -164,7 +164,7 @@ async fn table_source_http_snapshot_rejects_disabled_stale_and_forged_scope() {
     grant_space_role(&state.pool, actor, "other", "space-admin").await;
     let config = sakka_db::table_sources::create(
         &state.pool,
-        actor,
+        &sakka_db::post_documents::DocumentActor::without_credential(actor),
         "news",
         &uuid::Uuid::new_v4().to_string(),
         "Sample",
@@ -187,9 +187,15 @@ async fn table_source_http_snapshot_rejects_disabled_stale_and_forged_scope() {
         .unwrap();
     assert_eq!(stale.status(), StatusCode::CONFLICT);
     assert_eq!(body(stale).await["code"], "source_changed");
-    sakka_db::table_sources::disable(&state.pool, actor, "news", id, 1)
-        .await
-        .unwrap();
+    sakka_db::table_sources::disable(
+        &state.pool,
+        &sakka_db::post_documents::DocumentActor::without_credential(actor),
+        "news",
+        id,
+        1,
+    )
+    .await
+    .unwrap();
     let disabled = router
         .clone()
         .oneshot(post_request(&uri, Some(&token), snapshot.clone()))
@@ -235,13 +241,13 @@ use std::{
     },
     time::{Duration, Instant},
 };
-struct FixtureDns;
+pub(super) struct FixtureDns;
 impl Dns for FixtureDns {
     fn resolve(&self, _: &str) -> Result<Vec<IpAddr>, FetchError> {
         Ok(vec!["8.8.8.8".parse().unwrap()])
     }
 }
-struct FixtureClock;
+pub(super) struct FixtureClock;
 impl Clock for FixtureClock {
     fn now(&self) -> Instant {
         Instant::now()
@@ -258,7 +264,9 @@ impl Http for FixtureHttp {
         })
     }
 }
-fn fixture_router(state: Arc<crate::serve::AppState>) -> (axum::Router, Arc<AtomicUsize>) {
+pub(super) fn fixture_router(
+    state: Arc<crate::serve::AppState>,
+) -> (axum::Router, Arc<AtomicUsize>) {
     let count = Arc::new(AtomicUsize::new(0));
     let context = SourceFetchContext {
         transport: FetchContext::with_dependencies(

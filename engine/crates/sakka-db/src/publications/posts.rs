@@ -109,6 +109,7 @@ pub(crate) async fn enqueue_in(
     id(request)?;
     let expected = revision(expected)?;
     let now = crate::sidebars::lock_queue(tx).await?;
+    crate::post_documents::hold_credential(tx, actor).await?;
     authorize(tx, actor, post).await?;
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
     let resource: i64 = sqlx::query_scalar(sq(

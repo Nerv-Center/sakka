@@ -1,6 +1,6 @@
 //! Actor-scoped, expiring fetch proofs and transient authoring-session ownership.
 //! Network fetching belongs to the engine; issue rechecks authority after I/O.
-use crate::{Db, Pool, begin_write, sq};
+use crate::{Db, Pool, begin_write, post_documents::DocumentActor, sq};
 use sakka_content::content::table_sources::{
     BindingResolution, CanonicalTable, TableBindingV1, TableSnapshotV1,
 };
@@ -46,6 +46,7 @@ pub struct SnapshotCandidate {
 }
 #[derive(Debug)]
 pub enum CandidateError {
+    CredentialRevoked,
     Denied,
     Missing,
     Conflict,
@@ -58,6 +59,7 @@ pub enum CandidateError {
 impl std::fmt::Display for CandidateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::CredentialRevoked => "Credential is no longer valid",
             Self::Denied => "Source access denied",
             Self::Missing => "Source not found",
             Self::Conflict => "Source changed",
@@ -141,6 +143,17 @@ async fn lock(tx: &mut Tx, key: &str) -> Result<(), CandidateError> {
     #[cfg(feature = "sqlite")]
     let _ = (tx, key);
     Ok(())
+}
+async fn hold(tx: &mut Tx, actor: &DocumentActor) -> Result<(), CandidateError> {
+    if actor
+        .holds_credential(tx)
+        .await
+        .map_err(CandidateError::Storage)?
+    {
+        Ok(())
+    } else {
+        Err(CandidateError::CredentialRevoked)
+    }
 }
 async fn membership(tx: &mut Tx, actor: i64, space: &str) -> Result<String, CandidateError> {
     if space.is_empty() || space.len() > 255 || space.chars().any(char::is_control) {
@@ -309,7 +322,7 @@ async fn starting(
 /// Claim target access and capture the enabled exact configuration before fetching.
 pub async fn prepare_snapshot(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     connection: &str,
     request: SnapshotRequest,
@@ -318,7 +331,8 @@ pub async fn prepare_snapshot(
     validate_request(&request)?;
     timestamp(now)?;
     let mut tx = begin_write(pool).await?;
-    let current = target(&mut tx, actor, space, &request.target, now).await?;
+    hold(&mut tx, actor).await?;
+    let current = target(&mut tx, actor.user_id, space, &request.target, now).await?;
     let config = config(
         &mut tx,
         space,
@@ -326,10 +340,19 @@ pub async fn prepare_snapshot(
         &request.expected_connection_revision,
     )
     .await?;
-    starting(&mut tx, actor, space, connection, &request, &current, now).await?;
+    starting(
+        &mut tx,
+        actor.user_id,
+        space,
+        connection,
+        &request,
+        &current,
+        now,
+    )
+    .await?;
     tx.commit().await?;
     Ok(PreparedSnapshot {
-        actor,
+        actor: actor.user_id,
         space: space.into(),
         config,
         request,
@@ -338,13 +361,14 @@ pub async fn prepare_snapshot(
 /// Store only canonical captured data after rechecking the preparation's authority.
 pub async fn issue_snapshot(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     prepared: PreparedSnapshot,
     table: &CanonicalTable,
     now: i64,
 ) -> Result<SnapshotCandidate, CandidateError> {
-    if prepared.actor != actor || prepared.space != space {
+    let actor_id = actor.user_id;
+    if prepared.actor != actor_id || prepared.space != space {
         return Err(CandidateError::Denied);
     }
     let canonical = sakka_content::content::table_sources::parse_canonical_csv(&table.csv_utf8)
@@ -357,20 +381,21 @@ pub async fn issue_snapshot(
     let r = &prepared.request;
     let connection = &prepared.config.connection.id;
     let mut tx = begin_write(pool).await?;
-    let current = target(&mut tx, actor, space, &r.target, now).await?;
+    hold(&mut tx, actor).await?;
+    let current = target(&mut tx, actor_id, space, &r.target, now).await?;
     config(&mut tx, space, connection, &r.expected_connection_revision).await?;
-    starting(&mut tx, actor, space, connection, r, &current, now).await?;
-    lock(&mut tx, &format!("source-quota:{actor}")).await?;
+    starting(&mut tx, actor_id, space, connection, r, &current, now).await?;
+    lock(&mut tx, &format!("source-quota:{actor_id}")).await?;
     sqlx::query(sq(
         "DELETE FROM table_source_candidates WHERE owner_id=$1 AND expires_at<=$2",
     ))
-    .bind(actor)
+    .bind(actor_id)
     .bind(now)
     .execute(&mut **tx)
     .await?;
     sqlx::query(sq("DELETE FROM authoring_sessions WHERE owner_id=$1 AND expires_at<=$2 AND adopted_post_id IS NULL AND NOT EXISTS (SELECT 1 FROM table_source_candidates c WHERE c.owner_id=authoring_sessions.owner_id AND c.space_slug=authoring_sessions.space_slug AND c.draft_session_id=authoring_sessions.draft_session_id)"))
-        .bind(actor).bind(now).execute(&mut **tx).await?;
-    let(count,bytes):(i64,i64)=sqlx::query_as(sq("SELECT COUNT(*),COALESCE(SUM(OCTET_LENGTH(csv_utf8)),0) FROM table_source_candidates WHERE owner_id=$1")).bind(actor).fetch_one(&mut **tx).await?;
+        .bind(actor_id).bind(now).execute(&mut **tx).await?;
+    let(count,bytes):(i64,i64)=sqlx::query_as(sq("SELECT COUNT(*),COALESCE(SUM(OCTET_LENGTH(csv_utf8)),0) FROM table_source_candidates WHERE owner_id=$1")).bind(actor_id).fetch_one(&mut **tx).await?;
     if count >= 16
         || bytes
             .checked_add(table.csv_utf8.len() as i64)
@@ -388,7 +413,7 @@ pub async fn issue_snapshot(
         SourceTarget::Post { post_id } => (Some(post_id.as_str()), None),
         SourceTarget::Draft { draft_session_id } => (None, Some(draft_session_id.as_str())),
     };
-    sqlx::query(sq("INSERT INTO table_source_candidates(id,owner_id,space_slug,post_id,draft_session_id,binding_id,connection_id,connection_revision,starting_id,starting_hash,csv_utf8,sha256,fetched_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")).bind(&snapshot.id).bind(actor).bind(space).bind(post).bind(draft).bind(&r.binding_id).bind(connection).bind(rev(&r.expected_connection_revision)?).bind(r.starting_snapshot.as_ref().map(|s|s.id.as_str())).bind(r.starting_snapshot.as_ref().map(|s|s.sha256.as_str())).bind(&snapshot.csv_utf8).bind(&snapshot.sha256).bind(&snapshot.fetched_at).bind(expiry).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO table_source_candidates(id,owner_id,space_slug,post_id,draft_session_id,binding_id,connection_id,connection_revision,starting_id,starting_hash,csv_utf8,sha256,fetched_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")).bind(&snapshot.id).bind(actor_id).bind(space).bind(post).bind(draft).bind(&r.binding_id).bind(connection).bind(rev(&r.expected_connection_revision)?).bind(r.starting_snapshot.as_ref().map(|s|s.id.as_str())).bind(r.starting_snapshot.as_ref().map(|s|s.sha256.as_str())).bind(&snapshot.csv_utf8).bind(&snapshot.sha256).bind(&snapshot.fetched_at).bind(expiry).execute(&mut **tx).await?;
     let result = SnapshotCandidate {
         target: r.target.clone(),
         binding_id: r.binding_id.clone(),
@@ -543,15 +568,25 @@ async fn check_bindings(
 /// Claim transient ownership and validate preview input under the same transaction.
 pub async fn validate_preview(
     pool: &Pool,
-    actor: i64,
+    actor: &DocumentActor,
     space: &str,
     target_id: &SourceTarget,
     bindings: &[TableBindingV1],
     now: i64,
 ) -> Result<(), CandidateError> {
     let mut tx = begin_write(pool).await?;
-    let current = target(&mut tx, actor, space, target_id, now).await?;
-    check_bindings(&mut tx, actor, space, target_id, bindings, &current, now).await?;
+    hold(&mut tx, actor).await?;
+    let current = target(&mut tx, actor.user_id, space, target_id, now).await?;
+    check_bindings(
+        &mut tx,
+        actor.user_id,
+        space,
+        target_id,
+        bindings,
+        &current,
+        now,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }

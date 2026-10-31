@@ -10,6 +10,8 @@ pub use connections::{create, disable, get, get_revision, list, update};
 /// Storage failures retain their classification without exposing database details.
 #[derive(Debug)]
 pub enum ConnectionError {
+    /// The credential this request presented is no longer active.
+    CredentialRevoked,
     /// The actor has no current required role in this space.
     Denied,
     /// No connection or revision exists in the supplied space.
@@ -26,6 +28,7 @@ pub enum ConnectionError {
 impl std::fmt::Display for ConnectionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
+            Self::CredentialRevoked => "Credential is no longer valid",
             Self::Denied => "Table source access denied",
             Self::Missing => "Table source not found",
             Self::Conflict => "Table source changed",
