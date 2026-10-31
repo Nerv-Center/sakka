@@ -44,6 +44,38 @@
 //! ```compile_fail
 //! let _ = sakka_db::publications::posts::retire_public_post;
 //! ```
+//!
+//! The file watcher records external renames for no user, so
+//! `observe_external_rename` takes [`BackgroundWork`] where other managed writes
+//! take a credential. A call that names no actor does not compile:
+//!
+//! ```compile_fail
+//! # use sakka_db::post_documents::{PostLocation, observe_external_rename};
+//! # async fn check(pool: &sakka_db::Pool, from: &PostLocation, to: &PostLocation) {
+//! let _ = observe_external_rename(pool, from, to, "raw").await;
+//! # }
+//! ```
+//!
+//! Neither does a call that presents a credential:
+//!
+//! ```compile_fail
+//! # use sakka_db::post_documents::{PostLocation, observe_external_rename};
+//! # async fn check(pool: &sakka_db::Pool, from: &PostLocation, to: &PostLocation) {
+//! let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
+//! let _ = observe_external_rename(pool, actor, from, to, "raw").await;
+//! # }
+//! ```
+//!
+//! The compiler does not guarantee that only the watcher calls it. The watcher and
+//! the request handlers are one crate, so a handler that names the watcher compiles:
+//!
+//! ```no_run
+//! # use sakka_db::post_documents::{PostLocation, observe_external_rename};
+//! # async fn check(pool: &sakka_db::Pool, from: &PostLocation, to: &PostLocation) {
+//! let work = sakka_db::grant_authority::BackgroundWork::file_watcher();
+//! let _ = observe_external_rename(pool, work, from, to, "raw").await;
+//! # }
+//! ```
 
 use crate::{Db, sq};
 use anyhow::Result;
@@ -59,6 +91,17 @@ pub enum GrantActor<'a> {
         user_id: i64,
         presenting_hash: &'a str,
     },
+}
+
+/// Background work that acts for no user and presents no credential. A write that
+/// takes this checks no grant, so a request handler must not name it.
+pub struct BackgroundWork(());
+
+impl BackgroundWork {
+    /// The file watcher, reporting what it saw on disk.
+    pub fn file_watcher() -> Self {
+        Self(())
+    }
 }
 
 /// Why a grant did or did not retain authority at commit time.

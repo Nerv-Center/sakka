@@ -271,6 +271,7 @@ async fn held_proposal_accept_cannot_commit_after_password_change() {
     };
     sakka_db::post_documents::observe_external_rename(
         &f.state.pool,
+        sakka_db::grant_authority::BackgroundWork::file_watcher(),
         &location("held"),
         &location("renamed"),
         &raw("External"),

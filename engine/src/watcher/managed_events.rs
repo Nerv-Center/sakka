@@ -65,7 +65,14 @@ impl ManagedRenames {
             "Renamed source exceeds 8 MiB; file retained"
         );
         let raw = String::from_utf8(bytes)?;
-        sakka_db::post_documents::observe_external_rename(pool, &old, &new, &raw).await?;
+        sakka_db::post_documents::observe_external_rename(
+            pool,
+            sakka_db::grant_authority::BackgroundWork::file_watcher(),
+            &old,
+            &new,
+            &raw,
+        )
+        .await?;
         Ok(())
     }
 }
