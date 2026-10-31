@@ -624,7 +624,7 @@ pub fn run(
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
         let global_limit_state = state.clone();
-        let api_routes = api::router(state);
+        let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
         let public_output = output_dir.clone();
@@ -668,25 +668,20 @@ pub fn run(
             .fallback_service(fallback.clone());
         let app = cors::apply(application, fallback, &config.base_url, bind, port)
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
-                let hdrs = security_headers.clone();
                 let path = req.uri().path().to_owned();
                 async move {
                     let mut res = next.run(req).await;
-                    apply_security_headers(&mut res, &hdrs);
                     apply_cache_headers(&path, &mut res);
                     res
                 }
             }))
-            .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware))
-            .layer(CompressionLayer::new())
-            .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(30)))
-            .layer(TraceLayer::new_for_http());
+            .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware));
 
         // Wrap the whole app (public reader + /media + /api) with the IP firewall
         // + reputation and the general per-IP rate limit, so a blocklisted or
         // geo-blocked IP is denied the public surface too, not only /api. These
         // sit outermost so a blocked IP is rejected before any other work.
-        let app = api::apply_global_limits(app, global_limit_state);
+        let app = web_config::outer(app, global_limit_state, (*security_headers).clone(), maintenance);
 
         // When no api_token_hash is configured, the auth middleware injects a
         // synthetic `__dev__` admin user for unauthenticated requests
@@ -732,12 +727,7 @@ pub fn run(
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+        app_web::server::serve(listener,app,shutdown_signal()).await?;
 
         Ok(())
     })

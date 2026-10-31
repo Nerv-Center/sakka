@@ -51,6 +51,7 @@ pub(super) fn apply_cache_headers(path: &str, res: &mut axum::response::Response
         .insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
 }
 
+#[cfg(test)]
 pub(super) use app_web::headers::merge_security_headers as apply_security_headers;
 
 /// Load the IP-reputation config from DB settings, or `None` when the master

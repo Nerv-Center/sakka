@@ -69,11 +69,8 @@ pub(crate) static ROUTE_POLICIES: LazyLock<Vec<RoutePolicy>> = LazyLock::new(|| 
 /// coverage honest: no route may sit silently outside BOTH `ROUTE_POLICIES` and
 /// this allowlist.
 ///
-/// Test-only: this allowlist exists purely to drive the `auth_enforcement`
-/// parity tests. Unlike `ROUTE_POLICIES` (consumed by the runtime middleware),
-/// nothing outside tests reads it, so it is `#[cfg(test)]` to stay dead-code-clean
-/// in release builds.
-#[cfg(test)]
+/// Runtime classification preserves each handler's own credential mechanism.
+/// Parity tests require this inventory to match the registered subrouters.
 pub(crate) struct OtherAuthedRoute {
     pub method: Method,
     pub path: &'static str,
@@ -81,7 +78,6 @@ pub(crate) struct OtherAuthedRoute {
     pub auth_mechanism: &'static str,
 }
 
-#[cfg(test)]
 pub(crate) const OTHER_AUTHED_ROUTES: &[OtherAuthedRoute] = &[
     // ── baitai worker plane (baitai_handler::baitai_routes) ───────────────
     // Gated by `baitai_auth_middleware`: a `baitai`-scoped API token (Bearer).

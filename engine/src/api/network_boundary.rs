@@ -1,46 +1,13 @@
-//! Client IP resolution, firewall/reputation admission and global rate limits.
-//! Host persistence and the existing limiter behavior remain unchanged.
-
-use std::sync::Arc;
-
-use crate::api::{ApiState, client_ip, limiter::spawn_limiter_eviction};
+//! Sakka firewall persistence and reputation decisions for shared network admission.
+//! The framework supplies transport identity; database rules and provider policy stay here.
+use crate::api::ApiState;
+use app_web::host::{AccessFailure, NetworkInput};
+pub(super) use app_web::limits::RealClientIp;
 use axum::{
-    Router,
-    extract::State,
-    http::{Request, StatusCode},
-    middleware::{self, Next},
+    http::{Extensions, StatusCode},
     response::IntoResponse,
 };
 use sakka_security::ip_reputation::LocalVerdict;
-use tower_governor::{
-    GovernorError, GovernorLayer, governor::GovernorConfigBuilder, key_extractor::KeyExtractor,
-};
-
-/// Rate-limit key extractor keyed on the **real client IP** — the same
-/// XFF-aware resolution the firewall uses (`client_ip::resolve`), not the raw
-/// TCP peer. Behind a trusted reverse proxy the peer is the proxy, so keying on
-/// the peer would collapse every client into one shared bucket (per-client
-/// limits become meaningless); resolving recovers the genuine per-client
-/// address. With no trusted proxies (the default) the resolver returns the peer
-/// unchanged, so a direct client still can't dodge its bucket by sending
-/// `X-Forwarded-For`. Falls back to `127.0.0.1` when `ConnectInfo` is absent
-/// (tests using `app.oneshot(req)`), which historically shared a loopback bucket
-/// anyway.
-#[derive(Clone, Debug, Default)]
-pub(super) struct RealClientIp(pub(super) Arc<client_ip::TrustedProxies>);
-
-impl KeyExtractor for RealClientIp {
-    type Key = std::net::IpAddr;
-    fn extract<T>(&self, req: &axum::http::Request<T>) -> Result<Self::Key, GovernorError> {
-        let peer = req
-            .extensions()
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|ci| ci.0.ip())
-            .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
-        Ok(client_ip::resolve(peer, req.headers(), &self.0))
-    }
-}
-
 // Burst sizes used by the GovernorLayer configs below. Under `cfg(test)`
 // they're inflated so the route-coverage and handler tests — which fire
 // many requests in sequence under a shared loopback bucket — don't hit
@@ -95,45 +62,25 @@ pub(super) fn is_local_bypass(peer: std::net::IpAddr, resolved: std::net::IpAddr
     peer.is_loopback() && resolved.is_loopback()
 }
 
-/// Resolve the request's IP + ClientIp injection + firewall + reputation.
-///
-/// Rate limiting itself is handled by `tower_governor` layers configured in
-/// `router()`. This middleware retains the *non*-rate-limit responsibilities:
-/// extracting the client IP, injecting `ClientIp` for handlers that log it,
-/// verifying the shared firewall revision before consulting cached rules, and
-/// the optional IP reputation check.
-async fn rate_limit_middleware(
-    State(state): State<ApiState>,
-    mut req: Request<axum::body::Body>,
-    next: Next,
-) -> impl IntoResponse {
-    // The TCP peer address. Behind a configured trusted reverse proxy this is
-    // the proxy, so the real client is recovered from X-Forwarded-For; with no
-    // trusted proxies (the default) the peer is returned unchanged and the
-    // header is ignored, so a direct client can't spoof its IP. Every check
-    // below — loopback bypass, allow/blocklist, reputation, and the ClientIp
-    // injected for audit logging — then acts on the real client.
-    let peer = req
-        .extensions()
-        .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
-        .map(|ci| ci.0.ip())
+pub(super) async fn check(
+    state: &ApiState,
+    input: NetworkInput<'_>,
+) -> Result<Extensions, AccessFailure> {
+    let peer = input
+        .peer
+        .map(|peer| peer.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    let ip = client_ip::resolve(peer, req.headers(), &state.trusted_proxies);
-
-    // Inject ClientIp for handlers that need it (e.g. audit logging).
-    // Store None for the unspecified sentinel so handlers don't log a
-    // meaningless "0.0.0.0" address.
-    req.extensions_mut()
-        .insert(ClientIp(if ip.is_unspecified() {
-            None
-        } else {
-            Some(ip.to_string())
-        }));
-
+    let ip = input.client;
+    let mut extensions = Extensions::new();
+    extensions.insert(ClientIp(if ip.is_unspecified() {
+        None
+    } else {
+        Some(ip.to_string())
+    }));
     // Genuinely-local admin traffic bypasses firewall + reputation. See
     // `is_local_bypass` for why both the peer and the resolved IP must be loopback.
     if is_local_bypass(peer, ip) {
-        return next.run(req).await;
+        return Ok(extensions);
     }
 
     // A completed rule write on another server must affect this request.
@@ -144,7 +91,7 @@ async fn rate_limit_middleware(
         Ok(revision) => revision,
         Err(error) => {
             tracing::error!(%error, "Cannot verify firewall rule revision");
-            return firewall_unavailable_response();
+            return Err(AccessFailure::new(firewall_unavailable_response()));
         }
     };
     if state.firewall_cache.read().await.revision() < shared_revision {
@@ -154,7 +101,7 @@ async fn rate_limit_middleware(
                 Ok(fresh) => *fw = fresh,
                 Err(error) => {
                     tracing::error!(%error, "Cannot reload firewall rules");
-                    return firewall_unavailable_response();
+                    return Err(AccessFailure::new(firewall_unavailable_response()));
                 }
             }
         }
@@ -164,14 +111,16 @@ async fn rate_limit_middleware(
         (fw.is_allowed(&ip_str), fw.is_blocked(&ip_str))
     };
     if allowed {
-        return next.run(req).await;
+        return Ok(extensions);
     }
     if blocked {
-        return (
-            StatusCode::FORBIDDEN,
-            serde_json::json!({ "error": "blocked by firewall" }).to_string(),
-        )
-            .into_response();
+        return Err(AccessFailure::new(
+            (
+                StatusCode::FORBIDDEN,
+                serde_json::json!({ "error": "blocked by firewall" }).to_string(),
+            )
+                .into_response(),
+        ));
     }
 
     // IP reputation check (if configured). Clone the checker out from behind
@@ -232,17 +181,18 @@ async fn rate_limit_middleware(
             }
         };
         if !allowed {
-            return (
-                StatusCode::FORBIDDEN,
-                serde_json::json!({ "error": "blocked by IP reputation" }).to_string(),
-            )
-                .into_response();
+            return Err(AccessFailure::new(
+                (
+                    StatusCode::FORBIDDEN,
+                    serde_json::json!({ "error": "blocked by IP reputation" }).to_string(),
+                )
+                    .into_response(),
+            ));
         }
     }
 
-    next.run(req).await
+    Ok(extensions)
 }
-
 fn firewall_unavailable_response() -> axum::response::Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
@@ -252,29 +202,8 @@ fn firewall_unavailable_response() -> axum::response::Response {
         .into_response()
 }
 
-/// Wrap the WHOLE application (not just `/api`) with the global network
-/// controls: ClientIp injection + the IP firewall + reputation check, plus the
-/// general per-IP rate limit. `serve.rs` applies this to the outer app so a
-/// blocklisted, geo-blocked, or rate-limited IP is denied the public reader site
-/// and `/media` too — matching an operator's intent when they block an IP or a
-/// country ("deny my site", not "deny /api"). The general governor sits
-/// outermost (rate limit first), then the firewall, then the routes.
-pub(crate) fn apply_global_limits(app: Router, state: ApiState) -> Router {
-    let general_governor = std::sync::Arc::new(
-        GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp(state.trusted_proxies.clone()))
-            .per_millisecond(100) // 10 tokens/sec replenish
-            .burst_size(effective_burst(state.dev_mode, GENERAL_BURST))
-            .finish()
-            .expect("governor general config: non-zero quota"),
-    );
-    let app = app
-        // ClientIp injection + firewall + reputation (inner of the two).
-        .layer(middleware::from_fn_with_state(state, rate_limit_middleware))
-        // General per-IP rate limit, outermost so it sees every request first.
-        .layer(GovernorLayer::new(general_governor.clone()));
-
-    // Reclaim inactive client buckets on the blocking pool.
-    spawn_limiter_eviction(general_governor);
-    app
+#[cfg(test)]
+pub(crate) fn apply_global_limits(app: axum::Router, state: ApiState) -> axum::Router {
+    crate::serve::web_config::outer(app, state, axum::http::HeaderMap::new(), Vec::new())
+        .into_router()
 }

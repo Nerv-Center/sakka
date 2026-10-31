@@ -155,17 +155,22 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 [[package]]
 name = "app-web"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=799be1e6945b0c34b32a04c731bfb973e33ae013#799be1e6945b0c34b32a04c731bfb973e33ae013"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=091d134e48d66d90ded993dfc007f5168e1a18b7#091d134e48d66d90ded993dfc007f5168e1a18b7"
 dependencies = [
  "argon2",
  "axum",
+ "governor",
+ "http-body-util",
  "password-hash",
  "rand 0.10.2",
  "sakka-security 0.1.0",
  "sha2 0.11.0",
  "subtle",
  "tokio",
+ "tower",
  "tower-http 0.7.0",
+ "tower_governor",
+ "tracing",
  "url",
  "zeroize",
 ]
@@ -5355,7 +5360,6 @@ dependencies = [
  "event-listener",
  "flate2",
  "fs2",
- "governor",
  "h2",
  "http-body-util",
  "include_dir",
@@ -5548,7 +5552,7 @@ dependencies = [
 [[package]]
 name = "sakka-security"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=799be1e6945b0c34b32a04c731bfb973e33ae013#799be1e6945b0c34b32a04c731bfb973e33ae013"
+source = "git+https://codeberg.org/0xdev/crateyard?rev=091d134e48d66d90ded993dfc007f5168e1a18b7#091d134e48d66d90ded993dfc007f5168e1a18b7"
 dependencies = [
  "chrono",
  "hmac 0.13.0",

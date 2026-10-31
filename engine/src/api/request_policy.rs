@@ -1,7 +1,10 @@
 //! Enforce the host's declared account, operator and space authorization.
 //! Content transactions keep their existing live credential and grant checks.
 
-use crate::api::{ApiError, ApiState, access, auth, auth_core, policy, presented_credential_hash};
+use crate::api::{ApiError, access, auth, auth_core, presented_credential_hash};
+#[cfg(test)]
+use crate::api::{ApiState, policy};
+#[cfg(test)]
 use axum::{
     RequestExt,
     extract::{MatchedPath, RawPathParams, State},
@@ -11,6 +14,7 @@ use axum::{
 };
 
 /// Enforce matched host policy after the authentication adapter proved identity.
+#[cfg(test)]
 pub(super) async fn enforce_policy(
     State(state): State<ApiState>,
     mut req: Request<axum::body::Body>,

@@ -82,7 +82,6 @@ zip                = { version = "9.0.4", default-features = false, features = [
 rquickjs           = { version = "0.12", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
 tempfile           = { workspace = true }
-governor           = { version = "0.10", optional = true }
 tower_governor     = { version = "0.8", optional = true }
 rpassword          = "7"
 
@@ -141,7 +140,6 @@ serve = [
     "dep:qrcode",
     "dep:zip",
     "dep:rquickjs",
-    "dep:governor",
     "dep:tower_governor",
 ]
 s3 = ["sakka-media/s3"]

@@ -609,7 +609,7 @@ fn all_routes_covered() {
 }
 
 fn protected_route_methods() -> BTreeSet<(String, String)> {
-    let mut routes = extract_route_methods(include_str!("routes.rs"), "pub fn router(");
+    let mut routes = extract_route_methods(include_str!("routes.rs"), "fn build_api(");
     routes.extend(extract_route_methods(
         include_str!("pages_handler/routes.rs"),
         "pub fn routes(",

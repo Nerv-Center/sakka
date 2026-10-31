@@ -1,19 +1,22 @@
 //! Bridge HTTP credential presentation to Sakka's typed authentication adapter.
+use crate::api::auth;
 pub(super) use crate::api::errors::unauthorized_response;
-use crate::api::{ApiState, auth, web_host::SakkaWebHost};
+#[cfg(test)]
+use crate::api::{ApiState, web_host::SakkaWebHost};
+use app_web::credentials::presented_credential;
+#[cfg(test)]
 use app_web::{
-    credentials::presented_credential,
     host::{AuthenticationInput, RequestHost},
     policy::RequestTarget,
 };
+#[cfg(test)]
 use axum::{
     extract::{ConnectInfo, MatchedPath, State},
-    http::Request,
     middleware::Next,
     response::IntoResponse,
 };
 
-pub(crate) fn bearer_token(req: &Request<axum::body::Body>) -> Option<&str> {
+pub(crate) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
     app_web::credentials::bearer_token(req.headers())
 }
 
@@ -26,9 +29,10 @@ pub(crate) fn presented_credential_hash(
         .map(|credential| auth::sha256_hex(credential.expose_secret()))
 }
 
+#[cfg(test)]
 pub(super) async fn auth_middleware(
     State(state): State<ApiState>,
-    mut req: Request<axum::body::Body>,
+    mut req: axum::http::Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
     let credential = presented_credential(
@@ -54,7 +58,11 @@ pub(super) async fn auth_middleware(
         peer,
         target: &target,
     };
-    match SakkaWebHost::new(state).authenticate(input).await {
+    let host = SakkaWebHost::new(state);
+    if let Err(error) = host.check_browser_request(&input) {
+        return error.into_response();
+    }
+    match host.authenticate(input).await {
         Ok(authentication) => {
             req.extensions_mut().insert(authentication.principal);
             next.run(req).await

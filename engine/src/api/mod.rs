@@ -10,18 +10,22 @@ mod private_space_authority_tests;
 
 mod errors;
 mod network_boundary;
-use limiter::spawn_limiter_eviction;
 mod request_auth;
 mod request_policy;
-mod web_host;
+mod web_config;
+pub(crate) mod web_host;
 pub use errors::ApiError;
 pub use network_boundary::ClientIp;
+#[cfg(test)]
 pub(crate) use network_boundary::apply_global_limits;
 use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 #[cfg(test)]
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
-use request_auth::{auth_middleware, unauthorized_response};
+#[cfg(test)]
+use request_auth::auth_middleware;
+use request_auth::unauthorized_response;
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
+#[cfg(test)]
 use request_policy::enforce_policy;
 pub(crate) use request_policy::require_admin;
 pub(crate) use request_policy::{
@@ -67,7 +71,6 @@ pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;
 pub mod lib_handler;
-mod limiter;
 pub mod lsp;
 pub mod media;
 pub mod media_cap_handler;
@@ -110,7 +113,10 @@ pub mod trash;
 pub mod user_profile_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
+pub(crate) use routes::protected_router;
+#[cfg(test)]
 pub use routes::router;
+pub(crate) use web_config::general_limit;
 mod schema_export;
 
 type ApiState = Arc<AppState>;

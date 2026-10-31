@@ -29,7 +29,7 @@ const LEASE_SECS: i64 = 600;
 /// Attempts before a job is terminally `failed`.
 const MAX_ATTEMPTS: i64 = 3;
 /// Variant upload body cap (matches the media upload route).
-const MAX_VARIANT_BYTES: usize = 55 * 1024 * 1024;
+pub(super) const MAX_VARIANT_BYTES: usize = 55 * 1024 * 1024;
 /// Maximum length of a worker-supplied error message stored in `last_error`.
 /// Prevents a misbehaving worker from writing unbounded text to the DB.
 const MAX_ERROR_MSG_CHARS: usize = 2000;

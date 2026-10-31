@@ -284,3 +284,61 @@ async fn originless_cookie_script_does_not_require_a_configured_browser_origin()
     let response = crate::api::router(state).oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn shared_outer_runtime_headers_cover_a_sakka_firewall_rejection() {
+    use axum::{
+        Router,
+        extract::ConnectInfo,
+        http::{HeaderMap, HeaderValue},
+        routing::get,
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let state = Arc::new(test_app_state(tmp.path(), pool).await);
+    *state.firewall_cache.write().await =
+        sakka_db::firewall::FirewallSnapshot::from_lists(&[], &["192.0.2.9".into()]);
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    let app = crate::serve::web_config::outer(
+        Router::new().route("/reader", get(|| async { "reader" })),
+        state,
+        headers,
+        Vec::new(),
+    )
+    .into_router();
+    let request = Request::builder()
+        .uri("/reader")
+        .extension(ConnectInfo(
+            "192.0.2.9:4311".parse::<std::net::SocketAddr>().unwrap(),
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+}
+#[tokio::test]
+async fn shared_route_manifest_preserves_sakkas_head_and_unknown_method_boundary() {
+    let (state, token, _, _tmp) = fixture().await;
+    let app = crate::api::router(state);
+    for (method, path, expected) in [
+        (Method::HEAD, "/health", StatusCode::OK),
+        (Method::HEAD, "/auth/me", StatusCode::FORBIDDEN),
+        (Method::POST, "/health", StatusCode::UNAUTHORIZED),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("cookie", format!("sakka_session={token}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            expected
+        );
+    }
+}

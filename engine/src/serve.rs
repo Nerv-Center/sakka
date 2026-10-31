@@ -16,9 +16,6 @@ use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use rust_embed::Embed;
-use tower_http::compression::CompressionLayer;
-use tower_http::timeout::TimeoutLayer;
-use tower_http::trace::TraceLayer;
 
 use std::collections::HashMap;
 
@@ -76,6 +73,7 @@ mod cors;
 mod handlers;
 mod policy;
 mod state;
+pub(crate) mod web_config;
 
 pub use bootstrap::run;
 #[cfg(test)]
@@ -83,11 +81,13 @@ use bootstrap::{check_dev_mode_consent, downgrade_bind_for_dev, is_loopback_bind
 use handlers::{
     honeypot_trap, serve_cms, serve_media, serve_robots_txt, shutdown_signal, tarpit_response,
 };
+use policy::apply_cache_headers;
+#[cfg(test)]
+use policy::apply_security_headers;
 #[cfg(test)]
 pub(crate) use policy::build_ip_reputation_config;
 #[cfg(test)]
 use policy::static_cache_control;
-use policy::{apply_cache_headers, apply_security_headers};
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
 #[cfg(test)]
 pub(crate) use state::test_app_state;

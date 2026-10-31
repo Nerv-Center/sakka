@@ -6,18 +6,20 @@ use crate::api::{
 };
 use app_web::{
     credentials::CredentialSource,
-    host::{AccessFailure, AuthFailure, Authentication, AuthenticationInput, RequestHost},
+    host::{
+        AccessFailure, AuthFailure, Authentication, AuthenticationInput, NetworkInput, RequestHost,
+    },
     policy::{AccessRequirement, RequestTarget},
 };
 use axum::response::IntoResponse;
 use std::net::{IpAddr, Ipv4Addr};
 
-pub(super) struct SakkaWebHost {
+pub(crate) struct SakkaWebHost {
     state: ApiState,
     legacy_without_global_token: bool,
 }
 impl SakkaWebHost {
-    pub(super) fn new(state: ApiState) -> Self {
+    pub(crate) fn new(state: ApiState) -> Self {
         let legacy_without_global_token = state.api_token_hash.is_none();
         Self {
             state,
@@ -81,16 +83,29 @@ pub(super) fn token_authenticates_user_routes(scope: &str) -> bool {
 
 impl RequestHost for SakkaWebHost {
     type Principal = auth::AuthUser;
+    fn check_browser_request(&self, input: &AuthenticationInput<'_>) -> Result<(), AccessFailure> {
+        if csrf::reject_unsafe_cookie_request(&input.target.method, input.headers, &self.state) {
+            Err(AccessFailure::new(
+                ApiError::forbidden("Cross-origin session write is forbidden").into_response(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+    async fn check_network(
+        &self,
+        input: NetworkInput<'_>,
+    ) -> Result<axum::http::Extensions, AccessFailure> {
+        crate::api::network_boundary::check(&self.state, input).await
+    }
+    fn unclassified(&self) -> AuthFailure {
+        AuthFailure::new(unauthorized_response())
+    }
     async fn authenticate(
         &self,
         input: AuthenticationInput<'_>,
     ) -> Result<Authentication<Self::Principal>, AuthFailure> {
         let state = &self.state;
-        if csrf::reject_unsafe_cookie_request(&input.target.method, input.headers, state) {
-            return Err(AuthFailure::new(
-                ApiError::forbidden("Cross-origin session write is forbidden").into_response(),
-            ));
-        }
         let token = input
             .credential
             .map(|credential| credential.expose_secret());
