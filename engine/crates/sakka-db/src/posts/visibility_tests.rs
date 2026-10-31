@@ -305,7 +305,7 @@ async fn upgrade_makes_unrecognized_rows_private_until_their_file_is_reread() {
         .unwrap();
         // Seed the historical schema directly; current mutation admission requires
         // the managed identity tables installed by later migrations.
-        sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,tags,file_mtime,visibility) VALUES('blog','general',$1,$2,'2026-01-01','[]',$3,'public')"))
+        sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,file_mtime,visibility) VALUES('blog','general',$1,$2,'2026-01-01',$3,'public')"))
             .bind(slug).bind(slug).bind(file_mtime_ms(&path).unwrap()).execute(&pool).await.unwrap();
         sqlx::query(crate::sq(
             "UPDATE posts SET visibility = $1 WHERE slug = $2",
