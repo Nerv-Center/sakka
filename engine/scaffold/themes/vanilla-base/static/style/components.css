@@ -96,7 +96,7 @@ table.sortable th:hover { background: var(--border); }
 .backlinks li, .sakka-post-backlinks li { padding: 0.125rem 0; }
 
 /* Pagination */
-.pagination {
+.pagination, .sakka-pagination {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -105,13 +105,15 @@ table.sortable th:hover { background: var(--border); }
     padding-top: 1.5rem;
     border-top: 1px solid var(--border);
 }
-.pagination-info { color: var(--muted); font-size: 0.875rem; }
-.pagination-prev, .pagination-next {
+.pagination-info, .sakka-pagination-info { color: var(--muted); font-size: 0.875rem; }
+.pagination-prev, .pagination-next,
+.sakka-pagination-prev, .sakka-pagination-next {
     padding: 0.5rem 1rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
 }
-.pagination-prev:hover, .pagination-next:hover {
+.pagination-prev:hover, .pagination-next:hover,
+.sakka-pagination-prev:hover, .sakka-pagination-next:hover {
     border-color: var(--accent);
     text-decoration: none;
 }

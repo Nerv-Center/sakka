@@ -414,6 +414,42 @@ Class: `sakka-button-row`
 
 - `sakka-button-row-button`: One button.
 
+### space-header
+
+The name and description of a space, above its sections.
+
+Class: `sakka-space-header`
+
+#### Parts
+
+- `sakka-space-header-title`: The space name, a first-level heading.
+- `sakka-space-header-desc`: The space description.
+- `sakka-space-header-subnav`: Links to the categories of the space. It follows the header and also appears when a masthead or hero replaces the header.
+
+### pagination
+
+Links between the pages of a post list.
+
+Class: `sakka-pagination`
+
+#### Parts
+
+- `sakka-pagination-prev`: The link to the previous page.
+- `sakka-pagination-info`: The current page number and the number of pages.
+- `sakka-pagination-next`: The link to the next page.
+
+### directory
+
+A page that lists every blog, wiki or notes space of the site.
+
+Class: `sakka-directory`
+
+#### Parts
+
+- `sakka-directory-header`: The row with the heading, the count and the search box.
+- `sakka-directory-count`: The number of spaces shown.
+- `sakka-directory-search`: The box that filters the spaces by name and description.
+
 ## Stylesheet order
 
 Styles apply in this order, later entries overriding earlier ones:
@@ -430,15 +466,70 @@ These class names are deprecated. CSS may still select them, but new CSS should 
 
 | Class | Reason |
 | --- | --- |
-| `sakka-deco-*` | Decoration layer classes, modelled in a later step. |
-| `sakka-bg-*` | Background effect classes, modelled in a later step. |
-| `sakka-card-glass-default` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-glass-shimmer` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-glass-frosted` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-glass-minimal` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-rounded-default` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-rounded-prism` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-rounded-lava` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-solid-default` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-solid-mondrian` | Card style class added by the cards script, modelled in a later step. |
-| `sakka-card-sketch-pappi` | Card style class added by the cards script, modelled in a later step. |
+| `sakka-deco-*` | Not part of the standard yet; decoration layers keep their current names. |
+| `sakka-bg-*` | Not part of the standard yet; background effects keep their current names. |
+| `sakka-card-glass-default` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-glass-shimmer` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-glass-frosted` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-glass-minimal` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-rounded-default` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-rounded-prism` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-rounded-lava` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-solid-default` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-solid-mondrian` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `sakka-card-sketch-pappi` | Not part of the standard yet; card styles added by the cards script keep their current names. |
+| `wiki-*` | Not part of the standard yet; wiki pages keep their current names. |
+| `subtree` | Not part of the standard yet; wiki page trees keep their current names. |
+| `sep` | Not part of the standard yet; wiki breadcrumbs keep their current names. |
+| `cat-icon` | Not part of the standard yet; wiki category icons keep their current names. |
+| `cat-icon-*` | Not part of the standard yet; wiki category icons keep their current names. |
+| `note-*` | Not part of the standard yet; notes pages keep their current names. |
+| `notes-*` | Not part of the standard yet; notes pages keep their current names. |
+| `contacts` | Not part of the standard yet; the contacts page keeps its current names. |
+| `contacts-*` | Not part of the standard yet; the contacts page keeps its current names. |
+| `contact-icon` | Not part of the standard yet; contact icons keep their current names. |
+| `contact-icon-*` | Not part of the standard yet; contact icons keep their current names. |
+| `error-*` | Not part of the standard yet; the error page keeps its current names. |
+| `search-*` | Not part of the standard yet; the search overlay keeps its current names. |
+| `text-*` | Utility class that authored content can use; it keeps its current name. |
+| `bg-*` | Utility class that authored content can use; it keeps its current name. |
+| `font-*` | Utility class that authored content can use; it keeps its current name. |
+| `flex` | Utility class that authored content can use; it keeps its current name. |
+| `flex-*` | Utility class that authored content can use; it keeps its current name. |
+| `inline-flex` | Utility class that authored content can use; it keeps its current name. |
+| `grid` | Utility class that authored content can use; it keeps its current name. |
+| `hidden` | Utility class that authored content can use; it keeps its current name. |
+| `items-*` | Utility class that authored content can use; it keeps its current name. |
+| `justify-*` | Utility class that authored content can use; it keeps its current name. |
+| `gap-*` | Utility class that authored content can use; it keeps its current name. |
+| `m-0` | Utility class that authored content can use; it keeps its current name. |
+| `mt-*` | Utility class that authored content can use; it keeps its current name. |
+| `mb-*` | Utility class that authored content can use; it keeps its current name. |
+| `p-*` | Utility class that authored content can use; it keeps its current name. |
+| `px-*` | Utility class that authored content can use; it keeps its current name. |
+| `py-*` | Utility class that authored content can use; it keeps its current name. |
+| `border` | Utility class that authored content can use; it keeps its current name. |
+| `border-*` | Utility class that authored content can use; it keeps its current name. |
+| `rounded` | Utility class that authored content can use; it keeps its current name. |
+| `rounded-*` | Utility class that authored content can use; it keeps its current name. |
+| `shadow` | Utility class that authored content can use; it keeps its current name. |
+| `shadow-*` | Utility class that authored content can use; it keeps its current name. |
+| `overflow-hidden` | Utility class that authored content can use; it keeps its current name. |
+| `sr-only` | Utility class that authored content can use; it keeps its current name. |
+| `w-full` | Utility class that authored content can use; it keeps its current name. |
+| `max-w-content` | Utility class that authored content can use; it keeps its current name. |
+| `uppercase` | Utility class that authored content can use; it keeps its current name. |
+| `truncate` | Utility class that authored content can use; it keeps its current name. |
+| `no-underline` | Utility class that authored content can use; it keeps its current name. |
+| `leading-*` | Utility class that authored content can use; it keeps its current name. |
+| `hero-stage` | Not part of the standard yet; the page hero is now sakka-hero; this old name stays on the same element. |
+| `hero` | Not part of the standard yet; the hero slide area is now sakka-hero-stage; this old name stays on the same element. |
+| `carousel-dot-active` | Not part of the standard yet; the carousel script adds it to the current dot, and the hero styles select it. |
+| `sp-btn-dark` | Not part of the standard yet; the overlay of a block spoiler also carries this old name, which the styles select. |
+| `compare-label-before` | Not part of the standard yet; the label over the before side keeps this old name, which positions it. |
+| `compare-label-after` | Not part of the standard yet; the label over the after side keeps this old name, which positions it. |
+| `revealed` | Not part of the standard yet; the spoiler script adds it to a redacted span once the reader reveals it. |
+| `page-button` | Not part of the standard yet; the call-to-action link above the buttons of a page section keeps its current name. |
+| `post-nav-space` | Not part of the standard yet; marks a previous or next post link that points into another space. |
+| `toc-h3` | Not part of the standard yet; marks a third-level heading in the table of contents. |
+| `toc-h4` | Not part of the standard yet; marks a fourth-level heading in the table of contents. |

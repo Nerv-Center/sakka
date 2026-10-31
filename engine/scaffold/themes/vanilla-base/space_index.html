@@ -23,13 +23,13 @@
     {% endfor %}
 
     {% if not has_top %}
-    <div class="space-header">
-        <h1>{{ space.name }}</h1>
-        {% if space.description %}<p class="space-header-desc">{{ space.description }}</p>{% endif %}
+    <div class="space-header sakka-space-header">
+        <h1 class="sakka-space-header-title">{{ space.name }}</h1>
+        {% if space.description %}<p class="space-header-desc sakka-space-header-desc">{{ space.description }}</p>{% endif %}
     </div>
     {% endif %}
     {% if categories | length > 1 %}
-    <nav class="cat-nav space-subnav">
+    <nav class="cat-nav space-subnav sakka-space-header-subnav">
         {% for cat in categories %}
         <a href="{{ site.base_url }}{{ space.base_path }}/{{ cat.slug }}/">{{ cat.name }}</a>
         {% endfor %}

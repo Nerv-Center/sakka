@@ -67,6 +67,8 @@ const LAST_POST = 'css-standard-last-post'
 const PLAIN_PAGE = 'css-standard-plain-page'
 const PROSE_SPACE = 'css-standard-prose'
 const COMPONENTS_SPACE = 'css-standard-components'
+const INDEX_SPACE = 'css-standard-index'
+const INDEX_POSTS = Array.from({ length: 11 }, (_, i) => `css-standard-index-post-${i + 1}`)
 const PROSE_HTML = '<blockquote><p>Quote</p></blockquote><pre><code>code</code></pre><table><tbody><tr><td>Cell</td></tr></tbody></table><figure><img src="/a.png" alt=""><figcaption>Caption</figcaption></figure>'
 const TALL_ICON = '/media/css-standard-tall-icon.svg'
 const PROSE_ELEMENTS = ['blockquote', 'code', 'table', 'figure', 'figcaption']
@@ -127,8 +129,25 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
   },
   {
     page: '/blogs/',
-    objects: [...SHELL_OBJECTS, 'card', 'card-list'],
-    parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS],
+    objects: [...SHELL_OBJECTS, 'card', 'card-list', 'directory'],
+    parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS, 'directory-header', 'directory-count', 'directory-search'],
+  },
+  // A space with a description and a second category shows the whole header.
+  {
+    page: `/blogs/${INDEX_SPACE}/`,
+    objects: [...SHELL_OBJECTS, 'space-header'],
+    parts: ['space-header-title', 'space-header-desc', 'space-header-subnav'],
+  },
+  // The category has two pages of posts: the first has a next link, the second a previous one.
+  {
+    page: `/blogs/${INDEX_SPACE}/general/`,
+    objects: [...SHELL_OBJECTS, 'pagination'],
+    parts: ['pagination-info', 'pagination-next'],
+  },
+  {
+    page: `/blogs/${INDEX_SPACE}/general/page/2/`,
+    objects: [...SHELL_OBJECTS, 'pagination'],
+    parts: ['pagination-prev', 'pagination-info'],
   },
   {
     page: '/blogs/example/general/hello-world/',
@@ -250,6 +269,16 @@ test.beforeAll(async ({ request }) => {
     },
     { id: 'buttons', name: 'Buttons', type: 'buttons', body: '<p>Go</p>', items: [{ label: 'Play', url: 'https://example.com/' }] },
   ])).toBe(COMPONENTS_SPACE)
+  await removePortalSpace(request, INDEX_SPACE, INDEX_POSTS)
+  // A space without a published page renders the space index template.
+  const indexSpace = await request.post('/api/spaces', {
+    data: { name: 'CSS standard index', description: 'A space with two categories', space_type: 'blog', visibility: 'public' },
+  })
+  expect(indexSpace.ok(), await indexSpace.text()).toBe(true)
+  expect((await indexSpace.json() as { slug: string }).slug).toBe(INDEX_SPACE)
+  for (const post of INDEX_POSTS) await seedPost(post, post, { space: INDEX_SPACE })
+  const category = await request.post(`/api/spaces/${INDEX_SPACE}/categories`, { data: { name: 'Extra' } })
+  expect(category.ok(), await category.text()).toBe(true)
   await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
   const created = await request.post('/api/admin/pages', {
     data: { slug: PLAIN_PAGE, title: 'CSS standard plain page', template: 'blank-block' },
@@ -272,6 +301,7 @@ test.afterAll(async ({ request }) => {
   await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
   await removePortalSpace(request, PROSE_SPACE, [])
   await removePortalSpace(request, COMPONENTS_SPACE, [])
+  await removePortalSpace(request, INDEX_SPACE, INDEX_POSTS)
   for (const post of [FIRST_POST, FULL_POST, LAST_POST]) await deletePost(post)
   await deletePost(CAROUSEL_POST)
   await deletePost(COMPONENT_POST)
@@ -288,6 +318,8 @@ test.afterAll(async ({ request }) => {
 const SIBLING_PARTS = new Set([
   'sakka-page-backdrop', 'sakka-page-decoration', 'sakka-spoiler-redacted', 'sakka-spoiler-redacted-text',
   'sakka-video-dialog', 'sakka-video-close',
+  // The category links follow the header block and show when the space has a portal masthead or hero instead.
+  'sakka-space-header-subnav',
 ])
 const OBJECTLESS_VARIANTS = new Set(['sakka-spoiler--redacted'])
 
@@ -594,6 +626,32 @@ test('content_components_keep_their_legacy_classes', async ({ page }) => {
   ])
 })
 
+test('index_pages_keep_their_legacy_classes', async ({ page }) => {
+  const pairs = async (list: string[][]) => {
+    for (const [legacy, name] of list) {
+      const elements = page.locator(`.${name}`)
+      await expect(elements.first(), name).toBeAttached()
+      expect(await elements.count(), legacy).toBe(await page.locator(`.${name}.${legacy}`).count())
+    }
+  }
+  await page.goto(`/blogs/${INDEX_SPACE}/`, { waitUntil: 'load' })
+  await pairs([
+    ['space-header', 'sakka-space-header'], ['space-header-desc', 'sakka-space-header-desc'],
+    ['space-subnav', 'sakka-space-header-subnav'], ['cat-nav', 'sakka-space-header-subnav'],
+  ])
+  await expect(page.locator('.sakka-space-header-title')).toHaveJSProperty('tagName', 'H1')
+  await page.goto(`/blogs/${INDEX_SPACE}/general/page/2/`, { waitUntil: 'load' })
+  await pairs([['pagination', 'sakka-pagination'], ['pagination-prev', 'sakka-pagination-prev'], ['pagination-info', 'sakka-pagination-info']])
+  await page.goto(`/blogs/${INDEX_SPACE}/general/`, { waitUntil: 'load' })
+  await pairs([['pagination-next', 'sakka-pagination-next']])
+  await page.goto('/blogs/', { waitUntil: 'load' })
+  await pairs([
+    ['dir-page', 'sakka-directory'], ['dir-header', 'sakka-directory-header'], ['dir-count', 'sakka-directory-count'],
+    ['dir-search', 'sakka-directory-search'],
+  ])
+  await expect(page.locator('input.dir-search-input')).toHaveCount(1)
+})
+
 test('video_overlay_parts_keep_their_look', async ({ page }) => {
   await page.goto(`/blogs/${COMPONENTS_SPACE}/`, { waitUntil: 'load' })
   await page.locator('.sakka-video-open').click()
@@ -680,9 +738,34 @@ const PAGE_PROBES = [
   '.sakka-tabs-panel', '.sakka-tabs-panel[hidden]', '.sakka-button-row', '.sakka-button-row-button',
 ]
 
+const HEADER_TWINS = {
+  legacy: ['space-header', 'space-header-desc', 'cat-nav', 'space-subnav'],
+  standard: ['sakka-space-header', 'sakka-space-header-title', 'sakka-space-header-desc', 'sakka-space-header-subnav'],
+}
+const HEADER_PROBES = [
+  '.sakka-space-header', '.sakka-space-header-title', '.sakka-space-header-desc', '.sakka-space-header-subnav',
+  '.sakka-space-header-subnav a',
+]
+const PAGINATION_TWINS = {
+  legacy: ['pagination', 'pagination-info', 'pagination-prev', 'pagination-next'],
+  standard: ['sakka-pagination', 'sakka-pagination-info', 'sakka-pagination-prev', 'sakka-pagination-next'],
+}
+const DIRECTORY_TWINS = {
+  legacy: ['dir-page', 'dir-header', 'dir-count', 'dir-search'],
+  standard: ['sakka-directory', 'sakka-directory-header', 'sakka-directory-count', 'sakka-directory-search'],
+}
+const DIRECTORY_PROBES = [
+  '.sakka-directory', '.sakka-directory-header', '.sakka-directory-header h1', '.sakka-directory-header h1 svg',
+  '.sakka-directory-count', '.sakka-directory-search',
+]
+
 test('standard_selectors_match_their_legacy_twins', async ({ page }) => {
   await checkTwins(page, `/blogs/example/general/${COMPONENT_POST}/`, POST_TWINS, POST_PROBES)
   await checkTwins(page, `/blogs/${COMPONENTS_SPACE}/`, PAGE_TWINS, PAGE_PROBES)
+  await checkTwins(page, `/blogs/${INDEX_SPACE}/`, HEADER_TWINS, HEADER_PROBES)
+  await checkTwins(page, `/blogs/${INDEX_SPACE}/general/`, PAGINATION_TWINS, ['.sakka-pagination', '.sakka-pagination-info', '.sakka-pagination-next'])
+  await checkTwins(page, `/blogs/${INDEX_SPACE}/general/page/2/`, PAGINATION_TWINS, ['.sakka-pagination-prev'])
+  await checkTwins(page, '/blogs/', DIRECTORY_TWINS, DIRECTORY_PROBES)
 })
 
 test('standard_selectors_match_their_legacy_twins_in_each_state', async ({ page }) => {

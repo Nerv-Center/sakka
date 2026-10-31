@@ -861,50 +861,318 @@ description = "A row of links shown as buttons, in a page section or a page hero
 name = "button"
 description = "One button."
 
+[[objects]]
+name = "space-header"
+description = "The name and description of a space, above its sections."
+
+[[objects.parts]]
+name = "title"
+description = "The space name, a first-level heading."
+
+[[objects.parts]]
+name = "desc"
+description = "The space description."
+
+[[objects.parts]]
+name = "subnav"
+description = "Links to the categories of the space. It follows the header and also appears when a masthead or hero replaces the header."
+
+[[objects]]
+name = "pagination"
+description = "Links between the pages of a post list."
+
+[[objects.parts]]
+name = "prev"
+description = "The link to the previous page."
+
+[[objects.parts]]
+name = "info"
+description = "The current page number and the number of pages."
+
+[[objects.parts]]
+name = "next"
+description = "The link to the next page."
+
+[[objects]]
+name = "directory"
+description = "A page that lists every blog, wiki or notes space of the site."
+
+[[objects.parts]]
+name = "header"
+description = "The row with the heading, the count and the search box."
+
+[[objects.parts]]
+name = "count"
+description = "The number of spaces shown."
+
+[[objects.parts]]
+name = "search"
+description = "The box that filters the spaces by name and description."
+
 [[legacy]]
 class = "sakka-deco-*"
-reason = "Decoration layer classes, modelled in a later step."
+reason = "Not part of the standard yet; decoration layers keep their current names."
 
 [[legacy]]
 class = "sakka-bg-*"
-reason = "Background effect classes, modelled in a later step."
+reason = "Not part of the standard yet; background effects keep their current names."
 
 [[legacy]]
 class = "sakka-card-glass-default"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-glass-shimmer"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-glass-frosted"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-glass-minimal"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-rounded-default"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-rounded-prism"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-rounded-lava"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-solid-default"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-solid-mondrian"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
 
 [[legacy]]
 class = "sakka-card-sketch-pappi"
-reason = "Card style class added by the cards script, modelled in a later step."
+reason = "Not part of the standard yet; card styles added by the cards script keep their current names."
+
+[[legacy]]
+class = "wiki-*"
+reason = "Not part of the standard yet; wiki pages keep their current names."
+
+[[legacy]]
+class = "subtree"
+reason = "Not part of the standard yet; wiki page trees keep their current names."
+
+[[legacy]]
+class = "sep"
+reason = "Not part of the standard yet; wiki breadcrumbs keep their current names."
+
+[[legacy]]
+class = "cat-icon"
+reason = "Not part of the standard yet; wiki category icons keep their current names."
+
+[[legacy]]
+class = "cat-icon-*"
+reason = "Not part of the standard yet; wiki category icons keep their current names."
+
+[[legacy]]
+class = "note-*"
+reason = "Not part of the standard yet; notes pages keep their current names."
+
+[[legacy]]
+class = "notes-*"
+reason = "Not part of the standard yet; notes pages keep their current names."
+
+[[legacy]]
+class = "contacts"
+reason = "Not part of the standard yet; the contacts page keeps its current names."
+
+[[legacy]]
+class = "contacts-*"
+reason = "Not part of the standard yet; the contacts page keeps its current names."
+
+[[legacy]]
+class = "contact-icon"
+reason = "Not part of the standard yet; contact icons keep their current names."
+
+[[legacy]]
+class = "contact-icon-*"
+reason = "Not part of the standard yet; contact icons keep their current names."
+
+[[legacy]]
+class = "error-*"
+reason = "Not part of the standard yet; the error page keeps its current names."
+
+[[legacy]]
+class = "search-*"
+reason = "Not part of the standard yet; the search overlay keeps its current names."
+
+[[legacy]]
+class = "text-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "bg-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "font-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "flex"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "flex-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "inline-flex"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "grid"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "hidden"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "items-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "justify-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "m-0"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mt-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mb-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "p-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "px-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "py-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "border"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "border-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "rounded"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "rounded-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "shadow"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "shadow-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "overflow-hidden"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "sr-only"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "w-full"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "max-w-content"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "uppercase"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "truncate"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "no-underline"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "leading-*"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "hero-stage"
+reason = "Not part of the standard yet; the page hero is now sakka-hero; this old name stays on the same element."
+
+[[legacy]]
+class = "hero"
+reason = "Not part of the standard yet; the hero slide area is now sakka-hero-stage; this old name stays on the same element."
+
+[[legacy]]
+class = "carousel-dot-active"
+reason = "Not part of the standard yet; the carousel script adds it to the current dot, and the hero styles select it."
+
+[[legacy]]
+class = "sp-btn-dark"
+reason = "Not part of the standard yet; the overlay of a block spoiler also carries this old name, which the styles select."
+
+[[legacy]]
+class = "compare-label-before"
+reason = "Not part of the standard yet; the label over the before side keeps this old name, which positions it."
+
+[[legacy]]
+class = "compare-label-after"
+reason = "Not part of the standard yet; the label over the after side keeps this old name, which positions it."
+
+[[legacy]]
+class = "revealed"
+reason = "Not part of the standard yet; the spoiler script adds it to a redacted span once the reader reveals it."
+
+[[legacy]]
+class = "page-button"
+reason = "Not part of the standard yet; the call-to-action link above the buttons of a page section keeps its current name."
+
+[[legacy]]
+class = "post-nav-space"
+reason = "Not part of the standard yet; marks a previous or next post link that points into another space."
+
+[[legacy]]
+class = "toc-h3"
+reason = "Not part of the standard yet; marks a third-level heading in the table of contents."
+
+[[legacy]]
+class = "toc-h4"
+reason = "Not part of the standard yet; marks a fourth-level heading in the table of contents."
