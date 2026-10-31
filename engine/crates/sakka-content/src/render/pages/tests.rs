@@ -640,3 +640,42 @@ fn home_hero_feed_respects_limit_and_unknown_source_is_empty() {
     );
     assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "bogus", 10).is_empty());
 }
+
+fn render_scaffold_page(mode: &str, body: &str) -> String {
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
+    render_page(
+        &engine,
+        &crate::content::graph::build_test_graph(),
+        "Test page",
+        mode,
+        body,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_block_page_marks_only_its_text_blocks_as_prose() {
+    let blocks = serde_json::json!([
+        {"type": "text", "heading": "One", "body": "<p>One</p>"},
+        {"type": "image", "src": "a.png"},
+        {"type": "links", "items": [{"label": "A", "url": "/a", "icon": "/media/a.png"}]},
+        {"type": "spacer", "size": "md"},
+        {"type": "embed", "html": "<ul><li>Embedded</li></ul>"},
+        {"type": "text", "body": "<p>Two</p>"},
+    ]);
+    let html = render_scaffold_page("block", &blocks.to_string());
+    assert_eq!(html.matches("sakka-prose").count(), 2, "{html}");
+    assert_eq!(
+        html.matches(r#"class="page-block page-block--text sakka-prose""#).count(),
+        2,
+        "{html}"
+    );
+}
+
+#[test]
+fn a_code_page_has_no_prose() {
+    let html = render_scaffold_page("code", "<ul><li>Hand-written</li></ul>");
+    assert!(html.contains("Hand-written"), "{html}");
+    assert!(!html.contains("sakka-prose"), "{html}");
+}

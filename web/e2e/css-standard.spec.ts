@@ -66,6 +66,7 @@ const LAST_POST = 'css-standard-last-post'
 const PLAIN_PAGE = 'css-standard-plain-page'
 const PROSE_SPACE = 'css-standard-prose'
 const PROSE_HTML = '<blockquote><p>Quote</p></blockquote><pre><code>code</code></pre><table><tbody><tr><td>Cell</td></tr></tbody></table><figure><img src="/a.png" alt=""><figcaption>Caption</figcaption></figure>'
+const TALL_ICON = '/media/css-standard-tall-icon.svg'
 const PROSE_ELEMENTS = ['blockquote', 'code', 'table', 'figure', 'figcaption']
 const FULL_POST_BODY = `#import "sakka.typ": media
 
@@ -200,7 +201,10 @@ test.beforeAll(async ({ request }) => {
   const updated = await request.put(`/api/admin/pages/${PLAIN_PAGE}`, {
     data: {
       title: 'CSS standard plain page', mode: 'block', layout: 'default', in_nav: false, nav_order: 0,
-      body: [{ type: 'text', heading: 'Prose', body: PROSE_HTML }],
+      body: [
+        { type: 'text', heading: 'Prose', body: PROSE_HTML },
+        { type: 'links', items: [{ label: 'Tall icon', url: '/', icon: TALL_ICON }] },
+      ],
     },
   })
   expect(updated.ok(), await updated.text()).toBe(true)
@@ -352,6 +356,17 @@ test('section_css_sizes_the_prose_inside_it', async ({ page }) => {
   expect(await page.locator('[data-page-section="sized"]').evaluate(size)).toBe('32px')
   expect(await page.locator('[data-page-section="sized"] .page-prose').evaluate(size)).toBe('32px')
   expect(await page.locator('[data-page-section="sized"] .page-prose p').evaluate(size)).toBe('32px')
+})
+
+test('links_block_icon_keeps_its_size', async ({ page }) => {
+  await page.route(`**${TALL_ICON}`, (route) => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="30"><rect width="10" height="30"/></svg>',
+  }))
+  await page.goto(`/${PLAIN_PAGE}/`, { waitUntil: 'load' })
+  const icon = page.locator('.contacts-icon')
+  await expect.poll(() => icon.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBeGreaterThan(0)
+  expect(await icon.evaluate((el) => getComputedStyle(el).height)).toBe('20px')
 })
 
 test('reader_text_size_only_changes_posts', async ({ page }) => {
