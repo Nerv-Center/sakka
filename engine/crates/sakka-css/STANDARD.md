@@ -358,7 +358,7 @@ Class: `sakka-compare`
 
 ### figure
 
-An image with a caption in a post body. Figures written as raw HTML, and those in posts not yet recompiled, have no object class; select them as the figure part of prose.
+An image with a caption in a post body. Figures written as raw HTML, freshly compiled Typst #figure(...) and figures in posts not yet recompiled have no object class; select them as the figure part of prose.
 
 Class: `sakka-figure`
 

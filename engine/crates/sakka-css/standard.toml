@@ -742,7 +742,7 @@ description = "The background of a block spoiler's overlay."
 name = "placeholder-fg"
 var = "--spoiler-placeholder-fg"
 kind = "color"
-description = "The text colour of a block spoiler's overlay."
+description = "The text colour set on a block spoiler's overlay button. The label inside keeps its own white text, so this changes nothing visible today."
 
 [[objects]]
 name = "compare"
@@ -791,7 +791,7 @@ description = "The width of the slider line."
 
 [[objects]]
 name = "figure"
-description = "An image with a caption in a post body. Figures written as raw HTML, and those in posts not yet recompiled, have no object class; select them as the figure part of prose."
+description = "An image with a caption in a post body. Figures written as raw HTML, freshly compiled Typst #figure(...) and figures in posts not yet recompiled have no object class; select them as the figure part of prose."
 
 [[objects.variants]]
 name = "shadow"
