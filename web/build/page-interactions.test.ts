@@ -9,7 +9,7 @@ function setup(html: string) {
   const window = new Window({ url: 'http://localhost/', settings: { disableIframePageLoading: true } })
   const { document } = window
   document.body.innerHTML = html
-  runInNewContext(source, { window, document, navigator: window.navigator })
+  runInNewContext(source, { window, document, navigator: window.navigator, setInterval: () => 0 })
   return { window, document }
 }
 
@@ -155,5 +155,19 @@ describe('authored page interactions', () => {
       expect(c.document.querySelector('button')!.style.display).toBe('none')
     } finally { await c.window.happyDOM.close() }
   })
-})
+
+  it.each([
+    ['legacy', { after: 'compare-after', handle: 'compare-handle', before: 'compare-before', play: 'compare-play' }],
+    ['standard', { after: 'sakka-compare-after', handle: 'sakka-compare-handle', before: 'sakka-compare-before', play: 'sakka-compare-play' }],
+  ])('plays both compare videos from %s classes', async (_name, classes) => {
+    const c = setup(`<div class="sakka-compare"><video class="${classes.before}"></video><div class="${classes.after}"><video></video></div><button class="${classes.play}"></button><div class="${classes.handle}" tabindex="0"></div></div>`)
+    try {
+      const play = c.document.querySelector('button')!
+      expect(play.style.display).toBe('')
+      play.click()
+      expect(play.classList.contains('is-playing')).toBe(true)
+      play.click()
+      expect(play.classList.contains('is-playing')).toBe(false)
+    } finally { await c.window.happyDOM.close() }
+  })
 })
