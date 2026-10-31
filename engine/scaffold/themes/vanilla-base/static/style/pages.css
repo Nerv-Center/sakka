@@ -86,7 +86,8 @@
     text-align: center;
     padding: 3rem 1.5rem;
     border-radius: var(--radius);
-    background: var(--card-bg);
+    /* A child theme may define --surface. */
+    background: var(--surface, var(--card-bg));
 }
 .home-hero-inner { position: relative; z-index: 1; }
 .home-hero h1 { font-size: 2rem; margin-bottom: 0.5rem; }

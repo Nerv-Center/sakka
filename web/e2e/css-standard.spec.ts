@@ -896,6 +896,14 @@ test('hero_scroll_cue_target_exists', async ({ page }) => {
   expect(targets[0]!.hash).not.toBe(targets[1]!.hash)
 })
 
+test('hero_scroll_cue_has_a_background', async ({ page }) => {
+  await page.goto(`/blogs/${FOCUS_HERO}/`, { waitUntil: 'load' })
+  const background = () => page.locator('.hero-scroll-cue').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+  expect(await background()).not.toBe('rgba(0, 0, 0, 0)')
+  await page.addStyleTag({ content: ':root { --surface: rgb(9, 8, 7) }' })
+  await expect.poll(background).toBe('rgb(9, 8, 7)')
+})
+
 test('hero_scroll_cue_target_is_below_the_cue', async ({ page }) => {
   await page.goto(`/blogs/${FOCUS_HERO}/`, { waitUntil: 'load' })
   const below = await page.locator('.hero-scroll-cue').first().evaluate((el: HTMLAnchorElement) => {
