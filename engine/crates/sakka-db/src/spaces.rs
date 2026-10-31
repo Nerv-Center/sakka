@@ -231,6 +231,8 @@ pub(crate) async fn update_in(
 pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    // A grant read locks the space before the permission row, so this does too.
+    crate::grant_authority::lock_space(&mut tx, slug).await?;
     check_portal_owner_change(&mut tx, slug).await?;
     sqlx::query(crate::sq(
         "DELETE FROM space_permissions WHERE space_slug=$1",

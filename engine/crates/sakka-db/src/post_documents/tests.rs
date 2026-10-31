@@ -754,6 +754,9 @@ async fn post_documents_history_loads_a_bounded_page() {
 
 mod identity_tests;
 
+#[cfg(feature = "postgres")]
+mod lock_order_tests;
+
 mod retained_tests;
 
 mod write_answers_tests;

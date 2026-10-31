@@ -79,7 +79,7 @@ pub(crate) async fn lock_user(tx: &mut sqlx::Transaction<'_, Db>, user_id: i64) 
 pub(crate) async fn lock_space(
     tx: &mut sqlx::Transaction<'_, Db>,
     space: &str,
-) -> Result<Option<String>> {
+) -> Result<Option<String>, sqlx::Error> {
     #[cfg(feature = "postgres")]
     let sql = "SELECT visibility FROM spaces WHERE slug=$1 FOR UPDATE";
     #[cfg(feature = "sqlite")]
@@ -192,16 +192,20 @@ impl SpaceGrant {
     }
 }
 
-/// Read `user_id`'s grant in `space`. The user, grant and space rows are read
+/// Read `user_id`'s grant in `space`. The user, space and grant rows are read
 /// inside this transaction: PostgreSQL locks them until commit, and SQLite
 /// writes begin immediate. Each caller applies its own role checks to the result.
+///
+/// PostgreSQL takes these row locks in `OF` list order, whatever the join order.
+/// The space comes before the grant because a role change locks the space and then
+/// writes the grant, and the opposite order deadlocks with it.
 pub(crate) async fn space_grant(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
     space: &str,
 ) -> Result<SpaceGrant, GrantError> {
     #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
+    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,s,p";
     #[cfg(feature = "sqlite")]
     let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
     let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
