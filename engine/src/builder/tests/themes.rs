@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod identity;
+
 #[test]
 fn nested_theme_assets_overlay_all_ancestors() {
     let tmp = TempDir::new().unwrap();

@@ -8,6 +8,9 @@
 //! theme's inheritance chain the way the builder overlays `static/`: a file in
 //! a later (child) folder wins. Remote and unlayered imports are left for the
 //! browser.
+//!
+//! Also reads a theme's structural skin, which may be split the same way:
+//! [`read_identity_css`].
 
 use std::path::{Path, PathBuf};
 
@@ -56,6 +59,48 @@ pub fn read_inside(folder: &Path, path: &str) -> std::io::Result<String> {
         ));
     }
     std::fs::read_to_string(file)
+}
+
+/// A theme's structural skin as one text: `identity.css`, then each `.css` file
+/// directly in `identity/` in name order. None when the theme has neither.
+///
+/// Files are read through [`read_inside`], so a link cannot pull in a file from
+/// outside the theme: one that resolves outside is an error, as is any other
+/// failure except a missing `identity.css` or `identity/`.
+pub fn read_identity_css(theme_dir: &Path) -> anyhow::Result<Option<String>> {
+    let reading = |file: &str| format!("reading {}", theme_dir.join(file).display());
+    let mut texts = Vec::new();
+    match read_inside(theme_dir, "identity.css") {
+        Ok(text) => texts.push(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| reading("identity.css")),
+    }
+    let mut names = Vec::new();
+    match std::fs::read_dir(theme_dir.join("identity")) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry.with_context(|| reading("identity"))?;
+                if entry.file_type().with_context(|| reading("identity"))?.is_dir()
+                    || entry.path().extension().and_then(|e| e.to_str()) != Some("css")
+                {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name = name
+                    .to_str()
+                    .with_context(|| format!("{}: the name is not UTF-8", name.display()))?;
+                names.push(format!("identity/{name}"));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| reading("identity")),
+    }
+    names.sort();
+    for name in &names {
+        texts.push(read_inside(theme_dir, name).with_context(|| reading(name))?);
+    }
+    Ok((!texts.is_empty()).then(|| texts.join("
+")))
 }
 
 /// The bundled text of `theme`'s own `static/style.css`, or None when the

@@ -697,17 +697,43 @@ fn read_scaffold_file(path: &std::path::Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+/// A skin's `identity.css` and `identity/*.css`, each named by its path under
+/// `scaffold/themes`.
+fn skin_sheets(skin: &str) -> Vec<(String, String)> {
+    let mut files = vec![format!("{skin}/identity.css")];
+    if let Ok(entries) = std::fs::read_dir(themes_dir().join(skin).join("identity")) {
+        let mut parts: Vec<String> = entries
+            .map(|entry| entry.expect("identity folder entry").file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".css"))
+            .map(|name| format!("{skin}/identity/{name}"))
+            .collect();
+        parts.sort();
+        files.extend(parts);
+    }
+    files
+        .into_iter()
+        .map(|file| {
+            let css = read_scaffold_file(&themes_dir().join(&file));
+            (file, css)
+        })
+        .collect()
+}
+
+// Covers the bundled vanilla stylesheet and the skins. `page-controls.css`,
+// which the owner bar links on its own, and addon CSS are not read.
 #[test]
 fn vanilla_base_and_skins_select_only_standard_names() {
     let root = themes_dir().join("vanilla-base/static");
-    let load = |path: &str| std::fs::read_to_string(root.join(path)).ok();
-    let vanilla = crate::imports::inline_local_imports(&read_scaffold_file(&root.join("style.css")), &load)
-        .expect("vanilla-base bundles");
+    let read_import = |path: &str| std::fs::read_to_string(root.join(path)).ok();
+    let vanilla = crate::imports::inline_local_imports(
+        &read_scaffold_file(&root.join("style.css")),
+        &read_import,
+    )
+    .expect("vanilla-base bundles");
     let mut sheets = vec![("vanilla-base/static/style.css".to_string(), vanilla)];
     for skin in ["editorial", "terminal", "codex"] {
-        let file = format!("{skin}/identity.css");
-        let css = read_scaffold_file(&themes_dir().join(&file));
-        sheets.push((file, css));
+        sheets.extend(skin_sheets(skin));
     }
 
     let mut seen = 0;
