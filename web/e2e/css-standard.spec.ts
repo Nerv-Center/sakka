@@ -60,6 +60,7 @@ const HERO_POSTS = ['css-standard-hero-one', 'css-standard-hero-two']
 const CAROUSEL_HERO = 'css-standard-carousel-hero'
 const FOCUS_HERO = 'css-standard-focus-hero'
 const CAROUSEL_POST = 'css-standard-carousel'
+const COMPONENT_POST = 'css-standard-components-post'
 const FULL_POST = 'css-standard-full-post'
 const FIRST_POST = 'css-standard-first-post'
 const LAST_POST = 'css-standard-last-post'
@@ -84,6 +85,20 @@ fn main() {}
 \`\`\`
 
 #table(columns: 2, [a], [b])
+
+#media("a.png", caption: [A caption])
+`
+const COMPONENT_POST_BODY = `#import "sakka.typ": spoiler, compare, media
+
+#spoiler[Blurred]
+
+#spoiler(style: "mosaic")[Mosaic]
+
+#spoiler(style: "censored")[Censored]
+
+Text #spoiler(style: "redacted")[redacted] text.
+
+#compare("a.mp4", "b.mp4", label-before: "Before", label-after: "After")
 
 #media("a.png", caption: [A caption])
 `
@@ -141,6 +156,25 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
     parts: ['carousel-track', 'carousel-slide', 'carousel-prev', 'carousel-next', 'carousel-dots', 'carousel-dot'],
   },
   {
+    page: `/blogs/example/general/${COMPONENT_POST}/`,
+    objects: [...SHELL_OBJECTS, 'spoiler', 'compare', 'figure'],
+    parts: [
+      'spoiler--blur', 'spoiler--mosaic', 'spoiler--censored', 'spoiler--redacted',
+      'spoiler-toggle', 'spoiler-wrap', 'spoiler-body', 'spoiler-button', 'spoiler-button-label',
+      'spoiler-rehide', 'spoiler-redacted', 'spoiler-redacted-text',
+      'compare-before', 'compare-after', 'compare-label', 'compare-play', 'compare-handle',
+      'compare-handle-line', 'compare-handle-thumb',
+    ],
+  },
+  {
+    page: `/blogs/${COMPONENTS_SPACE}/`,
+    objects: [...SHELL_OBJECTS, 'tabs', 'video', 'gallery', 'button-row'],
+    parts: [
+      'tabs-list', 'tabs-tab', 'tabs-panel', 'video-open', 'video-link', 'gallery-item',
+      'button-row-button',
+    ],
+  },
+  {
     page: `/blogs/example/general/${FULL_POST}/`,
     objects: [...SHELL_OBJECTS, 'post', 'prose', 'toc'],
     parts: [
@@ -178,6 +212,7 @@ test.beforeAll(async ({ request }) => {
   await seedPost(CAROUSEL_POST, 'CSS standard carousel', {
     body: '#import "sakka.typ": carousel\n\n#carousel([One], [Two])\n',
   })
+  await seedPost(COMPONENT_POST, 'CSS standard components', { body: COMPONENT_POST_BODY })
   await seedPost(FIRST_POST, 'CSS standard first post')
   await seedPost(FULL_POST, 'CSS standard full post')
   await seedPost(LAST_POST, 'CSS standard last post')
@@ -237,13 +272,22 @@ test.afterAll(async ({ request }) => {
   await removePortalSpace(request, COMPONENTS_SPACE, [])
   for (const post of [FIRST_POST, FULL_POST, LAST_POST]) await deletePost(post)
   await deletePost(CAROUSEL_POST)
+  await deletePost(COMPONENT_POST)
   await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
   await removePortalSpace(request, FOCUS_HERO, HERO_POSTS)
 })
 
 // Parts the page's scripts add beside the object, not inside it: the backdrop
 // and the decoration layers sit next to the page background.
-const SIBLING_PARTS = new Set(['sakka-page-backdrop', 'sakka-page-decoration'])
+// A redacted spoiler is an inline span with no block around it: it takes the
+// part and variant classes, and not the object class that scripts and saved
+// rules read as a block spoiler.
+// The video dialog opens on the page body, outside the video.
+const SIBLING_PARTS = new Set([
+  'sakka-page-backdrop', 'sakka-page-decoration', 'sakka-spoiler-redacted', 'sakka-spoiler-redacted-text',
+  'sakka-video-dialog', 'sakka-video-close',
+])
+const OBJECTLESS_VARIANTS = new Set(['sakka-spoiler--redacted'])
 
 const standardClasses = new Set(
   standard.objects.flatMap((o) => [
@@ -315,7 +359,7 @@ for (const { page: path, objects, parts = [], elements = [] } of REQUIRED_OBJECT
 
     test('variants sit on their object', async ({ page }) => {
       for (const o of required) {
-        for (const variant of o.variants) {
+        for (const variant of o.variants.filter((v) => !OBJECTLESS_VARIANTS.has(v.class))) {
           const bare = await page.evaluate(
             ({ variantClass, objectClass }) =>
               [...document.querySelectorAll(`.${variantClass}`)].filter((el) => !el.classList.contains(objectClass)).length,
@@ -468,6 +512,90 @@ test.describe('The figure style setting', () => {
     await page.goto(`/blogs/example/general/${FULL_POST}/?_cb=${Date.now()}`, { waitUntil: 'load' })
     expect(await page.locator('.post-body figure').first().evaluate(frame)).toEqual(UNSTYLED)
   })
+})
+
+test('content_components_keep_their_legacy_classes', async ({ page }) => {
+  const pairs = async (list: string[][]) => {
+    for (const [legacy, name] of list) {
+      const elements = page.locator(`.${name}`)
+      await expect(elements.first(), name).toBeAttached()
+      expect(await elements.count(), legacy).toBe(await page.locator(`.${name}.${legacy}`).count())
+    }
+  }
+  await page.goto(`/blogs/example/general/${COMPONENT_POST}/`, { waitUntil: 'load' })
+  await pairs([
+    ['sp-toggle', 'sakka-spoiler-toggle'], ['sp-wrap', 'sakka-spoiler-wrap'], ['sp-body', 'sakka-spoiler-body'],
+    ['sp-btn', 'sakka-spoiler-button'], ['sp-btn-label', 'sakka-spoiler-button-label'],
+    ['sp-rehide', 'sakka-spoiler-rehide'], ['sp-redacted', 'sakka-spoiler-redacted'],
+    ['sp-redacted-text', 'sakka-spoiler-redacted-text'], ['compare-before', 'sakka-compare-before'],
+    ['compare-after', 'sakka-compare-after'], ['compare-label', 'sakka-compare-label'],
+    ['compare-play', 'sakka-compare-play'], ['compare-handle', 'sakka-compare-handle'],
+    ['compare-handle-line', 'sakka-compare-handle-line'], ['compare-handle-thumb', 'sakka-compare-handle-thumb'],
+  ])
+  await expect(page.locator('.sp-redacted.sakka-spoiler')).toHaveCount(0)
+  await page.goto(`/blogs/${COMPONENTS_SPACE}/`, { waitUntil: 'load' })
+  await pairs([
+    ['page-gallery', 'sakka-gallery'], ['page-video', 'sakka-video'], ['page-video-open', 'sakka-video-open'],
+    ['page-video-link', 'sakka-video-link'], ['page-tabs', 'sakka-tabs'], ['page-buttons', 'sakka-button-row'],
+    ['page-button', 'sakka-button-row-button'],
+  ])
+})
+
+test('video_overlay_parts_keep_their_look', async ({ page }) => {
+  await page.goto(`/blogs/${COMPONENTS_SPACE}/`, { waitUntil: 'load' })
+  await page.locator('.sakka-video-open').click()
+  const dialog = page.locator('dialog.page-video-dialog.sakka-video-dialog')
+  await expect(dialog).toBeVisible()
+  const close = dialog.locator('.page-video-close.sakka-video-close')
+  await expect(close).toBeVisible()
+  expect(await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(17, 17, 17)')
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+})
+
+// The standard names alone give the look the old names give: strip the old
+// names from live markup and compare computed styles.
+test('standard_selectors_match_their_legacy_twins', async ({ page }) => {
+  const check = async (legacyToStrip: string[], probes: string[]) => {
+    const snapshot = () => page.evaluate((selectors) => selectors.map((selector) => {
+      const el = document.querySelector(selector)
+      if (!el) return `${selector}: missing`
+      const s = getComputedStyle(el)
+      return [selector, s.display, s.position, s.filter, s.margin, s.padding, s.borderTopWidth, s.backgroundColor, s.gap, s.cursor, s.zIndex].join('|')
+    }), probes)
+    const before = await snapshot()
+    expect(before.filter((line) => line.endsWith('missing'))).toEqual([])
+    await page.evaluate((names) => {
+      for (const name of names) {
+        for (const el of document.querySelectorAll(`.${name}`)) el.classList.remove(name)
+      }
+    }, legacyToStrip)
+    expect(await snapshot()).toEqual(before)
+  }
+  await page.goto(`/blogs/example/general/${COMPONENT_POST}/`, { waitUntil: 'load' })
+  await check(
+    [
+      'sp-toggle', 'sp-wrap', 'sp-blur', 'sp-mosaic', 'sp-censored', 'sp-body', 'sp-btn', 'sp-btn-label', 'sp-rehide',
+      'sp-redacted', 'sp-redacted-text', 'compare-before', 'compare-after', 'compare-handle', 'compare-handle-line',
+      'compare-handle-thumb', 'compare-play',
+    ],
+    [
+      '.sakka-spoiler-toggle', '.sakka-spoiler-wrap', '.sakka-spoiler--blur .sakka-spoiler-wrap > div',
+      '.sakka-spoiler--blur .sakka-spoiler-body', '.sakka-spoiler--mosaic .sakka-spoiler-body',
+      '.sakka-spoiler--censored .sakka-spoiler-body', '.sakka-spoiler-button', '.sakka-spoiler-button-label',
+      '.sakka-spoiler-rehide', '.sakka-spoiler-redacted', '.sakka-spoiler-redacted-text', '.sakka-compare-before',
+      '.sakka-compare-after', '.sakka-compare-handle', '.sakka-compare-handle-line', '.sakka-compare-handle-thumb',
+      '.sakka-compare-play',
+    ],
+  )
+  await page.goto(`/blogs/${COMPONENTS_SPACE}/`, { waitUntil: 'load' })
+  await check(
+    ['page-gallery', 'page-video', 'page-video-open', 'page-tabs', 'page-buttons', 'page-button'],
+    [
+      '.sakka-gallery', '.sakka-gallery-item', '.sakka-gallery img', '.sakka-video', '.sakka-video-open',
+      '.sakka-tabs-list', '.sakka-tabs-tab', '.sakka-tabs-panel', '.sakka-button-row', '.sakka-button-row-button',
+    ],
+  )
 })
 
 test('section_css_sizes_the_prose_inside_it', async ({ page }) => {

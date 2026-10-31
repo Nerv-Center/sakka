@@ -76,7 +76,7 @@ fn figure_style_css(style: &str) -> String {
     };
     let named = FIGURE_STYLES
         .iter()
-        .map(|(name, _)| format!(".figure-{name}"))
+        .map(|(name, _)| format!(".figure-{name}, .sakka-figure--{name}"))
         .collect::<Vec<_>>()
         .join(", ");
     rules

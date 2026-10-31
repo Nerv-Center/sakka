@@ -290,11 +290,12 @@ table.sortable th:hover { background: var(--border); }
 
 /* ── Spoiler component ──────────────────────────────────────────────────────── */
 
-.sp-toggle { display: none; }
+.sp-toggle, .sakka-spoiler-toggle { display: none; }
 
-.sp-wrap { position: relative; overflow: hidden; border-radius: var(--radius); }
+.sp-wrap, .sakka-spoiler-wrap { position: relative; overflow: hidden; border-radius: var(--radius); }
 
 .sp-blur, .sp-mosaic, .sp-censored { position: relative; z-index: 0; }
+:where(.sakka-spoiler--blur, .sakka-spoiler--mosaic, .sakka-spoiler--censored) > .sakka-spoiler-wrap > :where(div) { position: relative; z-index: 0; }
 
 .sp-blur > .sp-body {
     filter: blur(var(--spoiler-blur));
@@ -302,7 +303,14 @@ table.sortable th:hover { background: var(--border); }
     user-select: none;
     pointer-events: none;
 }
-.sp-toggle:checked ~ .sp-wrap .sp-blur > .sp-body {
+:where(.sakka-spoiler--blur > .sakka-spoiler-wrap > div) > .sakka-spoiler-body {
+    filter: blur(var(--spoiler-blur));
+    transition: filter 0.35s ease;
+    user-select: none;
+    pointer-events: none;
+}
+.sp-toggle:checked ~ .sp-wrap .sp-blur > .sp-body,
+.sakka-spoiler--blur > .sakka-spoiler-toggle:checked ~ .sakka-spoiler-wrap .sakka-spoiler-body {
     filter: none; user-select: auto; pointer-events: auto;
 }
 
@@ -311,7 +319,13 @@ table.sortable th:hover { background: var(--border); }
     user-select: none;
     pointer-events: none;
 }
-.sp-toggle:checked ~ .sp-wrap .sp-mosaic > .sp-body {
+:where(.sakka-spoiler--mosaic > .sakka-spoiler-wrap > div) > .sakka-spoiler-body {
+    filter: url("#sp-pixelate");
+    user-select: none;
+    pointer-events: none;
+}
+.sp-toggle:checked ~ .sp-wrap .sp-mosaic > .sp-body,
+.sakka-spoiler--mosaic > .sakka-spoiler-toggle:checked ~ .sakka-spoiler-wrap .sakka-spoiler-body {
     filter: none; user-select: auto; pointer-events: auto;
 }
 
@@ -320,11 +334,17 @@ table.sortable th:hover { background: var(--border); }
     user-select: none;
     pointer-events: none;
 }
-.sp-toggle:checked ~ .sp-wrap .sp-censored > .sp-body {
+:where(.sakka-spoiler--censored > .sakka-spoiler-wrap > div) > .sakka-spoiler-body {
+    filter: url("#sp-pixelate-censored");
+    user-select: none;
+    pointer-events: none;
+}
+.sp-toggle:checked ~ .sp-wrap .sp-censored > .sp-body,
+.sakka-spoiler--censored > .sakka-spoiler-toggle:checked ~ .sakka-spoiler-wrap .sakka-spoiler-body {
     filter: none; user-select: auto; pointer-events: auto;
 }
 
-.sp-btn {
+.sp-btn, .sakka-spoiler-button {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
     cursor: pointer;
@@ -332,7 +352,7 @@ table.sortable th:hover { background: var(--border); }
     z-index: 1;
     transition: background var(--transition-fast), opacity var(--transition-base);
 }
-.sp-btn:hover { background: rgb(0 0 0 / 18%); }
+.sp-btn:hover, .sakka-spoiler-button:hover { background: rgb(0 0 0 / 18%); }
 
 .sp-btn-dark,
 .sp-btn-dark:hover {
@@ -340,47 +360,50 @@ table.sortable th:hover { background: var(--border); }
     color: var(--spoiler-placeholder-fg);
 }
 
-.sp-btn-label {
+.sp-btn-label, .sakka-spoiler-button-label {
     background: rgb(0 0 0 / 70%); color: #fff;
     padding: 0.45rem 1rem; border-radius: var(--radius-sm);
     font-size: 0.85rem; pointer-events: none; white-space: nowrap;
 }
-.sp-btn-dark .sp-btn-label {
+.sp-btn-dark .sp-btn-label, .sakka-spoiler-button-label {
     background: rgb(255 255 255 / 15%);
     border: 1px solid rgb(255 255 255 / 30%);
 }
 
-.sp-toggle:checked ~ .sp-wrap .sp-btn { opacity: 0%; pointer-events: none; }
+.sp-toggle:checked ~ .sp-wrap .sp-btn,
+.sakka-spoiler-toggle:checked ~ .sakka-spoiler-wrap .sakka-spoiler-button { opacity: 0%; pointer-events: none; }
 
-.sp-rehide {
+.sp-rehide, .sakka-spoiler-rehide {
     display: none; margin-top: 0.4rem;
     padding: 0.3rem 0.75rem; background: transparent;
     border: 1px solid var(--border); border-radius: var(--radius-sm);
     cursor: pointer; font-size: 0.78rem; color: var(--muted);
 }
-.sp-rehide:hover { color: var(--fg); border-color: var(--muted); }
-.sp-toggle:checked ~ .sp-rehide { display: inline-block; }
+.sp-rehide:hover, .sakka-spoiler-rehide:hover { color: var(--fg); border-color: var(--muted); }
+.sp-toggle:checked ~ .sp-rehide,
+.sakka-spoiler-toggle:checked ~ .sakka-spoiler-rehide { display: inline-block; }
 
-.sp-body img, .sp-body video { max-width: 100%; border-radius: var(--radius); }
+.sp-body img, .sp-body video, .sakka-spoiler-body img, .sakka-spoiler-body video { max-width: 100%; border-radius: var(--radius); }
 
 /* Redacted: inline spoiler using currentColor for automatic color matching */
-.sp-redacted {
+.sp-redacted, .sakka-spoiler-redacted {
     display: inline;
     position: relative;
     cursor: pointer;
 }
-.sp-redacted > .sp-redacted-text {
+.sp-redacted > .sp-redacted-text, .sakka-spoiler-redacted > .sakka-spoiler-redacted-text {
     background: currentcolor;
     border-radius: var(--radius-xs);
     padding: 0 2px;
     transition: background 0.25s ease;
     user-select: none;
 }
-.sp-redacted.revealed > .sp-redacted-text {
+.sp-redacted.revealed > .sp-redacted-text, .sakka-spoiler-redacted.revealed > .sakka-spoiler-redacted-text {
     background: transparent;
     user-select: auto;
 }
-.sp-redacted:not(.revealed):hover > .sp-redacted-text {
+.sp-redacted:not(.revealed):hover > .sp-redacted-text,
+.sakka-spoiler-redacted:not(.revealed):hover > .sakka-spoiler-redacted-text {
     opacity: 70%;
 }
 
@@ -394,13 +417,13 @@ table.sortable th:hover { background: var(--border); }
     user-select: none;
     background: #000;
 }
-.compare-before {
+.compare-before, .sakka-compare-before {
     display: block;
     width: 100%;
     height: auto;
     pointer-events: none;
 }
-.compare-after {
+.compare-after, .sakka-compare-after {
     position: absolute;
     top: 0;
     left: 0;
@@ -409,14 +432,16 @@ table.sortable th:hover { background: var(--border); }
     clip-path: inset(0 50% 0 0);
 }
 .compare-after img,
-.compare-after video {
+.compare-after video,
+.sakka-compare-after img,
+.sakka-compare-after video {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
     pointer-events: none;
 }
-.compare-handle {
+.compare-handle, .sakka-compare-handle {
     position: absolute;
     top: 0;
     left: 50%;
@@ -428,14 +453,14 @@ table.sortable th:hover { background: var(--border); }
     z-index: 10;
     pointer-events: none;
 }
-.compare-handle:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
-.compare-handle-line {
+.compare-handle:focus, .sakka-compare-handle:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compare-handle-line, .sakka-compare-handle-line {
     flex: 1;
     width: var(--compare-handle-width, 3px);
     background: var(--compare-handle-color, #fff);
     box-shadow: 0 0 4px rgb(0 0 0 / 40%);
 }
-.compare-handle-thumb {
+.compare-handle-thumb, .sakka-compare-handle-thumb {
     width: 2.75rem;
     height: 2.75rem;
     border-radius: 50%;
@@ -449,8 +474,8 @@ table.sortable th:hover { background: var(--border); }
     cursor: ew-resize;
     color: #333;
 }
-.compare-handle-thumb svg { width: 1.25rem; height: 1.25rem; }
-.compare-label {
+.compare-handle-thumb svg, .sakka-compare-handle-thumb svg { width: 1.25rem; height: 1.25rem; }
+.compare-label, .sakka-compare-label {
     position: absolute;
     bottom: 0.75rem;
     padding: 0.25rem 0.6rem;
@@ -465,7 +490,7 @@ table.sortable th:hover { background: var(--border); }
 }
 .compare-label-before { left: 0.75rem; }
 .compare-label-after { right: 0.75rem; }
-.compare-play {
+.compare-play, .sakka-compare-play {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -483,6 +508,6 @@ table.sortable th:hover { background: var(--border); }
     transition: background var(--transition-fast), opacity var(--transition-base);
     color: #fff;
 }
-.compare-play:hover { background: rgb(0 0 0 / 80%); }
-.compare-play svg { width: 1.5rem; height: 1.5rem; margin-left: 3px; }
-.compare-play.is-playing { opacity: 0%; pointer-events: none; }
+.compare-play:hover, .sakka-compare-play:hover { background: rgb(0 0 0 / 80%); }
+.compare-play svg, .sakka-compare-play svg { width: 1.5rem; height: 1.5rem; margin-left: 3px; }
+.compare-play.is-playing, .sakka-compare-play.is-playing { opacity: 0%; pointer-events: none; }

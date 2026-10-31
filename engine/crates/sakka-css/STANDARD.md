@@ -297,6 +297,123 @@ A column beside the content.
 
 Class: `sakka-sidebar`
 
+### spoiler
+
+Content hidden until the reader reveals it, in a post body.
+
+Class: `sakka-spoiler`
+
+#### Parts
+
+- `sakka-spoiler-toggle`: The hidden checkbox that holds the revealed state.
+- `sakka-spoiler-wrap`: The clipping box around the content and the button.
+- `sakka-spoiler-body`: The hidden content.
+- `sakka-spoiler-button`: The overlay that reveals the content.
+- `sakka-spoiler-button-label`: The text on the overlay.
+- `sakka-spoiler-rehide`: The control that hides the content again.
+- `sakka-spoiler-redacted`: An inline redacted span. It has no block around it and does not carry the object class.
+- `sakka-spoiler-redacted-text`: The covered text inside a redacted span.
+
+#### Variants
+
+- `sakka-spoiler--blur`: The content is blurred.
+- `sakka-spoiler--mosaic`: The content is pixelated.
+- `sakka-spoiler--censored`: The content is blurred and pixelated.
+- `sakka-spoiler--redacted`: An inline span whose text is covered. It sits on the redacted part, with no object class.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| blur | `--spoiler-blur` | length | no | no |
+| placeholder-bg | `--spoiler-placeholder-bg` | color | no | no |
+| placeholder-fg | `--spoiler-placeholder-fg` | color | no | no |
+
+### compare
+
+Two images or videos with a slider between them, in a post body.
+
+Class: `sakka-compare`
+
+#### Parts
+
+- `sakka-compare-before`: The image or video underneath, which sets the size.
+- `sakka-compare-after`: The clipped box holding the image or video on top.
+- `sakka-compare-label`: A text badge over one side.
+- `sakka-compare-play`: The button that plays both videos. It takes the playing state.
+- `sakka-compare-handle`: The slider.
+- `sakka-compare-handle-line`: The line above and below the thumb.
+- `sakka-compare-handle-thumb`: The round grip of the slider.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| handle-color | `--compare-handle-color` | color | no | no |
+| handle-width | `--compare-handle-width` | length | no | no |
+
+#### States
+
+- `is-playing`
+
+### figure
+
+An image with a caption in a post body. Figures written as raw HTML, and those in posts not yet recompiled, have no object class; select them as the figure part of prose.
+
+Class: `sakka-figure`
+
+#### Variants
+
+- `sakka-figure--shadow`: A soft shadow around the figure.
+- `sakka-figure--polaroid`: A white photo frame, slightly rotated.
+- `sakka-figure--editorial`: A thin border with a ruled caption.
+- `sakka-figure--vintage`: An aged paper frame with a sepia image.
+
+### tabs
+
+Tabbed panels in a page section.
+
+Class: `sakka-tabs`
+
+#### Parts
+
+- `sakka-tabs-list`: The row of tabs.
+- `sakka-tabs-tab`: One tab.
+- `sakka-tabs-panel`: The content of one tab.
+
+### video
+
+A video in a page section that loads when the visitor plays it.
+
+Class: `sakka-video`
+
+#### Parts
+
+- `sakka-video-open`: The play button, with the poster.
+- `sakka-video-link`: The link that opens the video elsewhere.
+- `sakka-video-dialog`: The overlay the video plays in, added to the page body when it opens.
+- `sakka-video-close`: The button that closes the overlay.
+
+### gallery
+
+A grid of images in a page section.
+
+Class: `sakka-gallery`
+
+#### Parts
+
+- `sakka-gallery-item`: One image with its caption.
+
+### button-row
+
+A row of links shown as buttons, in a page section or a page hero.
+
+Class: `sakka-button-row`
+
+#### Parts
+
+- `sakka-button-row-button`: One button.
+
 ## Stylesheet order
 
 Styles apply in this order, later entries overriding earlier ones:
@@ -313,8 +430,6 @@ These class names are deprecated. CSS may still select them, but new CSS should 
 
 | Class | Reason |
 | --- | --- |
-| `sakka-spoiler` | Modelled as an object in a later step. |
-| `sakka-compare` | Modelled as an object in a later step. |
 | `sakka-deco-*` | Decoration layer classes, modelled in a later step. |
 | `sakka-bg-*` | Background effect classes, modelled in a later step. |
 | `sakka-card-glass-default` | Card style class added by the cards script, modelled in a later step. |

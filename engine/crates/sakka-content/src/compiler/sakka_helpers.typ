@@ -143,7 +143,7 @@
     ))
   }
   let result = if caption != none {
-    html.elem("figure",
+    html.elem("figure", attrs: (class: "sakka-figure"),
       elem + html.elem("figcaption", caption)
     )
   } else {
@@ -266,25 +266,25 @@
     let id = "sp-" + str(_sp-counter.at(here()).first())
 
     let checkbox = html.elem("input", attrs: (
-      type: "checkbox", id: id, class: "sp-toggle",
+      type: "checkbox", id: id, class: "sp-toggle sakka-spoiler-toggle",
     ))
 
     // ── Redacted style: inline <span>, no checkbox/button ──
     if style == "redacted" {
-      return html.elem("span", attrs: (class: "sp-redacted"),
-        html.elem("span", attrs: (class: "sp-redacted-text"), body)
+      return html.elem("span", attrs: (class: "sp-redacted sakka-spoiler-redacted sakka-spoiler--redacted"),
+        html.elem("span", attrs: (class: "sp-redacted-text sakka-spoiler-redacted-text"), body)
       )
     }
 
     // ── Block styles: checkbox + wrapper + overlay button ──
-    let content-body = html.elem("div", attrs: (class: "sp-body"), body)
+    let content-body = html.elem("div", attrs: (class: "sp-body sakka-spoiler-body"), body)
     let inner = if style == "block" {
       content-body
     } else {
       html.elem("div", attrs: (class: "sp-" + style), content-body)
     }
 
-    let btn-class = if style == "block" { "sp-btn sp-btn-dark" } else { "sp-btn" }
+    let btn-class = if style == "block" { "sp-btn sp-btn-dark sakka-spoiler-button" } else { "sp-btn sakka-spoiler-button" }
     let btn-attrs = if bg != "" {
       ("for": id, class: btn-class, style: "background:" + bg)
     } else {
@@ -297,14 +297,19 @@
     let label-text = if label != none { label } else { "…" }
 
     let btn = html.elem("label", attrs: btn-attrs,
-      html.elem("span", attrs: (class: "sp-btn-label"), [#label-text])
+      html.elem("span", attrs: (class: "sp-btn-label sakka-spoiler-button-label"), [#label-text])
     )
 
     // Embed the i18n labels JSON on the outer wrapper so JS can read it.
     // __SPOILER_LABELS_JSON__ is replaced at compile time by the engine.
-    let wrap-attrs = (class: "sakka-spoiler", "data-labels": "__SPOILER_LABELS_JSON__")
-    let wrap-inner = html.elem("div", attrs: (class: "sp-wrap"), inner + btn)
-    let rehide = html.elem("label", attrs: ("for": id, class: "sp-rehide"), [↩ Re-hide])
+    let wrap-class = if ("blur", "mosaic", "censored").contains(style) {
+      "sakka-spoiler sakka-spoiler--" + style
+    } else {
+      "sakka-spoiler"
+    }
+    let wrap-attrs = (class: wrap-class, "data-labels": "__SPOILER_LABELS_JSON__")
+    let wrap-inner = html.elem("div", attrs: (class: "sp-wrap sakka-spoiler-wrap"), inner + btn)
+    let rehide = html.elem("label", attrs: ("for": id, class: "sp-rehide sakka-spoiler-rehide"), [↩ Re-hide])
 
     html.elem("div", attrs: wrap-attrs, checkbox + wrap-inner + rehide)
   }
@@ -407,12 +412,12 @@
     // Build before element (base layer, sets aspect ratio)
     let before-elem = if _is-video(before) {
       html.elem("video", attrs: (
-        class: "compare-before", src: before-url,
+        class: "compare-before sakka-compare-before", src: before-url,
         muted: "", playsinline: "", loop: "", preload: "metadata",
       ))
     } else {
       html.elem("img", attrs: (
-        class: "compare-before", src: before-url,
+        class: "compare-before sakka-compare-before", src: before-url,
         alt: alt-before, loading: "lazy",
       ))
     }
@@ -427,16 +432,16 @@
         src: after-url, alt: alt-after, loading: "lazy",
       ))
     }
-    let after-elem = html.elem("div", attrs: (class: "compare-after"), after-inner)
+    let after-elem = html.elem("div", attrs: (class: "compare-after sakka-compare-after"), after-inner)
 
     // Optional labels
     let labels = {
       let l = []
       if label-before != none {
-        l = l + html.elem("span", attrs: (class: "compare-label compare-label-before"), [#label-before])
+        l = l + html.elem("span", attrs: (class: "compare-label compare-label-before sakka-compare-label"), [#label-before])
       }
       if label-after != none {
-        l = l + html.elem("span", attrs: (class: "compare-label compare-label-after"), [#label-after])
+        l = l + html.elem("span", attrs: (class: "compare-label compare-label-after sakka-compare-label"), [#label-after])
       }
       l
     }
@@ -444,7 +449,7 @@
     // Play button for video comparisons
     let play-btn = if _is-video(before) or _is-video(after) {
       html.elem("button", attrs: (
-        class: "compare-play", "aria-label": "Play both videos",
+        class: "compare-play sakka-compare-play", "aria-label": "Play both videos",
       ),
         html.elem("svg", attrs: (viewBox: "0 0 24 24", fill: "currentColor", width: "24", height: "24"),
           html.elem("polygon", attrs: (points: "6,3 20,12 6,21"))
@@ -462,7 +467,7 @@
       + html.elem("polyline", attrs: (points: "15,6 21,12 15,18"))
     )
     let handle = html.elem("div", attrs: (
-      class: "compare-handle",
+      class: "compare-handle sakka-compare-handle",
       role: "slider",
       tabindex: "0",
       "aria-label": "Image comparison slider",
@@ -470,9 +475,9 @@
       "aria-valuemin": "0",
       "aria-valuemax": "100",
     ),
-      html.elem("div", attrs: (class: "compare-handle-line"))
-      + html.elem("div", attrs: (class: "compare-handle-thumb"), thumb-svg)
-      + html.elem("div", attrs: (class: "compare-handle-line"))
+      html.elem("div", attrs: (class: "compare-handle-line sakka-compare-handle-line"))
+      + html.elem("div", attrs: (class: "compare-handle-thumb sakka-compare-handle-thumb"), thumb-svg)
+      + html.elem("div", attrs: (class: "compare-handle-line sakka-compare-handle-line"))
     )
 
     let attrs = (

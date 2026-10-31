@@ -674,13 +674,192 @@ description = "One entry in the list."
 name = "sidebar"
 description = "A column beside the content."
 
-[[legacy]]
-class = "sakka-spoiler"
-reason = "Modelled as an object in a later step."
+[[objects]]
+name = "spoiler"
+description = "Content hidden until the reader reveals it, in a post body."
 
-[[legacy]]
-class = "sakka-compare"
-reason = "Modelled as an object in a later step."
+[[objects.parts]]
+name = "toggle"
+description = "The hidden checkbox that holds the revealed state."
+
+[[objects.parts]]
+name = "wrap"
+description = "The clipping box around the content and the button."
+
+[[objects.parts]]
+name = "body"
+description = "The hidden content."
+
+[[objects.parts]]
+name = "button"
+description = "The overlay that reveals the content."
+
+[[objects.parts]]
+name = "button-label"
+description = "The text on the overlay."
+
+[[objects.parts]]
+name = "rehide"
+description = "The control that hides the content again."
+
+[[objects.parts]]
+name = "redacted"
+description = "An inline redacted span. It has no block around it and does not carry the object class."
+
+[[objects.parts]]
+name = "redacted-text"
+description = "The covered text inside a redacted span."
+
+[[objects.variants]]
+name = "blur"
+description = "The content is blurred."
+
+[[objects.variants]]
+name = "mosaic"
+description = "The content is pixelated."
+
+[[objects.variants]]
+name = "censored"
+description = "The content is blurred and pixelated."
+
+[[objects.variants]]
+name = "redacted"
+description = "An inline span whose text is covered. It sits on the redacted part, with no object class."
+
+[[objects.settings]]
+name = "blur"
+var = "--spoiler-blur"
+kind = "length"
+description = "How much the blur variant blurs the content."
+
+[[objects.settings]]
+name = "placeholder-bg"
+var = "--spoiler-placeholder-bg"
+kind = "color"
+description = "The background of a block spoiler's overlay."
+
+[[objects.settings]]
+name = "placeholder-fg"
+var = "--spoiler-placeholder-fg"
+kind = "color"
+description = "The text colour of a block spoiler's overlay."
+
+[[objects]]
+name = "compare"
+description = "Two images or videos with a slider between them, in a post body."
+states = ["playing"]
+
+[[objects.parts]]
+name = "before"
+description = "The image or video underneath, which sets the size."
+
+[[objects.parts]]
+name = "after"
+description = "The clipped box holding the image or video on top."
+
+[[objects.parts]]
+name = "label"
+description = "A text badge over one side."
+
+[[objects.parts]]
+name = "play"
+description = "The button that plays both videos. It takes the playing state."
+
+[[objects.parts]]
+name = "handle"
+description = "The slider."
+
+[[objects.parts]]
+name = "handle-line"
+description = "The line above and below the thumb."
+
+[[objects.parts]]
+name = "handle-thumb"
+description = "The round grip of the slider."
+
+[[objects.settings]]
+name = "handle-color"
+var = "--compare-handle-color"
+kind = "color"
+description = "The colour of the slider."
+
+[[objects.settings]]
+name = "handle-width"
+var = "--compare-handle-width"
+kind = "length"
+description = "The width of the slider line."
+
+[[objects]]
+name = "figure"
+description = "An image with a caption in a post body. Figures written as raw HTML, and those in posts not yet recompiled, have no object class; select them as the figure part of prose."
+
+[[objects.variants]]
+name = "shadow"
+description = "A soft shadow around the figure."
+
+[[objects.variants]]
+name = "polaroid"
+description = "A white photo frame, slightly rotated."
+
+[[objects.variants]]
+name = "editorial"
+description = "A thin border with a ruled caption."
+
+[[objects.variants]]
+name = "vintage"
+description = "An aged paper frame with a sepia image."
+
+[[objects]]
+name = "tabs"
+description = "Tabbed panels in a page section."
+
+[[objects.parts]]
+name = "list"
+description = "The row of tabs."
+
+[[objects.parts]]
+name = "tab"
+description = "One tab."
+
+[[objects.parts]]
+name = "panel"
+description = "The content of one tab."
+
+[[objects]]
+name = "video"
+description = "A video in a page section that loads when the visitor plays it."
+
+[[objects.parts]]
+name = "open"
+description = "The play button, with the poster."
+
+[[objects.parts]]
+name = "link"
+description = "The link that opens the video elsewhere."
+
+[[objects.parts]]
+name = "dialog"
+description = "The overlay the video plays in, added to the page body when it opens."
+
+[[objects.parts]]
+name = "close"
+description = "The button that closes the overlay."
+
+[[objects]]
+name = "gallery"
+description = "A grid of images in a page section."
+
+[[objects.parts]]
+name = "item"
+description = "One image with its caption."
+
+[[objects]]
+name = "button-row"
+description = "A row of links shown as buttons, in a page section or a page hero."
+
+[[objects.parts]]
+name = "button"
+description = "One button."
 
 [[legacy]]
 class = "sakka-deco-*"

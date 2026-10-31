@@ -424,6 +424,62 @@ fn post_prose_and_toc_objects_have_their_parts_and_settings() {
 }
 
 #[test]
+fn content_component_objects_have_their_parts_variants_and_settings() {
+    let s = standard();
+    let spoiler = s.object("spoiler").expect("spoiler is declared");
+    assert_eq!(
+        names(&spoiler.parts, |p| &p.name),
+        [
+            "toggle", "wrap", "body", "button", "button-label", "rehide", "redacted",
+            "redacted-text",
+        ]
+    );
+    assert_eq!(
+        names(&spoiler.variants, |v| &v.name),
+        ["blur", "mosaic", "censored", "redacted"]
+    );
+    assert_eq!(s.setting_var("spoiler", "blur").as_deref(), Some("--spoiler-blur"));
+    assert_eq!(
+        s.setting_var("spoiler", "placeholder-bg").as_deref(),
+        Some("--spoiler-placeholder-bg")
+    );
+    assert_eq!(
+        s.setting_var("spoiler", "placeholder-fg").as_deref(),
+        Some("--spoiler-placeholder-fg")
+    );
+
+    let compare = s.object("compare").expect("compare is declared");
+    assert_eq!(
+        names(&compare.parts, |p| &p.name),
+        ["before", "after", "label", "play", "handle", "handle-line", "handle-thumb"]
+    );
+    assert_eq!(
+        s.setting_var("compare", "handle-color").as_deref(),
+        Some("--compare-handle-color")
+    );
+    assert_eq!(
+        s.setting_var("compare", "handle-width").as_deref(),
+        Some("--compare-handle-width")
+    );
+
+    let figure = s.object("figure").expect("figure is declared");
+    assert_eq!(
+        names(&figure.variants, |v| &v.name),
+        ["shadow", "polaroid", "editorial", "vintage"]
+    );
+
+    let parts = |object: &str| names(&s.object(object).expect(object).parts, |p| &p.name);
+    assert_eq!(parts("tabs"), ["list", "tab", "panel"]);
+    assert_eq!(parts("video"), ["open", "link", "dialog", "close"]);
+    assert_eq!(parts("gallery"), ["item"]);
+    assert_eq!(parts("button-row"), ["button"]);
+
+    for class in ["sakka-spoiler", "sakka-compare"] {
+        assert!(s.legacy.iter().all(|l| l.class != class), "{class} is an object now");
+    }
+}
+
+#[test]
 fn an_element_part_generates_no_class() {
     let s = standard();
     let classes = s.classes();

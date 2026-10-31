@@ -53,7 +53,7 @@ document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(functio
             var labels = JSON.parse(raw);
             var text = labels[lang] || labels['en'] || labels[Object.keys(labels)[0]] || '';
             if (text) {
-                spoiler.querySelectorAll('.sp-btn-label').forEach(function(el) {
+                spoiler.querySelectorAll('.sp-btn-label, .sakka-spoiler-button-label').forEach(function(el) {
                     el.textContent = text;
                 });
             }
@@ -61,12 +61,12 @@ document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(functio
     });
 }());
 
-document.querySelectorAll('.sp-toggle:not([data-enhanced])').forEach(function(checkbox) {
+document.querySelectorAll('.sp-toggle:not([data-enhanced]), .sakka-spoiler-toggle:not([data-enhanced])').forEach(function(checkbox) {
     checkbox.dataset.enhanced = '1';
     var spoiler = checkbox.closest('.sakka-spoiler');
-    var wrap = spoiler ? spoiler.querySelector('.sp-wrap') : checkbox.nextElementSibling;
-    var btn  = wrap ? wrap.querySelector('.sp-btn') : null;
-    var body = wrap ? wrap.querySelector('.sp-body') : null;
+    var wrap = spoiler ? spoiler.querySelector('.sp-wrap, .sakka-spoiler-wrap') : checkbox.nextElementSibling;
+    var btn  = wrap ? wrap.querySelector('.sp-btn, .sakka-spoiler-button') : null;
+    var body = wrap ? wrap.querySelector('.sp-body, .sakka-spoiler-body') : null;
 
     // Keyboard access for the reveal button.
     if (btn) {
@@ -99,7 +99,7 @@ document.querySelectorAll('.sp-toggle:not([data-enhanced])').forEach(function(ch
 });
 
 // ── Redacted (inline spoiler) — click to toggle ────────────────────────────
-document.querySelectorAll('.sp-redacted:not([data-enhanced])').forEach(function(el) {
+document.querySelectorAll('.sp-redacted:not([data-enhanced]), .sakka-spoiler-redacted:not([data-enhanced])').forEach(function(el) {
     el.dataset.enhanced = '1';
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
@@ -294,13 +294,13 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
 
 document.querySelectorAll('.sakka-compare:not([data-enhanced])').forEach(function(compare) {
     compare.dataset.enhanced = '1';
-    var afterEl = compare.querySelector('.compare-after');
-    var handle  = compare.querySelector('.compare-handle');
+    var afterEl = compare.querySelector('.compare-after, .sakka-compare-after');
+    var handle  = compare.querySelector('.compare-handle, .sakka-compare-handle');
     if (!afterEl || !handle) return;
 
-    var beforeMedia = compare.querySelector('.compare-before');
+    var beforeMedia = compare.querySelector('.compare-before, .sakka-compare-before');
     var afterMedia  = afterEl.querySelector('video, img');
-    var playBtn     = compare.querySelector('.compare-play');
+    var playBtn     = compare.querySelector('.compare-play, .sakka-compare-play');
     var isVideo     = beforeMedia && beforeMedia.tagName === 'VIDEO';
     var dragging    = false;
 
@@ -413,7 +413,7 @@ window.addEventListener('message', function(e) {
 
     // Swap all preview images with a custom source (DataURL or blob URL).
     if (e.data.type === 'set-image') {
-        document.querySelectorAll('.sp-body img').forEach(function(img) {
+        document.querySelectorAll('.sp-body img, .sakka-spoiler-body img').forEach(function(img) {
             img.src = e.data.src;
         });
         return;
@@ -421,7 +421,7 @@ window.addEventListener('message', function(e) {
 
     // Swap all preview videos with a custom blob URL.
     if (e.data.type === 'set-video') {
-        document.querySelectorAll('.sp-body video').forEach(function(video) {
+        document.querySelectorAll('.sp-body video, .sakka-spoiler-body video').forEach(function(video) {
             video.src = e.data.src;
             video.load();
         });
@@ -430,7 +430,7 @@ window.addEventListener('message', function(e) {
 
     // Update all spoiler reveal button labels.
     if (e.data.type === 'set-label-text') {
-        document.querySelectorAll('.sp-btn-label').forEach(function(el) {
+        document.querySelectorAll('.sp-btn-label, .sakka-spoiler-button-label').forEach(function(el) {
             el.textContent = e.data.text;
         });
         return;
@@ -467,7 +467,7 @@ window.addEventListener('message', function(e) {
 
     // Show/hide compare labels.
     if (e.data.type === 'set-compare-labels') {
-        document.querySelectorAll('.compare-label').forEach(function(el) {
+        document.querySelectorAll('.compare-label, .sakka-compare-label').forEach(function(el) {
             el.style.display = e.data.value === 'false' ? 'none' : '';
         });
         return;
@@ -844,8 +844,8 @@ document.querySelectorAll('.page-hero-video:not([data-video-ready])').forEach(fu
     attach();
 });
 
-document.querySelectorAll('.page-video:not([data-video-ready])').forEach(function(container) {
-    var trigger = container.querySelector('.page-video-open');
+document.querySelectorAll('.page-video:not([data-video-ready]), .sakka-video:not([data-video-ready])').forEach(function(container) {
+    var trigger = container.querySelector('.page-video-open, .sakka-video-open');
     if (!trigger) return;
     container.dataset.videoReady = '1';
     var player = null;
@@ -871,11 +871,11 @@ document.querySelectorAll('.page-video:not([data-video-ready])').forEach(functio
         }
         if (container.dataset.videoPresentation === 'overlay') {
             var dialog = document.createElement('dialog');
-            dialog.className = 'page-video-dialog';
+            dialog.className = 'page-video-dialog sakka-video-dialog';
             dialog.setAttribute('aria-label', title);
             var close = document.createElement('button');
             close.type = 'button';
-            close.className = 'page-video-close';
+            close.className = 'page-video-close sakka-video-close';
             close.textContent = 'Close';
             close.setAttribute('aria-label', 'Close video');
             function dismiss() {

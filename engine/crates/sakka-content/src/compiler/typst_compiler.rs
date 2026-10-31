@@ -1056,7 +1056,7 @@ Some body text
             "should have inner text span"
         );
         assert!(
-            !html.contains("sakka-spoiler"),
+            !html.contains(r#"class="sakka-spoiler"#),
             "redacted should NOT use block wrapper"
         );
         assert!(

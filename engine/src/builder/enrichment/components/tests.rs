@@ -68,6 +68,7 @@ fn figure_style_css_stays_inside_prose_and_leaves_named_figures_alone() {
             assert!(selector.starts_with(":is(.sakka-prose, .post-body) figure:not("), "{selector}");
             for other in STYLES {
                 assert!(selector.contains(&format!(".figure-{other}")), "{selector}");
+                assert!(selector.contains(&format!(".sakka-figure--{other}")), "{selector}");
             }
         }
     }
@@ -89,7 +90,10 @@ fn figure_styles_match_the_theme_stylesheet() {
     ));
     for (style, rules) in FIGURE_STYLES {
         for (suffix, declarations) in *rules {
-            let rule = format!(".figure-{style}{suffix} {{ {} }}", collapse(declarations));
+            let rule = format!(
+                ".figure-{style}{suffix}, .sakka-figure--{style}{suffix} {{ {} }}",
+                collapse(declarations)
+            );
             assert!(post_css.contains(&rule), "post.css lacks {rule}");
         }
     }

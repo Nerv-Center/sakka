@@ -93,14 +93,6 @@
   ],
   "legacy": [
     {
-      "class": "sakka-spoiler",
-      "reason": "Modelled as an object in a later step."
-    },
-    {
-      "class": "sakka-compare",
-      "reason": "Modelled as an object in a later step."
-    },
-    {
       "class": "sakka-deco-*",
       "reason": "Decoration layer classes, modelled in a later step."
     },
@@ -789,6 +781,237 @@
       "class": "sakka-sidebar",
       "name": "sidebar",
       "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-spoiler",
+      "name": "spoiler",
+      "parts": [
+        {
+          "class": "sakka-spoiler-toggle",
+          "name": "toggle"
+        },
+        {
+          "class": "sakka-spoiler-wrap",
+          "name": "wrap"
+        },
+        {
+          "class": "sakka-spoiler-body",
+          "name": "body"
+        },
+        {
+          "class": "sakka-spoiler-button",
+          "name": "button"
+        },
+        {
+          "class": "sakka-spoiler-button-label",
+          "name": "button-label"
+        },
+        {
+          "class": "sakka-spoiler-rehide",
+          "name": "rehide"
+        },
+        {
+          "class": "sakka-spoiler-redacted",
+          "name": "redacted"
+        },
+        {
+          "class": "sakka-spoiler-redacted-text",
+          "name": "redacted-text"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "length",
+          "name": "blur",
+          "responsive": false,
+          "stateful": false,
+          "var": "--spoiler-blur"
+        },
+        {
+          "kind": "color",
+          "name": "placeholder-bg",
+          "responsive": false,
+          "stateful": false,
+          "var": "--spoiler-placeholder-bg"
+        },
+        {
+          "kind": "color",
+          "name": "placeholder-fg",
+          "responsive": false,
+          "stateful": false,
+          "var": "--spoiler-placeholder-fg"
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-spoiler--blur",
+          "name": "blur"
+        },
+        {
+          "class": "sakka-spoiler--mosaic",
+          "name": "mosaic"
+        },
+        {
+          "class": "sakka-spoiler--censored",
+          "name": "censored"
+        },
+        {
+          "class": "sakka-spoiler--redacted",
+          "name": "redacted"
+        }
+      ]
+    },
+    {
+      "class": "sakka-compare",
+      "name": "compare",
+      "parts": [
+        {
+          "class": "sakka-compare-before",
+          "name": "before"
+        },
+        {
+          "class": "sakka-compare-after",
+          "name": "after"
+        },
+        {
+          "class": "sakka-compare-label",
+          "name": "label"
+        },
+        {
+          "class": "sakka-compare-play",
+          "name": "play"
+        },
+        {
+          "class": "sakka-compare-handle",
+          "name": "handle"
+        },
+        {
+          "class": "sakka-compare-handle-line",
+          "name": "handle-line"
+        },
+        {
+          "class": "sakka-compare-handle-thumb",
+          "name": "handle-thumb"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "color",
+          "name": "handle-color",
+          "responsive": false,
+          "stateful": false,
+          "var": "--compare-handle-color"
+        },
+        {
+          "kind": "length",
+          "name": "handle-width",
+          "responsive": false,
+          "stateful": false,
+          "var": "--compare-handle-width"
+        }
+      ],
+      "states": [
+        "playing"
+      ],
+      "variants": []
+    },
+    {
+      "class": "sakka-figure",
+      "name": "figure",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-figure--shadow",
+          "name": "shadow"
+        },
+        {
+          "class": "sakka-figure--polaroid",
+          "name": "polaroid"
+        },
+        {
+          "class": "sakka-figure--editorial",
+          "name": "editorial"
+        },
+        {
+          "class": "sakka-figure--vintage",
+          "name": "vintage"
+        }
+      ]
+    },
+    {
+      "class": "sakka-tabs",
+      "name": "tabs",
+      "parts": [
+        {
+          "class": "sakka-tabs-list",
+          "name": "list"
+        },
+        {
+          "class": "sakka-tabs-tab",
+          "name": "tab"
+        },
+        {
+          "class": "sakka-tabs-panel",
+          "name": "panel"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-video",
+      "name": "video",
+      "parts": [
+        {
+          "class": "sakka-video-open",
+          "name": "open"
+        },
+        {
+          "class": "sakka-video-link",
+          "name": "link"
+        },
+        {
+          "class": "sakka-video-dialog",
+          "name": "dialog"
+        },
+        {
+          "class": "sakka-video-close",
+          "name": "close"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-gallery",
+      "name": "gallery",
+      "parts": [
+        {
+          "class": "sakka-gallery-item",
+          "name": "item"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-button-row",
+      "name": "button-row",
+      "parts": [
+        {
+          "class": "sakka-button-row-button",
+          "name": "button"
+        }
+      ],
       "settings": [],
       "states": [],
       "variants": []

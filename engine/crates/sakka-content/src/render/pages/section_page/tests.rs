@@ -93,6 +93,39 @@ fn only_prose_sections_are_marked_as_prose() {
     assert_eq!(html.matches(r#"class="page-prose sakka-prose""#).count(), 2, "{html}");
 }
 
+#[test]
+fn content_components_keep_legacy_classes_beside_standard_ones() {
+    let html = render(
+        json!({"sections":[
+            {"id":"images","name":"Images","type":"gallery","images":[{"src":"a.webp","alt":"A"}]},
+            {"id":"trailer","name":"Trailer","type":"video","url":"https://youtu.be/abcdefghijk"},
+            {"id":"extra","name":"Extra","type":"tabs","tabs":[{"id":"one","label":"One","sections":[
+                {"id":"text","name":"Text","type":"text","body":"Text"}
+            ]}]},
+            {"id":"go","name":"Go","type":"buttons","body":"Go","items":[{"label":"Play","url":"https://example.com/"}]},
+            {"id":"hero","name":"Hero","type":"hero","title":"Hero","buttons":[{"label":"Join","url":"https://example.com/"}]},
+        ]}),
+        vec![],
+        false,
+    );
+    for class in [
+        r#"class="page-gallery sakka-gallery""#,
+        r#"class="sakka-gallery-item""#,
+        r#"class="page-video sakka-video""#,
+        r#"class="page-video-open sakka-video-open""#,
+        r#"class="page-video-link sakka-video-link""#,
+        r#"class="page-tabs sakka-tabs" data-page-tabs"#,
+        r#"class="sakka-tabs-list" role="tablist""#,
+        r#"class="sakka-tabs-tab""#,
+        r#"class="sakka-tabs-panel""#,
+        r#"class="page-button sakka-button-row-button""#,
+    ] {
+        assert!(html.contains(class), "{class} missing: {html}");
+    }
+    assert_eq!(html.matches(r#"class="page-buttons""#).count(), 0, "{html}");
+    assert_eq!(html.matches(r#"class="page-buttons sakka-button-row""#).count(), 2, "{html}");
+}
+
 fn render(document: serde_json::Value, snippets: Vec<ManagedSnippet>, scripts: bool) -> String {
     let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
