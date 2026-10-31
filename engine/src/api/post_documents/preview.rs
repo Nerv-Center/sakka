@@ -12,11 +12,14 @@ pub(crate) async fn preview_new(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(space): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<DraftPreviewRequest>,
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
+    let actor = writer(&state, &user, &headers)?;
     render(
         state,
         user,
+        actor,
         space,
         SourceTarget::Draft {
             draft_session_id: body.draft_session_id,
@@ -31,12 +34,15 @@ pub(crate) async fn preview(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(post): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<PreviewRequest>,
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
+    let previewer = writer(&state, &user, &headers)?;
     let saved = store::get_document(&state.pool, &actor(&user), &post).await?;
     render(
         state,
         user,
+        previewer,
         saved.location.space,
         SourceTarget::Post { post_id: post },
         body.document,
@@ -48,6 +54,7 @@ pub(crate) async fn preview(
 async fn render(
     state: Arc<AppState>,
     user: AuthUser,
+    actor: DocumentActor,
     space: String,
     target: SourceTarget,
     document: sakka_content::content::source_envelope::DocumentDraft,
@@ -61,7 +68,7 @@ async fn render(
     }
     candidates::validate_preview(
         &state.pool,
-        &actor(&user),
+        &actor,
         &space,
         &target,
         &document.table_sources,

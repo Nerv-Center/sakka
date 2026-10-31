@@ -114,6 +114,7 @@ pub(crate) async fn restore_bundle(
     Extension(user): Extension<AuthUser>,
     Path(space): Path<String>,
     Query(query): Query<BundleRestoreQuery>,
+    headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     store::list_documents(&state.pool, &actor(&user), &space, None, 1).await?;
@@ -129,7 +130,7 @@ pub(crate) async fn restore_bundle(
     Ok(PrivateJson(
         store::create_document(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             store::CreateDocumentRequest {
                 space,
                 request_id: query.request_id,

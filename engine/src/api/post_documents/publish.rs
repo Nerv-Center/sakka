@@ -2,17 +2,16 @@
 use crate::{
     api::{
         auth::AuthUser,
-        post_documents::{PrivateJson, errors::AuthoringError},
+        post_documents::{PrivateJson, errors::AuthoringError, writer},
     },
     serve::AppState,
 };
 use axum::{
     Extension, Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use sakka_content::publication_operation::PublicationOperation;
-use sakka_db::post_documents::DocumentActor;
 use std::sync::Arc;
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,13 +23,15 @@ pub(crate) async fn publish_post(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(post): Path<String>,
+    headers: HeaderMap,
     Json(request): Json<PublishPostRequest>,
 ) -> Result<(StatusCode, PrivateJson<PublicationOperation>), AuthoringError> {
+    let actor = writer(&state, &user, &headers)?;
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
         let operation = sakka_db::publications::posts::enqueue_post(
             &state.pool,
-            &DocumentActor::without_credential(user.id),
+            &actor,
             &post,
             &request.expected_revision,
             &request.request_id,

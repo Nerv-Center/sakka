@@ -28,12 +28,13 @@ pub(crate) async fn accept_proposal(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path((post, hash)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(body): Json<AcceptProposalRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
         store::accept_external_proposal(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             &post,
             &hash,
             &body.expected_revision,

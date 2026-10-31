@@ -329,7 +329,9 @@ pub async fn destroy_route(
     if current.role != "admin" {
         return Err(ApiError::forbidden("Admin access required"));
     }
-    let actor = sakka_db::post_documents::DocumentActor::without_credential(auth_user.id);
+    let presented = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
+    let actor = sakka_db::post_documents::DocumentActor::with_credential(auth_user.id, presented);
     let current = sakka_db::post_documents::get_retained_document(&state.pool, &actor, &post)
         .await
         .map_err(managed_trash_error)?;

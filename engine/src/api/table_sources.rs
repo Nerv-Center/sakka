@@ -3,7 +3,7 @@
 use crate::{
     api::{
         auth::AuthUser,
-        post_documents::{PrivateJson, errors::AuthoringError},
+        post_documents::{PrivateJson, errors::AuthoringError, writer},
     },
     serve::AppState,
     table_sources::{
@@ -15,15 +15,12 @@ use crate::{
 use axum::{
     Extension, Json,
     extract::{Path, State, rejection::JsonRejection},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use sakka_content::{content::table_sources::TableMappingV1, source_error::SourceError};
-use sakka_db::{
-    post_documents::DocumentActor,
-    table_sources::{
-        self as store, ConnectionError, ConnectionSummary,
-        candidates::{CandidateError, SnapshotCandidate, SnapshotRequest},
-    },
+use sakka_db::table_sources::{
+    self as store, ConnectionError, ConnectionSummary,
+    candidates::{CandidateError, SnapshotCandidate, SnapshotRequest},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -112,13 +109,14 @@ pub(crate) async fn create(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(space): Path<String>,
+    headers: HeaderMap,
     body: Result<Json<CreateConnection>, JsonRejection>,
 ) -> Result<PrivateJson<ConnectionInfo>, AuthoringError> {
     let body = request(body)?;
     approved_endpoint(&body.endpoint)?;
     let config = store::create(
         &state.pool,
-        &DocumentActor::without_credential(user.id),
+        &writer(&state, &user, &headers)?,
         &space,
         &uuid::Uuid::new_v4().to_string(),
         &body.label,
@@ -132,13 +130,14 @@ pub(crate) async fn update(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path((space, id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Result<Json<UpdateConnection>, JsonRejection>,
 ) -> Result<PrivateJson<ConnectionInfo>, AuthoringError> {
     let body = request(body)?;
     approved_endpoint(&body.endpoint)?;
     let config = store::update(
         &state.pool,
-        &DocumentActor::without_credential(user.id),
+        &writer(&state, &user, &headers)?,
         &space,
         &id,
         revision(&body.expected_revision)?,
@@ -153,12 +152,13 @@ pub(crate) async fn disable(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path((space, id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Result<Json<DisableConnection>, JsonRejection>,
 ) -> Result<PrivateJson<ConnectionInfo>, AuthoringError> {
     let body = request(body)?;
     let config = store::disable(
         &state.pool,
-        &DocumentActor::without_credential(user.id),
+        &writer(&state, &user, &headers)?,
         &space,
         &id,
         revision(&body.expected_revision)?,
@@ -171,6 +171,7 @@ pub(crate) async fn snapshot(
     Extension(user): Extension<AuthUser>,
     context: Option<Extension<SourceFetchContext>>,
     Path((space, id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Result<Json<SnapshotRequest>, JsonRejection>,
 ) -> Result<PrivateJson<SnapshotCandidate>, AuthoringError> {
     let body = request(body)?;
@@ -181,7 +182,7 @@ pub(crate) async fn snapshot(
         service::fetch_snapshot(
             &context,
             &state.pool,
-            &DocumentActor::without_credential(user.id),
+            &writer(&state, &user, &headers)?,
             &space,
             &id,
             body,
@@ -291,5 +292,7 @@ impl From<SourceFetchError> for AuthoringError {
         }
     }
 }
+#[cfg(test)]
+mod inflight_tests;
 #[cfg(test)]
 mod tests;

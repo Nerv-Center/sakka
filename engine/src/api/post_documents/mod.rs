@@ -3,7 +3,7 @@ use crate::{api::auth::AuthUser, serve::AppState};
 use axum::{
     Extension, Json,
     extract::{Path, Query, State},
-    http::{HeaderValue, header},
+    http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
 use sakka_db::post_documents::{self as store, DocumentActor, PostDocumentState};
@@ -15,6 +15,21 @@ use contracts::*;
 use errors::AuthoringError;
 fn actor(user: &AuthUser) -> DocumentActor {
     DocumentActor::without_credential(user.id)
+}
+/// Writes recheck the credential this request presented inside their transaction,
+/// so a request held past a revocation cannot commit. The global token has no
+/// credential of its own to recheck and holds no space grant.
+pub(crate) fn writer(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+) -> Result<DocumentActor, AuthoringError> {
+    if user.id == 0 {
+        return Ok(DocumentActor::without_credential(user.id));
+    }
+    crate::api::presented_credential_hash(headers, state.is_https)
+        .map(|hash| DocumentActor::with_credential(user.id, hash))
+        .ok_or_else(AuthoringError::credential_revoked)
 }
 /// Authoring responses must not be retained in shared or browser HTTP caches.
 pub(crate) struct PrivateJson<T>(pub T);
@@ -31,12 +46,13 @@ pub(crate) async fn create(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(space): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
         store::create_document(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             store::CreateDocumentRequest {
                 space,
                 request_id: body.request_id,
@@ -62,12 +78,13 @@ pub(crate) async fn save(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(post): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
         store::save_document_once(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             &post,
             &body.expected_revision,
             &body.request_id,
@@ -136,12 +153,13 @@ pub(crate) async fn restore(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(post): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<RestoreRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
         store::restore_revision(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             &post,
             &body.expected_revision,
             &body.revision,
@@ -151,6 +169,8 @@ pub(crate) async fn restore(
 }
 mod preview;
 pub(crate) use preview::{preview, preview_new};
+#[cfg(test)]
+mod inflight_tests;
 #[cfg(test)]
 mod tests;
 

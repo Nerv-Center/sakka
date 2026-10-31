@@ -35,6 +35,7 @@ pub(crate) async fn adopt(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let location = PostLocation {
         space,
@@ -81,7 +82,7 @@ pub(crate) async fn adopt(
     Ok(PrivateJson(
         store::adopt_legacy_post(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             &location,
             &raw,
             chrono::Utc::now(),
@@ -93,6 +94,7 @@ pub(crate) async fn move_document(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(post): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<MoveDocumentRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let current = store::get_document(&state.pool, &actor(&user), &post).await?;
@@ -104,7 +106,7 @@ pub(crate) async fn move_document(
     Ok(PrivateJson(
         store::move_document(
             &state.pool,
-            &actor(&user),
+            &writer(&state, &user, &headers)?,
             &post,
             &body.expected_revision,
             location,
@@ -116,6 +118,7 @@ pub(crate) async fn tombstone(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(post): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<TombstoneRequest>,
 ) -> Result<
     (
@@ -124,10 +127,11 @@ pub(crate) async fn tombstone(
     ),
     AuthoringError,
 > {
+    let actor = writer(&state, &user, &headers)?;
     tokio::spawn(async move {
         let operation = sakka_db::publications::posts::enqueue_post_removal(
             &state.pool,
-            &actor(&user),
+            &actor,
             &post,
             &body.expected_revision,
             &body.request_id,
