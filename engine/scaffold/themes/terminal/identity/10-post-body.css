@@ -1,0 +1,258 @@
+/* ============================================================================
+   POST BODY — the rendered article
+   ========================================================================== */
+
+body .post-body {
+    color: var(--tp-ink);
+    background: var(--tp-bg);
+}
+body :where(.sakka-post) .sakka-prose {
+    color: var(--tp-ink);
+    background: var(--tp-bg);
+}
+
+/* Headings inside the article carry a dim ## / ### prompt so the log reads as a
+   sequence of sections. Color stays ink (not green) to keep long-form reading
+   calm; the prompt mark provides the terminal cue. */
+body .post-body h1,
+body .sakka-prose h1,
+body .post-body h2,
+body .sakka-prose h2,
+body .post-body h3,
+body .sakka-prose h3,
+body .post-body h4,
+body .sakka-prose h4 {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+    letter-spacing: -0.005em;
+}
+body .post-body h1::before,
+body .sakka-prose h1::before,
+body .post-body h2::before,
+body .sakka-prose h2::before { content: "## "; color: var(--tp-dim); }
+body .post-body h3::before,
+body .sakka-prose h3::before,
+body .post-body h4::before,
+body .sakka-prose h4::before { content: "### "; color: var(--tp-dim); }
+
+body .post-body p,
+body .sakka-prose p { color: var(--tp-ink); }
+
+/* Inline links: green, underlined on hover — the only "live" color in prose. */
+body .post-body a,
+body .sakka-prose a {
+    color: var(--tp-accent);
+    text-decoration-color: var(--tp-rule);
+    text-underline-offset: 2px;
+}
+body .post-body a:hover,
+body .sakka-prose a:hover {
+    text-decoration-color: var(--tp-accent);
+}
+
+/* Inline code: subtle dark chip with green ink. */
+body .post-body :not(pre) > code,
+body .sakka-prose :not(pre) > code {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    color: var(--tp-accent);
+}
+
+/* Code blocks: deepest panel, square frame, a "$" gutter mark on the corner. */
+body .post-body pre,
+body .sakka-prose pre {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 4px;
+    color: var(--tp-ink);
+}
+
+/* Blockquote → a piped/commented aside, green left bar, dim italic ink. */
+body .post-body blockquote,
+body .sakka-prose blockquote {
+    border-left: 3px solid var(--tp-accent);
+    background: rgba(127, 220, 138, 0.04);
+    color: var(--tp-dim);
+    padding: 0.6rem 1rem;
+}
+body .post-body blockquote p,
+body .sakka-prose blockquote p { color: var(--tp-dim); }
+
+/* Lists: green bullet/number markers, ink text. */
+body .post-body ul,
+body .sakka-prose ul,
+body .post-body ol,
+body .sakka-prose ol { color: var(--tp-ink); }
+body .post-body li::marker,
+body .sakka-prose li::marker { color: var(--tp-accent); }
+
+/* Horizontal rule → a dashed comment divider. */
+body .post-body hr,
+body .sakka-prose hr {
+    border: none;
+    border-top: 1px dashed var(--tp-rule);
+    margin: 2rem 0;
+}
+
+/* Tables: dark header row, hairline rules in the terminal palette. */
+body .post-body th,
+body .sakka-prose th,
+body .post-body td,
+body .sakka-prose td {
+    border-color: var(--tp-rule);
+}
+body .post-body th,
+body .sakka-prose th {
+    background: var(--tp-bg-deep);
+    color: var(--tp-accent);
+    font-weight: 600;
+}
+body .post-body tr:nth-child(even) td,
+body .sakka-prose tr:nth-child(even) td {
+    background: rgba(127, 220, 138, 0.03);
+}
+body .post-body figcaption,
+body .sakka-prose figcaption { color: var(--tp-dim); }
+
+/* --- highlight.js token remap ----------------------------------------------
+   post.html loads the LIGHT GitHub highlight theme (.hljs { background:#fff;
+   color:#24292e }) AFTER this file, so without an override every code block
+   would render as black-on-white inside the dark window — a hard readability
+   break. These scoped, higher-specificity rules repaint the syntax tokens in a
+   restrained terminal-green palette so code stays legible and on-theme. */
+body .post-body pre code.hljs,
+body .sakka-prose pre code.hljs,
+body .post-body code.hljs,
+body .sakka-prose code.hljs {
+    background: transparent;
+    color: var(--tp-ink);
+}
+body .post-body .hljs-comment,
+body .sakka-prose .hljs-comment,
+body .post-body .hljs-quote,
+body .sakka-prose .hljs-quote,
+body .post-body .hljs-code,
+body .sakka-prose .hljs-code,
+body .post-body .hljs-formula,
+body .sakka-prose .hljs-formula { color: var(--tp-dim); font-style: italic; }
+body .post-body .hljs-keyword,
+body .sakka-prose .hljs-keyword,
+body .post-body .hljs-doctag,
+body .sakka-prose .hljs-doctag,
+body .post-body .hljs-meta,
+body .sakka-prose .hljs-meta,
+body .post-body .hljs-meta .hljs-keyword,
+body .sakka-prose .hljs-meta .hljs-keyword,
+body .post-body .hljs-template-tag,
+body .sakka-prose .hljs-template-tag,
+body .post-body .hljs-type,
+body .sakka-prose .hljs-type,
+body .post-body .hljs-selector-tag,
+body .sakka-prose .hljs-selector-tag { color: var(--tp-accent); }
+body .post-body .hljs-string,
+body .sakka-prose .hljs-string,
+body .post-body .hljs-meta .hljs-string,
+body .sakka-prose .hljs-meta .hljs-string,
+body .post-body .hljs-regexp,
+body .sakka-prose .hljs-regexp,
+body .post-body .hljs-addition,
+body .sakka-prose .hljs-addition { color: #b8e0bd; }
+body .post-body .hljs-number,
+body .sakka-prose .hljs-number,
+body .post-body .hljs-literal,
+body .sakka-prose .hljs-literal,
+body .post-body .hljs-attr,
+body .sakka-prose .hljs-attr,
+body .post-body .hljs-attribute,
+body .sakka-prose .hljs-attribute,
+body .post-body .hljs-variable,
+body .sakka-prose .hljs-variable,
+body .post-body .hljs-template-variable,
+body .sakka-prose .hljs-template-variable { color: var(--tp-branch); }
+body .post-body .hljs-title,
+body .sakka-prose .hljs-title,
+body .post-body .hljs-title.function_,
+body .sakka-prose .hljs-title.function_,
+body .post-body .hljs-title.class_,
+body .sakka-prose .hljs-title.class_,
+body .post-body .hljs-name,
+body .sakka-prose .hljs-name,
+body .post-body .hljs-built_in,
+body .sakka-prose .hljs-built_in,
+body .post-body .hljs-symbol,
+body .sakka-prose .hljs-symbol { color: #9fe6a8; }
+body .post-body .hljs-deletion,
+body .sakka-prose .hljs-deletion { color: #d98c8c; }
+body .post-body .hljs-section,
+body .sakka-prose .hljs-section { color: var(--tp-accent); font-weight: 700; }
+body .post-body .hljs-emphasis,
+body .sakka-prose .hljs-emphasis { font-style: italic; }
+body .post-body .hljs-strong,
+body .sakka-prose .hljs-strong { font-weight: 700; }
+
+/* ============================================================================
+   POST NAV (prev / next) + BACKLINKS
+   ========================================================================== */
+body .post-nav,
+body .sakka-post-nav { border-top: 1px dashed var(--tp-rule); }
+body .post-nav-prev,
+body .sakka-post-nav-prev,
+body .post-nav-next,
+body .sakka-post-nav-next {
+    color: var(--tp-accent);
+    font-family: var(--tp-mono);
+    font-size: 0.85rem;
+}
+body .post-nav-space { color: var(--tp-dim); font-style: normal; }
+
+body .backlinks,
+body .sakka-post-backlinks {
+    background: var(--tp-bg-deep);
+    border-top: 1px solid var(--tp-rule);
+}
+body .backlinks h2,
+body .sakka-post-backlinks h2 {
+    font-family: var(--tp-mono);
+    font-size: 0.85rem;
+    color: var(--tp-dim);
+}
+body .backlinks h2::before,
+body .sakka-post-backlinks h2::before { content: "$ grep -rl . "; color: var(--tp-accent); }
+body .backlinks a,
+body .sakka-post-backlinks a { color: var(--tp-accent); }
+
+body .post-license,
+body .sakka-post-license { color: var(--tp-dim); }
+body .post-license a,
+body .sakka-post-license a { color: var(--tp-dim); }
+body .post-license a:hover,
+body .sakka-post-license a:hover { color: var(--tp-accent); }
+
+/* ============================================================================
+   FLOATING TOC  (toc-float)  — styled as a "$ outline" side panel
+   ========================================================================== */
+body .toc-float,
+body .sakka-toc { font-family: var(--tp-mono); }
+body .toc-float-label,
+body .sakka-toc-label {
+    color: var(--tp-accent);
+    letter-spacing: 0.04em;
+    text-transform: lowercase;
+}
+body .toc-float-label::before,
+body .sakka-toc-label::before { content: "$ "; color: var(--tp-dim); }
+body .toc-float ul,
+body .sakka-toc ul { border-left-color: var(--tp-rule); }
+body .toc-float li a,
+body .sakka-toc li a {
+    color: var(--tp-dim);
+    border-left-color: transparent;
+}
+body .toc-float li a:hover,
+body .sakka-toc li a:hover { color: var(--tp-ink); }
+body .toc-float li a.active,
+body .sakka-toc li a.active {
+    color: var(--tp-accent);
+    border-left-color: var(--tp-accent);
+}

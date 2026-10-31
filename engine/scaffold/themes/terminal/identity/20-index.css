@@ -1,0 +1,325 @@
+/* ============================================================================
+   SPACE INDEX  (space_index.html)
+   ========================================================================== */
+
+/* --- Default header (no masthead section) — framed as a "cat README" block -- */
+body .space-header,
+body .sakka-space-header {
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    background: var(--tp-bg-deep);
+    padding: 1.5rem 1.75rem;
+    /* tiny window-lid: three dots along the top inside edge */
+    background-image:
+        radial-gradient(circle at 18px 16px, var(--tp-dot) 4px, transparent 4.5px),
+        radial-gradient(circle at 34px 16px, var(--tp-dot) 4px, transparent 4.5px),
+        radial-gradient(circle at 50px 16px, var(--tp-dot) 4px, transparent 4.5px);
+    background-repeat: no-repeat;
+}
+body .space-header h1,
+body .sakka-space-header h1 {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--tp-ink);
+    margin-top: 1.25rem;     /* clear the dots */
+}
+body .space-header h1::before,
+body .sakka-space-header h1::before {
+    content: "# ";
+    color: var(--tp-accent);
+    font-weight: 400;
+}
+body .space-header-desc,
+body .sakka-space-header-desc {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+}
+body .space-header-desc::before,
+body .sakka-space-header-desc::before {
+    content: "> ";
+    color: var(--tp-dim);
+}
+
+/* Category nav → shell-style segment tabs. */
+body .cat-nav,
+body .sakka-space-header-subnav { font-family: var(--tp-mono); gap: 0.5rem; }
+body .cat-nav a,
+body .sakka-space-header-subnav a {
+    color: var(--tp-ink);
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.8rem;
+    text-decoration: none;
+}
+body .cat-nav a:hover,
+body .sakka-space-header-subnav a:hover {
+    color: var(--tp-accent);
+    border-color: var(--tp-accent);
+    background: rgba(127, 220, 138, 0.06);
+}
+
+/* --- Masthead section (broadsheet-masthead) — the "$ cat ABOUT.md" banner --- */
+body .broadsheet-masthead,
+body .sakka-masthead {
+    border-bottom: 1px solid var(--tp-rule);
+    text-align: left;
+    padding-bottom: 1.25rem;
+}
+body .broadsheet-masthead h1,
+body .sakka-masthead h1 {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--tp-ink);
+    text-transform: none;
+}
+body .broadsheet-masthead h1::before,
+body .sakka-masthead h1::before {
+    content: "$ cat ABOUT.md\A# ";
+    white-space: pre;          /* the \A renders as a line break */
+    color: var(--tp-accent);
+    font-weight: 400;
+    font-size: 0.8em;
+}
+body .broadsheet-masthead .dateline,
+body .sakka-masthead .sakka-masthead-dateline {
+    font-family: var(--tp-mono);
+    font-style: normal;
+    color: var(--tp-dim);
+    letter-spacing: 0;
+    border: none;
+}
+body .broadsheet-masthead .dateline::before,
+body .sakka-masthead .sakka-masthead-dateline::before {
+    content: "> ";
+    color: var(--tp-dim);
+}
+
+/* Post-section skins on vanilla-base's generic .section--<style> structure.
+   The home page still emits .post-card, so those rules stay alongside the
+   .section--grid mirror. Section labels (More Stories / Latest) are ::before
+   pseudo-elements now → override their content to the shell-listing form.     */
+body .section--columns::before,
+body .sakka-card-list--columns::before,
+body .section--lead .section-item:nth-child(2)::before,
+body .sakka-card-list--lead .sakka-card:nth-child(2)::before {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+    letter-spacing: 0.02em;
+    text-transform: lowercase;
+    border-bottom: 1px dashed var(--tp-rule);
+    padding-bottom: 0.4rem;
+}
+body .section--columns::before,
+body .sakka-card-list--columns::before { content: "$ ls more-stories"; }
+body .section--lead .section-item:nth-child(2)::before,
+body .sakka-card-list--lead .sakka-card:nth-child(2)::before { content: "$ ls latest"; }
+
+/* --- post_list (.section--list) — the primary "ls -la posts/" listing ------- */
+body .section--list .section-item,
+body .sakka-card-list--list .sakka-card {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+    border-top: 1px dashed var(--tp-rule);
+    border-bottom: none;
+    border-radius: 0;
+    background: transparent;
+    transition: background-color 0.15s;
+}
+body .section--list .section-item:hover,
+body .sakka-card-list--list .sakka-card:hover {
+    background: rgba(127, 220, 138, 0.05);
+}
+body .section--list .item-meta,
+body .sakka-card-list--list .sakka-card-meta {
+    color: var(--tp-dim);
+    font-size: 0.78rem;
+}
+body .section--list .item-title,
+body .sakka-card-list--list .sakka-card-title {
+    font-family: var(--tp-mono);
+    font-weight: 600;
+    color: var(--tp-ink);
+}
+/* file-entry caret so each row reads like a directory listing */
+body .section--list .item-title::before,
+body .sakka-card-list--list .sakka-card-title::before {
+    content: "> ";
+    color: var(--tp-accent);
+}
+body .section--list .item-desc,
+body .sakka-card-list--list .sakka-card-desc {
+    color: var(--tp-dim);
+    font-size: 0.85rem;
+}
+body .section--list .item-eyebrow,
+body .sakka-card-list--list .sakka-card-eyebrow {
+    font-family: var(--tp-mono);
+    font-size: 0.7rem;
+    color: var(--tp-accent);
+    background: transparent;
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    padding: 0.1rem 0.4rem;
+}
+
+/* --- post_card (home) + post_grid (.section--grid) ------------------------- */
+body .post-card,
+body .section--grid .section-item,
+body .sakka-card-list--grid .sakka-card {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    color: var(--tp-ink);
+    overflow: hidden;
+}
+body :where(.sakka-card-list--posts) .sakka-card {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    color: var(--tp-ink);
+    overflow: hidden;
+}
+body .post-card:hover,
+body .section--grid .section-item:hover,
+body .sakka-card-list--grid .sakka-card:hover {
+    border-color: var(--tp-accent);
+}
+body :where(.sakka-card-list--posts) .sakka-card:hover {
+    border-color: var(--tp-accent);
+}
+body .post-card-body h3,
+body .section--grid .item-title,
+body .sakka-card-list--grid .sakka-card-title {
+    font-family: var(--tp-mono);
+    font-weight: 600;
+    color: var(--tp-ink);
+}
+body :where(.sakka-card-list--posts) h3.sakka-card-title {
+    font-family: var(--tp-mono);
+    font-weight: 600;
+    color: var(--tp-ink);
+}
+body .post-card-body h3::before,
+body .section--grid .item-title::before,
+body .sakka-card-list--grid .sakka-card-title::before {
+    content: "# ";
+    color: var(--tp-accent);
+    font-weight: 400;
+}
+body :where(.sakka-card-list--posts) h3.sakka-card-title::before {
+    content: "# ";
+    color: var(--tp-accent);
+    font-weight: 400;
+}
+body .post-card-body p,
+body .section--grid .item-desc,
+body .sakka-card-list--grid .sakka-card-desc {
+    color: var(--tp-dim);
+    font-size: 0.85rem;
+}
+body :where(.sakka-card-list--posts) p.sakka-card-desc {
+    color: var(--tp-dim);
+    font-size: 0.85rem;
+}
+body .post-card-meta,
+body .section--grid .item-meta,
+body .sakka-card-list--grid .sakka-card-meta {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+    font-size: 0.72rem;
+}
+body :where(.sakka-card-list--posts) .sakka-card-meta {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+    font-size: 0.72rem;
+}
+body .section--grid .item-meta[data-source="read_time"],
+body .sakka-card-list--grid .sakka-card-meta[data-source="read_time"] { color: var(--tp-accent); }
+
+/* --- post_hero (.section--hero) -------------------------------------------- */
+body .section--hero .section-item,
+body .sakka-card-list--hero .sakka-card {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    color: var(--tp-ink);
+}
+body .section--hero .section-item:hover,
+body .sakka-card-list--hero .sakka-card:hover { border-color: var(--tp-accent); }
+body .section--hero .item-title,
+body .sakka-card-list--hero .sakka-card-title {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .section--hero .item-desc,
+body .sakka-card-list--hero .sakka-card-desc { color: var(--tp-dim); }
+
+/* --- post_lead (.section--lead) -------------------------------------------- */
+body .section--lead .section-item:first-child,
+body .sakka-card-list--lead .sakka-card:first-child {
+    color: var(--tp-ink);
+    border-bottom: 1px solid var(--tp-rule);
+}
+body .section--lead .section-item:first-child .item-title,
+body .sakka-card-list--lead .sakka-card:first-child .sakka-card-title {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    color: var(--tp-ink);
+}
+body .section--lead .section-item:first-child .item-title::before,
+body .sakka-card-list--lead .sakka-card:first-child .sakka-card-title::before {
+    content: "# "; color: var(--tp-accent); font-weight: 400;
+}
+body .section--lead .section-item:first-child .item-desc,
+body .sakka-card-list--lead .sakka-card:first-child .sakka-card-desc { color: var(--tp-dim); }
+body .section--lead .section-item:not(:first-child),
+body .sakka-card-list--lead .sakka-card:not(:first-child) { color: var(--tp-ink); }
+body .section--lead .section-item:not(:first-child) .item-title,
+body .sakka-card-list--lead .sakka-card:not(:first-child) .sakka-card-title {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .section--lead .section-item:not(:first-child) .item-title::before,
+body .sakka-card-list--lead .sakka-card:not(:first-child) .sakka-card-title::before { content: "> "; color: var(--tp-accent); }
+body .section--lead .section-item:not(:first-child) .item-meta,
+body .sakka-card-list--lead .sakka-card:not(:first-child) .sakka-card-meta { color: var(--tp-dim); font-family: var(--tp-mono); }
+
+/* --- post_columns (.section--columns) -------------------------------------- */
+body .section--columns .section-item,
+body .sakka-card-list--columns .sakka-card {
+    color: var(--tp-ink);
+    border-top: 1px dashed var(--tp-rule);
+}
+body .section--columns .item-title,
+body .sakka-card-list--columns .sakka-card-title {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .section--columns .item-title::before,
+body .sakka-card-list--columns .sakka-card-title::before { content: "> "; color: var(--tp-accent); }
+body .section--columns .item-desc,
+body .sakka-card-list--columns .sakka-card-desc { color: var(--tp-dim); font-size: 0.85rem; }
+
+/* --- post_masonry (.section--masonry) -------------------------------------- */
+body .section--masonry .section-item,
+body .sakka-card-list--masonry .sakka-card {
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    overflow: hidden;
+}
+body .section--masonry .section-item:hover,
+body .sakka-card-list--masonry .sakka-card:hover { border-color: var(--tp-accent); }
+body .section--masonry .section-item::before,
+body .sakka-card-list--masonry .sakka-card::before {
+    background: linear-gradient(to top, var(--tp-bg) 10%, rgba(13, 16, 14, 0.55) 60%, transparent);
+}
+body .section--masonry .item-title,
+body .sakka-card-list--masonry .sakka-card-title {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .section--masonry .item-meta,
+body .sakka-card-list--masonry .sakka-card-meta { font-family: var(--tp-mono); color: var(--tp-accent); }
