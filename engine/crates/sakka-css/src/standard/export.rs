@@ -106,10 +106,7 @@ pub fn to_markdown(s: &Standard) -> String {
         if !o.parts.is_empty() {
             out.push_str("\n#### Parts\n\n");
             out.push_str(&list(o.parts.iter().map(|p| {
-                let name = match o.part_class(p) {
-                    Some(class) => class,
-                    None => o.part_selector(p),
-                };
+                let name = o.part_class(p).unwrap_or_else(|| o.part_selector(p));
                 format!("`{name}`: {}", p.description)
             })));
         }

@@ -618,7 +618,7 @@ description = "The list of posts that reference this one."
 
 [[objects]]
 name = "prose"
-description = "Written content: a post body, page content or a page builder text section."
+description = "Written content: a post body, a block page's text block, or a page builder text or buttons section."
 
 [[objects.parts]]
 name = "quote"

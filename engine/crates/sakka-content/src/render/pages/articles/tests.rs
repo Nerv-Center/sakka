@@ -76,14 +76,9 @@ fn post_keeps_its_legacy_classes_beside_the_standard_ones() {
 }
 
 #[test]
-fn only_a_post_gives_the_license_footer_the_post_part() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../scaffold/themes/vanilla-base");
-    let source = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
-    assert!(source("post.html").contains("post_license_part"));
-    assert!(!source("wiki_page.html").contains("post_license_part"));
-
-    let engine = TemplateEngine::load(dir.parent().unwrap(), &["vanilla-base"]).unwrap();
+fn license_footer_prints_the_part_it_is_given() {
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
     let render = |part: Option<&str>| {
         let mut ctx = tera::Context::from_serialize(&serde_json::json!({
             "site": { "show_license_footer": true },

@@ -84,7 +84,7 @@ fn main() {}
 
 #table(columns: 2, [a], [b])
 
-#media("https://example.com/a.png", caption: [A caption])
+#media("a.png", caption: [A caption])
 `
 const HERO_FRAME_PARTS = [
   'hero-stage', 'hero-deco', 'hero-topbar', 'hero-brand', 'hero-scroll-cue', 'hero-mascot',
@@ -347,6 +347,27 @@ test('prose_styles_apply_to_page_content', async ({ page }) => {
   for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
     await page.goto(path, { waitUntil: 'load' })
     expect(await page.locator('.page-content blockquote').first().evaluate(look), path).toBe(inPost)
+  }
+})
+
+test('post_and_toc_parts_keep_their_legacy_classes', async ({ page }) => {
+  await page.goto(`/blogs/example/general/${FULL_POST}/`, { waitUntil: 'load' })
+  const pairs = [
+    ['post-cover', 'sakka-post-cover'],
+    ['read-time', 'sakka-post-read-time'],
+    ['tags', 'sakka-post-tags'],
+    ['tag', 'sakka-post-tag'],
+    ['series-nav', 'sakka-post-series'],
+    ['post-license', 'sakka-post-license'],
+    ['post-nav-prev', 'sakka-post-nav-prev'],
+    ['backlinks', 'sakka-post-backlinks'],
+    ['toc-float', 'sakka-toc'],
+    ['toc-float-label', 'sakka-toc-label'],
+  ]
+  for (const [legacy, name] of pairs) {
+    const elements = page.locator(`.${name}`)
+    await expect(elements.first(), name).toBeAttached()
+    expect(await elements.count(), legacy).toBe(await page.locator(`.${name}.${legacy}`).count())
   }
 })
 

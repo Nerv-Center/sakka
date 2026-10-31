@@ -236,7 +236,7 @@ impl Standard {
                     && (element.contains('-') || !is_valid_name(element))
                 {
                     problems.push(format!(
-                        "part {} of {}: {element:?} is not an element name",
+                        "part {} of {}: {element:?} must be a plain element name",
                         p.name, o.name
                     ));
                 }

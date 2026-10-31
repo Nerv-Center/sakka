@@ -448,14 +448,17 @@ fn an_element_part_selects_the_element_inside_its_object() {
 
 #[test]
 fn an_element_part_needs_an_element_name() {
-    let mut s = standard().clone();
-    let prose = s.objects.iter_mut().find(|o| o.name == "prose").unwrap();
-    prose.parts[0].element = Some("blockquote > p".into());
-    assert!(
-        s.validate().iter().any(|p| p.contains("blockquote > p")),
-        "{:?}",
-        s.validate()
-    );
+    for element in ["blockquote > p", "my-element"] {
+        let mut s = standard().clone();
+        let prose = s.objects.iter_mut().find(|o| o.name == "prose").unwrap();
+        prose.parts[0].element = Some(element.into());
+        let problem = format!("{element:?} must be a plain element name");
+        assert!(
+            s.validate().iter().any(|p| p.contains(&problem)),
+            "{:?}",
+            s.validate()
+        );
+    }
 }
 
 #[test]

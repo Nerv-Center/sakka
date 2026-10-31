@@ -261,7 +261,7 @@ Class: `sakka-post`
 
 ### prose
 
-Written content: a post body, page content or a page builder text section.
+Written content: a post body, a block page's text block, or a page builder text or buttons section.
 
 Class: `sakka-prose`
 
