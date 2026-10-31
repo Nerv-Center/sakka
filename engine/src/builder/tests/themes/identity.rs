@@ -27,22 +27,30 @@ fn inject_identity_files(files: &[(&str, &str)]) -> String {
 #[test]
 fn identity_folder_follows_identity_css_in_name_order_in_one_wrapper() {
     let added = inject_identity_files(&[
-        ("identity/20-second.css", ".second{color:red}"),
+        // Created out of name order: a read that skips the sort shows up on a
+        // filesystem that lists entries by hash or creation order.
+        ("identity/30-third.css", ".third{color:red}"),
         ("identity/10-first.css", ".first{color:red}"),
+        ("identity/50-fifth.css", ".fifth{color:red}"),
+        ("identity/20-second.css", ".second{color:red}"),
+        ("identity/40-fourth.css", ".fourth{color:red}"),
         ("identity.css", ".root{color:red}"),
         ("identity/notes.txt", ".not-css{color:red}"),
         ("identity/nested/30-deep.css", ".nested{color:red}"),
     ]);
 
-    let root = added.find(".root{").expect("identity.css is included");
-    let first = added.find(".first{").expect("identity/10-first.css is included");
-    let second = added.find(".second{").expect("identity/20-second.css is included");
-    assert!(root < first && first < second, "rule order is wrong:\n{added}");
+    let position = |selector: &str| {
+        added
+            .find(selector)
+            .unwrap_or_else(|| panic!("{selector} is missing:\n{added}"))
+    };
+    let order = [".root{", ".first{", ".second{", ".third{", ".fourth{", ".fifth{"].map(position);
+    assert!(order.is_sorted(), "rule order is wrong:\n{added}");
     assert!(!added.contains(".not-css"), "only .css files are read:\n{added}");
     assert!(!added.contains(".nested"), "subfolders are not read:\n{added}");
     assert_eq!(added.matches("@layer theme {").count(), 1, "one wrapper:\n{added}");
     assert_eq!(
-        outermost_block(&added, ".second{").as_deref(),
+        outermost_block(&added, ".fifth{").as_deref(),
         Some("@layer theme"),
         "the last file stays inside the wrapper:\n{added}"
     );

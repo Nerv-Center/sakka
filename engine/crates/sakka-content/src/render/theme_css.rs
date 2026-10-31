@@ -99,8 +99,7 @@ pub fn read_identity_css(theme_dir: &Path) -> anyhow::Result<Option<String>> {
     for name in &names {
         texts.push(read_inside(theme_dir, name).with_context(|| reading(name))?);
     }
-    Ok((!texts.is_empty()).then(|| texts.join("
-")))
+    Ok((!texts.is_empty()).then(|| texts.join("\n")))
 }
 
 /// The bundled text of `theme`'s own `static/style.css`, or None when the
