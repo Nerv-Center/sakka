@@ -140,7 +140,7 @@ description = "Narrowest a card in a grid may get before the grid drops a column
 
 [[objects]]
 name = "card"
-description = "A post or space card in listings and grids."
+description = "Space cards, post cards and section items."
 
 [[objects.parts]]
 name = "media"

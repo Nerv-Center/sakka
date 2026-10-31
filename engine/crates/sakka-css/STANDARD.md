@@ -53,7 +53,7 @@ Class: `sakka-content`
 
 ### card
 
-A post or space card in listings and grids.
+Space cards, post cards and section items.
 
 Class: `sakka-card`
 
