@@ -756,6 +756,10 @@ mod identity_tests;
 
 mod retained_tests;
 
+mod write_answers_tests;
+
+mod write_paths;
+
 #[tokio::test]
 async fn non_blog_space_answers_invalid_from_document_store() {
     let (p, a) = fixture().await;
