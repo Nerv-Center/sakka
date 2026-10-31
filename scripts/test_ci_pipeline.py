@@ -25,6 +25,15 @@ class PipelineTests(unittest.TestCase):
             self.assertNotIn('when', step)
             previous = name
 
+    def test_postgres_service_runs_whenever_its_step_does(self):
+        service = self.config['services']['postgres']
+        self.assertEqual(self.config['steps']['test-postgres']['when'], service['when'])
+        self.assertIn('test-postgres', self.config['steps']['sign']['depends_on'])
+        generated = local_pipeline(self.config)['services']['postgres']
+        self.assertEqual(service['image'], generated['image'])
+        self.assertEqual(service['entrypoint'], generated['entrypoint'])
+        self.assertNotIn('when', generated)
+
     def test_assembly_keeps_builder_arguments_but_never_pushes_or_uses_secrets(self):
         step = assembly_step(self.config['steps']['publish-image'])
         command = step['commands'][0]
@@ -51,6 +60,11 @@ class PipelineTests(unittest.TestCase):
 
     def test_secrets_in_validation_steps_are_refused(self):
         self.config['steps']['test-web']['environment'] = {'TOKEN': {'from_secret': 'token'}}
+        with self.assertRaises(ValueError):
+            local_pipeline(self.config)
+
+    def test_secrets_in_services_are_refused(self):
+        self.config['services']['postgres']['environment']['TOKEN'] = {'from_secret': 'token'}
         with self.assertRaises(ValueError):
             local_pipeline(self.config)
 

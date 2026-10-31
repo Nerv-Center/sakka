@@ -21,10 +21,10 @@ when:
     branch: main
 
 variables:
-  # The Rust steps (audit-deps, test-engine) run on a push only when it changes
-  # one of these paths; nothing they build or test reads web/. Tags ignore path
-  # conditions and run every step. test-web has no path filter, because it
-  # reads engine/schema, engine/scaffold and engine/src/api/components.rs.
+  # The Rust steps (audit-deps, test-postgres, test-engine) run on a push only
+  # when it changes one of these paths; nothing they build or test reads web/.
+  # Tags ignore path conditions and run every step. test-web has no path filter,
+  # because it reads engine/schema, engine/scaffold and engine/src/api/components.rs.
   #
   # Woodpecker takes a push's changed files from the Forgejo push webhook,
   # which lists at most 15 commits by default. For a longer push, put [ALL] in
@@ -45,6 +45,17 @@ variables:
           - '.woodpecker.yml'
         ignore_message: '[ALL]'
 
+services:
+  # Disposable test database for test-postgres. Each test migrates its own
+  # schema, so without these settings the suite spends its time on disk flushes.
+  postgres:
+    image: postgres:18
+    when: *rust_changes
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off, -c, autovacuum=off]
+    failure: ignore
+
 steps:
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
   # depends_on: [] starts each check at once. A push has no other step with
@@ -60,6 +71,17 @@ steps:
       - cargo deny check
       - cargo audit
       - cargo vet --locked
+    depends_on: []
+
+  test-postgres:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment:
+      SAKKA_TEST_DATABASE_URL: postgres://postgres@postgres/postgres
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - timeout 120 sh -c 'until pg_isready --host=postgres --quiet; do sleep 1; done'
+      - python3 scripts/_tests.py postgres
     depends_on: []
 
   test-engine:
@@ -198,7 +220,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, build-amd64, build-arm64, test-browser]
+    depends_on: [audit-deps, test-postgres, build-amd64, build-arm64, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

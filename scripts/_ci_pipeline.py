@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shlex
 
-CHECKS = ('audit-deps', 'test-engine', 'test-web', 'build-amd64',
+CHECKS = ('audit-deps', 'test-postgres', 'test-engine', 'test-web', 'build-amd64',
           'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-image'}
 REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
@@ -47,8 +47,13 @@ def local_pipeline(config: dict) -> dict:
         missing.add('publish-image')
     if unknown or missing:
         raise ValueError(f'Unclassified or missing CI steps: unknown={sorted(unknown)}, missing={sorted(missing)}')
-    if set(config) - {'steps', 'when', 'variables'}:
+    if set(config) - {'steps', 'when', 'variables', 'services'}:
         raise ValueError('Unclassified top-level workflow configuration')
+    services = deepcopy(config.get('services', {}))
+    for service in services.values():
+        if _has_secret(service):
+            raise ValueError('Local checks cannot use secrets in services')
+        service.pop('when', None)
     selected = {}
     previous = None
     for name in CHECKS:
@@ -64,7 +69,7 @@ def local_pipeline(config: dict) -> dict:
             f'printf "complete\\n" > "$CI_WORKSPACE/.local-ci-results/{name}.ok"')
         selected[name] = step
         previous = name
-    return {'steps': selected}
+    return {'services': services, 'steps': selected}
 
 
 def verify_results(out: Path) -> dict:
