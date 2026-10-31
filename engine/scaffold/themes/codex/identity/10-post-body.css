@@ -16,8 +16,17 @@ body :where(.sakka-post) .sakka-prose {
 
 /* Illuminated initial: drop-cap on the first paragraph's first letter, gilt,
    like the prototype's manuscript versal. */
-body .post-body > p:first-of-type::first-letter,
-body .sakka-prose > p:first-of-type::first-letter {
+body .post-body > p:first-of-type::first-letter {
+    float: left;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 3.6em;
+    line-height: 0.78;
+    padding: 0.06em 0.12em 0 0;
+    color: var(--cx-gold);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+}
+body :where(.sakka-post) .sakka-prose > p:first-of-type::first-letter {
     float: left;
     font-family: var(--font-display);
     font-weight: 800;
@@ -39,17 +48,35 @@ body .post-body h3,
 body .sakka-prose h3 {
     font-family: var(--font-display);
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--cx-ink);
-    text-align: center;
     text-wrap: balance;
     margin: 2.2em 0 0.9em;
 }
 body .post-body h2,
+body .post-body h3 {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--cx-ink);
+    text-align: center;
+}
+body :where(.sakka-post) .sakka-prose h2,
+body :where(.sakka-post) .sakka-prose h3 {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--cx-ink);
+    text-align: center;
+}
+body .post-body h2,
 body .sakka-prose h2 { font-size: 1.65rem; }
 body .post-body h3,
-body .sakka-prose h3 { font-size: 1.3rem; letter-spacing: 0.04em; }
+body .sakka-prose h3 {
+    font-size: 1.3rem;
+}
+body .post-body h3 {
+    letter-spacing: 0.04em;
+}
+body :where(.sakka-post) .sakka-prose h3 {
+    letter-spacing: 0.04em;
+}
 
 /* Ornamental divider before each section head: gilt hairline / ❦ / gilt
    hairline, centred — same construction as the hub card divider. */
@@ -87,12 +114,33 @@ body .post-body h5,
 body .sakka-prose h5,
 body .post-body h6,
 body .sakka-prose h6 {
+    margin: 1.8em 0 0.6em;
+}
+body .post-body h4,
+body .post-body h5,
+body .post-body h6,
+body .sakka-prose h4 {
     font-family: var(--font-meta);
     font-weight: 700;
+}
+body :where(.sakka-post) .sakka-prose h5,
+body :where(.sakka-post) .sakka-prose h6 {
+    font-family: var(--font-meta);
+    font-weight: 700;
+}
+body .post-body h4,
+body .post-body h5,
+body .post-body h6 {
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--cx-ink-soft);
-    margin: 1.8em 0 0.6em;
+}
+body :where(.sakka-post) .sakka-prose h4,
+body :where(.sakka-post) .sakka-prose h5,
+body :where(.sakka-post) .sakka-prose h6 {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--cx-ink-soft);
 }
 
 /* Anchor offset so the centred ::before divider isn't hidden under the fixed
@@ -114,10 +162,20 @@ body .post-body a:hover,
 body .sakka-prose a:hover { border-bottom-color: var(--cx-gold); }
 
 /* Emphasis. */
-body .post-body strong,
-body .sakka-prose strong { color: var(--cx-ink); font-weight: 700; }
-body .post-body em,
-body .sakka-prose em { color: var(--cx-ink); }
+body .post-body strong {
+    color: var(--cx-ink);
+    font-weight: 700;
+}
+body :where(.sakka-post) .sakka-prose strong {
+    color: var(--cx-ink);
+    font-weight: 700;
+}
+body .post-body em {
+    color: var(--cx-ink);
+}
+body :where(.sakka-post) .sakka-prose em {
+    color: var(--cx-ink);
+}
 
 /* Lists — gilt markers. */
 body .post-body ul,
@@ -144,6 +202,11 @@ body .sakka-prose blockquote {
     border-left: 2px solid var(--cx-gold);
     color: var(--cx-ink-soft);
     font-style: italic;
+}
+body .post-body blockquote {
+    font-size: 1.08em;
+}
+body :where(.sakka-post) .sakka-prose blockquote {
     font-size: 1.08em;
 }
 body .post-body blockquote p,
@@ -157,11 +220,16 @@ body .sakka-prose blockquote p:last-child { margin-bottom: 0; }
 body .post-body code,
 body .sakka-prose code {
     background: var(--cx-parchment-2);
-    color: var(--cx-gold);
     border: 1px solid var(--cx-rule-soft);
     border-radius: 2px;
     padding: 0.08em 0.38em;
     font-size: 0.86em;
+}
+body .post-body code {
+    color: var(--cx-gold);
+}
+body :where(.sakka-post) .sakka-prose code {
+    color: var(--cx-gold);
 }
 body .post-body pre,
 body .sakka-prose pre {
@@ -177,9 +245,14 @@ body .post-body pre code,
 body .sakka-prose pre code {
     background: none;
     border: none;
-    color: var(--cx-ink);
     padding: 0;
     font-size: 0.9em;
+}
+body .post-body pre code {
+    color: var(--cx-ink);
+}
+body :where(.sakka-post) .sakka-prose pre code {
+    color: var(--cx-ink);
 }
 
 /* Horizontal rule inside body — gilt floweret, matching the section glyph. */
@@ -212,10 +285,15 @@ body .sakka-prose figure {
 body .post-body figcaption,
 body .sakka-prose figcaption {
     text-align: center;
-    font-style: italic;
     font-size: 0.86em;
     color: var(--cx-ink-soft);
     margin-top: 0.5em;
+}
+body .post-body figcaption {
+    font-style: italic;
+}
+body :where(.sakka-post) .sakka-prose figcaption {
+    font-style: italic;
 }
 
 /* Tables — ledger ruling. */
@@ -224,6 +302,11 @@ body .sakka-prose table {
     width: 100%;
     border-collapse: collapse;
     margin: 1.4em 0;
+}
+body .post-body table {
+    font-size: 0.96em;
+}
+body :where(.sakka-post) .sakka-prose table {
     font-size: 0.96em;
 }
 body .post-body th,
@@ -236,13 +319,22 @@ body .sakka-prose td {
 }
 body .post-body th,
 body .sakka-prose th {
-    font-family: var(--font-meta);
     font-weight: 700;
+    background: rgba(212, 166, 74, 0.06);
+}
+body .post-body th {
+    font-family: var(--font-meta);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     font-size: 0.78em;
     color: var(--cx-gold);
-    background: rgba(212, 166, 74, 0.06);
+}
+body :where(.sakka-post) .sakka-prose th {
+    font-family: var(--font-meta);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.78em;
+    color: var(--cx-gold);
 }
 
 /* ── Series nav / backlinks / license — gilt-ruled asides ───────────────── */

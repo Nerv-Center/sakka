@@ -248,8 +248,17 @@ body :where(.sakka-post) .sakka-prose {
 
 /* Signature gesture #3 — the DROP CAP on the first paragraph.  Mirrors the
    card's .ed-desc::first-letter, scaled up for longform.                  */
-body .post-body > p:first-of-type::first-letter,
-body .sakka-prose > p:first-of-type::first-letter {
+body .post-body > p:first-of-type::first-letter {
+    float: left;
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 800;
+    font-size: 4.6rem;
+    line-height: 0.72;
+    padding: 0.32rem 0.6rem 0 0;
+    color: var(--ed-oxblood);
+}
+body :where(.sakka-post) .sakka-prose > p:first-of-type::first-letter {
     float: left;
     font-family: var(--font-display);
     font-style: italic;
@@ -262,8 +271,10 @@ body .sakka-prose > p:first-of-type::first-letter {
 /* A drop cap looks wrong when the opening paragraph is actually a heading
    or a figure; only the true first paragraph should get it (handled by
    :first-of-type), and we lift the first line slightly for optical fit.   */
-body .post-body > p:first-of-type,
-body .sakka-prose > p:first-of-type {
+body .post-body > p:first-of-type {
+    text-indent: 0;
+}
+body :where(.sakka-post) .sakka-prose > p:first-of-type {
     text-indent: 0;
 }
 
@@ -275,11 +286,22 @@ body .sakka-prose h3,
 body .post-body h4,
 body .sakka-prose h4 {
     font-family: var(--font-display);
-    font-style: italic;
     font-weight: 700;
+    line-height: 1.18;
+}
+body .post-body h2,
+body .post-body h3,
+body .post-body h4 {
+    font-style: italic;
     color: var(--ed-ink);
     letter-spacing: -0.01em;
-    line-height: 1.18;
+}
+body :where(.sakka-post) .sakka-prose h2,
+body :where(.sakka-post) .sakka-prose h3,
+body :where(.sakka-post) .sakka-prose h4 {
+    font-style: italic;
+    color: var(--ed-ink);
+    letter-spacing: -0.01em;
 }
 body .post-body h2,
 body .sakka-prose h2 {
@@ -294,6 +316,13 @@ body .sakka-prose h3 { font-size: 1.5rem; margin: 2.1rem 0 0.5rem; }
 body .post-body h4,
 body .sakka-prose h4 {
     font-size: 1.2rem;
+}
+body .post-body h4 {
+    font-style: normal;
+    font-variant: small-caps;
+    letter-spacing: 0.04em;
+}
+body :where(.sakka-post) .sakka-prose h4 {
     font-style: normal;
     font-variant: small-caps;
     letter-spacing: 0.04em;
@@ -326,11 +355,19 @@ body .sakka-prose blockquote {
     border-bottom: 1px solid var(--ed-rule);
     margin: 2rem 0;
     padding: 1.4rem 1.5rem;
-    font-family: var(--font-display);
     font-style: italic;
+    color: var(--ed-ink);
+}
+body .post-body blockquote {
+    font-family: var(--font-display);
     font-size: 1.35rem;
     line-height: 1.4;
-    color: var(--ed-ink);
+    text-align: center;
+}
+body :where(.sakka-post) .sakka-prose blockquote {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    line-height: 1.4;
     text-align: center;
 }
 body .post-body blockquote p,
@@ -345,8 +382,13 @@ body .sakka-prose :not(pre) > code {
     background: var(--ed-paper-2);
     border: 1px solid var(--ed-rule);
     border-radius: 0;
-    color: var(--ed-ink);
     font-size: 0.84em;
+}
+body .post-body :not(pre) > code {
+    color: var(--ed-ink);
+}
+body :where(.sakka-post) .sakka-prose :not(pre) > code {
+    color: var(--ed-ink);
 }
 body .post-body pre,
 body .sakka-prose pre {
@@ -409,9 +451,15 @@ body .sakka-prose figure img { border-radius: 0; }
 /* Tables — hairline ruling, small-caps head.                             */
 body .post-body th,
 body .sakka-prose th {
+    border-color: var(--ed-rule-strong);
+}
+body .post-body th {
     font-variant: small-caps;
     letter-spacing: 0.04em;
-    border-color: var(--ed-rule-strong);
+}
+body :where(.sakka-post) .sakka-prose th {
+    font-variant: small-caps;
+    letter-spacing: 0.04em;
 }
 body .post-body td,
 body .sakka-prose td { border-color: var(--ed-rule); }
@@ -800,8 +848,14 @@ body .sakka-card-list--masonry .sakka-card-meta { color: #fff; }
 /* ── Narrow screens: the drop cap and column rules need to stand down ── */
 @media (width <= 40rem) {
     /* A floated drop cap eats too much of a phone column — inline it.     */
-    body .post-body > p:first-of-type::first-letter,
-    body .sakka-prose > p:first-of-type::first-letter {
+    body .post-body > p:first-of-type::first-letter {
+        float: none;
+        font-size: inherit;
+        line-height: inherit;
+        padding: 0;
+        color: var(--ed-oxblood);
+    }
+    body :where(.sakka-post) .sakka-prose > p:first-of-type::first-letter {
         float: none;
         font-size: inherit;
         line-height: inherit;

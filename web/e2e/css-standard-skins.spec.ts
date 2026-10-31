@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, type APIRequestContext, type Page } from './fixtures'
-import { finishBuildId } from './_build'
+import { finishBuildId, rebuild } from './_build'
 import { removePortalSpace, seedPortalSpace } from './_portal'
 
 // The built-in skins select every element by its old name and its standard
@@ -18,10 +18,30 @@ const standard = JSON.parse(readFileSync(fileURLToPath(new URL('./data/css-stand
 const SKINS = ['terminal', 'codex', 'editorial']
 const SECTION_STYLES = ['grid', 'list', 'masonry', 'columns', 'hero', 'lead']
 const POSTS = ['css-standard-skins-first', 'css-standard-skins-second', 'css-standard-skins-third']
+const TEXT_PAGE = 'css-standard-skins-text'
 const FLOOR_SEEN = 35
 
 // A variable only the skin's own stylesheet defines.
 const SKIN_VARIABLE: Record<string, string> = { terminal: '--tp-bg', codex: '--cx-gold', editorial: '--ed-paper' }
+
+// Saved section CSS that sets text properties on the section itself. Page prose
+// inherits them, apart from what the base theme's prose rules set on an element.
+const SAVED_CSS = '& { color: rgb(1, 2, 3); font-size: 23px; font-family: Georgia; line-height: 37px; letter-spacing: 3px }'
+const SAVED_TEXT = { color: 'rgb(1, 2, 3)', fontSize: '23px', fontFamily: 'Georgia', lineHeight: '37px', letterSpacing: '3px' }
+type TextProperty = keyof typeof SAVED_TEXT
+const ALL_TEXT = Object.keys(SAVED_TEXT) as TextProperty[]
+const SAVED_REACHES: Record<string, TextProperty[]> = {
+  p: ALL_TEXT,
+  li: ALL_TEXT,
+  strong: ALL_TEXT,
+  em: ALL_TEXT,
+  // The base theme sets the font family, size and line height of headings.
+  h2: ['color', 'letterSpacing'],
+  h3: ['color', 'letterSpacing'],
+  // The base theme sets the colour of quotes.
+  blockquote: ['fontSize', 'fontFamily', 'lineHeight', 'letterSpacing'],
+}
+const SAVED_BODY = '<h2>Two</h2><h3>Three</h3><p>Text <strong>bold</strong> <em>italic</em></p><ul><li>Item</li></ul><blockquote><p>Quote</p></blockquote>'
 
 type Pair = [legacy: string, name: string]
 
@@ -167,6 +187,7 @@ test.describe('Built-in skins', () => {
     const sections = [
       { id: 'masthead', name: 'Masthead', type: 'masthead' },
       ...SECTION_STYLES.map((style) => ({ id: style, name: style, type: 'posts', presentation: { kind: 'section', style } })),
+      { id: 'saved', name: 'Saved', type: 'text', body: SAVED_BODY, css: SAVED_CSS, css_enabled: true },
     ]
     // A worker that restarts keeps its server, so the name is new each time.
     space = await seedPortalSpace(request, `CSS standard skins ${crypto.randomUUID().slice(0, 8)}`, POSTS, sections, 'Sample')
@@ -174,11 +195,23 @@ test.describe('Built-in skins', () => {
     const { values } = await response.json() as { values: Record<string, unknown> }
     const value = values['site.default_theme']
     previous = typeof value === 'string' ? value : ''
+    await request.delete(`/api/admin/pages/${TEXT_PAGE}`)
+    const created = await request.post('/api/admin/pages', { data: { slug: TEXT_PAGE, title: 'Skins text', template: 'blank-block' } })
+    expect(created.ok(), await created.text()).toBe(true)
+    const updated = await request.put(`/api/admin/pages/${TEXT_PAGE}`, {
+      data: {
+        title: 'Skins text', mode: 'block', layout: 'default', in_nav: false, nav_order: 0,
+        body: [{ type: 'text', heading: 'Text', body: '<p>First</p><p>Second</p>' }],
+      },
+    })
+    expect(updated.ok(), await updated.text()).toBe(true)
+    await rebuild(request)
   })
 
   test.afterAll(async ({ request }) => {
     await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
     await removePortalSpace(request, space, POSTS)
+    await request.delete(`/api/admin/pages/${TEXT_PAGE}`)
   })
 
   for (const skin of SKINS) {
@@ -189,6 +222,32 @@ test.describe('Built-in skins', () => {
       await expectTwins(page, skin, `/blogs/${space}/general/${POSTS[1]}/`, POST_NAV)
       await expectSameElements(page, skin, `/blogs/${space}/`, SPACE_SELECTORS, SPACE_ABSENT)
       await expectTwins(page, skin, '/blogs/example/', [...SHELL, ...INDEX_PAGE])
+    })
+  }
+
+  for (const theme of ['vanilla-base', ...SKINS]) {
+    test(`${theme}_page_prose_keeps_saved_section_text_styles`, async ({ page, request }) => {
+      test.setTimeout(120_000)
+      await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': theme } }))
+      await page.goto(`/blogs/${space}/`, { waitUntil: 'load' })
+      const prose = page.locator('[data-page-section="saved"] .page-prose')
+      for (const [element, properties] of Object.entries(SAVED_REACHES)) {
+        const computed = await prose.locator(element).first().evaluate((el, names) => {
+          const style = getComputedStyle(el) as unknown as Record<string, string>
+          return Object.fromEntries(names.map((name) => [name, style[name]]))
+        }, properties)
+        const expected = Object.fromEntries(properties.map((name) => [name, SAVED_TEXT[name]]))
+        expect.soft(computed, `${theme} ${element}`).toEqual(expected)
+      }
+    })
+
+    test(`${theme}_first_letter_stays_on_posts`, async ({ page, request }) => {
+      test.setTimeout(120_000)
+      await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': theme } }))
+      const sizes = (el: Element) => [getComputedStyle(el).fontSize, getComputedStyle(el, '::first-letter').fontSize]
+      await page.goto(`/${TEXT_PAGE}/`, { waitUntil: 'load' })
+      const [size, letter] = await page.locator('.page-block--text.sakka-prose > p').first().evaluate(sizes)
+      expect(letter, `${theme} page text block`).toBe(size)
     })
   }
 
