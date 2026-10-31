@@ -45,6 +45,23 @@
 //! let _ = sakka_db::publications::posts::retire_public_post;
 //! ```
 //!
+//! A space's Portal, supporting Pages and navigation are captured for publication
+//! by [`SpaceWrite`](crate::spaces::authorized_write::SpaceWrite), which keeps the
+//! presented credential and the space locked until it commits. None of them has a
+//! public entry point without that check:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_portal;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_space_page;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_space_navigation;
+//! ```
+//!
 //! The file watcher records external renames for no user, so
 //! `observe_external_rename` takes [`BackgroundWork`] where other managed writes
 //! take a credential. A call that names no actor does not compile:

@@ -8,12 +8,10 @@ mod dependencies;
 mod owned;
 mod portals;
 pub mod posts;
-pub use owned::{
-    enqueue_space_navigation, enqueue_space_page, latest_space_navigation, latest_space_page,
-};
 pub(crate) use owned::{enqueue_space_navigation_in, enqueue_space_page_in};
+pub use owned::{latest_space_navigation, latest_space_page};
 pub(crate) use portals::enqueue_portal_in;
-pub use portals::{enqueue_portal, latest_portal};
+pub use portals::latest_portal;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Operation {

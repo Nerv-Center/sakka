@@ -23,20 +23,6 @@ pub async fn latest_portal(pool: &Pool, space: &str) -> Result<Option<Operation>
         .bind(space).fetch_optional(pool).await?)
 }
 
-pub async fn enqueue_portal(
-    pool: &Pool,
-    space: &str,
-    expected: i64,
-    request_id: &str,
-) -> Result<Option<Operation>> {
-    let mut tx = pool.begin().await?;
-    let operation = enqueue_portal_in(&mut tx, space, expected, request_id).await?;
-    if operation.is_some() {
-        tx.commit().await?;
-    }
-    Ok(operation)
-}
-
 /// Capture a Portal publication in the caller's authority transaction.
 pub(crate) async fn enqueue_portal_in(
     tx: &mut crate::Transaction<'_>,
