@@ -27,7 +27,7 @@ async fn seed(
     post_documents::PostDocumentState,
 ) {
     let a = crate::test_support::writer(
-        &p,
+        p,
         crate::users::create(p, name, "test", crate::users::Role::User)
             .await
             .unwrap(),
@@ -70,7 +70,7 @@ async fn seed_legacy_schedule_document(
         .await
         .unwrap();
     let actor = crate::test_support::writer(
-        &p,
+        p,
         crate::users::create(p, name, "test", crate::users::Role::User)
             .await
             .unwrap(),

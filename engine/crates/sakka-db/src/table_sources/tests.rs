@@ -68,7 +68,7 @@ async fn fixture() -> (crate::Pool, Actors) {
 async fn seed(pool: &crate::Pool, actor: i64) -> ConnectionConfig {
     create(
         pool,
-        acting(&pool, actor).await.grant(),
+        acting(pool, actor).await.grant(),
         "news",
         ID,
         "Original",

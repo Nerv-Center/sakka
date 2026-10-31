@@ -190,3 +190,58 @@ mod identity;
 mod retained;
 
 mod public_output;
+/// User 0 holds no space grant, so its writes get the answer of a caller without
+/// one. It presents no credential of its own, so that answer is never 401. A post-id
+/// route gives the route policy no space to check, so the store answers here.
+#[tokio::test]
+async fn post_document_http_global_token_write_gets_no_grant_answer() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    seed_space(&state.pool, tmp.path(), "hidden", "private").await;
+    let (uid, _) = create_test_user(
+        &state.pool,
+        "global-token-owner",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    grant_space_role(&state.pool, uid, "news", "author").await;
+    grant_space_role(&state.pool, uid, "hidden", "author").await;
+    let owner = sakka_db::test_support::writer(&state.pool, uid).await;
+    let router = crate::api::router(state.clone());
+    let document = sakka_content::content::source_envelope::SourceEnvelope::parse(RAW.into())
+        .unwrap()
+        .draft();
+    for (space, expected) in [
+        ("news", StatusCode::FORBIDDEN),
+        ("hidden", StatusCode::NOT_FOUND),
+    ] {
+        let saved = sakka_db::post_documents::create_document(
+            &state.pool,
+            owner.grant(),
+            sakka_db::post_documents::CreateDocumentRequest {
+                space: space.into(),
+                category: "articles".into(),
+                slug: "entry".into(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+                draft_session_id: uuid::Uuid::new_v4().to_string(),
+                document: document.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        let body = serde_json::json!({
+            "expectedRevision": saved.draft_revision,
+            "requestId": uuid::Uuid::new_v4().to_string(),
+        });
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/post-documents/{}/publish", saved.post_id))
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer rbac-test-token")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected, "{space}");
+    }
+}

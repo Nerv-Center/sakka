@@ -51,10 +51,10 @@ fn table() -> CanonicalTable {
     canonicalize_rows(&[vec!["001".into(), "value".into()]]).unwrap()
 }
 async fn fetch(p: &crate::Pool, a: i64, r: SnapshotRequest) -> SnapshotCandidate {
-    let prep = prepare_snapshot(p, acting(&p, a).await.grant(), "news", CONN, r, *NOW)
+    let prep = prepare_snapshot(p, acting(p, a).await.grant(), "news", CONN, r, *NOW)
         .await
         .unwrap();
-    issue_snapshot(p, acting(&p, a).await.grant(), "news", prep, &table(), *NOW)
+    issue_snapshot(p, acting(p, a).await.grant(), "news", prep, &table(), *NOW)
         .await
         .unwrap()
 }
@@ -185,13 +185,59 @@ async fn candidates_issue_rechecks_config_and_access_after_fetch() {
                 .unwrap();
             }
         }
-        assert!(
-            issue_snapshot(&p, actor.grant(), "news", prep, &table(), *NOW)
-                .await
-                .is_err()
-        );
+        let result = issue_snapshot(&p, actor.grant(), "news", prep, &table(), *NOW).await;
+        if mode == 3 {
+            assert!(matches!(result, Err(CandidateError::CredentialRevoked)));
+        } else {
+            assert!(result.is_err());
+        }
         cleanup(p).await;
     }
+}
+#[tokio::test]
+async fn candidates_issue_refuses_a_preparation_from_another_user() {
+    let (p, a) = fixture().await;
+    // A site administrator passes the target check on another user's post, so only
+    // the comparison with the preparing user can refuse this.
+    let admin = crate::users::create(&p, "site-admin", "test", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    crate::permissions::set(&p, admin, "news", "space-admin")
+        .await
+        .unwrap();
+    let admin = acting(&p, admin).await;
+    let owner = acting(&p, a).await;
+    let c = fetch(&p, a, request()).await;
+    let first = crate::post_documents::create_document(&p, owner.grant(), create(&c))
+        .await
+        .unwrap();
+    let r = SnapshotRequest {
+        target: SourceTarget::Post {
+            post_id: first.post_id,
+        },
+        binding_id: BIND.into(),
+        expected_connection_revision: "1".into(),
+        starting_snapshot: Some(StartingSnapshot {
+            id: c.snapshot.id.clone(),
+            sha256: c.snapshot.sha256.clone(),
+        }),
+    };
+    let theirs = prepare_snapshot(&p, owner.grant(), "news", CONN, r.clone(), *NOW)
+        .await
+        .unwrap();
+    let own = prepare_snapshot(&p, admin.grant(), "news", CONN, r, *NOW)
+        .await
+        .unwrap();
+    assert!(matches!(
+        issue_snapshot(&p, admin.grant(), "news", theirs, &table(), *NOW).await,
+        Err(CandidateError::Denied)
+    ));
+    assert!(
+        issue_snapshot(&p, admin.grant(), "news", own, &table(), *NOW)
+            .await
+            .is_ok()
+    );
+    cleanup(p).await;
 }
 #[tokio::test]
 async fn candidates_complete_proof_rejects_every_relabel_and_expiry() {
