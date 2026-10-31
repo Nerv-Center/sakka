@@ -568,7 +568,10 @@ static HEADING_RE: LazyLock<Regex> =
 
 fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
     let mut toc = Vec::new();
-    let mut seen_ids: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    // base.html gives the content wrapper this id, and a link to a duplicate
+    // id lands on the first element that has it.
+    let mut seen_ids: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::from([("content".to_string(), 1)]);
 
     let result = HEADING_RE.replace_all(html, |caps: &regex::Captures| {
         let tag = &caps[1];

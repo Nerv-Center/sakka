@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { APIResponse } from '@playwright/test'
+import type { APIRequestContext, APIResponse } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { finishBuildId } from './_build'
+import { publishHeroPortal } from './_portal'
+import { deletePost, seedPost } from './_helpers'
 
 // Checks public pages against the CSS standard exported by
 // `cargo test -p sakka-css export_standard -- --ignored`.
@@ -69,6 +71,18 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
     parts: SHELL_PARTS,
   },
 ]
+
+const HERO_SPACE = 'css-standard-hero'
+const HERO_POSTS = ['css-standard-hero-one', 'css-standard-hero-two']
+
+async function seedHeroSpace(request: APIRequestContext, name: string, hero: Record<string, unknown>) {
+  const space = await request.post('/api/spaces', { data: { name, space_type: 'blog', visibility: 'public' } })
+  expect(space.ok(), await space.text()).toBe(true)
+  const { slug } = await space.json() as { slug: string }
+  for (const post of HERO_POSTS) await seedPost(post, post, { space: slug })
+  await publishHeroPortal(request, slug, hero)
+  return slug
+}
 
 // Parts the page's scripts add beside the object, not inside it: the backdrop
 // and the decoration layers sit next to the page background.
@@ -174,6 +188,25 @@ test.describe('Legacy shell selectors', () => {
     for (const legacy of ['.site-nav', '.site-title', '.nav-toggle', '.footer-title']) {
       await expect(page.locator(legacy), legacy).toBeAttached()
     }
+  })
+})
+
+test.describe('A hero with a decorator', () => {
+  test.beforeAll(async ({ request }) => {
+    await seedHeroSpace(request, HERO_SPACE, { hero_style: 'focus', decorator: 'rune' })
+  })
+
+  test.afterAll(async ({ request }) => {
+    for (const post of HERO_POSTS) await deletePost(post, { space: HERO_SPACE })
+    await request.delete(`/api/spaces/${HERO_SPACE}`)
+  })
+
+  test('hero_scroll_cue_target_exists', async ({ page }) => {
+    await page.goto(`/blogs/${HERO_SPACE}/`, { waitUntil: 'load' })
+    const cue = page.locator('.hero-scroll-cue')
+    await expect(cue).toBeAttached()
+    expect(await cue.evaluate((el: HTMLAnchorElement) => document.querySelector(el.hash) !== null)).toBe(true)
+    expect(await page.locator('#content').evaluate((el) => el.classList.contains('sakka-content'))).toBe(true)
   })
 })
 

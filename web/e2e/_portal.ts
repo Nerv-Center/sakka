@@ -28,3 +28,27 @@ export async function publishPortal(page: Page) {
   await page.getByTestId('publish-page').click()
   await expect(page.locator('.page-head [role="status"]')).toHaveText('Published', { timeout: 60_000 })
 }
+
+/** Replace a space's portal with one featured posts section and publish it. */
+export async function publishHeroPortal(request: APIRequestContext, space: string, hero: Record<string, unknown>) {
+  const state = await portalState(request, space)
+  const draft = {
+    ...state.draft,
+    document: {
+      ...state.draft.document,
+      sections: [{ id: 'hero', name: 'Hero', type: 'featured_posts', ...hero }],
+    },
+  }
+  const saved = await request.put(`/api/spaces/${space}/portal/editor`, { data: { draft, expected_revision: state.revision } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  const { revision } = await saved.json() as SpacePortalEditorState
+  const accepted = await request.post(`/api/spaces/${space}/portal/publish`, {
+    data: { expected_revision: revision, request_id: crypto.randomUUID() },
+  })
+  expect(accepted.ok(), await accepted.text()).toBe(true)
+  const { id } = await accepted.json() as { id: string }
+  await expect.poll(async () => {
+    const operation = await request.get(`/api/spaces/${space}/portal/publications/${id}`)
+    return (await operation.json() as { status: string }).status
+  }, { timeout: 60_000 }).toBe('succeeded')
+}
