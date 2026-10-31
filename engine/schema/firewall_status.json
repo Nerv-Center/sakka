@@ -102,39 +102,47 @@
   ],
   "$defs": {
     "BlockCounters": {
+      "description": "Cumulative protection outcomes and reputation-cache lookup counts.",
       "type": "object",
       "properties": {
         "allowed": {
+          "description": "Allowed checks, including fail-open outcomes recorded by the checker.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "cache_hits": {
+          "description": "Reputation lookups answered by a live cached result.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "cache_misses": {
+          "description": "Reputation lookups requiring provider evaluation rather than a cached result.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "geo": {
+          "description": "Blocks attributed to country policy.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "reputation": {
+          "description": "Blocks attributed to provider reputation scores.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "tor": {
+          "description": "Blocks attributed to Tor exit-list membership.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "vpn": {
+          "description": "Blocks attributed to VPN/datacenter ranges.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -162,20 +170,25 @@
           ]
         },
         "hits": {
+          "description": "Occurrences recorded for this IP while its recent-history entry is retained.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
         },
         "ip": {
+          "description": "Blocked IP address in textual form.",
           "type": "string"
         },
         "provider": {
+          "description": "Stable identifier of the provider or local list that supplied the block.",
           "type": "string"
         },
         "reason": {
+          "description": "Protection layer recorded for this event.",
           "$ref": "#/$defs/BlockEventReason"
         },
         "score": {
+          "description": "Provider abuse score from 0 to 100, when blocked for reputation.",
           "type": [
             "integer",
             "null"
@@ -185,6 +198,7 @@
           "minimum": 0
         },
         "timestamp": {
+          "description": "Unix time in seconds of the most recent recorded occurrence for this IP.",
           "type": "integer",
           "format": "int64"
         }
@@ -199,12 +213,27 @@
     },
     "BlockEventReason": {
       "description": "Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n\"reputation\"/\"tor\"/\"vpn\"/\"geo\".",
-      "type": "string",
-      "enum": [
-        "reputation",
-        "tor",
-        "vpn",
-        "geo"
+      "oneOf": [
+        {
+          "description": "The provider score met the configured blocking threshold.",
+          "type": "string",
+          "const": "reputation"
+        },
+        {
+          "description": "The address matched the loaded Tor exit list.",
+          "type": "string",
+          "const": "tor"
+        },
+        {
+          "description": "The address matched the loaded VPN/datacenter ranges.",
+          "type": "string",
+          "const": "vpn"
+        },
+        {
+          "description": "The country policy rejected the address.",
+          "type": "string",
+          "const": "geo"
+        }
       ]
     },
     "HourlyBucket": {
@@ -212,25 +241,30 @@
       "type": "object",
       "properties": {
         "geo": {
+          "description": "Country-policy blocks recorded in this hour.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "hour_start": {
+          "description": "Unix time in seconds, rounded down to this bucket's hour boundary.",
           "type": "integer",
           "format": "int64"
         },
         "reputation": {
+          "description": "Reputation-score blocks recorded in this hour.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "tor": {
+          "description": "Tor exit-list blocks recorded in this hour.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "vpn": {
+          "description": "VPN/datacenter-range blocks recorded in this hour.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -273,6 +307,7 @@
           "type": "string"
         },
         "state": {
+          "description": "Current dispatch state from the provider's quota and circuit breaker.",
           "$ref": "#/$defs/ProviderState"
         }
       },

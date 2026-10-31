@@ -17,141 +17,510 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type CrawlerObservation = Static<typeof CrawlerObservation>;
 export const CrawlerObservation = /* @__PURE__ */ (() => (Type.Object(
   {
     account_id: Type.Optional(
       Type.Union([
-        Type.Number({ format: "int64" }),
-        Type.Null({ format: "int64" }),
+        Type.Number({
+          description:
+            "Account identifier supplied by the host, if the request has one.",
+          format: "int64",
+        }),
+        Type.Null({
+          description:
+            "Account identifier supplied by the host, if the request has one.",
+          format: "int64",
+        }),
       ])
     ),
-    counts: Type.Object({
-      bytes: Type.Number({ format: "uint64", minimum: 0 }),
-      concurrent: Type.Number({ format: "uint64", minimum: 0 }),
-      documents: Type.Number({ format: "uint64", minimum: 0 }),
-      requests: Type.Number({ format: "uint64", minimum: 0 }),
+    counts: Type.Object(
+      {
+        bytes: Type.Number({
+          description:
+            "Response bytes explicitly reported during the current window.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        concurrent: Type.Number({
+          description: "Request leases still active in this scope.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        documents: Type.Number({
+          description:
+            "Distinct document fingerprints retained for the current window.\nRetention is capped after the configured threshold is crossed.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        requests: Type.Number({
+          description: "Requests begun during the current window.",
+          format: "uint64",
+          minimum: 0,
+        }),
+      },
+      { description: "Scope counts captured when the condition was detected." }
+    ),
+    identity: Type.Object(
+      {
+        provider: Type.Optional(
+          Type.Union(
+            [
+              OneOf(
+                [
+                  Type.Literal("google", {
+                    description:
+                      "Googlebot ranges from Google's common crawler feed.",
+                  }),
+                  Type.Literal("bing", {
+                    description: "Bingbot ranges published by Microsoft.",
+                  }),
+                  Type.Literal("apple", {
+                    description: "Applebot ranges published by Apple.",
+                  }),
+                  Type.Literal("duck_duck_go", {
+                    description: "DuckDuckBot ranges published by DuckDuckGo.",
+                  }),
+                ],
+                {
+                  description:
+                    "Search crawler operators with supported public IP-range feeds.",
+                }
+              ),
+              Type.Null(),
+            ],
+            {
+              description:
+                "Supported operator claimed by the User-Agent, if any.",
+            }
+          )
+        ),
+        status: OneOf(
+          [
+            Type.Literal("not_search", {
+              description:
+                "The User-Agent does not identify a search crawler handled by this verifier.",
+            }),
+            Type.Literal("verified", {
+              description:
+                "The claimed provider has a fresh feed containing the requester IP.",
+            }),
+            Type.Literal("unverified", {
+              description:
+                "The claimed provider has a fresh feed that does not contain the requester IP.",
+            }),
+            Type.Literal("unavailable", {
+              description:
+                "The claimed provider has no feed snapshot fresh enough for verification.",
+            }),
+            Type.Literal("unsupported", {
+              description:
+                "A search crawler was recognized, but no operator feed is supported for it.",
+            }),
+          ],
+          {
+            description:
+              "Verification outcome at the supplied observation time.",
+          }
+        ),
+      },
+      { description: "Crawler identity verdict supplied for the request." }
+    ),
+    ip: Type.String({
+      description:
+        "Canonical client IP associated with the triggering request.",
+      format: "ip",
     }),
-    identity: Type.Object({
-      provider: Type.Optional(
-        Type.Union([
-          Type.Union([
-            Type.Literal("google"),
-            Type.Literal("bing"),
-            Type.Literal("apple"),
-            Type.Literal("duck_duck_go"),
-          ]),
-          Type.Null(),
-        ])
-      ),
-      status: Type.Union([
-        Type.Literal("not_search"),
-        Type.Literal("verified"),
-        Type.Literal("unverified"),
-        Type.Literal("unavailable"),
-        Type.Literal("unsupported"),
-      ]),
+    limits: Type.Object(
+      {
+        bytes: Type.Number({
+          description: "Response byte threshold within one accounting window.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        concurrent: Type.Number({
+          description: "Simultaneously active request-lease threshold.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        documents: Type.Number({
+          description:
+            "Distinct document threshold for scopes that track document identities.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        requests: Type.Number({
+          description: "Request threshold within one accounting window.",
+          format: "uint64",
+          minimum: 0,
+        }),
+      },
+      {
+        description:
+          "Thresholds effective for this scope, including its scaling factor.",
+      }
+    ),
+    reason: OneOf(
+      [
+        Type.Literal("requests", {
+          description: "The request count exceeded its scope threshold.",
+        }),
+        Type.Literal("documents", {
+          description:
+            "The distinct document count exceeded its scope threshold.",
+        }),
+        Type.Literal("bytes", {
+          description:
+            "The reported response-byte count exceeded its scope threshold.",
+        }),
+        Type.Literal("concurrent", {
+          description:
+            "The active request-lease count exceeded its scope threshold.",
+        }),
+        Type.Literal("unverified_crawler", {
+          description:
+            "A claimed search crawler IP was absent from its fresh operator feed.",
+        }),
+        Type.Literal("tracking_capacity", {
+          description: "The observer could not allocate another scope bucket.",
+        }),
+      ],
+      { description: "Condition responsible for this finding." }
+    ),
+    scope: OneOf(
+      [
+        Type.Literal("client", {
+          description:
+            "Anonymous client fingerprint derived from its IP and User-Agent.",
+        }),
+        Type.Literal("account", {
+          description: "Account identifier supplied by the host.",
+        }),
+        Type.Literal("ip", {
+          description: "All tracked clients at one canonical IP address.",
+        }),
+        Type.Literal("network", {
+          description:
+            "All tracked clients in an IPv4 /24 or IPv6 /64 network.",
+        }),
+        Type.Literal("instance", {
+          description: "All requests observed by this collection observer.",
+        }),
+      ],
+      { description: "Population counted by this finding." }
+    ),
+    window_seconds: Type.Number({
+      description: "Accounting-window duration in seconds.",
+      format: "uint64",
+      minimum: 0,
     }),
-    ip: Type.String({ format: "ip" }),
-    limits: Type.Object({
-      bytes: Type.Number({ format: "uint64", minimum: 0 }),
-      concurrent: Type.Number({ format: "uint64", minimum: 0 }),
-      documents: Type.Number({ format: "uint64", minimum: 0 }),
-      requests: Type.Number({ format: "uint64", minimum: 0 }),
-    }),
-    reason: Type.Union([
-      Type.Literal("requests"),
-      Type.Literal("documents"),
-      Type.Literal("bytes"),
-      Type.Literal("concurrent"),
-      Type.Literal("unverified_crawler"),
-      Type.Literal("tracking_capacity"),
-    ]),
-    scope: Type.Union([
-      Type.Literal("client"),
-      Type.Literal("account"),
-      Type.Literal("ip"),
-      Type.Literal("network"),
-      Type.Literal("instance"),
-    ]),
-    window_seconds: Type.Number({ format: "uint64", minimum: 0 }),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
+    description:
+      "A queued collection finding with scope counts and client context.",
     $defs: {
       BudgetScope: {
-        type: "string",
-        enum: ["client", "account", "ip", "network", "instance"],
+        description:
+          "Population whose collection activity a finding describes.",
+        oneOf: [
+          {
+            description:
+              "Anonymous client fingerprint derived from its IP and User-Agent.",
+            type: "string",
+            const: "client",
+          },
+          {
+            description: "Account identifier supplied by the host.",
+            type: "string",
+            const: "account",
+          },
+          {
+            description: "All tracked clients at one canonical IP address.",
+            type: "string",
+            const: "ip",
+          },
+          {
+            description:
+              "All tracked clients in an IPv4 /24 or IPv6 /64 network.",
+            type: "string",
+            const: "network",
+          },
+          {
+            description: "All requests observed by this collection observer.",
+            type: "string",
+            const: "instance",
+          },
+        ],
       },
       CollectionCounts: {
+        description:
+          "Activity counts for one scope; concurrency survives accounting-window resets.",
         type: "object",
         properties: {
-          bytes: { type: "integer", format: "uint64", minimum: 0 },
-          concurrent: { type: "integer", format: "uint64", minimum: 0 },
-          documents: { type: "integer", format: "uint64", minimum: 0 },
-          requests: { type: "integer", format: "uint64", minimum: 0 },
+          bytes: {
+            description:
+              "Response bytes explicitly reported during the current window.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          concurrent: {
+            description: "Request leases still active in this scope.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          documents: {
+            description:
+              "Distinct document fingerprints retained for the current window.\nRetention is capped after the configured threshold is crossed.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          requests: {
+            description: "Requests begun during the current window.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
         },
         required: ["requests", "documents", "bytes", "concurrent"],
       },
       CollectionLimits: {
+        description:
+          "Per-client collection thresholds, scaled for broader scopes.\nCrossing a threshold records an observation and does not deny the request.",
         type: "object",
         properties: {
-          bytes: { type: "integer", format: "uint64", minimum: 0 },
-          concurrent: { type: "integer", format: "uint64", minimum: 0 },
-          documents: { type: "integer", format: "uint64", minimum: 0 },
-          requests: { type: "integer", format: "uint64", minimum: 0 },
+          bytes: {
+            description:
+              "Response byte threshold within one accounting window.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          concurrent: {
+            description: "Simultaneously active request-lease threshold.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          documents: {
+            description:
+              "Distinct document threshold for scopes that track document identities.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          requests: {
+            description: "Request threshold within one accounting window.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
         },
         required: ["requests", "documents", "bytes", "concurrent"],
       },
       IdentityStatus: {
-        type: "string",
-        enum: [
-          "not_search",
-          "verified",
-          "unverified",
-          "unavailable",
-          "unsupported",
+        description:
+          "Outcome of comparing a claimed search crawler with fresh operator IP ranges.",
+        oneOf: [
+          {
+            description:
+              "The User-Agent does not identify a search crawler handled by this verifier.",
+            type: "string",
+            const: "not_search",
+          },
+          {
+            description:
+              "The claimed provider has a fresh feed containing the requester IP.",
+            type: "string",
+            const: "verified",
+          },
+          {
+            description:
+              "The claimed provider has a fresh feed that does not contain the requester IP.",
+            type: "string",
+            const: "unverified",
+          },
+          {
+            description:
+              "The claimed provider has no feed snapshot fresh enough for verification.",
+            type: "string",
+            const: "unavailable",
+          },
+          {
+            description:
+              "A search crawler was recognized, but no operator feed is supported for it.",
+            type: "string",
+            const: "unsupported",
+          },
         ],
       },
       IdentityVerdict: {
+        description:
+          "A crawler classification and its claimed operator, when supported.",
         type: "object",
         properties: {
           provider: {
+            description:
+              "Supported operator claimed by the User-Agent, if any.",
             anyOf: [
               {
-                type: "string",
-                enum: ["google", "bing", "apple", "duck_duck_go"],
+                description:
+                  "Search crawler operators with supported public IP-range feeds.",
+                oneOf: [
+                  {
+                    description:
+                      "Googlebot ranges from Google's common crawler feed.",
+                    type: "string",
+                    const: "google",
+                  },
+                  {
+                    description: "Bingbot ranges published by Microsoft.",
+                    type: "string",
+                    const: "bing",
+                  },
+                  {
+                    description: "Applebot ranges published by Apple.",
+                    type: "string",
+                    const: "apple",
+                  },
+                  {
+                    description: "DuckDuckBot ranges published by DuckDuckGo.",
+                    type: "string",
+                    const: "duck_duck_go",
+                  },
+                ],
               },
               { type: "null" },
             ],
           },
           status: {
-            type: "string",
-            enum: [
-              "not_search",
-              "verified",
-              "unverified",
-              "unavailable",
-              "unsupported",
+            description:
+              "Verification outcome at the supplied observation time.",
+            oneOf: [
+              {
+                description:
+                  "The User-Agent does not identify a search crawler handled by this verifier.",
+                type: "string",
+                const: "not_search",
+              },
+              {
+                description:
+                  "The claimed provider has a fresh feed containing the requester IP.",
+                type: "string",
+                const: "verified",
+              },
+              {
+                description:
+                  "The claimed provider has a fresh feed that does not contain the requester IP.",
+                type: "string",
+                const: "unverified",
+              },
+              {
+                description:
+                  "The claimed provider has no feed snapshot fresh enough for verification.",
+                type: "string",
+                const: "unavailable",
+              },
+              {
+                description:
+                  "A search crawler was recognized, but no operator feed is supported for it.",
+                type: "string",
+                const: "unsupported",
+              },
             ],
           },
         },
         required: ["status"],
       },
       ObservationReason: {
-        type: "string",
-        enum: [
-          "requests",
-          "documents",
-          "bytes",
-          "concurrent",
-          "unverified_crawler",
-          "tracking_capacity",
+        description:
+          "Threshold or tracking condition that produced an observation.",
+        oneOf: [
+          {
+            description: "The request count exceeded its scope threshold.",
+            type: "string",
+            const: "requests",
+          },
+          {
+            description:
+              "The distinct document count exceeded its scope threshold.",
+            type: "string",
+            const: "documents",
+          },
+          {
+            description:
+              "The reported response-byte count exceeded its scope threshold.",
+            type: "string",
+            const: "bytes",
+          },
+          {
+            description:
+              "The active request-lease count exceeded its scope threshold.",
+            type: "string",
+            const: "concurrent",
+          },
+          {
+            description:
+              "A claimed search crawler IP was absent from its fresh operator feed.",
+            type: "string",
+            const: "unverified_crawler",
+          },
+          {
+            description:
+              "The observer could not allocate another scope bucket.",
+            type: "string",
+            const: "tracking_capacity",
+          },
         ],
       },
       SearchProvider: {
-        type: "string",
-        enum: ["google", "bing", "apple", "duck_duck_go"],
+        description:
+          "Search crawler operators with supported public IP-range feeds.",
+        oneOf: [
+          {
+            description: "Googlebot ranges from Google's common crawler feed.",
+            type: "string",
+            const: "google",
+          },
+          {
+            description: "Bingbot ranges published by Microsoft.",
+            type: "string",
+            const: "bing",
+          },
+          {
+            description: "Applebot ranges published by Apple.",
+            type: "string",
+            const: "apple",
+          },
+          {
+            description: "DuckDuckBot ranges published by DuckDuckGo.",
+            type: "string",
+            const: "duck_duck_go",
+          },
+        ],
       },
     },
     $id: "CrawlerObservation",

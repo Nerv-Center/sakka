@@ -46,13 +46,43 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
     }),
     counters: Type.Object(
       {
-        allowed: Type.Number({ format: "uint64", minimum: 0 }),
-        cache_hits: Type.Number({ format: "uint64", minimum: 0 }),
-        cache_misses: Type.Number({ format: "uint64", minimum: 0 }),
-        geo: Type.Number({ format: "uint64", minimum: 0 }),
-        reputation: Type.Number({ format: "uint64", minimum: 0 }),
-        tor: Type.Number({ format: "uint64", minimum: 0 }),
-        vpn: Type.Number({ format: "uint64", minimum: 0 }),
+        allowed: Type.Number({
+          description:
+            "Allowed checks, including fail-open outcomes recorded by the checker.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        cache_hits: Type.Number({
+          description: "Reputation lookups answered by a live cached result.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        cache_misses: Type.Number({
+          description:
+            "Reputation lookups requiring provider evaluation rather than a cached result.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        geo: Type.Number({
+          description: "Blocks attributed to country policy.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        reputation: Type.Number({
+          description: "Blocks attributed to provider reputation scores.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        tor: Type.Number({
+          description: "Blocks attributed to Tor exit-list membership.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        vpn: Type.Number({
+          description: "Blocks attributed to VPN/datacenter ranges.",
+          format: "uint64",
+          minimum: 0,
+        }),
       },
       { description: "Block counters since last restart" }
     ),
@@ -63,11 +93,31 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
     hourly_blocks: Type.Array(
       Type.Object(
         {
-          geo: Type.Number({ format: "uint64", minimum: 0 }),
-          hour_start: Type.Number({ format: "int64" }),
-          reputation: Type.Number({ format: "uint64", minimum: 0 }),
-          tor: Type.Number({ format: "uint64", minimum: 0 }),
-          vpn: Type.Number({ format: "uint64", minimum: 0 }),
+          geo: Type.Number({
+            description: "Country-policy blocks recorded in this hour.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          hour_start: Type.Number({
+            description:
+              "Unix time in seconds, rounded down to this bucket's hour boundary.",
+            format: "int64",
+          }),
+          reputation: Type.Number({
+            description: "Reputation-score blocks recorded in this hour.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          tor: Type.Number({
+            description: "Tor exit-list blocks recorded in this hour.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          vpn: Type.Number({
+            description: "VPN/datacenter-range blocks recorded in this hour.",
+            format: "uint64",
+            minimum: 0,
+          }),
         },
         {
           description:
@@ -96,28 +146,62 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
                   }),
                 ])
               ),
-              hits: Type.Number({ format: "uint32", minimum: 0 }),
-              ip: Type.String(),
-              provider: Type.String(),
-              reason: Type.Union(
+              hits: Type.Number({
+                description:
+                  "Occurrences recorded for this IP while its recent-history entry is retained.",
+                format: "uint32",
+                minimum: 0,
+              }),
+              ip: Type.String({
+                description: "Blocked IP address in textual form.",
+              }),
+              provider: Type.String({
+                description:
+                  "Stable identifier of the provider or local list that supplied the block.",
+              }),
+              reason: OneOf(
                 [
-                  Type.Literal("reputation"),
-                  Type.Literal("tor"),
-                  Type.Literal("vpn"),
-                  Type.Literal("geo"),
+                  Type.Literal("reputation", {
+                    description:
+                      "The provider score met the configured blocking threshold.",
+                  }),
+                  Type.Literal("tor", {
+                    description:
+                      "The address matched the loaded Tor exit list.",
+                  }),
+                  Type.Literal("vpn", {
+                    description:
+                      "The address matched the loaded VPN/datacenter ranges.",
+                  }),
+                  Type.Literal("geo", {
+                    description: "The country policy rejected the address.",
+                  }),
                 ],
-                {
-                  description:
-                    'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
-                }
+                { description: "Protection layer recorded for this event." }
               ),
               score: Type.Optional(
                 Type.Union([
-                  Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
-                  Type.Null({ format: "uint8", maximum: 255, minimum: 0 }),
+                  Type.Number({
+                    description:
+                      "Provider abuse score from 0 to 100, when blocked for reputation.",
+                    format: "uint8",
+                    maximum: 255,
+                    minimum: 0,
+                  }),
+                  Type.Null({
+                    description:
+                      "Provider abuse score from 0 to 100, when blocked for reputation.",
+                    format: "uint8",
+                    maximum: 255,
+                    minimum: 0,
+                  }),
                 ])
               ),
-              timestamp: Type.Number({ format: "int64" }),
+              timestamp: Type.Number({
+                description:
+                  "Unix time in seconds of the most recent recorded occurrence for this IP.",
+                format: "int64",
+              }),
             },
             { description: "A recorded block event for the admin dashboard." }
           ),
@@ -147,7 +231,7 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
             ],
             {
               description:
-                "Whether a configured provider is actually being consulted right now.\n\nA provider can be fully configured and still contributing nothing —\npaused by its circuit breaker, or held back because this instance is at\nthe provider's published call allowance. Both used to be invisible: the\ndashboard counted configured providers, so the reputation layer read\nthe same whether all of them were answering or none were.",
+                "Current dispatch state from the provider's quota and circuit breaker.",
             }
           ),
         },
@@ -176,28 +260,61 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
               }),
             ])
           ),
-          hits: Type.Number({ format: "uint32", minimum: 0 }),
-          ip: Type.String(),
-          provider: Type.String(),
-          reason: Type.Union(
+          hits: Type.Number({
+            description:
+              "Occurrences recorded for this IP while its recent-history entry is retained.",
+            format: "uint32",
+            minimum: 0,
+          }),
+          ip: Type.String({
+            description: "Blocked IP address in textual form.",
+          }),
+          provider: Type.String({
+            description:
+              "Stable identifier of the provider or local list that supplied the block.",
+          }),
+          reason: OneOf(
             [
-              Type.Literal("reputation"),
-              Type.Literal("tor"),
-              Type.Literal("vpn"),
-              Type.Literal("geo"),
+              Type.Literal("reputation", {
+                description:
+                  "The provider score met the configured blocking threshold.",
+              }),
+              Type.Literal("tor", {
+                description: "The address matched the loaded Tor exit list.",
+              }),
+              Type.Literal("vpn", {
+                description:
+                  "The address matched the loaded VPN/datacenter ranges.",
+              }),
+              Type.Literal("geo", {
+                description: "The country policy rejected the address.",
+              }),
             ],
-            {
-              description:
-                'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
-            }
+            { description: "Protection layer recorded for this event." }
           ),
           score: Type.Optional(
             Type.Union([
-              Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
-              Type.Null({ format: "uint8", maximum: 255, minimum: 0 }),
+              Type.Number({
+                description:
+                  "Provider abuse score from 0 to 100, when blocked for reputation.",
+                format: "uint8",
+                maximum: 255,
+                minimum: 0,
+              }),
+              Type.Null({
+                description:
+                  "Provider abuse score from 0 to 100, when blocked for reputation.",
+                format: "uint8",
+                maximum: 255,
+                minimum: 0,
+              }),
             ])
           ),
-          timestamp: Type.Number({ format: "int64" }),
+          timestamp: Type.Number({
+            description:
+              "Unix time in seconds of the most recent recorded occurrence for this IP.",
+            format: "int64",
+          }),
         },
         { description: "A recorded block event for the admin dashboard." }
       ),
@@ -251,15 +368,54 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $defs: {
       BlockCounters: {
+        description:
+          "Cumulative protection outcomes and reputation-cache lookup counts.",
         type: "object",
         properties: {
-          allowed: { type: "integer", format: "uint64", minimum: 0 },
-          cache_hits: { type: "integer", format: "uint64", minimum: 0 },
-          cache_misses: { type: "integer", format: "uint64", minimum: 0 },
-          geo: { type: "integer", format: "uint64", minimum: 0 },
-          reputation: { type: "integer", format: "uint64", minimum: 0 },
-          tor: { type: "integer", format: "uint64", minimum: 0 },
-          vpn: { type: "integer", format: "uint64", minimum: 0 },
+          allowed: {
+            description:
+              "Allowed checks, including fail-open outcomes recorded by the checker.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          cache_hits: {
+            description: "Reputation lookups answered by a live cached result.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          cache_misses: {
+            description:
+              "Reputation lookups requiring provider evaluation rather than a cached result.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          geo: {
+            description: "Blocks attributed to country policy.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          reputation: {
+            description: "Blocks attributed to provider reputation scores.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          tor: {
+            description: "Blocks attributed to Tor exit-list membership.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          vpn: {
+            description: "Blocks attributed to VPN/datacenter ranges.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
         },
         required: [
           "reputation",
@@ -280,41 +436,129 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
               "ISO 3166-1 alpha-2 country code (from GeoIP lookup, if available)",
             type: ["string", "null"],
           },
-          hits: { type: "integer", format: "uint32", minimum: 0 },
-          ip: { type: "string" },
-          provider: { type: "string" },
-          reason: {
+          hits: {
             description:
-              'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
+              "Occurrences recorded for this IP while its recent-history entry is retained.",
+            type: "integer",
+            format: "uint32",
+            minimum: 0,
+          },
+          ip: {
+            description: "Blocked IP address in textual form.",
             type: "string",
-            enum: ["reputation", "tor", "vpn", "geo"],
+          },
+          provider: {
+            description:
+              "Stable identifier of the provider or local list that supplied the block.",
+            type: "string",
+          },
+          reason: {
+            description: "Protection layer recorded for this event.",
+            oneOf: [
+              {
+                description:
+                  "The provider score met the configured blocking threshold.",
+                type: "string",
+                const: "reputation",
+              },
+              {
+                description: "The address matched the loaded Tor exit list.",
+                type: "string",
+                const: "tor",
+              },
+              {
+                description:
+                  "The address matched the loaded VPN/datacenter ranges.",
+                type: "string",
+                const: "vpn",
+              },
+              {
+                description: "The country policy rejected the address.",
+                type: "string",
+                const: "geo",
+              },
+            ],
           },
           score: {
+            description:
+              "Provider abuse score from 0 to 100, when blocked for reputation.",
             type: ["integer", "null"],
             format: "uint8",
             maximum: 255,
             minimum: 0,
           },
-          timestamp: { type: "integer", format: "int64" },
+          timestamp: {
+            description:
+              "Unix time in seconds of the most recent recorded occurrence for this IP.",
+            type: "integer",
+            format: "int64",
+          },
         },
         required: ["ip", "reason", "provider", "timestamp", "hits"],
       },
       BlockEventReason: {
         description:
           'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
-        type: "string",
-        enum: ["reputation", "tor", "vpn", "geo"],
+        oneOf: [
+          {
+            description:
+              "The provider score met the configured blocking threshold.",
+            type: "string",
+            const: "reputation",
+          },
+          {
+            description: "The address matched the loaded Tor exit list.",
+            type: "string",
+            const: "tor",
+          },
+          {
+            description:
+              "The address matched the loaded VPN/datacenter ranges.",
+            type: "string",
+            const: "vpn",
+          },
+          {
+            description: "The country policy rejected the address.",
+            type: "string",
+            const: "geo",
+          },
+        ],
       },
       HourlyBucket: {
         description:
           "Block counts for a single hour, keyed by the hour's start (unix seconds,\ntruncated to the hour). Powers the admin dashboard's activity-over-time\nchart.",
         type: "object",
         properties: {
-          geo: { type: "integer", format: "uint64", minimum: 0 },
-          hour_start: { type: "integer", format: "int64" },
-          reputation: { type: "integer", format: "uint64", minimum: 0 },
-          tor: { type: "integer", format: "uint64", minimum: 0 },
-          vpn: { type: "integer", format: "uint64", minimum: 0 },
+          geo: {
+            description: "Country-policy blocks recorded in this hour.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          hour_start: {
+            description:
+              "Unix time in seconds, rounded down to this bucket's hour boundary.",
+            type: "integer",
+            format: "int64",
+          },
+          reputation: {
+            description: "Reputation-score blocks recorded in this hour.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          tor: {
+            description: "Tor exit-list blocks recorded in this hour.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          vpn: {
+            description: "VPN/datacenter-range blocks recorded in this hour.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
         },
         required: ["hour_start", "reputation", "tor", "vpn", "geo"],
       },
@@ -353,7 +597,7 @@ export const FirewallStatus = /* @__PURE__ */ (() => (Type.Object(
           },
           state: {
             description:
-              "Whether a configured provider is actually being consulted right now.\n\nA provider can be fully configured and still contributing nothing —\npaused by its circuit breaker, or held back because this instance is at\nthe provider's published call allowance. Both used to be invisible: the\ndashboard counted configured providers, so the reputation layer read\nthe same whether all of them were answering or none were.",
+              "Current dispatch state from the provider's quota and circuit breaker.",
             oneOf: [
               {
                 description: "Being called normally.",

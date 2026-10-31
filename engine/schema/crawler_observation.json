@@ -1,9 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CrawlerObservation",
+  "description": "A queued collection finding with scope counts and client context.",
   "type": "object",
   "properties": {
     "account_id": {
+      "description": "Account identifier supplied by the host, if the request has one.",
       "type": [
         "integer",
         "null"
@@ -11,25 +13,32 @@
       "format": "int64"
     },
     "counts": {
+      "description": "Scope counts captured when the condition was detected.",
       "$ref": "#/$defs/CollectionCounts"
     },
     "identity": {
+      "description": "Crawler identity verdict supplied for the request.",
       "$ref": "#/$defs/IdentityVerdict"
     },
     "ip": {
+      "description": "Canonical client IP associated with the triggering request.",
       "type": "string",
       "format": "ip"
     },
     "limits": {
+      "description": "Thresholds effective for this scope, including its scaling factor.",
       "$ref": "#/$defs/CollectionLimits"
     },
     "reason": {
+      "description": "Condition responsible for this finding.",
       "$ref": "#/$defs/ObservationReason"
     },
     "scope": {
+      "description": "Population counted by this finding.",
       "$ref": "#/$defs/BudgetScope"
     },
     "window_seconds": {
+      "description": "Accounting-window duration in seconds.",
       "type": "integer",
       "format": "uint64",
       "minimum": 0
@@ -46,34 +55,59 @@
   ],
   "$defs": {
     "BudgetScope": {
-      "type": "string",
-      "enum": [
-        "client",
-        "account",
-        "ip",
-        "network",
-        "instance"
+      "description": "Population whose collection activity a finding describes.",
+      "oneOf": [
+        {
+          "description": "Anonymous client fingerprint derived from its IP and User-Agent.",
+          "type": "string",
+          "const": "client"
+        },
+        {
+          "description": "Account identifier supplied by the host.",
+          "type": "string",
+          "const": "account"
+        },
+        {
+          "description": "All tracked clients at one canonical IP address.",
+          "type": "string",
+          "const": "ip"
+        },
+        {
+          "description": "All tracked clients in an IPv4 /24 or IPv6 /64 network.",
+          "type": "string",
+          "const": "network"
+        },
+        {
+          "description": "All requests observed by this collection observer.",
+          "type": "string",
+          "const": "instance"
+        }
       ]
     },
     "CollectionCounts": {
+      "description": "Activity counts for one scope; concurrency survives accounting-window resets.",
       "type": "object",
       "properties": {
         "bytes": {
+          "description": "Response bytes explicitly reported during the current window.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "concurrent": {
+          "description": "Request leases still active in this scope.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "documents": {
+          "description": "Distinct document fingerprints retained for the current window.\nRetention is capped after the configured threshold is crossed.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "requests": {
+          "description": "Requests begun during the current window.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -87,24 +121,29 @@
       ]
     },
     "CollectionLimits": {
+      "description": "Per-client collection thresholds, scaled for broader scopes.\nCrossing a threshold records an observation and does not deny the request.",
       "type": "object",
       "properties": {
         "bytes": {
+          "description": "Response byte threshold within one accounting window.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "concurrent": {
+          "description": "Simultaneously active request-lease threshold.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "documents": {
+          "description": "Distinct document threshold for scopes that track document identities.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "requests": {
+          "description": "Request threshold within one accounting window.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -118,19 +157,41 @@
       ]
     },
     "IdentityStatus": {
-      "type": "string",
-      "enum": [
-        "not_search",
-        "verified",
-        "unverified",
-        "unavailable",
-        "unsupported"
+      "description": "Outcome of comparing a claimed search crawler with fresh operator IP ranges.",
+      "oneOf": [
+        {
+          "description": "The User-Agent does not identify a search crawler handled by this verifier.",
+          "type": "string",
+          "const": "not_search"
+        },
+        {
+          "description": "The claimed provider has a fresh feed containing the requester IP.",
+          "type": "string",
+          "const": "verified"
+        },
+        {
+          "description": "The claimed provider has a fresh feed that does not contain the requester IP.",
+          "type": "string",
+          "const": "unverified"
+        },
+        {
+          "description": "The claimed provider has no feed snapshot fresh enough for verification.",
+          "type": "string",
+          "const": "unavailable"
+        },
+        {
+          "description": "A search crawler was recognized, but no operator feed is supported for it.",
+          "type": "string",
+          "const": "unsupported"
+        }
       ]
     },
     "IdentityVerdict": {
+      "description": "A crawler classification and its claimed operator, when supported.",
       "type": "object",
       "properties": {
         "provider": {
+          "description": "Supported operator claimed by the User-Agent, if any.",
           "anyOf": [
             {
               "$ref": "#/$defs/SearchProvider"
@@ -141,6 +202,7 @@
           ]
         },
         "status": {
+          "description": "Verification outcome at the supplied observation time.",
           "$ref": "#/$defs/IdentityStatus"
         }
       },
@@ -149,23 +211,63 @@
       ]
     },
     "ObservationReason": {
-      "type": "string",
-      "enum": [
-        "requests",
-        "documents",
-        "bytes",
-        "concurrent",
-        "unverified_crawler",
-        "tracking_capacity"
+      "description": "Threshold or tracking condition that produced an observation.",
+      "oneOf": [
+        {
+          "description": "The request count exceeded its scope threshold.",
+          "type": "string",
+          "const": "requests"
+        },
+        {
+          "description": "The distinct document count exceeded its scope threshold.",
+          "type": "string",
+          "const": "documents"
+        },
+        {
+          "description": "The reported response-byte count exceeded its scope threshold.",
+          "type": "string",
+          "const": "bytes"
+        },
+        {
+          "description": "The active request-lease count exceeded its scope threshold.",
+          "type": "string",
+          "const": "concurrent"
+        },
+        {
+          "description": "A claimed search crawler IP was absent from its fresh operator feed.",
+          "type": "string",
+          "const": "unverified_crawler"
+        },
+        {
+          "description": "The observer could not allocate another scope bucket.",
+          "type": "string",
+          "const": "tracking_capacity"
+        }
       ]
     },
     "SearchProvider": {
-      "type": "string",
-      "enum": [
-        "google",
-        "bing",
-        "apple",
-        "duck_duck_go"
+      "description": "Search crawler operators with supported public IP-range feeds.",
+      "oneOf": [
+        {
+          "description": "Googlebot ranges from Google's common crawler feed.",
+          "type": "string",
+          "const": "google"
+        },
+        {
+          "description": "Bingbot ranges published by Microsoft.",
+          "type": "string",
+          "const": "bing"
+        },
+        {
+          "description": "Applebot ranges published by Apple.",
+          "type": "string",
+          "const": "apple"
+        },
+        {
+          "description": "DuckDuckBot ranges published by DuckDuckGo.",
+          "type": "string",
+          "const": "duck_duck_go"
+        }
       ]
     }
   }

@@ -17,117 +17,453 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type CrawlerObservationStatus = Static<typeof CrawlerObservationStatus>;
 export const CrawlerObservationStatus = /* @__PURE__ */ (() => (Type.Object(
   {
-    observation: Type.Object({
-      config: Type.Object({
-        limits: Type.Object({
-          bytes: Type.Number({ format: "uint64", minimum: 0 }),
-          concurrent: Type.Number({ format: "uint64", minimum: 0 }),
-          documents: Type.Number({ format: "uint64", minimum: 0 }),
-          requests: Type.Number({ format: "uint64", minimum: 0 }),
+    observation: Type.Object(
+      {
+        config: Type.Object(
+          {
+            limits: Type.Object(
+              {
+                bytes: Type.Number({
+                  description:
+                    "Response byte threshold within one accounting window.",
+                  format: "uint64",
+                  minimum: 0,
+                }),
+                concurrent: Type.Number({
+                  description: "Simultaneously active request-lease threshold.",
+                  format: "uint64",
+                  minimum: 0,
+                }),
+                documents: Type.Number({
+                  description:
+                    "Distinct document threshold for scopes that track document identities.",
+                  format: "uint64",
+                  minimum: 0,
+                }),
+                requests: Type.Number({
+                  description:
+                    "Request threshold within one accounting window.",
+                  format: "uint64",
+                  minimum: 0,
+                }),
+              },
+              {
+                description:
+                  "Base thresholds before IP, network and instance scope scaling.",
+              }
+            ),
+            mode: OneOf(
+              [
+                Type.Literal("off", {
+                  description:
+                    "Skip new collection accounting and return no request lease.",
+                }),
+                Type.Literal("observe", {
+                  description:
+                    "Track collection activity and queue bounded findings for the host.",
+                }),
+              ],
+              {
+                description: "Whether new requests participate in observation.",
+              }
+            ),
+          },
+          { description: "Configuration active when this snapshot was taken." }
+        ),
+        dropped_events: Type.Number({
+          description:
+            "Findings dropped by queue/rate limits plus delivery failures recorded by the host.",
+          format: "uint64",
+          minimum: 0,
         }),
-        mode: Type.Union([Type.Literal("off"), Type.Literal("observe")]),
-      }),
-      dropped_events: Type.Number({ format: "uint64", minimum: 0 }),
-      observed_responses: Type.Number({ format: "uint64", minimum: 0 }),
-      queued_events: Type.Number({ format: "uint", minimum: 0 }),
-      tracked_buckets: Type.Number({ format: "uint", minimum: 0 }),
-      untracked_buckets: Type.Number({ format: "uint64", minimum: 0 }),
-      window_seconds: Type.Number({ format: "uint64", minimum: 0 }),
-    }),
+        observed_responses: Type.Number({
+          description: "Request leases begun while observation was enabled.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        queued_events: Type.Number({
+          description:
+            "Findings waiting for the host to drain and deliver them.",
+          format: "uint",
+          minimum: 0,
+        }),
+        tracked_buckets: Type.Number({
+          description: "Scope buckets currently retained in memory.",
+          format: "uint",
+          minimum: 0,
+        }),
+        untracked_buckets: Type.Number({
+          description:
+            "Attempts to allocate scope buckets while tracking capacity was full.",
+          format: "uint64",
+          minimum: 0,
+        }),
+        window_seconds: Type.Number({
+          description:
+            "Duration of each bucket's fixed accounting window, in seconds.",
+          format: "uint64",
+          minimum: 0,
+        }),
+      },
+      {
+        description:
+          "Current configuration, bounded queue sizes and cumulative observer counters.",
+      }
+    ),
     providers: Type.Array(
-      Type.Object({
-        availability: Type.Union([
-          Type.Literal("missing"),
-          Type.Literal("fresh"),
-          Type.Literal("expired"),
-        ]),
-        entry_count: Type.Number({ format: "uint", minimum: 0 }),
-        fresh: Type.Boolean(),
-        last_failure_age_seconds: Type.Optional(
-          Type.Union([
-            Type.Number({ format: "uint64", minimum: 0 }),
-            Type.Null({ format: "uint64", minimum: 0 }),
-          ])
-        ),
-        last_success_age_seconds: Type.Optional(
-          Type.Union([
-            Type.Number({ format: "uint64", minimum: 0 }),
-            Type.Null({ format: "uint64", minimum: 0 }),
-          ])
-        ),
-        provider: Type.Union([
-          Type.Literal("google"),
-          Type.Literal("bing"),
-          Type.Literal("apple"),
-          Type.Literal("duck_duck_go"),
-        ]),
-      })
+      Type.Object(
+        {
+          availability: OneOf(
+            [
+              Type.Literal("missing", {
+                description: "No valid feed has been loaded for this provider.",
+              }),
+              Type.Literal("fresh", {
+                description:
+                  "A loaded feed is no older than the 24-hour freshness limit.",
+              }),
+              Type.Literal("expired", {
+                description:
+                  "A loaded feed is retained but is too old to verify crawler identity.",
+              }),
+            ],
+            {
+              description:
+                "Whether a usable snapshot is missing, fresh or expired.",
+            }
+          ),
+          entry_count: Type.Number({
+            description:
+              "IP networks retained in the snapshot, including an expired snapshot.",
+            format: "uint",
+            minimum: 0,
+          }),
+          fresh: Type.Boolean({
+            description:
+              "Whether the snapshot currently qualifies for identity verification.",
+          }),
+          last_failure_age_seconds: Type.Optional(
+            Type.Union([
+              Type.Number({
+                description:
+                  "Whole seconds since the last failed refresh, or None if none was recorded.",
+                format: "uint64",
+                minimum: 0,
+              }),
+              Type.Null({
+                description:
+                  "Whole seconds since the last failed refresh, or None if none was recorded.",
+                format: "uint64",
+                minimum: 0,
+              }),
+            ])
+          ),
+          last_success_age_seconds: Type.Optional(
+            Type.Union([
+              Type.Number({
+                description:
+                  "Whole seconds since the last successfully loaded feed, or None if never loaded.",
+                format: "uint64",
+                minimum: 0,
+              }),
+              Type.Null({
+                description:
+                  "Whole seconds since the last successfully loaded feed, or None if never loaded.",
+                format: "uint64",
+                minimum: 0,
+              }),
+            ])
+          ),
+          provider: OneOf(
+            [
+              Type.Literal("google", {
+                description:
+                  "Googlebot ranges from Google's common crawler feed.",
+              }),
+              Type.Literal("bing", {
+                description: "Bingbot ranges published by Microsoft.",
+              }),
+              Type.Literal("apple", {
+                description: "Applebot ranges published by Apple.",
+              }),
+              Type.Literal("duck_duck_go", {
+                description: "DuckDuckBot ranges published by DuckDuckGo.",
+              }),
+            ],
+            { description: "Operator whose cached feed is described." }
+          ),
+        },
+        {
+          description:
+            "Feed health and age for one supported crawler operator.",
+        }
+      )
     ),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $defs: {
       CollectionLimits: {
+        description:
+          "Per-client collection thresholds, scaled for broader scopes.\nCrossing a threshold records an observation and does not deny the request.",
         type: "object",
         properties: {
-          bytes: { type: "integer", format: "uint64", minimum: 0 },
-          concurrent: { type: "integer", format: "uint64", minimum: 0 },
-          documents: { type: "integer", format: "uint64", minimum: 0 },
-          requests: { type: "integer", format: "uint64", minimum: 0 },
+          bytes: {
+            description:
+              "Response byte threshold within one accounting window.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          concurrent: {
+            description: "Simultaneously active request-lease threshold.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          documents: {
+            description:
+              "Distinct document threshold for scopes that track document identities.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          requests: {
+            description: "Request threshold within one accounting window.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
         },
         required: ["requests", "documents", "bytes", "concurrent"],
       },
       FeedAvailability: {
-        type: "string",
-        enum: ["missing", "fresh", "expired"],
+        description: "Availability of a provider's cached IP-range snapshot.",
+        oneOf: [
+          {
+            description: "No valid feed has been loaded for this provider.",
+            type: "string",
+            const: "missing",
+          },
+          {
+            description:
+              "A loaded feed is no older than the 24-hour freshness limit.",
+            type: "string",
+            const: "fresh",
+          },
+          {
+            description:
+              "A loaded feed is retained but is too old to verify crawler identity.",
+            type: "string",
+            const: "expired",
+          },
+        ],
       },
       ObservationConfig: {
+        description:
+          "Observation mode and base thresholds applied to collection accounting.",
         type: "object",
         properties: {
           limits: {
+            description:
+              "Base thresholds before IP, network and instance scope scaling.",
             type: "object",
             properties: {
-              bytes: { type: "integer", format: "uint64", minimum: 0 },
-              concurrent: { type: "integer", format: "uint64", minimum: 0 },
-              documents: { type: "integer", format: "uint64", minimum: 0 },
-              requests: { type: "integer", format: "uint64", minimum: 0 },
+              bytes: {
+                description:
+                  "Response byte threshold within one accounting window.",
+                type: "integer",
+                format: "uint64",
+                minimum: 0,
+              },
+              concurrent: {
+                description: "Simultaneously active request-lease threshold.",
+                type: "integer",
+                format: "uint64",
+                minimum: 0,
+              },
+              documents: {
+                description:
+                  "Distinct document threshold for scopes that track document identities.",
+                type: "integer",
+                format: "uint64",
+                minimum: 0,
+              },
+              requests: {
+                description: "Request threshold within one accounting window.",
+                type: "integer",
+                format: "uint64",
+                minimum: 0,
+              },
             },
             required: ["requests", "documents", "bytes", "concurrent"],
           },
-          mode: { type: "string", enum: ["off", "observe"] },
+          mode: {
+            description: "Whether new requests participate in observation.",
+            oneOf: [
+              {
+                description:
+                  "Skip new collection accounting and return no request lease.",
+                type: "string",
+                const: "off",
+              },
+              {
+                description:
+                  "Track collection activity and queue bounded findings for the host.",
+                type: "string",
+                const: "observe",
+              },
+            ],
+          },
         },
         required: ["mode", "limits"],
       },
-      ObservationMode: { type: "string", enum: ["off", "observe"] },
+      ObservationMode: {
+        description:
+          "Whether collection accounting records observations; neither mode blocks requests.",
+        oneOf: [
+          {
+            description:
+              "Skip new collection accounting and return no request lease.",
+            type: "string",
+            const: "off",
+          },
+          {
+            description:
+              "Track collection activity and queue bounded findings for the host.",
+            type: "string",
+            const: "observe",
+          },
+        ],
+      },
       ObservationSnapshot: {
+        description:
+          "Current configuration, bounded queue sizes and cumulative observer counters.",
         type: "object",
         properties: {
           config: {
+            description: "Configuration active when this snapshot was taken.",
             type: "object",
             properties: {
               limits: {
+                description:
+                  "Base thresholds before IP, network and instance scope scaling.",
                 type: "object",
                 properties: {
-                  bytes: { type: "integer", format: "uint64", minimum: 0 },
-                  concurrent: { type: "integer", format: "uint64", minimum: 0 },
-                  documents: { type: "integer", format: "uint64", minimum: 0 },
-                  requests: { type: "integer", format: "uint64", minimum: 0 },
+                  bytes: {
+                    description:
+                      "Response byte threshold within one accounting window.",
+                    type: "integer",
+                    format: "uint64",
+                    minimum: 0,
+                  },
+                  concurrent: {
+                    description:
+                      "Simultaneously active request-lease threshold.",
+                    type: "integer",
+                    format: "uint64",
+                    minimum: 0,
+                  },
+                  documents: {
+                    description:
+                      "Distinct document threshold for scopes that track document identities.",
+                    type: "integer",
+                    format: "uint64",
+                    minimum: 0,
+                  },
+                  requests: {
+                    description:
+                      "Request threshold within one accounting window.",
+                    type: "integer",
+                    format: "uint64",
+                    minimum: 0,
+                  },
                 },
                 required: ["requests", "documents", "bytes", "concurrent"],
               },
-              mode: { type: "string", enum: ["off", "observe"] },
+              mode: {
+                description: "Whether new requests participate in observation.",
+                oneOf: [
+                  {
+                    description:
+                      "Skip new collection accounting and return no request lease.",
+                    type: "string",
+                    const: "off",
+                  },
+                  {
+                    description:
+                      "Track collection activity and queue bounded findings for the host.",
+                    type: "string",
+                    const: "observe",
+                  },
+                ],
+              },
             },
             required: ["mode", "limits"],
           },
-          dropped_events: { type: "integer", format: "uint64", minimum: 0 },
-          observed_responses: { type: "integer", format: "uint64", minimum: 0 },
-          queued_events: { type: "integer", format: "uint", minimum: 0 },
-          tracked_buckets: { type: "integer", format: "uint", minimum: 0 },
-          untracked_buckets: { type: "integer", format: "uint64", minimum: 0 },
-          window_seconds: { type: "integer", format: "uint64", minimum: 0 },
+          dropped_events: {
+            description:
+              "Findings dropped by queue/rate limits plus delivery failures recorded by the host.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          observed_responses: {
+            description: "Request leases begun while observation was enabled.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          queued_events: {
+            description:
+              "Findings waiting for the host to drain and deliver them.",
+            type: "integer",
+            format: "uint",
+            minimum: 0,
+          },
+          tracked_buckets: {
+            description: "Scope buckets currently retained in memory.",
+            type: "integer",
+            format: "uint",
+            minimum: 0,
+          },
+          untracked_buckets: {
+            description:
+              "Attempts to allocate scope buckets while tracking capacity was full.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          window_seconds: {
+            description:
+              "Duration of each bucket's fixed accounting window, in seconds.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
         },
         required: [
           "config",
@@ -140,34 +476,112 @@ export const CrawlerObservationStatus = /* @__PURE__ */ (() => (Type.Object(
         ],
       },
       ProviderIdentityStatus: {
+        description: "Feed health and age for one supported crawler operator.",
         type: "object",
         properties: {
           availability: {
-            type: "string",
-            enum: ["missing", "fresh", "expired"],
+            description:
+              "Whether a usable snapshot is missing, fresh or expired.",
+            oneOf: [
+              {
+                description: "No valid feed has been loaded for this provider.",
+                type: "string",
+                const: "missing",
+              },
+              {
+                description:
+                  "A loaded feed is no older than the 24-hour freshness limit.",
+                type: "string",
+                const: "fresh",
+              },
+              {
+                description:
+                  "A loaded feed is retained but is too old to verify crawler identity.",
+                type: "string",
+                const: "expired",
+              },
+            ],
           },
-          entry_count: { type: "integer", format: "uint", minimum: 0 },
-          fresh: { type: "boolean" },
+          entry_count: {
+            description:
+              "IP networks retained in the snapshot, including an expired snapshot.",
+            type: "integer",
+            format: "uint",
+            minimum: 0,
+          },
+          fresh: {
+            description:
+              "Whether the snapshot currently qualifies for identity verification.",
+            type: "boolean",
+          },
           last_failure_age_seconds: {
+            description:
+              "Whole seconds since the last failed refresh, or None if none was recorded.",
             type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
           last_success_age_seconds: {
+            description:
+              "Whole seconds since the last successfully loaded feed, or None if never loaded.",
             type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
           },
           provider: {
-            type: "string",
-            enum: ["google", "bing", "apple", "duck_duck_go"],
+            description: "Operator whose cached feed is described.",
+            oneOf: [
+              {
+                description:
+                  "Googlebot ranges from Google's common crawler feed.",
+                type: "string",
+                const: "google",
+              },
+              {
+                description: "Bingbot ranges published by Microsoft.",
+                type: "string",
+                const: "bing",
+              },
+              {
+                description: "Applebot ranges published by Apple.",
+                type: "string",
+                const: "apple",
+              },
+              {
+                description: "DuckDuckBot ranges published by DuckDuckGo.",
+                type: "string",
+                const: "duck_duck_go",
+              },
+            ],
           },
         },
         required: ["provider", "availability", "fresh", "entry_count"],
       },
       SearchProvider: {
-        type: "string",
-        enum: ["google", "bing", "apple", "duck_duck_go"],
+        description:
+          "Search crawler operators with supported public IP-range feeds.",
+        oneOf: [
+          {
+            description: "Googlebot ranges from Google's common crawler feed.",
+            type: "string",
+            const: "google",
+          },
+          {
+            description: "Bingbot ranges published by Microsoft.",
+            type: "string",
+            const: "bing",
+          },
+          {
+            description: "Applebot ranges published by Apple.",
+            type: "string",
+            const: "apple",
+          },
+          {
+            description: "DuckDuckBot ranges published by DuckDuckGo.",
+            type: "string",
+            const: "duck_duck_go",
+          },
+        ],
       },
     },
     $id: "CrawlerObservationStatus",

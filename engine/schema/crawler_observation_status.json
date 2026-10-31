@@ -19,24 +19,29 @@
   ],
   "$defs": {
     "CollectionLimits": {
+      "description": "Per-client collection thresholds, scaled for broader scopes.\nCrossing a threshold records an observation and does not deny the request.",
       "type": "object",
       "properties": {
         "bytes": {
+          "description": "Response byte threshold within one accounting window.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "concurrent": {
+          "description": "Simultaneously active request-lease threshold.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "documents": {
+          "description": "Distinct document threshold for scopes that track document identities.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "requests": {
+          "description": "Request threshold within one accounting window.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -50,20 +55,35 @@
       ]
     },
     "FeedAvailability": {
-      "type": "string",
-      "enum": [
-        "missing",
-        "fresh",
-        "expired"
+      "description": "Availability of a provider's cached IP-range snapshot.",
+      "oneOf": [
+        {
+          "description": "No valid feed has been loaded for this provider.",
+          "type": "string",
+          "const": "missing"
+        },
+        {
+          "description": "A loaded feed is no older than the 24-hour freshness limit.",
+          "type": "string",
+          "const": "fresh"
+        },
+        {
+          "description": "A loaded feed is retained but is too old to verify crawler identity.",
+          "type": "string",
+          "const": "expired"
+        }
       ]
     },
     "ObservationConfig": {
+      "description": "Observation mode and base thresholds applied to collection accounting.",
       "type": "object",
       "properties": {
         "limits": {
+          "description": "Base thresholds before IP, network and instance scope scaling.",
           "$ref": "#/$defs/CollectionLimits"
         },
         "mode": {
+          "description": "Whether new requests participate in observation.",
           "$ref": "#/$defs/ObservationMode"
         }
       },
@@ -73,44 +93,60 @@
       ]
     },
     "ObservationMode": {
-      "type": "string",
-      "enum": [
-        "off",
-        "observe"
+      "description": "Whether collection accounting records observations; neither mode blocks requests.",
+      "oneOf": [
+        {
+          "description": "Skip new collection accounting and return no request lease.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "Track collection activity and queue bounded findings for the host.",
+          "type": "string",
+          "const": "observe"
+        }
       ]
     },
     "ObservationSnapshot": {
+      "description": "Current configuration, bounded queue sizes and cumulative observer counters.",
       "type": "object",
       "properties": {
         "config": {
+          "description": "Configuration active when this snapshot was taken.",
           "$ref": "#/$defs/ObservationConfig"
         },
         "dropped_events": {
+          "description": "Findings dropped by queue/rate limits plus delivery failures recorded by the host.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "observed_responses": {
+          "description": "Request leases begun while observation was enabled.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "queued_events": {
+          "description": "Findings waiting for the host to drain and deliver them.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
         },
         "tracked_buckets": {
+          "description": "Scope buckets currently retained in memory.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
         },
         "untracked_buckets": {
+          "description": "Attempts to allocate scope buckets while tracking capacity was full.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "window_seconds": {
+          "description": "Duration of each bucket's fixed accounting window, in seconds.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -127,20 +163,25 @@
       ]
     },
     "ProviderIdentityStatus": {
+      "description": "Feed health and age for one supported crawler operator.",
       "type": "object",
       "properties": {
         "availability": {
+          "description": "Whether a usable snapshot is missing, fresh or expired.",
           "$ref": "#/$defs/FeedAvailability"
         },
         "entry_count": {
+          "description": "IP networks retained in the snapshot, including an expired snapshot.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
         },
         "fresh": {
+          "description": "Whether the snapshot currently qualifies for identity verification.",
           "type": "boolean"
         },
         "last_failure_age_seconds": {
+          "description": "Whole seconds since the last failed refresh, or None if none was recorded.",
           "type": [
             "integer",
             "null"
@@ -149,6 +190,7 @@
           "minimum": 0
         },
         "last_success_age_seconds": {
+          "description": "Whole seconds since the last successfully loaded feed, or None if never loaded.",
           "type": [
             "integer",
             "null"
@@ -157,6 +199,7 @@
           "minimum": 0
         },
         "provider": {
+          "description": "Operator whose cached feed is described.",
           "$ref": "#/$defs/SearchProvider"
         }
       },
@@ -168,12 +211,28 @@
       ]
     },
     "SearchProvider": {
-      "type": "string",
-      "enum": [
-        "google",
-        "bing",
-        "apple",
-        "duck_duck_go"
+      "description": "Search crawler operators with supported public IP-range feeds.",
+      "oneOf": [
+        {
+          "description": "Googlebot ranges from Google's common crawler feed.",
+          "type": "string",
+          "const": "google"
+        },
+        {
+          "description": "Bingbot ranges published by Microsoft.",
+          "type": "string",
+          "const": "bing"
+        },
+        {
+          "description": "Applebot ranges published by Apple.",
+          "type": "string",
+          "const": "apple"
+        },
+        {
+          "description": "DuckDuckBot ranges published by DuckDuckGo.",
+          "type": "string",
+          "const": "duck_duck_go"
+        }
       ]
     }
   }
