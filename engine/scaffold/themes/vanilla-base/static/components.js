@@ -124,7 +124,7 @@ document.querySelectorAll('.sp-redacted:not([data-enhanced])').forEach(function(
 document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(function(carousel) {
     var track = carousel.querySelector('.sakka-carousel-track, .carousel-track');
     if (!track) return;
-    var slides = Array.from(track.children).filter(function(el) { return el.classList.contains('sakka-carousel-slide') || el.classList.contains('carousel-slide'); });
+    var slides = Array.from(track.children).filter(function(el) { return el.matches('.sakka-carousel-slide, .carousel-slide'); });
     if (slides.length < 2) return;
     carousel.dataset.enhanced = '1';
     var prevBtn = carousel.querySelector('.sakka-carousel-prev, .carousel-prev');

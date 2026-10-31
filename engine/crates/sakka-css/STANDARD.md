@@ -128,7 +128,7 @@ Class: `sakka-card-list`
 
 ### masthead
 
-The hero / title block at the top of a page.
+The title block at the top of a page.
 
 Class: `sakka-masthead`
 

@@ -332,7 +332,7 @@ description = "How the cards are arranged."
 
 [[objects]]
 name = "masthead"
-description = "The hero / title block at the top of a page."
+description = "The title block at the top of a page."
 
 [[objects.parts]]
 name = "dateline"

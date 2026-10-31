@@ -126,7 +126,8 @@
     padding: 0;
 }
 .sakka-carousel-dot:hover, .carousel-dot:hover { opacity: 70%; }
-.sakka-carousel-dot:where([aria-current="true"]), .carousel-dot-active { opacity: 100%; background: var(--accent); }
+.sakka-carousel-dot:where([aria-current="true"]) { opacity: 100%; background: var(--accent); }
+.carousel-dot-active { opacity: 100%; background: var(--accent); }
 
 .carousel-hidden { display: none !important; }
 

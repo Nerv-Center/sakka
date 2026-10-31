@@ -58,35 +58,35 @@ const HERO_FRAME_PARTS = [
 export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string[] }[] = [
   {
     page: '/',
-    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    objects: [...SHELL_OBJECTS, 'card', 'card-list'],
     parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS],
   },
   // The example blog's index shows its default grid post section.
   {
     page: '/blogs/example/',
-    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    objects: [...SHELL_OBJECTS, 'card', 'card-list'],
     parts: [...SHELL_PARTS, 'card-body', 'card-title', 'card-meta'],
   },
   {
     page: '/blogs/example/general/',
-    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    objects: [...SHELL_OBJECTS, 'card', 'card-list'],
     parts: [...SHELL_PARTS, 'card-title', 'card-meta'],
   },
   {
     page: '/blogs/',
-    objects: ['page', 'content', 'site-header', 'site-footer', 'card', 'card-list'],
+    objects: [...SHELL_OBJECTS, 'card', 'card-list'],
     parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS],
   },
   {
     page: '/blogs/example/general/hello-world/',
-    objects: ['page', 'content', 'site-header', 'site-footer'],
+    objects: SHELL_OBJECTS,
     parts: SHELL_PARTS,
   },
   {
     page: `/blogs/${CAROUSEL_HERO}/`,
     objects: [...SHELL_OBJECTS, 'hero', 'carousel'],
     parts: [
-      ...HERO_FRAME_PARTS, 'hero-panel', 'hero-caption', 'hero-cta',
+      'hero--carousel', ...HERO_FRAME_PARTS, 'hero-panel', 'hero-caption', 'hero-cta',
       'carousel-viewport', 'carousel-track', 'carousel-slide', 'carousel-prev', 'carousel-next',
       'carousel-dots', 'carousel-dot', 'carousel-pause',
     ],
@@ -95,7 +95,7 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
     page: `/blogs/${FOCUS_HERO}/`,
     objects: [...SHELL_OBJECTS, 'hero', 'masthead'],
     parts: [
-      ...HERO_FRAME_PARTS, 'hero-meta', 'hero-lead', 'hero-side', 'hero-index', 'hero-index-item',
+      'hero--focus', ...HERO_FRAME_PARTS, 'hero-meta', 'hero-lead', 'hero-side', 'hero-index', 'hero-index-item',
       'masthead-dateline',
     ],
   },
@@ -269,6 +269,9 @@ test('hero_scroll_cue_scrolls_past_the_hero', async ({ page }) => {
 })
 
 test('the current carousel dot has aria-current and the current look', async ({ page }) => {
+  // No transitions: the slide change finishes at once, and it would otherwise
+  // put the legacy class back when it ends.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(`/blogs/example/general/${CAROUSEL_POST}/`, { waitUntil: 'load' })
   const dots = page.locator('.sakka-carousel-dot')
   await expect(dots.first()).toHaveAttribute('aria-current', 'true')
@@ -283,6 +286,19 @@ test('the current carousel dot has aria-current and the current look', async ({ 
   await page.mouse.move(0, 0)
   await expect.poll(() => dots.nth(1).evaluate(look)).toEqual(current)
   expect(current.opacity).toBe('1')
+
+  // The script also toggles the legacy class, which carries the same look.
+  // Without it, only the aria-current selectors can give the look.
+  await dots.nth(1).evaluate((el) => el.classList.remove('carousel-dot-active'))
+  expect(await dots.nth(1).evaluate(look)).toEqual(current)
+
+  // The seeded post has no thumbnails: a thumbnail is a dot with one more class.
+  const border = (el: Element) => getComputedStyle(el).borderTopColor
+  for (const dot of [dots.first(), dots.nth(1)]) {
+    await dot.evaluate((el) => el.classList.add('sakka-carousel-thumbnail'))
+  }
+  expect(await dots.nth(1).evaluate(border)).toBe(current.background)
+  expect(await dots.first().evaluate(border)).toBe('rgba(0, 0, 0, 0)')
 })
 
 test('the menu toggle opens the site header links on a narrow screen', async ({ page }) => {
