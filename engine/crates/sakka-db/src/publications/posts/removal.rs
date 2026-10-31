@@ -230,6 +230,8 @@ pub(super) async fn promote_removal(
 
 /// Read this identity's captured publication status under current authoring access.
 /// Tombstoned identities remain queryable so removal results can be reconciled.
+/// A caller with no grant gets `Missing` for a missing post or a private space and
+/// `Denied` in a readable space.
 pub async fn operation_for_actor(
     pool: &Pool,
     actor: &crate::post_documents::DocumentReader,
@@ -239,22 +241,15 @@ pub async fn operation_for_actor(
     id(post)?;
     id(operation)?;
     let mut tx = pool.begin().await?;
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT h.owner_id,u.role,p.role,s.space_type FROM post_document_heads h JOIN spaces s ON s.slug=h.space JOIN space_permissions p ON p.space_slug=h.space AND p.user_id=$1 JOIN users u ON u.id=p.user_id WHERE h.post_id=$2 FOR SHARE OF h,u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT h.owner_id,u.role,p.role,s.space_type FROM post_document_heads h JOIN spaces s ON s.slug=h.space JOIN space_permissions p ON p.space_slug=h.space AND p.user_id=$1 JOIN users u ON u.id=p.user_id WHERE h.post_id=$2";
-    let access: Option<(Option<i64>, String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor.user_id)
-        .bind(post)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let Some((owner, global, role, kind)) = access else {
-        return Err(DocumentError::Denied);
-    };
-    if !crate::permissions::is_write_role(&role)
-        || kind != "blog"
-        || (owner != Some(actor.user_id) && global != "admin")
-    {
+    let head: Option<(String, Option<i64>)> = sqlx::query_as(sq(
+        "SELECT space,owner_id FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (space, owner) = head.ok_or(DocumentError::Missing)?;
+    let grant = crate::grant_authority::space_grant(&mut tx, actor.user_id, &space).await?;
+    if !grant.may_write_post(actor.user_id, owner) {
         return Err(DocumentError::Denied);
     }
     let op:Option<Operation>=sqlx::query_as(sq("SELECT o.id,o.resource_kind,o.resource_id,o.revision,o.snapshot_json,o.status,o.generation,o.details FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id AND r.post_id=$1 JOIN post_publication_claims c ON c.operation_id=o.id AND c.post_id=$2 WHERE o.resource_kind='post' AND o.id=$3")).bind(post).bind(post).bind(operation).fetch_optional(&mut *tx).await?;

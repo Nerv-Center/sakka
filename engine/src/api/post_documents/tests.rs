@@ -190,6 +190,8 @@ mod identity;
 mod retained;
 
 mod public_output;
+
+mod publication_status;
 /// User 0 holds no space grant, so its writes get the answer of a caller without
 /// one. It presents no credential of its own, so that answer is never 401. A post-id
 /// route gives the route policy no space to check, so the store answers here.
