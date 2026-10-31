@@ -26,20 +26,26 @@ async fn first_save_is_cas_and_drafts_never_replace_published_navigation() {
     let pool = pool().await;
     seed(&pool).await;
     assert!(get(&pool, "game").await.unwrap().is_none());
-    let first = save_state(&pool, "game", &draft("Home"), 0)
+    let first = space_write(&pool, "game")
+        .await
+        .save_navigation(&draft("Home"), 0)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(first.revision, 1);
     assert!(
-        save_state(&pool, "game", &draft("Old tab"), 0)
+        space_write(&pool, "game")
+            .await
+            .save_navigation(&draft("Old tab"), 0)
             .await
             .unwrap()
             .is_none()
     );
     assert!(list_published(&pool).await.unwrap().is_empty());
     sqlx::query(crate::sq("UPDATE space_navigation SET published_json=draft_json,published_revision=revision WHERE id=$1")).bind(first.id).execute(&pool).await.unwrap();
-    save_state(&pool, "game", &draft("New draft"), 1)
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&draft("New draft"), 1)
         .await
         .unwrap()
         .unwrap();
@@ -57,7 +63,12 @@ async fn removed_theme_slots_remain_editable_and_owner_rename_preserves_draft() 
     seed(&pool).await;
     let mut value = draft("Home");
     value.menus.insert("languages".into(), vec![]);
-    save_state(&pool, "game", &value, 0).await.unwrap().unwrap();
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&value, 0)
+        .await
+        .unwrap()
+        .unwrap();
     crate::spaces::rename(&pool, "game", "renamed")
         .await
         .unwrap();
@@ -71,19 +82,24 @@ async fn removed_theme_slots_remain_editable_and_owner_rename_preserves_draft() 
 async fn queued_and_published_menu_protect_target_deletion_without_exposing_drafts() {
     let pool = pool().await;
     seed(&pool).await;
-    let page = crate::space_pages::create(
-        &pool,
-        "game",
-        &sakka_content::space_page::SpacePageDraft::blank("Cast", "cast"),
-    )
-    .await
-    .unwrap();
+    let page = space_write(&pool, "game")
+        .await
+        .create_space_page(&sakka_content::space_page::SpacePageDraft::blank(
+            "Cast", "cast",
+        ))
+        .await
+        .unwrap();
     let mut nav = draft("Cast");
     nav.menus.get_mut("header").unwrap()[0].target = Destination::Page {
         scope: SpaceSelector::ThisSpace {},
         key: page.key.clone(),
     };
-    save_state(&pool, "game", &nav, 0).await.unwrap().unwrap();
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&nav, 0)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         space_write(&pool, "game")
             .await
@@ -110,7 +126,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
         .unwrap()
         .unwrap();
     assert!(
-        crate::space_pages::delete(&pool, "game", page.key.as_str())
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(page.key.as_str())
             .await
             .is_err()
     );
@@ -122,7 +140,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
             .unwrap()
             .is_none()
     );
-    save_state(&pool, "game", &NavigationDraft::default(), 1)
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&NavigationDraft::default(), 1)
         .await
         .unwrap()
         .unwrap();
@@ -135,7 +155,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
         "Cast"
     );
     assert!(
-        crate::space_pages::delete(&pool, "game", page.key.as_str())
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(page.key.as_str())
             .await
             .is_err()
     );
@@ -152,7 +174,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
         .await
         .unwrap();
     assert!(
-        crate::space_pages::delete(&pool, "game", page.key.as_str())
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(page.key.as_str())
             .await
             .unwrap()
     );
@@ -163,7 +187,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
 async fn failed_menu_publication_releases_pending_dependencies() {
     let pool = pool().await;
     seed(&pool).await;
-    save_state(&pool, "game", &draft("Home"), 0)
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&draft("Home"), 0)
         .await
         .unwrap()
         .unwrap();

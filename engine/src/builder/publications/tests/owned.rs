@@ -10,13 +10,11 @@ async fn prepare(project: &std::path::Path, pool: &sakka_db::Pool) -> (Operation
         .execute(pool)
         .await
         .unwrap();
-    let page = sakka_db::space_pages::create(
-        pool,
-        "game",
-        &SpacePageDraft::blank("Characters", "characters"),
-    )
-    .await
-    .unwrap();
+    let page = sakka_db::test_support::space_write(pool, "game")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Characters", "characters"))
+        .await
+        .unwrap();
     let op = sakka_db::test_support::space_write(pool, "game")
         .await
         .enqueue_space_page_publication(page.key.as_str(), 1, "first")
@@ -33,16 +31,16 @@ async fn prepare(project: &std::path::Path, pool: &sakka_db::Pool) -> (Operation
         navigation: vec![],
         references: sakka_db::space_exports::references(pool).await.unwrap(),
     };
-    sakka_db::space_pages::save_state(
-        pool,
-        "game",
-        page.key.as_str(),
-        &SpacePageDraft::blank("New draft", "cast"),
-        1,
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    sakka_db::test_support::space_write(pool, "game")
+        .await
+        .save_space_page(
+            page.key.as_str(),
+            &SpacePageDraft::blank("New draft", "cast"),
+            1,
+        )
+        .await
+        .unwrap()
+        .unwrap();
     (op, snapshots)
 }
 
@@ -213,7 +211,9 @@ async fn portal_receipt_recovers_the_captured_reference_metadata() {
             ..Default::default()
         },
     };
-    sakka_db::space_portals::save_state(&pool, "news", &later, 1)
+    sakka_db::test_support::space_write(&pool, "news")
+        .await
+        .save_portal(&later, 1)
         .await
         .unwrap()
         .unwrap();

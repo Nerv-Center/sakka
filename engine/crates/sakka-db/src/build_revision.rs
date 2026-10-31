@@ -60,7 +60,7 @@ pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<sqlx::Transacti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{cleanup, pool, seed};
+    use crate::test_support::{cleanup, pool, seed, space_write};
 
     #[tokio::test]
     async fn privacy_change_requires_a_matching_published_revision() {
@@ -111,23 +111,29 @@ mod tests {
         seed(&pool).await;
         let before = read(&pool).await.unwrap();
         let draft = sakka_content::space_page::SpacePageDraft::blank("Cast", "cast");
-        let page = crate::space_pages::create(&pool, "game", &draft)
+        let page = space_write(&pool, "game")
+            .await
+            .create_space_page(&draft)
             .await
             .unwrap();
-        crate::space_pages::save_state(&pool, "game", page.key.as_str(), &draft, 1)
+        space_write(&pool, "game")
+            .await
+            .save_space_page(page.key.as_str(), &draft, 1)
             .await
             .unwrap();
-        crate::space_portals::save_state(
-            &pool,
-            "game",
-            &sakka_content::space_portal::SpacePortalDraft {
-                document: Default::default(),
-            },
-            0,
-        )
-        .await
-        .unwrap();
-        crate::space_navigation::save_state(&pool, "game", &Default::default(), 0)
+        space_write(&pool, "game")
+            .await
+            .save_portal(
+                &sakka_content::space_portal::SpacePortalDraft {
+                    document: Default::default(),
+                },
+                0,
+            )
+            .await
+            .unwrap();
+        space_write(&pool, "game")
+            .await
+            .save_navigation(&Default::default(), 0)
             .await
             .unwrap();
         let global = sakka_content::page_document::PageDraft {

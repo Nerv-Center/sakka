@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{cleanup, pool, seed};
+use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::space_page::SpacePageDraft;
 
 #[tokio::test]
@@ -15,22 +15,21 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
         .execute(&pool)
         .await
         .unwrap();
-        crate::space_pages::create(
-            &pool,
-            &slug,
-            &SpacePageDraft::blank("登場人物", "characters"),
-        )
-        .await
-        .unwrap();
+        space_write(&pool, &slug)
+            .await
+            .create_space_page(&SpacePageDraft::blank("登場人物", "characters"))
+            .await
+            .unwrap();
     }
     for n in 0..125 {
-        crate::space_pages::create(
-            &pool,
-            "circle-0",
-            &SpacePageDraft::blank(&format!("作品 {n}"), &format!("work-{n}")),
-        )
-        .await
-        .unwrap();
+        space_write(&pool, "circle-0")
+            .await
+            .create_space_page(&SpacePageDraft::blank(
+                &format!("作品 {n}"),
+                &format!("work-{n}"),
+            ))
+            .await
+            .unwrap();
     }
     let first = crate::space_pages::list(&pool, "circle-0", "", None, 25, 0)
         .await
@@ -231,21 +230,20 @@ async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
         .unwrap()
         .unwrap();
     for n in 0..27 {
-        crate::space_pages::create(
-            &pool,
-            "game",
-            &SpacePageDraft::blank(&format!("Page {n}"), &format!("page-{n}")),
-        )
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank(
+                &format!("Page {n}"),
+                &format!("page-{n}"),
+            ))
+            .await
+            .unwrap();
+    }
+    space_write(&pool, "other")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Secret draft", "secret"))
         .await
         .unwrap();
-    }
-    crate::space_pages::create(
-        &pool,
-        "other",
-        &SpacePageDraft::blank("Secret draft", "secret"),
-    )
-    .await
-    .unwrap();
     let first = search(
         &pool,
         &owner.key,

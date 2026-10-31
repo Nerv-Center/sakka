@@ -56,16 +56,16 @@ async fn first_start_restores_editable_exports_and_restart_preserves_private_edi
         .unwrap()
         .unwrap();
     assert_eq!(restored.published_revision, Some(2));
-    db::space_pages::save_state(
-        &pool,
-        "game",
-        key.as_str(),
-        &SpacePageDraft::blank("Private change", "cast"),
-        2,
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    sakka_db::test_support::space_write(&pool, "game")
+        .await
+        .save_space_page(
+            key.as_str(),
+            &SpacePageDraft::blank("Private change", "cast"),
+            2,
+        )
+        .await
+        .unwrap()
+        .unwrap();
     restore_owned_exports(&pool, &content).await.unwrap();
     assert_eq!(
         db::space_pages::get(&pool, "game", key.as_str())

@@ -9,20 +9,28 @@ async fn page_routes_reject_case_aliases_and_host_reserved_names_before_saving()
         .await
         .unwrap();
     assert!(
-        create(&pool, "game", &SpacePageDraft::blank("News", "news"))
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("News", "news"))
             .await
             .is_err()
     );
-    create(&pool, "game", &SpacePageDraft::blank("Cast", "Cast"))
+    space_write(&pool, "game")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Cast", "Cast"))
         .await
         .unwrap();
     assert!(
-        create(&pool, "game", &SpacePageDraft::blank("Alias", "cast"))
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Alias", "cast"))
             .await
             .is_err()
     );
     assert!(
-        create(&pool, "game", &SpacePageDraft::blank("Reserved", "CON"))
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Reserved", "CON"))
             .await
             .is_err()
     );
@@ -36,17 +44,37 @@ async fn owners_can_reuse_slugs_but_not_read_or_delete_each_others_pages() {
     let pool = pool().await;
     seed(&pool).await;
     let draft = SpacePageDraft::blank("Characters", "characters");
-    let first = create(&pool, "game", &draft).await.unwrap();
-    let other = create(&pool, "other", &draft).await.unwrap();
+    let first = space_write(&pool, "game")
+        .await
+        .create_space_page(&draft)
+        .await
+        .unwrap();
+    let other = space_write(&pool, "other")
+        .await
+        .create_space_page(&draft)
+        .await
+        .unwrap();
     assert_ne!(first.key, other.key);
-    assert!(create(&pool, "game", &draft).await.is_err());
+    assert!(
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&draft)
+            .await
+            .is_err()
+    );
     assert!(
         get(&pool, "other", first.key.as_str())
             .await
             .unwrap()
             .is_none()
     );
-    assert!(!delete(&pool, "other", first.key.as_str()).await.unwrap());
+    assert!(
+        !space_write(&pool, "other")
+            .await
+            .delete_space_page(first.key.as_str())
+            .await
+            .unwrap()
+    );
     assert!(
         get(&pool, "game", first.key.as_str())
             .await
@@ -61,25 +89,27 @@ async fn stale_save_cannot_overwrite_or_rekey_current_draft() {
     let pool = pool().await;
     seed(&pool).await;
     let mut draft = SpacePageDraft::blank("Characters", "characters");
-    let first = create(&pool, "game", &draft).await.unwrap();
+    let first = space_write(&pool, "game")
+        .await
+        .create_space_page(&draft)
+        .await
+        .unwrap();
     draft.slug = "cast".into();
     draft.title = "The cast".into();
-    let next = save_state(&pool, "game", first.key.as_str(), &draft, 1)
+    let next = space_write(&pool, "game")
+        .await
+        .save_space_page(first.key.as_str(), &draft, 1)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(next.revision, 2);
     assert!(
-        save_state(
-            &pool,
-            "game",
-            first.key.as_str(),
-            &SpacePageDraft::blank("Old", "old"),
-            1
-        )
-        .await
-        .unwrap()
-        .is_none()
+        space_write(&pool, "game")
+            .await
+            .save_space_page(first.key.as_str(), &SpacePageDraft::blank("Old", "old"), 1)
+            .await
+            .unwrap()
+            .is_none()
     );
     assert_eq!(
         get(&pool, "game", first.key.as_str())
@@ -99,11 +129,17 @@ async fn published_path_is_reserved_until_new_snapshot_is_activated() {
     let pool = pool().await;
     seed(&pool).await;
     let mut draft = SpacePageDraft::blank("Characters", "characters");
-    let first = create(&pool, "game", &draft).await.unwrap();
+    let first = space_write(&pool, "game")
+        .await
+        .create_space_page(&draft)
+        .await
+        .unwrap();
     sqlx::query(crate::sq("UPDATE space_pages SET published_json=draft_json,published_slug=draft_slug,published_revision=revision WHERE id=$1")).bind(first.id).execute(&pool).await.unwrap();
     draft.slug = "cast".into();
     draft.title = "New title".into();
-    save_state(&pool, "game", first.key.as_str(), &draft, 1)
+    space_write(&pool, "game")
+        .await
+        .save_space_page(first.key.as_str(), &draft, 1)
         .await
         .unwrap()
         .unwrap();
@@ -111,16 +147,16 @@ async fn published_path_is_reserved_until_new_snapshot_is_activated() {
     assert_eq!(live[0].draft.slug, "characters");
     assert_eq!(live[0].draft.title, "Characters");
     assert!(
-        create(
-            &pool,
-            "game",
-            &SpacePageDraft::blank("Replacement", "characters")
-        )
-        .await
-        .is_err()
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Replacement", "characters"))
+            .await
+            .is_err()
     );
     assert!(
-        create(&pool, "game", &SpacePageDraft::blank("Replacement", "cast"))
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Replacement", "cast"))
             .await
             .is_err()
     );
@@ -132,15 +168,18 @@ async fn list_is_owner_scoped_bounded_and_does_not_return_documents() {
     let pool = pool().await;
     seed(&pool).await;
     for i in 0..28 {
-        create(
-            &pool,
-            "game",
-            &SpacePageDraft::blank(&format!("Page {i:02}"), &format!("page-{i:02}")),
-        )
-        .await
-        .unwrap();
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank(
+                &format!("Page {i:02}"),
+                &format!("page-{i:02}"),
+            ))
+            .await
+            .unwrap();
     }
-    create(&pool, "other", &SpacePageDraft::blank("Foreign", "foreign"))
+    space_write(&pool, "other")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Foreign", "foreign"))
         .await
         .unwrap();
     let first = list(&pool, "game", "", None, 25, 0).await.unwrap();
@@ -181,21 +220,31 @@ async fn category_path_and_invalid_owner_cannot_be_used_for_a_page() {
         .await
         .unwrap();
     assert!(
-        create(&pool, "game", &SpacePageDraft::blank("News", "news"))
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("News", "news"))
             .await
             .is_err()
     );
-    assert!(
-        create(&pool, "absent", &SpacePageDraft::blank("Page", "page"))
-            .await
-            .is_err()
-    );
+    // No writer exists for a missing space, so nothing can create a Page in it.
+    assert!(matches!(
+        crate::spaces::authorized_write::begin_authorized_write(
+            &pool,
+            crate::grant_authority::GrantActor::GlobalToken,
+            "absent"
+        )
+        .await
+        .unwrap(),
+        crate::spaces::authorized_write::BeginSpaceWrite::HiddenOrMissing
+    ));
     sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='other'")
         .execute(&pool)
         .await
         .unwrap();
     assert!(
-        create(&pool, "other", &SpacePageDraft::blank("Page", "page"))
+        space_write(&pool, "other")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Page", "page"))
             .await
             .is_err()
     );
@@ -207,7 +256,11 @@ async fn publication_captures_saved_page_and_keeps_later_draft_private() {
     let pool = pool().await;
     seed(&pool).await;
     let mut draft = SpacePageDraft::blank("Characters", "characters");
-    let first = create(&pool, "game", &draft).await.unwrap();
+    let first = space_write(&pool, "game")
+        .await
+        .create_space_page(&draft)
+        .await
+        .unwrap();
     let op = space_write(&pool, "game")
         .await
         .enqueue_space_page_publication(first.key.as_str(), 1, "page-request")
@@ -215,18 +268,18 @@ async fn publication_captures_saved_page_and_keeps_later_draft_private() {
         .unwrap()
         .unwrap();
     draft.slug = "cast".into();
-    save_state(&pool, "game", first.key.as_str(), &draft, 1)
+    space_write(&pool, "game")
+        .await
+        .save_space_page(first.key.as_str(), &draft, 1)
         .await
         .unwrap()
         .unwrap();
     assert!(
-        create(
-            &pool,
-            "game",
-            &SpacePageDraft::blank("Collision", "characters")
-        )
-        .await
-        .is_err()
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Collision", "characters"))
+            .await
+            .is_err()
     );
     assert_eq!(
         space_write(&pool, "game")
@@ -246,7 +299,13 @@ async fn publication_captures_saved_page_and_keeps_later_draft_private() {
             .unwrap()
             .is_none()
     );
-    assert!(delete(&pool, "game", first.key.as_str()).await.is_err());
+    assert!(
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(first.key.as_str())
+            .await
+            .is_err()
+    );
     assert!(
         crate::spaces::rename(&pool, "game", "renamed")
             .await
@@ -273,13 +332,11 @@ async fn publication_captures_saved_page_and_keeps_later_draft_private() {
         ("cast", 2, Some(1))
     );
     assert!(
-        create(
-            &pool,
-            "game",
-            &SpacePageDraft::blank("Replacement", "characters")
-        )
-        .await
-        .is_err()
+        space_write(&pool, "game")
+            .await
+            .create_space_page(&SpacePageDraft::blank("Replacement", "characters"))
+            .await
+            .is_err()
     );
     cleanup(pool).await;
 }

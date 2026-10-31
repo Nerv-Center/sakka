@@ -10,7 +10,9 @@ use sakka_content::{
 async fn deleting_a_global_page_releases_only_its_published_destinations() {
     let pool = pool().await;
     seed(&pool).await;
-    let page = crate::space_pages::create(&pool, "game", &SpacePageDraft::blank("Cast", "cast"))
+    let page = space_write(&pool, "game")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Cast", "cast"))
         .await
         .unwrap();
     let op = space_write(&pool, "game")
@@ -41,7 +43,9 @@ async fn deleting_a_global_page_releases_only_its_published_destinations() {
         .unwrap();
     assert!(!crate::pages::delete(&pool, "global").await.unwrap());
     assert!(
-        crate::space_pages::delete(&pool, "game", page.key.as_str())
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(page.key.as_str())
             .await
             .is_err()
     );
@@ -50,13 +54,17 @@ async fn deleting_a_global_page_releases_only_its_published_destinations() {
         .unwrap();
     crate::publications::succeed(&pool, &op.id).await.unwrap();
     assert!(
-        crate::space_pages::delete(&pool, "game", page.key.as_str())
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(page.key.as_str())
             .await
             .is_err()
     );
     assert!(crate::pages::delete(&pool, "global").await.unwrap());
     assert!(
-        crate::space_pages::delete(&pool, "game", page.key.as_str())
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(page.key.as_str())
             .await
             .unwrap()
     );
@@ -67,7 +75,9 @@ async fn deleting_a_global_page_releases_only_its_published_destinations() {
 async fn portal_and_global_publishers_reject_draft_targets_and_protect_live_links() {
     let pool = pool().await;
     seed(&pool).await;
-    let page = crate::space_pages::create(&pool, "game", &SpacePageDraft::blank("Cast", "cast"))
+    let page = space_write(&pool, "game")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Cast", "cast"))
         .await
         .unwrap();
     let document:sakka_content::page_document::PageDocument=serde_json::from_value(serde_json::json!({"version":3,"space":"game","sections":[
@@ -76,7 +86,9 @@ async fn portal_and_global_publishers_reject_draft_targets_and_protect_live_link
     let portal = sakka_content::space_portal::SpacePortalDraft {
         document: document.clone(),
     };
-    crate::space_portals::save_state(&pool, "game", &portal, 0)
+    space_write(&pool, "game")
+        .await
+        .save_portal(&portal, 0)
         .await
         .unwrap();
     assert!(
@@ -130,7 +142,9 @@ async fn portal_and_global_publishers_reject_draft_targets_and_protect_live_link
 async fn categories_cannot_claim_draft_live_or_accepted_page_paths() {
     let pool = pool().await;
     seed(&pool).await;
-    let page = crate::space_pages::create(&pool, "game", &SpacePageDraft::blank("Cast", "cast"))
+    let page = space_write(&pool, "game")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Cast", "cast"))
         .await
         .unwrap();
     let row = crate::categories::CategoryRow {
@@ -170,7 +184,9 @@ async fn categories_cannot_claim_draft_live_or_accepted_page_paths() {
 async fn supporting_content_keeps_its_owner_a_blog_space() {
     let pool = pool().await;
     seed(&pool).await;
-    crate::space_pages::create(&pool, "game", &SpacePageDraft::blank("Cast", "cast"))
+    space_write(&pool, "game")
+        .await
+        .create_space_page(&SpacePageDraft::blank("Cast", "cast"))
         .await
         .unwrap();
     let mut row = crate::spaces::get(&pool, "game").await.unwrap().unwrap();
@@ -214,7 +230,9 @@ async fn referenced_articles_cannot_be_hidden_or_moved_to_another_owner() {
         .into(),
         ..Default::default()
     };
-    crate::space_navigation::save_state(&pool, "game", &nav, 0)
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&nav, 0)
         .await
         .unwrap();
     let op = space_write(&pool, "game")

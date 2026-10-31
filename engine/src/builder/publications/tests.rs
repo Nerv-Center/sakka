@@ -96,7 +96,9 @@ async fn portal_request(
             ..Default::default()
         },
     };
-    let saved = sakka_db::space_portals::save_state(pool, "news", &draft, expected)
+    let saved = sakka_db::test_support::space_write(pool, "news")
+        .await
+        .save_portal(&draft, expected)
         .await
         .unwrap()
         .unwrap();
@@ -124,7 +126,9 @@ async fn portal_restart_finalizes_export_only_for_the_activated_revision() {
             ..Default::default()
         },
     };
-    sakka_db::space_portals::save_state(&pool, "news", &later, 1)
+    sakka_db::test_support::space_write(&pool, "news")
+        .await
+        .save_portal(&later, 1)
         .await
         .unwrap()
         .unwrap();
