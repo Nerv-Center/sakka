@@ -122,7 +122,7 @@ description = "A decoration layer between the page background and the content."
 
 [[objects]]
 name = "content"
-description = "The main content column / article frame."
+description = "The main content column."
 
 [[objects.settings]]
 name = "max-width"
@@ -212,7 +212,7 @@ description = "Media fills the card with a dark panel of text over it."
 
 [[objects.variants]]
 name = "chapter"
-description = "Square media frame with the name on a plaque."
+description = "Square media frame with the name on a nameplate."
 
 [[objects.variants]]
 name = "minimal"
@@ -742,7 +742,7 @@ description = "The background of a block spoiler's overlay."
 name = "placeholder-fg"
 var = "--spoiler-placeholder-fg"
 kind = "color"
-description = "The text colour set on a block spoiler's overlay button. The label inside keeps its own white text, so this changes nothing visible today."
+description = "The text colour set on a block spoiler's overlay button. The label inside keeps its own white text."
 
 [[objects]]
 name = "compare"

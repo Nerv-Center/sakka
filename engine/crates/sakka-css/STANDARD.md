@@ -40,7 +40,7 @@ Class: `sakka-page`
 
 ### content
 
-The main content column / article frame.
+The main content column.
 
 Class: `sakka-content`
 
@@ -79,7 +79,7 @@ Class: `sakka-card`
 
 - `sakka-card--dominant`: Media band above the text.
 - `sakka-card--glass`: Media fills the card with a dark panel of text over it.
-- `sakka-card--chapter`: Square media frame with the name on a plaque.
+- `sakka-card--chapter`: Square media frame with the name on a nameplate.
 - `sakka-card--minimal`: Text only.
 - `sakka-card--goo`: Tall poster with a merged-box title.
 - `sakka-card--terminal`: A terminal window.
@@ -466,31 +466,31 @@ These class names are outside the objects above. CSS may still select them; wher
 
 | Class | Reason |
 | --- | --- |
-| `sakka-deco-*` | Not part of the standard yet; decoration layers keep their current names. |
-| `sakka-bg-*` | Not part of the standard yet; background effects keep their current names. |
-| `sakka-card-glass-default` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-glass-shimmer` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-glass-frosted` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-glass-minimal` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-rounded-default` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-rounded-prism` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-rounded-lava` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-solid-default` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-solid-mondrian` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `sakka-card-sketch-pappi` | Not part of the standard yet; card styles added by the cards script keep their current names. |
-| `wiki-*` | Not part of the standard yet; wiki pages keep their current names. |
-| `subtree` | Not part of the standard yet; wiki page trees keep their current names. |
-| `sep` | Not part of the standard yet; wiki breadcrumbs keep their current names. |
-| `cat-icon` | Not part of the standard yet; wiki category icons keep their current names. |
-| `cat-icon-*` | Not part of the standard yet; wiki category icons keep their current names. |
-| `note-*` | Not part of the standard yet; notes pages keep their current names. |
-| `notes-*` | Not part of the standard yet; notes pages keep their current names. |
-| `contacts` | Not part of the standard yet; the contacts page keeps its current names. |
-| `contacts-*` | Not part of the standard yet; the contacts page keeps its current names. |
-| `contact-icon` | Not part of the standard yet; contact icons keep their current names. |
-| `contact-icon-*` | Not part of the standard yet; contact icons keep their current names. |
-| `error-*` | Not part of the standard yet; the error page keeps its current names. |
-| `search-*` | Not part of the standard yet; the search overlay and its trigger keep these names. |
+| `sakka-deco-*` | Not part of the standard; decoration layers keep their current names. |
+| `sakka-bg-*` | Not part of the standard; background effects keep their current names. |
+| `sakka-card-glass-default` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-glass-shimmer` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-glass-frosted` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-glass-minimal` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-rounded-default` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-rounded-prism` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-rounded-lava` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-solid-default` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-solid-mondrian` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `sakka-card-sketch-pappi` | Not part of the standard; card styles added by the cards script keep their current names. |
+| `wiki-*` | Not part of the standard; wiki pages keep their current names. |
+| `subtree` | Not part of the standard; wiki page trees keep their current names. |
+| `sep` | Not part of the standard; wiki breadcrumbs keep their current names. |
+| `cat-icon` | Not part of the standard; wiki category icons keep their current names. |
+| `cat-icon-*` | Not part of the standard; wiki category icons keep their current names. |
+| `note-*` | Not part of the standard; notes pages keep their current names. |
+| `notes-*` | Not part of the standard; notes pages keep their current names. |
+| `contacts` | Not part of the standard; the contacts page keeps its current names. |
+| `contacts-*` | Not part of the standard; the contacts page keeps its current names. |
+| `contact-icon` | Not part of the standard; contact icons keep their current names. |
+| `contact-icon-*` | Not part of the standard; contact icons keep their current names. |
+| `error-*` | Not part of the standard; the error page keeps its current names. |
+| `search-*` | Not part of the standard; the search overlay and its trigger keep these names. |
 | `text-fg` | Utility class that authored content can use; it keeps its current name. |
 | `text-muted` | Utility class that authored content can use; it keeps its current name. |
 | `text-accent` | Utility class that authored content can use; it keeps its current name. |
@@ -562,111 +562,111 @@ These class names are outside the objects above. CSS may still select them; wher
 | `sr-only` | Utility class that authored content can use; it keeps its current name. |
 | `w-full` | Utility class that authored content can use; it keeps its current name. |
 | `max-w-content` | Utility class that authored content can use; it keeps its current name. |
-| `carousel-dot-active` | Not part of the standard yet; the carousel script adds it to the current dot, and the carousel and hero styles select it. |
-| `sp-btn-dark` | Not part of the standard yet; the overlay of a block spoiler also carries this old name, which the styles select. |
-| `compare-label-before` | Not part of the standard yet; the label over the before side keeps this old name, which positions it. |
-| `compare-label-after` | Not part of the standard yet; the label over the after side keeps this old name, which positions it. |
-| `revealed` | Not part of the standard yet; the spoiler script adds it to a redacted span once the reader reveals it. |
-| `page-button` | Not part of the standard yet; the call-to-action link above the buttons of a page section keeps its current name. |
-| `post-nav-space` | Not part of the standard yet; marks a previous or next post link that leaves the current category, when the category has no post in that direction. |
-| `toc-h3` | Not part of the standard yet; marks a third-level heading in the table of contents. |
-| `toc-h4` | Not part of the standard yet; marks a fourth-level heading in the table of contents. |
-| `active` | Not part of the standard yet; scripts add it to the current table of contents link, the chosen notes tag and the chosen reader option, and the wiki page tree marks the current page with it. |
-| `backdrop-media` | Not part of the standard yet; the backgrounds script gives it to the image or video inside the page backdrop. |
+| `carousel-dot-active` | Not part of the standard; the carousel script adds it to the current dot, and the carousel and hero styles select it. |
+| `sp-btn-dark` | Not part of the standard; the overlay of a block spoiler also carries this old name, which the styles select. |
+| `compare-label-before` | Not part of the standard; the label over the before side keeps this old name, which positions it. |
+| `compare-label-after` | Not part of the standard; the label over the after side keeps this old name, which positions it. |
+| `revealed` | Not part of the standard; the spoiler script adds it to a redacted span once the reader reveals it. |
+| `page-button` | Not part of the standard; the call-to-action link above the buttons of a page section keeps its current name. |
+| `post-nav-space` | Not part of the standard; marks a previous or next post link that leaves the current category, when the category has no post in that direction. |
+| `toc-h3` | Not part of the standard; marks a third-level heading in the table of contents. |
+| `toc-h4` | Not part of the standard; marks a fourth-level heading in the table of contents. |
+| `active` | Not part of the standard; scripts add it to the current table of contents link, the chosen notes tag and the chosen reader option, and the wiki page tree marks the current page with it. |
+| `backdrop-media` | Not part of the standard; the backgrounds script gives it to the image or video inside the page backdrop. |
 | `breadcrumb` | A post breadcrumb also has sakka-post-breadcrumb; category and tag index pages have only this name. |
-| `card-corner--bl` | Not part of the standard yet; places one corner ornament of a card. |
-| `card-corner--br` | Not part of the standard yet; places one corner ornament of a card. |
-| `card-corner--tl` | Not part of the standard yet; places one corner ornament of a card. |
-| `card-corner--tr` | Not part of the standard yet; places one corner ornament of a card. |
-| `card-fx-*` | Not part of the standard yet; a card style names its text effects with this prefix. |
-| `carousel-fit-*` | Not part of the standard yet; sets how a carousel slide fits its image. |
-| `carousel-hidden` | Not part of the standard yet; the settings preview script adds it to hide the carousel arrows or dots. |
-| `category-index` | Not part of the standard yet; the wrapper of a category page. |
+| `card-corner--bl` | Not part of the standard; places one corner ornament of a card. |
+| `card-corner--br` | Not part of the standard; places one corner ornament of a card. |
+| `card-corner--tl` | Not part of the standard; places one corner ornament of a card. |
+| `card-corner--tr` | Not part of the standard; places one corner ornament of a card. |
+| `card-fx-*` | Not part of the standard; a card style names its text effects with this prefix. |
+| `carousel-fit-*` | Not part of the standard; sets how a carousel slide fits its image. |
+| `carousel-hidden` | Not part of the standard; the settings preview script adds it to hide the carousel arrows or dots. |
+| `category-index` | Not part of the standard; the wrapper of a category page. |
 | `class_` | highlight.js adds it to highlighted code. |
-| `code-copy` | Not part of the standard yet; the components script gives it to the copy button of a code block. |
-| `current` | Not part of the standard yet; marks the current post in a series list. |
-| `dir-search-input` | Not part of the standard yet; the search box of a directory page, which the directory search script finds by this name. |
-| `feature-anim` | Not part of the standard yet; marks an animated card visual. |
+| `code-copy` | Not part of the standard; the components script gives it to the copy button of a code block. |
+| `current` | Not part of the standard; marks the current post in a series list. |
+| `dir-search-input` | Not part of the standard; the search box of a directory page, which the directory search script finds by this name. |
+| `feature-anim` | Not part of the standard; marks an animated card visual. |
 | `figure-editorial` | Old name of sakka-figure--editorial; the figure settings preview script sets it on figures. |
-| `figure-lightbox` | Not part of the standard yet; the components script gives it to the figure lightbox. |
-| `figure-lightbox-close` | Not part of the standard yet; the components script gives it to the close button of the figure lightbox. |
+| `figure-lightbox` | Not part of the standard; the components script gives it to the figure lightbox. |
+| `figure-lightbox-close` | Not part of the standard; the components script gives it to the close button of the figure lightbox. |
 | `figure-polaroid` | Old name of sakka-figure--polaroid; the figure settings preview script sets it on figures. |
 | `figure-shadow` | Old name of sakka-figure--shadow; the figure settings preview script sets it on figures. |
 | `figure-vintage` | Old name of sakka-figure--vintage; the figure settings preview script sets it on figures. |
-| `filter-count` | Not part of the standard yet; the count on a notes tag chip, which the notes filter script updates. |
-| `filter-empty` | Not part of the standard yet; the filter scripts give it to the message shown when nothing matches. |
-| `filter-hidden` | Not part of the standard yet; the filter scripts add it to entries that do not match. |
-| `footer-wrap` | Not part of the standard yet; the inner wrapper of the site footer. |
+| `filter-count` | Not part of the standard; the count on a notes tag chip, which the notes filter script updates. |
+| `filter-empty` | Not part of the standard; the filter scripts give it to the message shown when nothing matches. |
+| `filter-hidden` | Not part of the standard; the filter scripts add it to entries that do not match. |
+| `footer-wrap` | Not part of the standard; the inner wrapper of the site footer. |
 | `function_` | highlight.js adds it to highlighted code. |
-| `fx-*` | Not part of the standard yet; names the animation of an animated card visual. |
-| `has-backdrop` | Not part of the standard yet; the backgrounds script adds it to the body while a page backdrop shows. |
+| `fx-*` | Not part of the standard; names the animation of an animated card visual. |
+| `has-backdrop` | Not part of the standard; the backgrounds script adds it to the body while a page backdrop shows. |
 | `hero--carousel` | Sits on the element with sakka-hero-stage; sakka-hero--carousel is on the outer element with sakka-hero. |
 | `hero--focus` | Sits on the element with sakka-hero-stage; sakka-hero--focus is on the outer element with sakka-hero. |
-| `hero-deco--rune` | Not part of the standard yet; names the decoration of a hero. |
+| `hero-deco--rune` | Not part of the standard; names the decoration of a hero. |
 | `hljs` | highlight.js adds it to highlighted code. |
 | `hljs-*` | highlight.js adds it to highlighted code. |
-| `home` | Not part of the standard yet; the wrapper of the home page, which the backgrounds script finds by this name. |
+| `home` | Not part of the standard; the wrapper of the home page, which the backgrounds script finds by this name. |
 | `home-hero` | The sample home page of the admin theme preview uses it; published pages do not. |
 | `home-hero-cta` | The sample home page of the admin theme preview uses it; published pages do not. |
 | `home-hero-inner` | The sample home page of the admin theme preview uses it; published pages do not. |
 | `home-hero-subtitle` | The sample home page of the admin theme preview uses it; published pages do not. |
-| `home-text-body` | Not part of the standard yet; the text of a home page text section. |
+| `home-text-body` | Not part of the standard; the text of a home page text section. |
 | `inherited__` | highlight.js adds it to highlighted code. |
-| `is-open` | Not part of the standard yet; the hero script adds it to the open row of the hero index. |
+| `is-open` | Not part of the standard; the hero script adds it to the open row of the hero index. |
 | `item-media` | A section card pairs it with sakka-card-media and a hero with sakka-hero-media. |
 | `item-meta` | A section card pairs it with sakka-card-meta and a hero with sakka-hero-meta. |
 | `item-title` | A section card pairs it with sakka-card-title and a hero with sakka-hero-title. |
 | `language_` | highlight.js adds it to highlighted code. |
-| `lead-kicker` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `lead-link` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `m-anchor-*` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-behind` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-flip` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-front` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-lg` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-md` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-sm` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `m-xl` | Not part of the standard yet; sets the size, layer or position of the hero mascot image. |
-| `mascot-photo` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `nav-open` | Not part of the standard yet; the menu script adds it to the header links while the menu is open. |
-| `nav-type` | Not part of the standard yet; the label after a header link that says what kind of space it opens. |
-| `np-marquee` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `np-meta` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `np-reveal` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `np-row` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `np-tick` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `np-title` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
+| `lead-kicker` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `lead-link` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `m-anchor-*` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-behind` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-flip` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-front` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-lg` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-md` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-sm` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `m-xl` | Not part of the standard; sets the size, layer or position of the hero mascot image. |
+| `mascot-photo` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `nav-open` | Not part of the standard; the menu script adds it to the header links while the menu is open. |
+| `nav-type` | Not part of the standard; the label after a header link that says what kind of space it opens. |
+| `np-marquee` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `np-meta` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `np-reveal` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `np-row` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `np-tick` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `np-title` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
 | `post-body` | A post body also has sakka-prose; a wiki body has only this name. |
-| `post-card-body` | Not part of the standard yet; the text column of a post card. |
+| `post-card-body` | Not part of the standard; the text column of a post card. |
 | `post-cover` | A post cover also has sakka-post-cover; a wiki page cover has only this name. |
 | `post-license` | A post license footer also has sakka-post-license; a wiki page license footer has only this name. |
 | `read-time` | A post page read time also has sakka-post-read-time; a post card read time has only this name. |
-| `section-full-bleed` | Not part of the standard yet; marks a page section that spans the page width. |
-| `section-sticky` | Not part of the standard yet; marks a sticky page section. |
-| `section-sticky-content` | Not part of the standard yet; the content of a sticky page section. |
-| `section-wrap` | Not part of the standard yet; the wrapper of each page section. |
-| `side-head` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `site-logo--large` | Not part of the standard yet; sets the size of the site logo. |
-| `site-logo--medium` | Not part of the standard yet; sets the size of the site logo. |
-| `site-logo--small` | Not part of the standard yet; sets the size of the site logo. |
-| `site-title--has-logo` | Not part of the standard yet; marks a header title that shows a logo. |
-| `site-title--logo-right` | Not part of the standard yet; marks a header title with the logo on the right. |
-| `solid` | Not part of the standard yet; marks a hero sidebar with a solid background. |
-| `sortable` | Not part of the standard yet; the compiler marks sortable tables with it and the components script finds them by it. |
-| `sp-blur` | Not part of the standard yet; the inner wrapper of a spoiler with this style. |
-| `sp-censored` | Not part of the standard yet; the inner wrapper of a spoiler with this style. |
-| `sp-mosaic` | Not part of the standard yet; the inner wrapper of a spoiler with this style. |
+| `section-full-bleed` | Not part of the standard; marks a page section that spans the page width. |
+| `section-sticky` | Not part of the standard; marks a sticky page section. |
+| `section-sticky-content` | Not part of the standard; the content of a sticky page section. |
+| `section-wrap` | Not part of the standard; the wrapper of each page section. |
+| `side-head` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `site-logo--large` | Not part of the standard; sets the size of the site logo. |
+| `site-logo--medium` | Not part of the standard; sets the size of the site logo. |
+| `site-logo--small` | Not part of the standard; sets the size of the site logo. |
+| `site-title--has-logo` | Not part of the standard; marks a header title that shows a logo. |
+| `site-title--logo-right` | Not part of the standard; marks a header title with the logo on the right. |
+| `solid` | Not part of the standard; marks a hero sidebar with a solid background. |
+| `sortable` | Not part of the standard; the compiler marks sortable tables with it and the components script finds them by it. |
+| `sp-blur` | Not part of the standard; the inner wrapper of a spoiler with this style. |
+| `sp-censored` | Not part of the standard; the inner wrapper of a spoiler with this style. |
+| `sp-mosaic` | Not part of the standard; the inner wrapper of a spoiler with this style. |
 | `space-grid--glass` | Marks the spaces grid of a home section by its card style; sakka-card--glass is on the cards. |
 | `space-grid--minimal` | Marks the spaces grid of a home section by its card style; sakka-card--minimal is on the cards. |
-| `space-index` | Not part of the standard yet; the wrapper of a space page. |
+| `space-index` | Not part of the standard; the wrapper of a space page. |
 | `tag` | A post page tag also has sakka-post-tag; tags on cards and wiki pages have only this name. |
-| `tag-index` | Not part of the standard yet; the wrapper of a tag page. |
+| `tag-index` | Not part of the standard; the wrapper of a tag page. |
 | `tags` | Post tags pair it with sakka-post-tags and card tags with sakka-card-tags; wiki page tags have only this name. |
-| `thumb` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
-| `tk` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
+| `thumb` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
+| `tk` | Not part of the standard; the hero partial keeps this name for a piece with no standard part. |
 | `toc-float` | A post table of contents also has sakka-toc; a wiki page one has only this name. |
 | `toc-float-label` | A post table of contents label also has sakka-toc-label; a wiki page one has only this name. |
-| `wikilink` | Not part of the standard yet; the compiler marks links between wiki pages with it. |
+| `wikilink` | Not part of the standard; the compiler marks links between wiki pages with it. |
 | `backlinks` | Old name of sakka-post-backlinks, kept on the same element. |
 | `broadsheet-masthead` | Old name of sakka-masthead, kept on the same element. |
 | `card-body` | Old name of sakka-card-body, kept on the same element. |
