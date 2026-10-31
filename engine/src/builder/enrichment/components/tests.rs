@@ -11,6 +11,11 @@ fn collapse(css: &str) -> String {
 
 /// Runs the step for one theme whose figure config holds `style`.
 async fn built_with_figure_style(style: &str) -> String {
+    built_with_component("figure", serde_json::json!({ "style": style })).await
+}
+
+/// Runs the step for one theme with one component's stored config.
+async fn built_with_component(component: &str, config: serde_json::Value) -> String {
     let tmp = TempDir::new().unwrap();
     let static_dir = tmp.path().join("out").join("static");
     fs::create_dir_all(&static_dir).unwrap();
@@ -23,8 +28,8 @@ async fn built_with_figure_style(style: &str) -> String {
         &pool,
         "vanilla-base",
         "component",
-        "figure",
-        &serde_json::json!({ "style": style }),
+        component,
+        &config,
     )
     .await
     .unwrap();
@@ -142,6 +147,15 @@ fn figure_style_names_agree_everywhere() {
         .collect();
     assert_eq!(table, api);
     assert_eq!(table, registry);
+}
+
+#[tokio::test]
+async fn hidden_compare_labels_hide_under_both_names() {
+    let css = built_with_component("compare", serde_json::json!({ "show_labels": "false" })).await;
+    assert!(
+        css.contains(".compare-label, .sakka-compare-label { display: none !important; }"),
+        "{css}"
+    );
 }
 
 /// The `.figure-*` rules of a stylesheet, as (style, what follows the name).

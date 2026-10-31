@@ -272,7 +272,7 @@ pub(in crate::builder) async fn append_component_vars(
             css.push_str(".carousel-dots { display: none !important; }\n");
         }
         if cm_labels == "false" {
-            css.push_str(".compare-label { display: none !important; }\n");
+            css.push_str(".compare-label, .sakka-compare-label { display: none !important; }\n");
         }
         css.push_str(&figure_style_css(&v(figure_cfg, "style", "none")));
         css.push_str("}\n");
