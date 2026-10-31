@@ -350,6 +350,16 @@ static COMPONENTS: &[ComponentDef] = &[
     },
 ];
 
+/// The values an enum key of a component accepts.
+#[cfg(test)]
+pub(crate) fn enum_variants(component: &str, key: &str) -> &'static [&'static str] {
+    let def = find_component(component).expect("component is registered");
+    match def.keys.iter().find(|k| k.key == key).map(|k| k.kind) {
+        Some(ValueKind::Enum { variants }) => variants,
+        other => panic!("{component}.{key} is not an enum: {other:?}"),
+    }
+}
+
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
     COMPONENTS.iter().find(|c| c.name == name)
 }

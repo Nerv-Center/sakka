@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 use std::fs;
 use tempfile::TempDir;
 
@@ -37,8 +38,24 @@ async fn built_with_figure_style(style: &str) -> String {
 async fn figure_style_setting_is_written_to_the_stylesheet() {
     let css = built_with_figure_style("polaroid").await;
     assert!(css.contains("transform: rotate(-1deg)"), "{css}");
-    let start = css.find("@layer sakka-settings").expect("settings layer");
-    assert!(css[start..].contains(":is(.sakka-prose, .post-body) figure"), "{css}");
+    let rule = css.find(":is(.sakka-prose, .post-body) figure").expect("figure rule");
+    let start = css.rfind("@layer sakka-settings").expect("settings layer");
+    let open = start + css[start..].find('{').expect("layer block");
+    let mut depth = 0;
+    let end = css[open..]
+        .char_indices()
+        .find_map(|(i, c)| {
+            depth += match c {
+                '{' => 1,
+                '}' => -1,
+                _ => 0,
+            };
+            (depth == 0).then_some(open + i)
+        })
+        .expect("layer block ends");
+    assert!(start < rule, "{css}");
+    let last = css.rfind("rotate(-1deg)").expect("polaroid rule");
+    assert!(last < end, "the figure rules must end inside the layer: {css}");
 }
 
 #[tokio::test]
@@ -105,6 +122,61 @@ fn vintage_keeps_its_frame_without_the_theme_tokens() {
         let value = rest.split(')').next().unwrap_or_default();
         assert!(value.contains(", #"), "no fallback in {value}: {css}");
     }
+}
+
+/// The API accepts a name, the registry documents it and the build writes it.
+#[test]
+fn figure_style_names_agree_everywhere() {
+    let table: BTreeSet<&str> = FIGURE_STYLES.iter().map(|(name, _)| *name).collect();
+    let api: BTreeSet<&str> = crate::api::components::enum_variants("figure", "style")
+        .iter()
+        .copied()
+        .filter(|name| *name != "none")
+        .collect();
+    let registry: BTreeSet<&str> = sakka_css::standard::standard()
+        .object("figure")
+        .expect("figure is declared")
+        .variants
+        .iter()
+        .map(|variant| variant.name.as_str())
+        .collect();
+    assert_eq!(table, api);
+    assert_eq!(table, registry);
+}
+
+/// The `.figure-*` rules of a stylesheet, as (style, what follows the name).
+fn figure_rules_in(css: &str) -> BTreeSet<(String, String)> {
+    let mut rules = BTreeSet::new();
+    for chunk in css.split('}') {
+        let Some((prelude, _)) = chunk.split_once('{') else {
+            continue;
+        };
+        let selector = prelude.rsplit("*/").next().unwrap_or(prelude).trim();
+        let first = selector.split(',').next().unwrap_or_default();
+        if let Some(rest) = first.strip_prefix(".figure-") {
+            let end = rest
+                .find(|c: char| !c.is_ascii_lowercase())
+                .unwrap_or(rest.len());
+            rules.insert((rest[..end].to_string(), rest[end..].to_string()));
+        }
+    }
+    rules
+}
+
+#[test]
+fn the_theme_stylesheet_has_no_figure_rules_the_table_lacks() {
+    let post_css = collapse(include_str!(
+        "../../../../scaffold/themes/vanilla-base/static/style/post.css"
+    ));
+    let table: BTreeSet<(String, String)> = FIGURE_STYLES
+        .iter()
+        .flat_map(|(style, rules)| {
+            rules
+                .iter()
+                .map(|(suffix, _)| (style.to_string(), suffix.to_string()))
+        })
+        .collect();
+    assert_eq!(figure_rules_in(&post_css), table);
 }
 
 /// The theme stylesheet holds the same styles for figures that name one.

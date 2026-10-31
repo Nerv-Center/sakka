@@ -481,6 +481,19 @@ test.describe('The figure style setting', () => {
       expect(await figure.evaluate((el) => el.className), path).not.toContain('figure-')
     }
 
+    // Saved custom CSS comes after the setting, and wins at any weight.
+    await finishSave(request, await request.patch('/api/settings/instance', {
+      data: {
+        'site.custom_snippets': JSON.stringify([{
+          id: crypto.randomUUID(), name: 'figure', type: 'css', enabled: true, sort_order: 0,
+          code: 'figure{padding:7px}',
+        }]),
+      },
+    }))
+    await page.goto(`${postPath}?_cb=${Date.now()}`, { waitUntil: 'load' })
+    expect((await page.locator('.post-body figure').first().evaluate(frame)).padding).toBe('7px')
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.custom_snippets': '[]' } }))
+
     // Figures outside prose keep their look.
     await page.goto(`${postPath}?_cb=${Date.now()}`, { waitUntil: 'load' })
     expect(await page.locator('.post-cover').evaluate(frame)).toEqual(UNSTYLED)
