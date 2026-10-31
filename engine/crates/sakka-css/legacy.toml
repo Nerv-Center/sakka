@@ -819,19 +819,19 @@ reason = "A post page read time also has sakka-post-read-time; a post card read 
 
 [[legacy]]
 class = "section-full-bleed"
-reason = "Not part of the standard yet; marks a home or space section that spans the page width."
+reason = "Not part of the standard yet; marks a page section that spans the page width."
 
 [[legacy]]
 class = "section-sticky"
-reason = "Not part of the standard yet; marks a sticky home section."
+reason = "Not part of the standard yet; marks a sticky page section."
 
 [[legacy]]
 class = "section-sticky-content"
-reason = "Not part of the standard yet; the content of a sticky home section."
+reason = "Not part of the standard yet; the content of a sticky page section."
 
 [[legacy]]
 class = "section-wrap"
-reason = "Not part of the standard yet; the wrapper of each home or space section."
+reason = "Not part of the standard yet; the wrapper of each page section."
 
 [[legacy]]
 class = "side-head"

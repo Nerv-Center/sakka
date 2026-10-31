@@ -641,10 +641,10 @@ These class names are outside the objects above. CSS may still select them; wher
 | `post-cover` | A post cover also has sakka-post-cover; a wiki page cover has only this name. |
 | `post-license` | A post license footer also has sakka-post-license; a wiki page license footer has only this name. |
 | `read-time` | A post page read time also has sakka-post-read-time; a post card read time has only this name. |
-| `section-full-bleed` | Not part of the standard yet; marks a home or space section that spans the page width. |
-| `section-sticky` | Not part of the standard yet; marks a sticky home section. |
-| `section-sticky-content` | Not part of the standard yet; the content of a sticky home section. |
-| `section-wrap` | Not part of the standard yet; the wrapper of each home or space section. |
+| `section-full-bleed` | Not part of the standard yet; marks a page section that spans the page width. |
+| `section-sticky` | Not part of the standard yet; marks a sticky page section. |
+| `section-sticky-content` | Not part of the standard yet; the content of a sticky page section. |
+| `section-wrap` | Not part of the standard yet; the wrapper of each page section. |
 | `side-head` | Not part of the standard yet; the hero partial keeps this name for a piece with no standard part. |
 | `site-logo--large` | Not part of the standard yet; sets the size of the site logo. |
 | `site-logo--medium` | Not part of the standard yet; sets the size of the site logo. |

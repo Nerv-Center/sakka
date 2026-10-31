@@ -794,19 +794,19 @@
     },
     {
       "class": "section-full-bleed",
-      "reason": "Not part of the standard yet; marks a home or space section that spans the page width."
+      "reason": "Not part of the standard yet; marks a page section that spans the page width."
     },
     {
       "class": "section-sticky",
-      "reason": "Not part of the standard yet; marks a sticky home section."
+      "reason": "Not part of the standard yet; marks a sticky page section."
     },
     {
       "class": "section-sticky-content",
-      "reason": "Not part of the standard yet; the content of a sticky home section."
+      "reason": "Not part of the standard yet; the content of a sticky page section."
     },
     {
       "class": "section-wrap",
-      "reason": "Not part of the standard yet; the wrapper of each home or space section."
+      "reason": "Not part of the standard yet; the wrapper of each page section."
     },
     {
       "class": "side-head",
