@@ -14,7 +14,8 @@ async fn fixture() -> (crate::Pool, DocumentActor) {
     crate::permissions::set(&p, id, "news", "author")
         .await
         .unwrap();
-    (p, DocumentActor::without_credential(id))
+    let actor = crate::test_support::writer(&p, id).await;
+    (p, actor)
 }
 fn request() -> CreateDocumentRequest {
     CreateDocumentRequest {
@@ -133,7 +134,7 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
     let admin = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(admin);
+    let actor = crate::test_support::writer(&p, admin).await;
     assert!(matches!(
         get_document(&p, &actor, &first.post_id).await,
         Err(DocumentError::Denied)
@@ -162,7 +163,7 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
     crate::permissions::set(&p, id, "news", "author")
         .await
         .unwrap();
-    let admin = DocumentActor::without_credential(id);
+    let admin = crate::test_support::writer(&p, id).await;
     let first = adopt_legacy_post(&p, &admin, &loc, RAW, chrono::Utc::now())
         .await
         .unwrap();

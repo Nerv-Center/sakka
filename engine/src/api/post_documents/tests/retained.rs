@@ -22,7 +22,7 @@ async fn fixture(
     )
     .await;
     grant_space_role(&state.pool, uid, "news", "author").await;
-    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
     let document = sakka_content::content::source_envelope::SourceEnvelope::parse(RAW.into())
         .unwrap()
         .draft();
@@ -208,7 +208,7 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
     )
     .await;
     grant_space_role(&state.pool, uid, "news", "author").await;
-    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
     let document = sakka_content::content::source_envelope::SourceEnvelope::parse(RAW.into())
         .unwrap()
         .draft();

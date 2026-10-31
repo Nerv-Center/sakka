@@ -149,7 +149,7 @@ pub(crate) async fn run_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use db::post_documents::{self, CreateDocumentRequest, DocumentActor};
+    use db::post_documents::{self, CreateDocumentRequest};
     use sakka_content::content::source_envelope::SourceEnvelope;
     const RAW: &str = "---\r\ntitle = \"Scheduled\" # keep\r\ndate = \"2026-10-27\"\r\npublish_at = \"2020-01-01T00:00:00Z\"\r\ncustom = 7\r\n---\r\nBody\r\n";
     #[tokio::test]
@@ -159,11 +159,13 @@ mod tests {
             .execute(&p)
             .await
             .unwrap();
-        let actor = DocumentActor::without_credential(
+        let actor = sakka_db::test_support::writer(
+            &p,
             db::users::create(&p, "owner", "fake", db::users::Role::User)
                 .await
                 .unwrap(),
-        );
+        )
+        .await;
         db::permissions::set(&p, actor.user_id, "news", "author")
             .await
             .unwrap();

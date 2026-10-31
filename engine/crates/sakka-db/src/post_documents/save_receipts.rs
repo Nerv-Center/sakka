@@ -72,11 +72,13 @@ mod tests {
             .execute(&p)
             .await
             .unwrap();
-        let actor = DocumentActor::without_credential(
+        let actor = crate::test_support::writer(
+            &p,
             crate::users::create(&p, "save-owner", "fake", crate::users::Role::User)
                 .await
                 .unwrap(),
-        );
+        )
+        .await;
         crate::permissions::set(&p, actor.user_id, "news", "author")
             .await
             .unwrap();

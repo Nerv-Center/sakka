@@ -27,11 +27,13 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
             .execute(&pool)
             .await
             .unwrap();
-        let actor = sakka_db::post_documents::DocumentActor::without_credential(
+        let actor = sakka_db::test_support::writer(
+            &pool,
             sakka_db::users::create(&pool, "writer", "x", sakka_db::users::Role::User)
                 .await
                 .unwrap(),
-        );
+        )
+        .await;
         sakka_db::permissions::set(&pool, actor.user_id, "news", "author")
             .await
             .unwrap();

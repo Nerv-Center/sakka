@@ -62,7 +62,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     crate::permissions::set(&pool, user, "news", "author")
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(user);
+    let actor = crate::test_support::writer(&pool, user).await;
     let document = sakka_content::content::source_envelope::SourceEnvelope::parse(
         "---\ntitle = \"A\"\ndate = \"2026-01-01\"\n---\nA".into(),
     )

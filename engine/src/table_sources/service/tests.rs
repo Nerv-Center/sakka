@@ -40,11 +40,13 @@ async fn snapshot_service_normalizes_scoped_candidate_and_denies_before_network(
         .execute(&pool)
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(
+    let actor = sakka_db::test_support::writer(
+        &pool,
         sakka_db::users::create(&pool, "fetch-owner", "fake", sakka_db::users::Role::User)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     sakka_db::permissions::set(&pool, actor.user_id, "news", "space-admin")
         .await
         .unwrap();

@@ -266,7 +266,7 @@ async fn purge_needs_admin_and_rejects_live_or_publication_references() {
     crate::permissions::set(&p, admin_id, "news", "space-admin")
         .await
         .unwrap();
-    let admin = DocumentActor::without_credential(admin_id);
+    let admin = crate::test_support::writer(&p, admin_id).await;
     assert!(matches!(
         purge_retained_document(&p, &admin, &first.post_id, "1").await,
         Err(DocumentError::Conflict)
@@ -315,7 +315,7 @@ async fn purge_keeps_retired_publication_source_history() {
     crate::permissions::set(&p, admin_id, "news", "space-admin")
         .await
         .unwrap();
-    let admin = DocumentActor::without_credential(admin_id);
+    let admin = crate::test_support::writer(&p, admin_id).await;
     assert!(matches!(
         purge_retained_document(&p, &admin, &first.post_id, "1").await,
         Err(DocumentError::Invalid(_))
@@ -341,7 +341,7 @@ async fn purge_accepts_completed_never_published_removal_but_keeps_operation_unt
     crate::permissions::set(&p, admin_id, "news", "space-admin")
         .await
         .unwrap();
-    let admin = DocumentActor::without_credential(admin_id);
+    let admin = crate::test_support::writer(&p, admin_id).await;
     let op = crate::publications::posts::enqueue_post_removal(
         &p,
         &owner,

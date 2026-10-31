@@ -141,6 +141,16 @@ pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
         .unwrap();
 }
 
+/// Give `user_id` a live session and return an actor presenting it, so a test's
+/// writes pass the same credential check as a request's.
+pub async fn writer(pool: &crate::Pool, user_id: i64) -> crate::post_documents::DocumentActor {
+    let token = uuid::Uuid::new_v4().to_string();
+    crate::sessions::create(pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    crate::post_documents::DocumentActor::with_credential(user_id, sakka_auth::sha256_hex(&token))
+}
+
 pub async fn cleanup(pool: crate::Pool) {
     #[cfg(feature = "postgres")]
     {

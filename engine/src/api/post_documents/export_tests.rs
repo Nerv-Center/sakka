@@ -96,7 +96,7 @@ async fn export_tests_bundle_restores_chosen_history_as_new_private_identity() {
     for space in ["news", "copy"] {
         grant_space_role(&state.pool, uid, space, "author").await;
     }
-    let actor = DocumentActor::without_credential(uid);
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
     let raw = r#"---
 title = "A" # keep
 date = "2026-10-27"

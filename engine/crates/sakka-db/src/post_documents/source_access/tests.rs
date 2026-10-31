@@ -21,7 +21,8 @@ async fn fixture() -> (Pool, DocumentActor, PostLocation) {
         category: "general".into(),
         slug: "raw".into(),
     };
-    (pool, DocumentActor::without_credential(owner), location)
+    let actor = crate::test_support::writer(&pool, owner).await;
+    (pool, actor, location)
 }
 
 async fn seed_legacy(pool: &Pool, actor: &DocumentActor) {

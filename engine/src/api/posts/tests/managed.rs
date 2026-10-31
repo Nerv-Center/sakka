@@ -16,7 +16,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
     create_post_in_db(&state.pool, "news", "general", "original", uid).await;
     let path = tmp.path().join("content/news/general/original.typ");
     let raw = std::fs::read_to_string(&path).unwrap();
-    let a = sakka_db::post_documents::DocumentActor::without_credential(uid);
+    let a = sakka_db::test_support::writer(&state.pool, uid).await;
     let location = sakka_db::post_documents::PostLocation {
         space: "news".into(),
         category: "general".into(),

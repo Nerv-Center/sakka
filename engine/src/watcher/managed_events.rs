@@ -121,7 +121,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+        let actor = sakka_db::test_support::writer(&pool, uid).await;
         let old = location(tmp.path(), &from).unwrap();
         let document = sakka_db::post_documents::adopt_legacy_post(
             &pool,

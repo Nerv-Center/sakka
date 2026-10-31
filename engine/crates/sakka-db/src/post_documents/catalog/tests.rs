@@ -17,7 +17,8 @@ async fn fixture() -> (Pool, DocumentActor) {
     crate::permissions::set(&p, user, "other", "author")
         .await
         .unwrap();
-    (p, DocumentActor::without_credential(user))
+    let actor = crate::test_support::writer(&p, user).await;
+    (p, actor)
 }
 fn request(title: &str, slug: &str) -> CreateDocumentRequest {
     let raw =
@@ -186,7 +187,7 @@ async fn private_catalog_requires_current_writer_owner_or_member_admin_and_scope
     let admin = crate::users::create(&p, "catalog-admin", "test", crate::users::Role::Admin)
         .await
         .unwrap();
-    let admin = DocumentActor::without_credential(admin);
+    let admin = crate::test_support::writer(&p, admin).await;
     assert!(rows(&p, &admin, None).await.unwrap().is_empty());
     crate::permissions::set(&p, admin.user_id, "news", "reader")
         .await
