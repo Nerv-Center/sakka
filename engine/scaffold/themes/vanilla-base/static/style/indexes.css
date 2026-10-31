@@ -34,12 +34,14 @@
 }
 
 /* ── Masthead banner (partials/section_masthead.html) ─────────────────────────── */
+.sakka-masthead,
 .broadsheet-masthead {
     text-align: center;
     padding: 1.25rem 0;
     border-bottom: 3px double var(--border);
     margin-bottom: 1.5rem;
 }
+.sakka-masthead h1,
 .broadsheet-masthead h1 {
     font-family: Georgia, "Times New Roman", serif;
     font-size: 2.2rem;
@@ -47,6 +49,7 @@
     letter-spacing: -0.02em;
     margin-bottom: 0.15rem;
 }
+.sakka-masthead .sakka-masthead-dateline,
 .broadsheet-masthead .dateline {
     font-size: 0.78rem;
     color: var(--muted);

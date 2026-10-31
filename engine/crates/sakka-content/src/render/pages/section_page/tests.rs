@@ -317,6 +317,12 @@ fn authored_media_and_tabs_render_once_and_sanitize_slide_body() {
     assert!(html.contains("srcset=\"/media/reimu-mobile.png\""));
     assert!(html.contains("src=\"/media/badge.png\""));
     assert!(html.contains("class=\"sakka-carousel"));
+    for part in ["track", "slide", "prev", "next", "dots"] {
+        assert!(
+            html.contains(&format!("carousel-{part} sakka-carousel-{part}")),
+            "carousel {part}: {html}"
+        );
+    }
     assert!(html.contains("<strong class=\"character-title\">Shrine maiden</strong>"));
     assert!(!html.contains("onclick="));
     assert!(!html.contains("badSlide()"));

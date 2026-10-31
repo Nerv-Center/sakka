@@ -1,0 +1,80 @@
+{# Generic hero — outer decorator (chrome) wraps inner hero (feed). Mirrors
+   partials/section.html's slot ladder; markup ported from mockups/hero-rune-tales.html.
+   Context: section.{style,mode,slots,items,props}, space, categories, site. #}
+{%- set p = section.props %}
+{%- set deco = p.decorator | default(value="") %}
+{#- hero_image arrives already normalized to a ready-to-use src (render/pages.rs
+    normalize_media_src: an absolute CDN URL or a rooted path passes through
+    unchanged, a bare filename is prefixed /media/) — the template renders it
+    verbatim, the same contract item.cover already has. #}
+{%- set img = p.hero_image | default(value="") %}
+<div class="hero-stage">
+  <div class="hero-deco{% if deco %} hero-deco--{{ deco }}{% endif %}">
+    {%- if p.top_bar %}
+    <div class="hero-topbar">
+      <div class="hero-brand">{{ space.name }}</div>
+      {%- if categories | length > 1 %}
+      <nav class="hero-nav">
+        {%- for cat in categories %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/{{ cat.slug }}/">{{ cat.name }}</a>
+        {%- endfor %}
+      </nav>
+      {%- endif %}
+    </div>
+    {%- endif %}
+
+    {%- if section.mode == "carousel" %}
+    <div class="hero hero--{{ section.style }} sakka-carousel" data-autoplay="true" data-interval="6000">
+      <div class="carousel-viewport"><div class="carousel-track">
+        {%- for item in section.items %}
+        <article class="carousel-slide hero-item">
+          <div class="item-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}</div>
+          <div class="slide-panel"></div>
+          <div class="slide-caption">
+            {% if item.kicker %}<span class="item-kicker">{{ item.kicker }}</span>{% endif %}
+            <h2 class="item-title">{{ item.title }}</h2>
+            {% if item.summary %}<p class="item-summary">{{ item.summary }}</p>{% endif %}
+            <a class="item-cta" href="{{ item.link }}">Read</a>
+          </div>
+        </article>
+        {%- endfor %}
+      </div></div>
+      <button class="carousel-prev" aria-label="Previous"></button>
+      <button class="carousel-next" aria-label="Next"></button>
+      <div class="carousel-dots"></div>
+    </div>
+    {%- else %}
+    <div class="hero hero--{{ section.style }}">
+      {%- for item in section.items %}
+      {%- if loop.first %}
+      <article class="focus-lead hero-item" data-hero-lead="true">
+        <a class="lead-link" href="{{ item.link }}">
+          <div class="item-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}{% if item.kicker %}<span class="lead-kicker"><span class="item-kicker">{{ item.kicker }}</span></span>{% endif %}</div>
+          <h2 class="item-title">{{ item.title }}</h2>
+          {% if item.summary %}<p class="item-summary">{{ item.summary }}</p>{% endif %}
+          <div class="item-meta">{{ item.date }}</div>
+        </a>
+      </article>
+      {%- else %}
+      {%- if loop.index == 2 %}<aside class="focus-side{% if p.sidebar_bg | default(value="") == "solid" %} solid{% endif %}"><div class="side-head">{{ space.name }}</div><ul class="np-index">{% endif %}
+        <li class="np-item">
+          <a class="np-row" href="{{ item.link }}"><span class="np-title">{{ item.title }}</span><span class="np-meta">{{ item.date }}</span></a>
+          <div class="np-reveal"><div class="np-marquee">
+            <span class="np-tick">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
+            <span class="np-tick" aria-hidden="true">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
+          </div></div>
+        </li>
+      {%- if loop.last %}</ul></aside>{% endif %}
+      {%- endif %}
+      {%- endfor %}
+    </div>
+    {%- endif %}
+
+    {%- if deco %}<a class="hero-scroll-cue" href="#content">Scroll</a>{% endif %}
+  </div>
+  {%- if deco and img %}
+  <div class="hero-deco-image m-{{ p.mascot_size | default(value='lg') }} m-{{ p.mascot_layer | default(value='behind') }} m-anchor-{{ p.mascot_anchor | default(value='bottom-right') }}{% if p.mascot_flip %} m-flip{% endif %}" aria-hidden="true">
+    <img class="mascot-photo" src="{{ img }}" alt="">
+  </div>
+  {%- endif %}
+</div>

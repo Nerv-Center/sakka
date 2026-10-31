@@ -22,11 +22,11 @@
 {% elif section.type == "carousel" %}
 {% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
 <div class="sakka-carousel page-carousel" data-loop="{{ section.loop_slides }}" data-autoplay="{{ section.autoplay }}" data-interval="{{ section.interval }}" aria-label="{% if section.title %}{{ section.title }}{% else %}Slideshow{% endif %}">
-  <div class="carousel-track">{% for slide in section.slides %}<div class="carousel-slide" data-slide-id="{{ slide.id }}"{% if slide.thumbnail %} data-thumbnail="{{ slide.thumbnail }}"{% endif %}>
+  <div class="carousel-track sakka-carousel-track">{% for slide in section.slides %}<div class="carousel-slide sakka-carousel-slide" data-slide-id="{{ slide.id }}"{% if slide.thumbnail %} data-thumbnail="{{ slide.thumbnail }}"{% endif %}>
     {% if slide.image %}<picture>{% if slide.mobile_image %}<source media="(max-width: 767px)" srcset="{{ slide.mobile_image }}">{% endif %}<img src="{{ slide.image }}" alt="{{ slide.alt }}" loading="lazy"></picture>{% endif %}
     <div class="page-slide-copy">{% if slide.heading_image %}<img src="{{ slide.heading_image }}" alt="{{ slide.title }}">{% elif slide.title %}<h3>{{ slide.title }}</h3>{% endif %}<div>{{ slide.body | safe }}</div>{% if slide.details %}<dl>{% for detail in slide.details %}<dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd>{% endfor %}</dl>{% endif %}{% if slide.url %}<a href="{{ slide.url }}">{% if slide.label %}{{ slide.label }}{% else %}Read more{% endif %}</a>{% endif %}</div>
   </div>{% endfor %}</div>
-  <button type="button" class="carousel-prev" aria-label="Previous slide">‹</button><button type="button" class="carousel-next" aria-label="Next slide">›</button><div class="carousel-dots"></div>
+  <button type="button" class="carousel-prev sakka-carousel-prev" aria-label="Previous slide">‹</button><button type="button" class="carousel-next sakka-carousel-next" aria-label="Next slide">›</button><div class="carousel-dots sakka-carousel-dots"></div>
 </div>
 {% elif section.type == "video" %}
 {% if section.title %}<h2>{{ section.title }}</h2>{% endif %}

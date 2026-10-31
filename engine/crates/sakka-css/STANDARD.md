@@ -132,6 +132,77 @@ The hero / title block at the top of a page.
 
 Class: `sakka-masthead`
 
+#### Parts
+
+- `sakka-masthead-dateline`: The line of text under the masthead title.
+
+### hero
+
+The featured posts section at the top of a space or home page.
+
+Class: `sakka-hero`
+
+#### Parts
+
+- `sakka-hero-stage`: The element that holds the items.
+- `sakka-hero-deco`: The decorator frame around the stage and its top bar.
+- `sakka-hero-topbar`: The bar with the space name and category links.
+- `sakka-hero-brand`: The space name in the top bar.
+- `sakka-hero-nav`: The category links in the top bar.
+- `sakka-hero-item`: One post in the hero.
+- `sakka-hero-media`: The cover image area of an item.
+- `sakka-hero-panel`: The coloured area beside the media on a carousel slide.
+- `sakka-hero-caption`: The text card on a carousel slide.
+- `sakka-hero-kicker`: The small label above an item title.
+- `sakka-hero-title`: The title of an item.
+- `sakka-hero-summary`: The summary of an item.
+- `sakka-hero-cta`: The Read link on a carousel slide.
+- `sakka-hero-meta`: The date of the lead item.
+- `sakka-hero-scroll-cue`: The link that scrolls to the page content.
+- `sakka-hero-mascot`: The decorator image.
+- `sakka-hero-lead`: The first item of a focus hero.
+- `sakka-hero-side`: The column beside the lead item.
+- `sakka-hero-index`: The list of posts in the side column.
+- `sakka-hero-index-item`: One post in the index list.
+
+#### Variants
+
+- `sakka-hero--carousel`: Items slide one at a time.
+- `sakka-hero--focus`: A lead item with a list of posts beside it.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| decorator | `data-decorator` | text | no | no |
+| panel | `--hero-panel` | color | no | no |
+
+### carousel
+
+A row of slides shown one at a time, in a hero, a post or a page.
+
+Class: `sakka-carousel`
+
+#### Parts
+
+- `sakka-carousel-viewport`: The clipping area around the track of a hero carousel.
+- `sakka-carousel-track`: The row of slides.
+- `sakka-carousel-slide`: One slide.
+- `sakka-carousel-prev`: The previous slide button.
+- `sakka-carousel-next`: The next slide button.
+- `sakka-carousel-dots`: The row of dots.
+- `sakka-carousel-dot`: The button for one slide. The current one has aria-current="true".
+- `sakka-carousel-pause`: The pause and play button of a carousel that autoplays.
+- `sakka-carousel-thumbnail`: A dot that shows a thumbnail of its slide.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| transition | `--carousel-transition` | duration | no | no |
+| max-height | `--carousel-max-height` | length | no | no |
+| object-fit | `--carousel-object-fit` | keyword: cover, contain, fill | no | no |
+
 ### site-header
 
 The site-wide navigation header.
@@ -187,7 +258,6 @@ These class names are deprecated. CSS may still select them, but new CSS should 
 
 | Class | Reason |
 | --- | --- |
-| `sakka-carousel` | Modelled as an object in a later step. |
 | `sakka-spoiler` | Modelled as an object in a later step. |
 | `sakka-compare` | Modelled as an object in a later step. |
 | `sakka-deco-*` | Decoration layer classes, modelled in a later step. |

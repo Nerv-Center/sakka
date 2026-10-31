@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { APIRequestContext, APIResponse } from '@playwright/test'
+import type { APIResponse } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { finishBuildId } from './_build'
-import { publishHeroPortal } from './_portal'
+import { finishBuildId, rebuild } from './_build'
+import { heroSection, removePortalSpace, seedPortalSpace } from './_portal'
 import { deletePost, seedPost } from './_helpers'
 
 // Checks public pages against the CSS standard exported by
@@ -43,6 +43,18 @@ const SPACE_CARD_PARTS = [
   'card-body', 'card-nameplate', 'card-nameplate-text', 'card-nameplate-tagline',
   'card-title', 'card-desc', 'card-footer',
 ]
+const SHELL_OBJECTS = ['page', 'content', 'site-header', 'site-footer']
+// Seeded by the beforeAll below. A new space has one category, so the top bar
+// has no category links; the posts have no tags or summary, so items have no
+// kicker or summary. The render tests cover those parts.
+const HERO_POSTS = ['css-standard-hero-one', 'css-standard-hero-two']
+const CAROUSEL_HERO = 'css-standard-carousel-hero'
+const FOCUS_HERO = 'css-standard-focus-hero'
+const CAROUSEL_POST = 'css-standard-carousel'
+const HERO_FRAME_PARTS = [
+  'hero-stage', 'hero-deco', 'hero-topbar', 'hero-brand', 'hero-scroll-cue', 'hero-mascot',
+  'hero-item', 'hero-media', 'hero-title',
+]
 export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string[] }[] = [
   {
     page: '/',
@@ -70,19 +82,53 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
     objects: ['page', 'content', 'site-header', 'site-footer'],
     parts: SHELL_PARTS,
   },
+  {
+    page: `/blogs/${CAROUSEL_HERO}/`,
+    objects: [...SHELL_OBJECTS, 'hero', 'carousel'],
+    parts: [
+      ...HERO_FRAME_PARTS, 'hero-panel', 'hero-caption', 'hero-cta',
+      'carousel-viewport', 'carousel-track', 'carousel-slide', 'carousel-prev', 'carousel-next',
+      'carousel-dots', 'carousel-dot', 'carousel-pause',
+    ],
+  },
+  {
+    page: `/blogs/${FOCUS_HERO}/`,
+    objects: [...SHELL_OBJECTS, 'hero', 'masthead'],
+    parts: [
+      ...HERO_FRAME_PARTS, 'hero-meta', 'hero-lead', 'hero-side', 'hero-index', 'hero-index-item',
+      'masthead-dateline',
+    ],
+  },
+  {
+    page: `/blogs/example/general/${CAROUSEL_POST}/`,
+    objects: [...SHELL_OBJECTS, 'carousel'],
+    parts: ['carousel-track', 'carousel-slide', 'carousel-prev', 'carousel-next', 'carousel-dots', 'carousel-dot'],
+  },
 ]
 
-const HERO_SPACE = 'css-standard-hero'
-const HERO_POSTS = ['css-standard-hero-one', 'css-standard-hero-two']
+test.beforeAll(async ({ request }) => {
+  // A worker that restarts after a failure keeps its server.
+  await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
+  await removePortalSpace(request, FOCUS_HERO, HERO_POSTS)
+  const hero = { decorator: 'rune', top_bar: true, hero_image: 'mascot.png' }
+  expect(await seedPortalSpace(request, 'CSS standard carousel hero', HERO_POSTS, [
+    heroSection({ ...hero, hero_style: 'carousel' }),
+  ])).toBe(CAROUSEL_HERO)
+  expect(await seedPortalSpace(request, 'CSS standard focus hero', HERO_POSTS, [
+    { id: 'masthead', name: 'Masthead', type: 'masthead' },
+    heroSection({ ...hero, hero_style: 'focus' }),
+  ], 'A space with a focus hero')).toBe(FOCUS_HERO)
+  await seedPost(CAROUSEL_POST, 'CSS standard carousel', {
+    body: '#import "sakka.typ": carousel\n\n#carousel([One], [Two])\n',
+  })
+  await rebuild(request)
+})
 
-async function seedHeroSpace(request: APIRequestContext, name: string, hero: Record<string, unknown>) {
-  const space = await request.post('/api/spaces', { data: { name, space_type: 'blog', visibility: 'public' } })
-  expect(space.ok(), await space.text()).toBe(true)
-  const { slug } = await space.json() as { slug: string }
-  for (const post of HERO_POSTS) await seedPost(post, post, { space: slug })
-  await publishHeroPortal(request, slug, hero)
-  return slug
-}
+test.afterAll(async ({ request }) => {
+  await deletePost(CAROUSEL_POST)
+  await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
+  await removePortalSpace(request, FOCUS_HERO, HERO_POSTS)
+})
 
 // Parts the page's scripts add beside the object, not inside it: the backdrop
 // and the decoration layers sit next to the page background.
@@ -191,23 +237,29 @@ test.describe('Legacy shell selectors', () => {
   })
 })
 
-test.describe('A hero with a decorator', () => {
-  test.beforeAll(async ({ request }) => {
-    await seedHeroSpace(request, HERO_SPACE, { hero_style: 'focus', decorator: 'rune' })
-  })
+test('hero_scroll_cue_target_exists', async ({ page }) => {
+  await page.goto(`/blogs/${FOCUS_HERO}/`, { waitUntil: 'load' })
+  const cue = page.locator('.hero-scroll-cue')
+  await expect(cue).toBeAttached()
+  expect(await cue.evaluate((el: HTMLAnchorElement) => document.querySelector(el.hash) !== null)).toBe(true)
+  expect(await page.locator('#content').evaluate((el) => el.classList.contains('sakka-content'))).toBe(true)
+})
 
-  test.afterAll(async ({ request }) => {
-    for (const post of HERO_POSTS) await deletePost(post, { space: HERO_SPACE })
-    await request.delete(`/api/spaces/${HERO_SPACE}`)
-  })
-
-  test('hero_scroll_cue_target_exists', async ({ page }) => {
-    await page.goto(`/blogs/${HERO_SPACE}/`, { waitUntil: 'load' })
-    const cue = page.locator('.hero-scroll-cue')
-    await expect(cue).toBeAttached()
-    expect(await cue.evaluate((el: HTMLAnchorElement) => document.querySelector(el.hash) !== null)).toBe(true)
-    expect(await page.locator('#content').evaluate((el) => el.classList.contains('sakka-content'))).toBe(true)
-  })
+test('the current carousel dot has aria-current and the current look', async ({ page }) => {
+  await page.goto(`/blogs/example/general/${CAROUSEL_POST}/`, { waitUntil: 'load' })
+  const dots = page.locator('.sakka-carousel-dot')
+  await expect(dots.first()).toHaveAttribute('aria-current', 'true')
+  await expect(dots.nth(1)).toHaveAttribute('aria-current', 'false')
+  const look = (el: Element) => {
+    const s = getComputedStyle(el)
+    return { opacity: s.opacity, background: s.backgroundColor }
+  }
+  const current = await dots.first().evaluate(look)
+  await page.locator('.sakka-carousel-next').click()
+  await expect(dots.nth(1)).toHaveAttribute('aria-current', 'true')
+  await page.mouse.move(0, 0)
+  await expect.poll(() => dots.nth(1).evaluate(look)).toEqual(current)
+  expect(current.opacity).toBe('1')
 })
 
 test('the menu toggle opens the site header links on a narrow screen', async ({ page }) => {

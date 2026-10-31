@@ -1,4 +1,5 @@
 import { expect, type Page, type APIRequestContext } from './fixtures'
+import { deletePost, seedPost } from './_helpers'
 import type { SpacePortalEditorState } from '../src/api/generated'
 
 export async function portalState(request: APIRequestContext, space = 'example'): Promise<SpacePortalEditorState> {
@@ -29,14 +30,14 @@ export async function publishPortal(page: Page) {
   await expect(page.locator('.page-head [role="status"]')).toHaveText('Published', { timeout: 60_000 })
 }
 
-/** Replace a space's portal with one featured posts section and publish it. */
-export async function publishHeroPortal(request: APIRequestContext, space: string, hero: Record<string, unknown>) {
+/** Replace a space's portal sections and publish them. */
+export async function publishPortalSections(request: APIRequestContext, space: string, sections: Record<string, unknown>[]) {
   const state = await portalState(request, space)
   const draft = {
     ...state.draft,
     document: {
       ...state.draft.document,
-      sections: [{ id: 'hero', name: 'Hero', type: 'featured_posts', ...hero }],
+      sections,
     },
   }
   const saved = await request.put(`/api/spaces/${space}/portal/editor`, { data: { draft, expected_revision: state.revision } })
@@ -52,3 +53,21 @@ export async function publishHeroPortal(request: APIRequestContext, space: strin
     return (await operation.json() as { status: string }).status
   }, { timeout: 60_000 }).toBe('succeeded')
 }
+
+/** Create a public blog with the given posts and publish the sections as its portal. */
+export async function seedPortalSpace(request: APIRequestContext, name: string, posts: string[], sections: Record<string, unknown>[], description = '') {
+  const created = await request.post('/api/spaces', { data: { name, description, space_type: 'blog', visibility: 'public' } })
+  expect(created.ok(), await created.text()).toBe(true)
+  const { slug } = await created.json() as { slug: string }
+  for (const post of posts) await seedPost(post, post, { space: slug })
+  await publishPortalSections(request, slug, sections)
+  return slug
+}
+
+/** Delete a space seedPortalSpace made, if it is there. */
+export async function removePortalSpace(request: APIRequestContext, slug: string, posts: string[]) {
+  for (const post of posts) await deletePost(post, { space: slug })
+  await request.delete(`/api/spaces/${slug}`)
+}
+
+export const heroSection = (hero: Record<string, unknown>) => ({ id: 'hero', name: 'Hero', type: 'featured_posts', ...hero })

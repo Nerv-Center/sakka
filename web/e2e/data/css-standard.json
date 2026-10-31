@@ -93,10 +93,6 @@
   ],
   "legacy": [
     {
-      "class": "sakka-carousel",
-      "reason": "Modelled as an object in a later step."
-    },
-    {
       "class": "sakka-spoiler",
       "reason": "Modelled as an object in a later step."
     },
@@ -406,8 +402,193 @@
     {
       "class": "sakka-masthead",
       "name": "masthead",
-      "parts": [],
+      "parts": [
+        {
+          "class": "sakka-masthead-dateline",
+          "name": "dateline"
+        }
+      ],
       "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-hero",
+      "name": "hero",
+      "parts": [
+        {
+          "class": "sakka-hero-stage",
+          "name": "stage"
+        },
+        {
+          "class": "sakka-hero-deco",
+          "name": "deco"
+        },
+        {
+          "class": "sakka-hero-topbar",
+          "name": "topbar"
+        },
+        {
+          "class": "sakka-hero-brand",
+          "name": "brand"
+        },
+        {
+          "class": "sakka-hero-nav",
+          "name": "nav"
+        },
+        {
+          "class": "sakka-hero-item",
+          "name": "item"
+        },
+        {
+          "class": "sakka-hero-media",
+          "name": "media"
+        },
+        {
+          "class": "sakka-hero-panel",
+          "name": "panel"
+        },
+        {
+          "class": "sakka-hero-caption",
+          "name": "caption"
+        },
+        {
+          "class": "sakka-hero-kicker",
+          "name": "kicker"
+        },
+        {
+          "class": "sakka-hero-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-hero-summary",
+          "name": "summary"
+        },
+        {
+          "class": "sakka-hero-cta",
+          "name": "cta"
+        },
+        {
+          "class": "sakka-hero-meta",
+          "name": "meta"
+        },
+        {
+          "class": "sakka-hero-scroll-cue",
+          "name": "scroll-cue"
+        },
+        {
+          "class": "sakka-hero-mascot",
+          "name": "mascot"
+        },
+        {
+          "class": "sakka-hero-lead",
+          "name": "lead"
+        },
+        {
+          "class": "sakka-hero-side",
+          "name": "side"
+        },
+        {
+          "class": "sakka-hero-index",
+          "name": "index"
+        },
+        {
+          "class": "sakka-hero-index-item",
+          "name": "index-item"
+        }
+      ],
+      "settings": [
+        {
+          "attr": "data-decorator",
+          "kind": "text",
+          "name": "decorator",
+          "responsive": false,
+          "stateful": false
+        },
+        {
+          "kind": "color",
+          "name": "panel",
+          "responsive": false,
+          "stateful": false,
+          "var": "--hero-panel"
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-hero--carousel",
+          "name": "carousel"
+        },
+        {
+          "class": "sakka-hero--focus",
+          "name": "focus"
+        }
+      ]
+    },
+    {
+      "class": "sakka-carousel",
+      "name": "carousel",
+      "parts": [
+        {
+          "class": "sakka-carousel-viewport",
+          "name": "viewport"
+        },
+        {
+          "class": "sakka-carousel-track",
+          "name": "track"
+        },
+        {
+          "class": "sakka-carousel-slide",
+          "name": "slide"
+        },
+        {
+          "class": "sakka-carousel-prev",
+          "name": "prev"
+        },
+        {
+          "class": "sakka-carousel-next",
+          "name": "next"
+        },
+        {
+          "class": "sakka-carousel-dots",
+          "name": "dots"
+        },
+        {
+          "class": "sakka-carousel-dot",
+          "name": "dot"
+        },
+        {
+          "class": "sakka-carousel-pause",
+          "name": "pause"
+        },
+        {
+          "class": "sakka-carousel-thumbnail",
+          "name": "thumbnail"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "duration",
+          "name": "transition",
+          "responsive": false,
+          "stateful": false,
+          "var": "--carousel-transition"
+        },
+        {
+          "kind": "length",
+          "name": "max-height",
+          "responsive": false,
+          "stateful": false,
+          "var": "--carousel-max-height"
+        },
+        {
+          "kind": "keyword: cover, contain, fill",
+          "name": "object-fit",
+          "responsive": false,
+          "stateful": false,
+          "var": "--carousel-object-fit"
+        }
+      ],
       "states": [],
       "variants": []
     },

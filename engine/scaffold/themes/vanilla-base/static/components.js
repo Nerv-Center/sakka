@@ -122,14 +122,14 @@ document.querySelectorAll('.sp-redacted:not([data-enhanced])').forEach(function(
 // JS adds sliding, dots, arrows, swipe, keyboard, and optional autoplay.
 
 document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(function(carousel) {
-    var track = carousel.querySelector('.carousel-track');
+    var track = carousel.querySelector('.sakka-carousel-track, .carousel-track');
     if (!track) return;
-    var slides = Array.from(track.children).filter(function(el) { return el.classList.contains('carousel-slide'); });
+    var slides = Array.from(track.children).filter(function(el) { return el.classList.contains('sakka-carousel-slide') || el.classList.contains('carousel-slide'); });
     if (slides.length < 2) return;
     carousel.dataset.enhanced = '1';
-    var prevBtn = carousel.querySelector('.carousel-prev');
-    var nextBtn = carousel.querySelector('.carousel-next');
-    var dotsEl = carousel.querySelector('.carousel-dots');
+    var prevBtn = carousel.querySelector('.sakka-carousel-prev, .carousel-prev');
+    var nextBtn = carousel.querySelector('.sakka-carousel-next, .carousel-next');
+    var dotsEl = carousel.querySelector('.sakka-carousel-dots, .carousel-dots');
     var total = slides.length;
     var loop = carousel.dataset.loop !== 'false';
     var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -163,14 +163,14 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
         slides.forEach(function(_, i) {
             var dot = document.createElement('button');
             dot.type = 'button';
-            dot.className = 'carousel-dot';
+            dot.className = 'carousel-dot sakka-carousel-dot';
             dot.setAttribute('aria-label', 'Go to slide ' + (i + 1));
             if (slides[i].dataset.thumbnail) {
                 var thumb = document.createElement('img');
                 thumb.src = slides[i].dataset.thumbnail;
                 thumb.alt = '';
                 thumb.loading = 'lazy';
-                dot.classList.add('carousel-thumbnail');
+                dot.classList.add('carousel-thumbnail', 'sakka-carousel-thumbnail');
                 dot.appendChild(thumb);
             }
             dot.addEventListener('click', function() { goTo(i); });
@@ -181,7 +181,7 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
     if (autoplay) {
         pauseBtn = document.createElement('button');
         pauseBtn.type = 'button';
-        pauseBtn.className = 'carousel-pause';
+        pauseBtn.className = 'carousel-pause sakka-carousel-pause';
         var pointerPaused = null;
         pauseBtn.addEventListener('pointerdown', function() { pointerPaused = paused; });
         pauseBtn.addEventListener('pointercancel', function() { pointerPaused = null; });
@@ -740,14 +740,14 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
 }());
 
 // ── Hero marquee sidebar — tap-to-expand on touch (desktop uses CSS :hover) ──
-document.querySelectorAll('.np-item .np-row:not([data-enhanced])').forEach(function(row) {
+document.querySelectorAll('.sakka-hero-index-item .np-row:not([data-enhanced]), .np-item .np-row:not([data-enhanced])').forEach(function(row) {
     row.dataset.enhanced = '1';
     row.addEventListener('click', function(e) {
         if (window.matchMedia('(hover: hover)').matches) return; // desktop hover handles it
         e.preventDefault();
-        var item = row.closest('.np-item');
+        var item = row.closest('.sakka-hero-index-item, .np-item');
         var open = item.classList.contains('is-open');
-        item.parentNode.querySelectorAll('.np-item.is-open').forEach(function(o) { o.classList.remove('is-open'); });
+        item.parentNode.querySelectorAll('.sakka-hero-index-item.is-open, .np-item.is-open').forEach(function(o) { o.classList.remove('is-open'); });
         if (!open) item.classList.add('is-open');
     });
 });

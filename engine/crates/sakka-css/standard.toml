@@ -334,6 +334,172 @@ description = "How the cards are arranged."
 name = "masthead"
 description = "The hero / title block at the top of a page."
 
+[[objects.parts]]
+name = "dateline"
+description = "The line of text under the masthead title."
+
+[[objects]]
+name = "hero"
+description = "The featured posts section at the top of a space or home page."
+
+[[objects.parts]]
+name = "stage"
+description = "The element that holds the items."
+
+[[objects.parts]]
+name = "deco"
+description = "The decorator frame around the stage and its top bar."
+
+[[objects.parts]]
+name = "topbar"
+description = "The bar with the space name and category links."
+
+[[objects.parts]]
+name = "brand"
+description = "The space name in the top bar."
+
+[[objects.parts]]
+name = "nav"
+description = "The category links in the top bar."
+
+[[objects.parts]]
+name = "item"
+description = "One post in the hero."
+
+[[objects.parts]]
+name = "media"
+description = "The cover image area of an item."
+
+[[objects.parts]]
+name = "panel"
+description = "The coloured area beside the media on a carousel slide."
+
+[[objects.parts]]
+name = "caption"
+description = "The text card on a carousel slide."
+
+[[objects.parts]]
+name = "kicker"
+description = "The small label above an item title."
+
+[[objects.parts]]
+name = "title"
+description = "The title of an item."
+
+[[objects.parts]]
+name = "summary"
+description = "The summary of an item."
+
+[[objects.parts]]
+name = "cta"
+description = "The Read link on a carousel slide."
+
+[[objects.parts]]
+name = "meta"
+description = "The date of the lead item."
+
+[[objects.parts]]
+name = "scroll-cue"
+description = "The link that scrolls to the page content."
+
+[[objects.parts]]
+name = "mascot"
+description = "The decorator image."
+
+[[objects.parts]]
+name = "lead"
+description = "The first item of a focus hero."
+
+[[objects.parts]]
+name = "side"
+description = "The column beside the lead item."
+
+[[objects.parts]]
+name = "index"
+description = "The list of posts in the side column."
+
+[[objects.parts]]
+name = "index-item"
+description = "One post in the index list."
+
+[[objects.variants]]
+name = "carousel"
+description = "Items slide one at a time."
+
+[[objects.variants]]
+name = "focus"
+description = "A lead item with a list of posts beside it."
+
+[[objects.settings]]
+name = "decorator"
+attr = "data-decorator"
+kind = "text"
+description = "The decorator around the hero; absent when it has none."
+
+[[objects.settings]]
+name = "panel"
+var = "--hero-panel"
+kind = "color"
+description = "The colour of the slide panel, the buttons and the index marquee."
+
+[[objects]]
+name = "carousel"
+description = "A row of slides shown one at a time, in a hero, a post or a page."
+
+[[objects.parts]]
+name = "viewport"
+description = "The clipping area around the track of a hero carousel."
+
+[[objects.parts]]
+name = "track"
+description = "The row of slides."
+
+[[objects.parts]]
+name = "slide"
+description = "One slide."
+
+[[objects.parts]]
+name = "prev"
+description = "The previous slide button."
+
+[[objects.parts]]
+name = "next"
+description = "The next slide button."
+
+[[objects.parts]]
+name = "dots"
+description = "The row of dots."
+
+[[objects.parts]]
+name = "dot"
+description = "The button for one slide. The current one has aria-current=\"true\"."
+
+[[objects.parts]]
+name = "pause"
+description = "The pause and play button of a carousel that autoplays."
+
+[[objects.parts]]
+name = "thumbnail"
+description = "A dot that shows a thumbnail of its slide."
+
+[[objects.settings]]
+name = "transition"
+var = "--carousel-transition"
+kind = "duration"
+description = "How long a slide change takes."
+
+[[objects.settings]]
+name = "max-height"
+var = "--carousel-max-height"
+kind = "length"
+description = "The tallest a slide may get."
+
+[[objects.settings]]
+name = "object-fit"
+var = "--carousel-object-fit"
+kind = { keyword = { values = ["cover", "contain", "fill"] } }
+description = "How images and videos fill a slide."
+
 [[objects]]
 name = "site-header"
 description = "The site-wide navigation header."
@@ -393,10 +559,6 @@ description = "The Powered by Sakka line."
 [[objects]]
 name = "sidebar"
 description = "A column beside the content."
-
-[[legacy]]
-class = "sakka-carousel"
-reason = "Modelled as an object in a later step."
 
 [[legacy]]
 class = "sakka-spoiler"

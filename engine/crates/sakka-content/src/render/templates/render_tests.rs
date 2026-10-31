@@ -717,3 +717,119 @@ fn post_card_parts_match_the_other_kinds() {
     assert!(html.contains(r#"<img class="sakka-card-media" src="/media/c.jpg""#), "{html}");
     assert!(html.contains(r#"<div class="post-card-body">"#), "{html}");
 }
+
+/// Renders `partials/hero.html` from the scaffold with two items.
+fn probe_hero(style: &str, mode: &str, decorator: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&dir, &["vanilla-base"]).unwrap();
+    let item = |n: u32| {
+        serde_json::json!({
+            "link": format!("/p/{n}/"), "cover": "/media/c.jpg", "title": "T", "summary": "S",
+            "kicker": "K", "date": "2026-01-01",
+        })
+    };
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "section": {
+            "style": style, "mode": mode, "slots": [], "items": [item(1), item(2)],
+            "props": { "decorator": decorator, "top_bar": true, "hero_image": "/media/m.png" },
+        },
+        "space": { "name": "S", "base_path": "/b/s" },
+        "categories": [{ "slug": "a", "name": "A" }, { "slug": "b", "name": "B" }],
+        "site": { "base_url": "" },
+    }))
+    .unwrap();
+    engine
+        .render("vanilla-base", "partials/hero.html", &ctx)
+        .unwrap()
+}
+
+/// Every element with the legacy class also has the standard one.
+fn assert_paired(html: &str, pairs: &[(&str, &str)]) {
+    for (legacy, standard) in pairs {
+        let lists = class_lists_with(html, legacy);
+        assert!(!lists.is_empty(), "no element with {legacy}: {html}");
+        for list in lists {
+            assert!(
+                list.iter().any(|c| c == standard),
+                "{legacy} without {standard}: {list:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn focus_hero_keeps_its_legacy_classes_beside_the_standard_ones() {
+    let html = probe_hero("focus", "focus", "rune");
+    assert_paired(
+        &html,
+        &[
+            ("hero-stage", "sakka-hero"),
+            ("hero-stage", "sakka-hero--focus"),
+            ("hero", "sakka-hero-stage"),
+            ("hero--focus", "sakka-hero-stage"),
+            ("hero-deco", "sakka-hero-deco"),
+            ("hero-deco--rune", "sakka-hero-deco"),
+            ("hero-topbar", "sakka-hero-topbar"),
+            ("hero-brand", "sakka-hero-brand"),
+            ("hero-nav", "sakka-hero-nav"),
+            ("focus-lead", "sakka-hero-lead"),
+            ("hero-item", "sakka-hero-item"),
+            ("item-media", "sakka-hero-media"),
+            ("item-kicker", "sakka-hero-kicker"),
+            ("item-title", "sakka-hero-title"),
+            ("item-summary", "sakka-hero-summary"),
+            ("item-meta", "sakka-hero-meta"),
+            ("focus-side", "sakka-hero-side"),
+            ("np-index", "sakka-hero-index"),
+            ("np-item", "sakka-hero-index-item"),
+            ("hero-scroll-cue", "sakka-hero-scroll-cue"),
+            ("hero-deco-image", "sakka-hero-mascot"),
+        ],
+    );
+    assert!(html.contains(r#"data-decorator="rune""#), "{html}");
+}
+
+#[test]
+fn carousel_hero_keeps_its_legacy_classes_beside_the_standard_ones() {
+    let html = probe_hero("carousel", "carousel", "");
+    assert_paired(
+        &html,
+        &[
+            ("hero-stage", "sakka-hero"),
+            ("hero-stage", "sakka-hero--carousel"),
+            ("hero--carousel", "sakka-carousel"),
+            ("carousel-viewport", "sakka-carousel-viewport"),
+            ("carousel-track", "sakka-carousel-track"),
+            ("carousel-slide", "sakka-carousel-slide"),
+            ("carousel-slide", "sakka-hero-item"),
+            ("slide-panel", "sakka-hero-panel"),
+            ("slide-caption", "sakka-hero-caption"),
+            ("item-cta", "sakka-hero-cta"),
+            ("carousel-prev", "sakka-carousel-prev"),
+            ("carousel-next", "sakka-carousel-next"),
+            ("carousel-dots", "sakka-carousel-dots"),
+        ],
+    );
+    assert!(!html.contains("data-decorator"), "{html}");
+}
+
+#[test]
+fn hero_gets_a_standard_variant_only_for_a_registry_style() {
+    let html = probe_hero("myhero", "carousel", "");
+    assert!(html.contains("hero--myhero"), "{html}");
+    assert!(!html.contains("sakka-hero--"), "{html}");
+}
+
+#[test]
+fn masthead_dateline_keeps_its_legacy_class() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&dir, &["vanilla-base"]).unwrap();
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "space": { "name": "S", "description": "D" },
+    }))
+    .unwrap();
+    let html = engine
+        .render("vanilla-base", "partials/section_masthead.html", &ctx)
+        .unwrap();
+    assert_paired(&html, &[("dateline", "sakka-masthead-dateline")]);
+}
