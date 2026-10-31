@@ -127,7 +127,9 @@ async fn document_identity_http_resolve_adopt_move_tombstone_and_legacy_conflict
     assert_eq!(retry.status(), StatusCode::ACCEPTED);
     let retried: serde_json::Value =
         serde_json::from_slice(&to_bytes(retry.into_body(), 4096).await.unwrap()).unwrap();
-    assert_eq!(removal, retried);
+    // The first response started the build worker, so the status may have moved on.
+    assert_eq!(removal["id"], retried["id"]);
+    assert_eq!(removal["revision"], retried["revision"]);
     let status = router
         .clone()
         .oneshot(get_request(
