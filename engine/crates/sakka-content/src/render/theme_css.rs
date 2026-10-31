@@ -145,15 +145,28 @@ pub struct StyleBlockEdit {
 ///    (`style/cards.css`, `style/sections.css`): the block is appended;
 /// 3. else `style.css`: the block is appended inside `@layer theme { }`, so
 ///    it ranks with the theme's other rules rather than above them all.
+///
+/// A theme without a `style.css` of its own publishes its nearest ancestor's.
+/// A theme's file replaces that one in the build, so a new `style.css` starts
+/// from the ancestor's text as written: the block follows its imports and layer
+/// order, and the imports keep resolving across the theme's chain. A file the
+/// theme already has is never merged with an ancestor's.
 pub fn upsert_style_block(
-    static_dir: &Path,
+    themes_dir: &Path,
+    theme: &str,
     kind: &str,
     key: &str,
     body: &str,
 ) -> std::io::Result<StyleBlockEdit> {
     use crate::render::card_blocks::upsert_block;
     let (open, close) = markers(kind, key);
-    let files = style_files(static_dir)?;
+    let static_dir = themes_dir.join(theme).join("static");
+    let mut files = style_files(&static_dir)?;
+    if files.is_empty()
+        && let Some(inherited) = inherited_style(themes_dir, theme)?
+    {
+        files = style_files_from(&static_dir, inherited);
+    }
     if let Some((file, css)) = files.iter().find(|(_, css)| holds(css, &open, &close)) {
         return Ok(StyleBlockEdit {
             file: file.clone(),
@@ -220,28 +233,57 @@ fn holds(css: &str, open: &str, close: &str) -> bool {
 /// it imports locally, depth first in import order (the order their rules
 /// take in the bundle, imports aside). Empty when there is no `style.css`.
 fn style_files(static_dir: &Path) -> std::io::Result<Vec<(String, String)>> {
+    match read_inside(static_dir, "style.css") {
+        Ok(css) => Ok(style_files_from(static_dir, css)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// `(path, text)` of `style.css`, whose text is `entry`, and the files of
+/// `static_dir` it imports locally, as in [`style_files`].
+fn style_files_from(static_dir: &Path, entry: String) -> Vec<(String, String)> {
     /// More files than any theme splits into; stops a pathological tree.
     const MAX_FILES: usize = 256;
-    let mut files = Vec::new();
-    let mut pending = vec!["style.css".to_owned()];
+    let mut pending: Vec<String> = sakka_css::imports::local_import_paths(&entry, "style.css");
+    pending.reverse();
+    let mut files = vec![("style.css".to_owned(), entry)];
     while let Some(path) = pending.pop() {
         if files.len() == MAX_FILES || files.iter().any(|(seen, _)| *seen == path) {
             continue;
         }
-        let css = match read_inside(static_dir, &path) {
-            Ok(css) => css,
-            Err(error) if path == "style.css" && error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(files);
-            }
-            Err(error) if path == "style.css" => return Err(error),
-            // An import the theme's own folder lacks is not its to edit.
-            Err(_) => continue,
+        // An import the theme's own folder lacks is not its to edit.
+        let Ok(css) = read_inside(static_dir, &path) else {
+            continue;
         };
         let imports = sakka_css::imports::local_import_paths(&css, &path);
         pending.extend(imports.into_iter().rev());
         files.push((path, css));
     }
-    Ok(files)
+    files
+}
+
+/// The text, as written, of the `style.css` the build would publish for `theme`
+/// if the theme had none: its nearest ancestor's. A symlinked file is passed
+/// over, as the build's copy skips it. None when no ancestor has a `style.css`,
+/// or when the chain cannot be resolved, which the build reports itself.
+///
+/// A file that exists but cannot be read is an error, so the caller does not
+/// write a `style.css` that drops the inherited rules.
+fn inherited_style(themes_dir: &Path, theme: &str) -> std::io::Result<Option<String>> {
+    let Ok(chain) = crate::render::templates::theme_directories(themes_dir, theme) else {
+        return Ok(None);
+    };
+    chain
+        .iter()
+        .rev()
+        .skip(1)
+        .map(|folder| folder.join("static"))
+        .find(|folder| {
+            std::fs::symlink_metadata(folder.join("style.css")).is_ok_and(|meta| meta.is_file())
+        })
+        .map(|folder| read_inside(&folder, "style.css"))
+        .transpose()
 }
 
 #[cfg(test)]

@@ -185,7 +185,8 @@ pub async fn put_card(
     // The block goes where the theme's stylesheet keeps it (style.css or a
     // file it imports), so the edit replaces the rules that apply.
     let edit = sakka_content::render::theme_css::upsert_style_block(
-        &static_dir,
+        &state.project_dir.join("themes"),
+        &name,
         "sakka-card",
         &key,
         body.css.trim(),
@@ -548,7 +549,8 @@ pub async fn put_section(
     // The block goes where the theme's stylesheet keeps it (style.css or a
     // file it imports), so the edit replaces the rules that apply.
     let edit = sakka_content::render::theme_css::upsert_style_block(
-        &static_dir,
+        &state.project_dir.join("themes"),
+        &name,
         "sakka-section",
         &key,
         body.css.trim(),

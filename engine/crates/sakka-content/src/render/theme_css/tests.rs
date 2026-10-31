@@ -187,9 +187,15 @@ fn split_theme(dir: &Path) {
 #[test]
 fn style_block_edits_go_to_the_file_that_holds_the_block() {
     let tmp = tempfile::TempDir::new().unwrap();
-    split_theme(tmp.path());
-    let edit =
-        upsert_style_block(tmp.path(), "sakka-card", "glass", ".space-card--glass {}").unwrap();
+    split_theme(&tmp.path().join("mine/static"));
+    let edit = upsert_style_block(
+        tmp.path(),
+        "mine",
+        "sakka-card",
+        "glass",
+        ".space-card--glass {}",
+    )
+    .unwrap();
     assert_eq!(
         edit,
         StyleBlockEdit {
@@ -198,13 +204,13 @@ fn style_block_edits_go_to_the_file_that_holds_the_block() {
                 .into(),
         }
     );
-    let edit = remove_style_block(tmp.path(), "sakka-section", "grid")
+    let edit = remove_style_block(&tmp.path().join("mine/static"), "sakka-section", "grid")
         .unwrap()
         .unwrap();
     assert_eq!(edit.file, "style/sections.css");
     assert!(!edit.css.contains("sakka-section:grid"), "{}", edit.css);
     assert_eq!(
-        remove_style_block(tmp.path(), "sakka-card", "nope").unwrap(),
+        remove_style_block(&tmp.path().join("mine/static"), "sakka-card", "nope").unwrap(),
         None
     );
 }
@@ -212,9 +218,15 @@ fn style_block_edits_go_to_the_file_that_holds_the_block() {
 #[test]
 fn a_new_style_block_joins_the_blocks_of_its_kind() {
     let tmp = tempfile::TempDir::new().unwrap();
-    split_theme(tmp.path());
-    let edit =
-        upsert_style_block(tmp.path(), "sakka-section", "rows", ".section--rows {}").unwrap();
+    split_theme(&tmp.path().join("mine/static"));
+    let edit = upsert_style_block(
+        tmp.path(),
+        "mine",
+        "sakka-section",
+        "rows",
+        ".section--rows {}",
+    )
+    .unwrap();
     assert_eq!(edit.file, "style/sections.css");
     assert!(
         edit.css.starts_with("/* >>> sakka-section:grid */"),
@@ -239,11 +251,20 @@ fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
     let saved = "@layer theme;\n@import url(\"interactions.css\") layer(theme);\n\n@layer theme {\n\
                  /* >>> sakka-card:glass */\n.space-card--glass { min-height: 16rem; }\n/* <<< sakka-card:glass */\n\
                  } /* end @layer theme */\n";
-    write(&tmp.path().join("style.css"), saved);
-    write(&tmp.path().join("interactions.css"), ".lightbox {}\n");
+    write(&tmp.path().join("mine/static/style.css"), saved);
+    write(
+        &tmp.path().join("mine/static/interactions.css"),
+        ".lightbox {}\n",
+    );
 
-    let edit =
-        upsert_style_block(tmp.path(), "sakka-card", "glass", ".space-card--glass {}").unwrap();
+    let edit = upsert_style_block(
+        tmp.path(),
+        "mine",
+        "sakka-card",
+        "glass",
+        ".space-card--glass {}",
+    )
+    .unwrap();
     assert_eq!(edit.file, "style.css");
     assert_eq!(
         edit.css,
@@ -253,8 +274,14 @@ fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
         )
     );
 
-    let edit =
-        upsert_style_block(tmp.path(), "sakka-card", "plain", ".space-card--plain {}").unwrap();
+    let edit = upsert_style_block(
+        tmp.path(),
+        "mine",
+        "sakka-card",
+        "plain",
+        ".space-card--plain {}",
+    )
+    .unwrap();
     assert_eq!(edit.file, "style.css");
     assert_eq!(
         edit.css,
@@ -263,9 +290,10 @@ fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
         )
     );
     // Once written, the block is found inside its wrapper and edited there.
-    write(&tmp.path().join("style.css"), &edit.css);
+    write(&tmp.path().join("mine/static/style.css"), &edit.css);
     let again = upsert_style_block(
         tmp.path(),
+        "mine",
         "sakka-card",
         "plain",
         ".space-card--plain { x: 1 }",
@@ -279,7 +307,7 @@ fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
 
     // A theme with no style.css yet gets one with the block in a layer.
     let empty = tempfile::TempDir::new().unwrap();
-    let edit = upsert_style_block(empty.path(), "sakka-card", "plain", ".p {}").unwrap();
+    let edit = upsert_style_block(empty.path(), "mine", "sakka-card", "plain", ".p {}").unwrap();
     assert_eq!(
         edit,
         StyleBlockEdit {
@@ -289,4 +317,173 @@ fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
                     .into(),
         }
     );
+}
+
+// ── A first style write on a theme that inherits its stylesheet ─────
+
+/// `base` with a split stylesheet, and `child` inheriting it with a just-created
+/// empty `static/`, as the card and section writes leave it.
+fn child_of_split_base(themes: &Path) -> std::path::PathBuf {
+    split_theme(&themes.join("base/static"));
+    write(
+        &themes.join("base/theme.toml"),
+        "name = \"Base\"
+",
+    );
+    write(
+        &themes.join("child/theme.toml"),
+        "name = \"Child\"
+inherits = \"base\"
+",
+    );
+    let static_dir = themes.join("child/static");
+    std::fs::create_dir_all(&static_dir).unwrap();
+    static_dir
+}
+
+const CHILD_BLOCK: &str = "@layer theme {
+/* >>> sakka-card:glass */
+.g {}
+/* <<< sakka-card:glass */
+}
+";
+
+#[test]
+fn a_first_style_write_follows_the_inherited_imports_and_order() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    child_of_split_base(tmp.path());
+    let inherited = std::fs::read_to_string(tmp.path().join("base/static/style.css")).unwrap();
+
+    let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
+
+    assert_eq!(
+        edit,
+        StyleBlockEdit {
+            file: "style.css".into(),
+            css: format!(
+                "{inherited}
+{CHILD_BLOCK}"
+            ),
+        }
+    );
+    // Written, the file bundles the ancestor's parts and reads like any other.
+    let static_dir = tmp.path().join("child/static");
+    write(&static_dir.join("style.css"), &edit.css);
+    let bundled = read_theme_style(tmp.path(), "child").unwrap();
+    assert!(bundled.contains(":root { --a: 1; }"), "{bundled}");
+    assert!(
+        bundled.contains(".section--grid { gap: 1rem; }"),
+        "{bundled}"
+    );
+    assert!(!bundled.contains("@import"), "{bundled}");
+    assert_eq!(read_card_css(tmp.path(), "child", "glass"), ".g {}");
+
+    // Removing the block leaves the imports behind.
+    let removed = remove_style_block(&static_dir, "sakka-card", "glass")
+        .unwrap()
+        .unwrap();
+    assert_eq!(removed.file, "style.css");
+    assert!(removed.css.starts_with(&inherited), "{}", removed.css);
+    assert!(!removed.css.contains("sakka-card:glass"), "{}", removed.css);
+}
+
+#[test]
+fn a_first_style_write_copies_the_nearest_ancestor() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    child_of_split_base(tmp.path());
+    let near = "@layer theme {
+/* >>> sakka-card:glass */
+.near {}
+/* <<< sakka-card:glass */
+}
+";
+    write(&tmp.path().join("child/static/style.css"), near);
+    write(
+        &tmp.path().join("grandchild/theme.toml"),
+        "name = \"Grandchild\"
+inherits = \"child\"
+",
+    );
+
+    // A block the ancestor's file holds is replaced in the copy, not repeated.
+    let edit =
+        upsert_style_block(tmp.path(), "grandchild", "sakka-card", "glass", ".g {}").unwrap();
+    assert_eq!(edit.file, "style.css");
+    assert_eq!(edit.css, CHILD_BLOCK);
+}
+
+/// A part file the child already overrides is its to edit, and no `style.css`
+/// is needed: the ancestor's keeps applying and imports the child's part.
+#[test]
+fn a_first_style_write_uses_a_part_file_the_theme_already_has() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    write(
+        &static_dir.join("style/cards.css"),
+        "/* >>> sakka-card:glass */
+.mine {}
+/* <<< sakka-card:glass */
+",
+    );
+
+    let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
+
+    assert_eq!(edit.file, "style/cards.css");
+    assert_eq!(
+        edit.css,
+        "/* >>> sakka-card:glass */
+.g {}
+/* <<< sakka-card:glass */
+"
+    );
+}
+
+#[test]
+fn a_theme_with_no_ancestor_stylesheet_gets_only_the_block() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    write(
+        &tmp.path().join("base/theme.toml"),
+        "name = \"Base\"
+",
+    );
+    write(
+        &tmp.path().join("child/theme.toml"),
+        "name = \"Child\"
+inherits = \"base\"
+",
+    );
+    std::fs::create_dir_all(tmp.path().join("child/static")).unwrap();
+
+    for theme in ["base", "child"] {
+        let edit = upsert_style_block(tmp.path(), theme, "sakka-card", "glass", ".g {}").unwrap();
+        assert_eq!(edit.css, CHILD_BLOCK, "{theme}");
+    }
+}
+
+/// An inheritance chain that does not resolve has nothing to copy; the write
+/// goes through as it would for a theme with no parent.
+#[test]
+fn a_theme_with_a_missing_parent_gets_only_the_block() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    write(
+        &tmp.path().join("child/theme.toml"),
+        "name = \"Child\"
+inherits = \"gone\"
+",
+    );
+
+    let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
+
+    assert_eq!(edit.css, CHILD_BLOCK);
+}
+
+/// Writing only the block when the ancestor's file cannot be read would drop
+/// every inherited rule, so the write fails instead.
+#[test]
+fn an_unreadable_ancestor_stylesheet_fails_the_write() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    child_of_split_base(tmp.path());
+    std::fs::write(tmp.path().join("base/static/style.css"), [0xff, 0xfe]).unwrap();
+
+    assert!(upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").is_err());
 }

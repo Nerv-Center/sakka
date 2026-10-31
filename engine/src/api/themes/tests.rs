@@ -532,3 +532,268 @@ async fn a_vanilla_copy_section_edit_replaces_the_built_in_rules() {
         "the deleted section still applies"
     );
 }
+
+// ── Style edits on a child theme: the inherited stylesheet stays ──
+
+/// A rule of vanilla-base's `style/shell.css`, as the build minifies it.
+const INHERITED_SELECTOR: &str = ".sakka-site-header-title:has(.sakka-site-header-logo)";
+
+/// A site whose default theme is `theme`, set up by `add_theme`.
+async fn site_on_theme(
+    tmp: &std::path::Path,
+    theme: &str,
+    add_theme: impl FnOnce(&std::path::Path),
+) -> Arc<AppState> {
+    use crate::api::settings::tests_support::admin_auth;
+    let state = crate::api::themes::catalog::tests::project_state(tmp).await;
+    add_theme(&state.project_dir.join("themes").join(theme));
+    let mut patch = serde_json::Map::new();
+    patch.insert("site.default_theme".to_string(), serde_json::json!(theme));
+    let _ = crate::api::settings_scoped::patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(patch),
+    )
+    .await
+    .unwrap();
+    state
+}
+
+/// A site on `terminal`, which inherits vanilla-base and has no `static/`.
+async fn terminal_site(tmp: &std::path::Path) -> Arc<AppState> {
+    site_on_theme(tmp, "terminal", |theme| {
+        let scaffold = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        crate::commands::copy_dir_recursive(&scaffold.join("scaffold/themes/terminal"), theme)
+            .unwrap();
+        assert!(!theme.join("static").exists());
+    })
+    .await
+}
+
+async fn edit_card(state: &Arc<AppState>, theme: &str, key: &str, css: &str) {
+    let Json(base) = get_card(
+        State(state.clone()),
+        Path(("vanilla-base".to_string(), key.to_string())),
+    )
+    .await
+    .unwrap();
+    let _ = put_card(
+        State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(state).await,
+        Path((theme.to_string(), key.to_string())),
+        Json(CardWrite {
+            spec: base.spec,
+            css: css.to_string(),
+        }),
+    )
+    .await
+    .unwrap();
+}
+
+fn theme_source(state: &AppState, theme: &str, file: &str) -> String {
+    let path = state.project_dir.join("themes").join(theme).join(file);
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// The published `static/themes/<theme>/style.css` after a rebuild.
+async fn built_theme_css(state: &Arc<AppState>, theme: &str) -> String {
+    state.build_queue.build().await.unwrap();
+    let site = crate::publication::Snapshot::open(&state.output_dir).unwrap();
+    let path = format!("static/themes/{theme}/style.css");
+    std::fs::read_to_string(site.path().join(path)).unwrap()
+}
+
+#[tokio::test]
+async fn a_child_theme_style_edit_keeps_the_inherited_rules() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = terminal_site(tmp.path()).await;
+
+    edit_card(
+        &state,
+        "terminal",
+        "glass",
+        ".space-card--glass { outline-offset: 7px; }",
+    )
+    .await;
+
+    let built = built_theme_css(&state, "terminal").await;
+    assert!(
+        built.contains(INHERITED_SELECTOR),
+        "the inherited rules are gone: {} bytes published",
+        built.len()
+    );
+    assert!(built.contains("outline-offset:7px"), "the edit is missing");
+
+    // The child's file starts as the inherited text, so its imports stay valid
+    // and keep resolving to vanilla's part files.
+    let own = theme_source(&state, "terminal", "static/style.css");
+    let inherited = theme_source(&state, "vanilla-base", "static/style.css");
+    assert!(own.starts_with(&inherited), "{own}");
+    assert!(
+        own[inherited.len()..].contains("@layer theme {\n/* >>> sakka-card:glass */"),
+        "{own}"
+    );
+    assert!(
+        !built.contains("@import url(\"style/"),
+        "imports stay inlined"
+    );
+}
+
+#[tokio::test]
+async fn a_child_theme_section_edit_keeps_the_inherited_rules() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = terminal_site(tmp.path()).await;
+    let Json(grid) = get_section(
+        State(state.clone()),
+        Path(("vanilla-base".to_string(), "grid".to_string())),
+    )
+    .await
+    .unwrap();
+
+    let _ = put_section(
+        State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
+        Path(("terminal".to_string(), "grid".to_string())),
+        Json(SectionWrite {
+            spec: grid.spec,
+            css: ".section--grid { outline-offset: 7px; }".to_string(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    let built = built_theme_css(&state, "terminal").await;
+    assert!(
+        built.contains(INHERITED_SELECTOR),
+        "the inherited rules are gone: {} bytes published",
+        built.len()
+    );
+    assert!(built.contains("outline-offset:7px"), "the edit is missing");
+}
+
+/// A later edit finds the child's file instead of copying the inherited text
+/// over it: the same block is replaced, another one is added.
+#[tokio::test]
+async fn a_second_child_theme_edit_keeps_the_first() {
+    use sakka_content::render::pages::read_card_css;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = terminal_site(tmp.path()).await;
+    let first = ".space-card--glass { outline-offset: 7px; }";
+    edit_card(&state, "terminal", "glass", first).await;
+    edit_card(
+        &state,
+        "terminal",
+        "glass",
+        ".space-card--glass { outline-offset: 8px; }",
+    )
+    .await;
+    edit_card(
+        &state,
+        "terminal",
+        "goo",
+        ".space-card--goo { outline-offset: 9px; }",
+    )
+    .await;
+
+    let own = theme_source(&state, "terminal", "static/style.css");
+    let inherited = theme_source(&state, "vanilla-base", "static/style.css");
+    assert!(own.starts_with(&inherited), "{own}");
+    assert_eq!(own.matches(&inherited).count(), 1, "{own}");
+    assert_eq!(
+        own.matches("/* >>> sakka-card:glass */").count(),
+        1,
+        "{own}"
+    );
+    assert!(!own.contains(first), "{own}");
+
+    let themes = state.project_dir.join("themes");
+    assert_eq!(
+        read_card_css(&themes, "terminal", "glass"),
+        ".space-card--glass { outline-offset: 8px; }",
+        "the editor reads back the saved block, not vanilla's copy"
+    );
+
+    let built = built_theme_css(&state, "terminal").await;
+    assert!(built.contains(INHERITED_SELECTOR));
+    assert!(built.contains("outline-offset:8px"));
+    assert!(built.contains("outline-offset:9px"));
+    assert!(!built.contains("outline-offset:7px"));
+}
+
+/// Removing the block leaves the child's imports, so the theme keeps vanilla's
+/// rules, and the card falls back to vanilla's own block.
+#[tokio::test]
+async fn removing_a_child_theme_block_keeps_the_inherited_rules() {
+    use sakka_content::render::pages::read_card_css;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = terminal_site(tmp.path()).await;
+    edit_card(
+        &state,
+        "terminal",
+        "glass",
+        ".space-card--glass { outline-offset: 7px; }",
+    )
+    .await;
+
+    let _ = delete_card(
+        State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
+        Path(("terminal".to_string(), "glass".to_string())),
+    )
+    .await
+    .unwrap();
+
+    let own = theme_source(&state, "terminal", "static/style.css");
+    let inherited = theme_source(&state, "vanilla-base", "static/style.css");
+    assert!(own.starts_with(&inherited), "{own}");
+    assert!(!own.contains("sakka-card:glass"), "{own}");
+
+    let themes = state.project_dir.join("themes");
+    assert!(read_card_css(&themes, "terminal", "glass").contains("min-height: 16rem;"));
+
+    let built = built_theme_css(&state, "terminal").await;
+    assert!(built.contains(INHERITED_SELECTOR));
+    assert!(!built.contains("outline-offset:7px"));
+}
+
+/// A child theme's own `style.css` is a deliberate replacement of the parent's:
+/// an edit adds to it and brings nothing in.
+#[tokio::test]
+async fn a_child_theme_with_its_own_stylesheet_is_edited_in_place() {
+    const OWN: &str = ".mine-rule { color: red; }\n";
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = site_on_theme(tmp.path(), "mine", |theme| {
+        std::fs::create_dir_all(theme.join("static")).unwrap();
+        std::fs::write(
+            theme.join("theme.toml"),
+            "name = \"Mine\"\ninherits = \"vanilla-base\"\n",
+        )
+        .unwrap();
+        std::fs::write(theme.join("static/style.css"), OWN).unwrap();
+    })
+    .await;
+
+    edit_card(
+        &state,
+        "mine",
+        "glass",
+        ".space-card--glass { outline-offset: 7px; }",
+    )
+    .await;
+
+    assert_eq!(
+        theme_source(&state, "mine", "static/style.css"),
+        format!(
+            "{OWN}\n@layer theme {{\n/* >>> sakka-card:glass */\n\
+             .space-card--glass {{ outline-offset: 7px; }}\n/* <<< sakka-card:glass */\n}}\n"
+        )
+    );
+    let built = built_theme_css(&state, "mine").await;
+    assert!(built.contains(".mine-rule{"));
+    assert!(built.contains("outline-offset:7px"));
+    assert!(!built.contains(INHERITED_SELECTOR));
+}
