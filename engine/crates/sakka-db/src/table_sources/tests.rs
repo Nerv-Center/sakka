@@ -686,3 +686,18 @@ async fn table_sources_waiting_cas_reads_the_committed_revision_before_classifyi
     assert_eq!(current.revision, 2);
     assert_eq!(current.connection.label, "Committed holder");
 }
+
+#[tokio::test]
+async fn non_blog_space_allows_connections() {
+    let (pool, actors) = fixture().await;
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        seed(&pool, actors.admin).await.connection.space_slug,
+        "news"
+    );
+    assert_eq!(list(&pool, actors.author, "news").await.unwrap().len(), 1);
+    cleanup(pool).await;
+}

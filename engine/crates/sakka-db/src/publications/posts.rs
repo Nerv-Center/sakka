@@ -66,22 +66,8 @@ pub(crate) async fn authorize(
         .fetch_optional(&mut **tx)
         .await?;
     let (space, owner) = row.ok_or(DocumentError::Missing)?;
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
-    let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor.user_id)
-        .bind(&space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some((global, role, kind)) = row else {
-        return Err(crate::post_documents::no_grant(tx, &space).await?);
-    };
-    if !crate::permissions::is_write_role(&role)
-        || kind != "blog"
-        || (owner != Some(actor.user_id) && global != "admin")
-    {
+    let grant = crate::grant_authority::space_grant(tx, actor.user_id, &space).await?;
+    if !grant.may_write_post(actor.user_id, owner) {
         return Err(DocumentError::Denied);
     }
     Ok(())

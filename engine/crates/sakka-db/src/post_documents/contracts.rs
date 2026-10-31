@@ -137,6 +137,16 @@ impl From<sqlx::Error> for DocumentError {
         Self::Storage(e.into())
     }
 }
+impl From<crate::grant_authority::GrantError> for DocumentError {
+    fn from(e: crate::grant_authority::GrantError) -> Self {
+        use crate::grant_authority::GrantError;
+        match e {
+            GrantError::Hidden => Self::Missing,
+            GrantError::Denied => Self::Denied,
+            GrantError::Storage(e) => Self::Storage(e),
+        }
+    }
+}
 impl From<sakka_content::source_error::SourceError> for DocumentError {
     fn from(e: sakka_content::source_error::SourceError) -> Self {
         use sakka_content::source_error::SourceError;

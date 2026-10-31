@@ -1,4 +1,5 @@
-//! Final authority check for durable permission and invitation grants.
+//! Final authority check for durable permission and invitation grants, and the
+//! one read of a user's space grant for the managed post and table source stores.
 //!
 //! A grant checks the presenting credential and current role inside its write
 //! transaction. Space grants serialize with space-permission mutations so a
@@ -58,7 +59,7 @@ pub(crate) async fn lock_space(
 
 /// Whether a caller holding no grant in `space` must not learn that it exists:
 /// the space is missing or private. A readable space answers with a denial.
-pub(crate) async fn hidden_without_grant(
+async fn hidden_without_grant(
     tx: &mut sqlx::Transaction<'_, Db>,
     space: &str,
 ) -> Result<bool, sqlx::Error> {
@@ -68,6 +69,80 @@ pub(crate) async fn hidden_without_grant(
             .fetch_optional(&mut **tx)
             .await?;
     Ok(!visibility.is_some_and(|v| matches!(v.as_str(), "public" | "unlisted")))
+}
+
+/// Why a managed store call stops at its authority check.
+pub(crate) enum GrantError {
+    /// No grant, and the space is missing or private. Answer as not found.
+    Hidden,
+    /// No grant in a readable space, or the caller's own check refused the grant.
+    Denied,
+    Storage(anyhow::Error),
+}
+
+impl From<sqlx::Error> for GrantError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Storage(error.into())
+    }
+}
+
+/// A user's explicit grant in one space, read inside the caller's transaction.
+pub(crate) struct SpaceGrant {
+    site_role: String,
+    space_role: String,
+    space_type: String,
+}
+
+impl SpaceGrant {
+    pub(crate) fn can_write(&self) -> bool {
+        crate::permissions::is_write_role(&self.space_role)
+    }
+
+    pub(crate) fn is_space_admin(&self) -> bool {
+        self.space_role == "space-admin"
+    }
+
+    pub(crate) fn is_blog(&self) -> bool {
+        self.space_type == "blog"
+    }
+
+    /// Ownership or the site administrator role. A post with no owner needs the role.
+    pub(crate) fn owns_or_admin(&self, user_id: i64, owner: Option<i64>) -> bool {
+        owner == Some(user_id) || self.site_role == "admin"
+    }
+
+    /// Write role in a blog space, as the post's owner or a site administrator.
+    pub(crate) fn may_write_post(&self, user_id: i64, owner: Option<i64>) -> bool {
+        self.can_write() && self.is_blog() && self.owns_or_admin(user_id, owner)
+    }
+}
+
+/// Read `user_id`'s grant in `space`. The user, grant and space rows are read
+/// inside this transaction: PostgreSQL locks them until commit, and SQLite
+/// writes begin immediate. Each caller applies its own role checks to the result.
+pub(crate) async fn space_grant(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    user_id: i64,
+    space: &str,
+) -> Result<SpaceGrant, GrantError> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
+    let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
+        .bind(user_id)
+        .bind(space)
+        .fetch_optional(&mut **tx)
+        .await?;
+    match row {
+        Some((site_role, space_role, space_type)) => Ok(SpaceGrant {
+            site_role,
+            space_role,
+            space_type,
+        }),
+        None if hidden_without_grant(tx, space).await? => Err(GrantError::Hidden),
+        None => Err(GrantError::Denied),
+    }
 }
 
 /// Check the actor's current grant authority under the same transaction as
@@ -170,3 +245,6 @@ pub(crate) async fn current_operator(
         GrantStatus::AuthorityRevoked
     })
 }
+
+#[cfg(test)]
+mod tests;

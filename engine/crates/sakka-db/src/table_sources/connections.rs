@@ -144,27 +144,12 @@ async fn authorize(
     space: &str,
     admin: bool,
 ) -> Result<(), ConnectionError> {
-    #[cfg(feature = "postgres")]
-    let statement = "SELECT p.role FROM space_permissions p JOIN users u ON u.id=p.user_id JOIN spaces s ON s.slug=p.space_slug WHERE p.user_id=$1 AND p.space_slug=$2 FOR SHARE OF p,u,s";
-    #[cfg(feature = "sqlite")]
-    let statement = "SELECT p.role FROM space_permissions p JOIN users u ON u.id=p.user_id JOIN spaces s ON s.slug=p.space_slug WHERE p.user_id=$1 AND p.space_slug=$2";
-    // Membership, account existence and space existence are read inside this
-    // transaction. PostgreSQL locks them until commit; SQLite writes begin immediate.
-    let role: Option<String> = sqlx::query_scalar(sq(statement))
-        .bind(actor)
-        .bind(space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    if role.is_none() && crate::grant_authority::hidden_without_grant(tx, space).await? {
-        return Err(ConnectionError::Missing);
-    }
-    let allowed = role.is_some_and(|role| {
-        if admin {
-            role == "space-admin"
-        } else {
-            crate::permissions::is_write_role(&role)
-        }
-    });
+    let grant = crate::grant_authority::space_grant(tx, actor, space).await?;
+    let allowed = if admin {
+        grant.is_space_admin()
+    } else {
+        grant.can_write()
+    };
     if !allowed {
         return Err(ConnectionError::Denied);
     }

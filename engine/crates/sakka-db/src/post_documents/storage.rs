@@ -112,43 +112,17 @@ pub(crate) async fn hold_credential(
         Err(DocumentError::CredentialRevoked)
     }
 }
-/// The answer for a caller with no grant row in `space`.
-pub(crate) async fn no_grant(
-    tx: &mut sqlx::Transaction<'_, Db>,
-    space: &str,
-) -> Result<DocumentError, DocumentError> {
-    Ok(
-        if crate::grant_authority::hidden_without_grant(tx, space).await? {
-            DocumentError::Missing
-        } else {
-            DocumentError::Denied
-        },
-    )
-}
 pub(super) async fn authorize(
     tx: &mut Tx,
     actor: &DocumentActor,
     location: &PostLocation,
     owner: Option<Option<i64>>,
 ) -> Result<(), DocumentError> {
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
-    let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor.user_id)
-        .bind(&location.space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some((global, role, kind)) = row else {
-        return Err(no_grant(tx, &location.space).await?);
-    };
-    if !crate::permissions::is_write_role(&role)
-        || owner.is_some_and(|id| id != Some(actor.user_id) && global != "admin")
-    {
+    let grant = crate::grant_authority::space_grant(tx, actor.user_id, &location.space).await?;
+    if !grant.can_write() || owner.is_some_and(|id| !grant.owns_or_admin(actor.user_id, id)) {
         return Err(DocumentError::Denied);
     }
-    if kind != "blog" {
+    if !grant.is_blog() {
         return Err(DocumentError::Invalid(
             "Managed documents require a blog space".into(),
         ));

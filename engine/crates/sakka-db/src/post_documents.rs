@@ -31,8 +31,8 @@ pub use mutations::{
 };
 pub use source_access::{SourceSelection, select_source};
 
+pub(crate) use storage::hold_credential;
 use storage::*;
-pub(crate) use storage::{hold_credential, no_grant};
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
 /// Adoption rechecks the same policy again in its write transaction.

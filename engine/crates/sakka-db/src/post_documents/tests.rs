@@ -698,3 +698,29 @@ async fn post_documents_history_loads_a_bounded_page() {
 mod identity_tests;
 
 mod retained_tests;
+
+#[tokio::test]
+async fn non_blog_space_answers_invalid_from_document_store() {
+    let (p, a) = fixture().await;
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(&p)
+        .await
+        .unwrap();
+    let location = PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "original".into(),
+    };
+    assert!(matches!(
+        find_by_location(&p, &a, &location).await,
+        Err(DocumentError::Invalid(_))
+    ));
+    crate::permissions::set(&p, a.user_id, "news", "reader")
+        .await
+        .unwrap();
+    assert!(matches!(
+        find_by_location(&p, &a, &location).await,
+        Err(DocumentError::Denied)
+    ));
+    cleanup(p).await;
+}

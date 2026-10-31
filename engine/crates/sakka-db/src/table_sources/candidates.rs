@@ -84,6 +84,16 @@ impl From<sqlx::Error> for CandidateError {
         Self::Storage(e.into())
     }
 }
+impl From<crate::grant_authority::GrantError> for CandidateError {
+    fn from(e: crate::grant_authority::GrantError) -> Self {
+        use crate::grant_authority::GrantError;
+        match e {
+            GrantError::Hidden => Self::Missing,
+            GrantError::Denied => Self::Denied,
+            GrantError::Storage(e) => Self::Storage(e),
+        }
+    }
+}
 /// Trusted preparation; transport cannot manufacture fetch authority.
 #[derive(Debug)]
 pub struct PreparedSnapshot {
@@ -155,32 +165,19 @@ async fn hold(tx: &mut Tx, actor: &DocumentActor) -> Result<(), CandidateError> 
         Err(CandidateError::CredentialRevoked)
     }
 }
-async fn membership(tx: &mut Tx, actor: i64, space: &str) -> Result<String, CandidateError> {
+async fn membership(
+    tx: &mut Tx,
+    actor: i64,
+    space: &str,
+) -> Result<crate::grant_authority::SpaceGrant, CandidateError> {
     if space.is_empty() || space.len() > 255 || space.chars().any(char::is_control) {
         return Err(CandidateError::Invalid("Invalid source space"));
     }
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
-    let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor)
-        .bind(space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some((global, role, kind)) = row else {
-        return Err(
-            if crate::grant_authority::hidden_without_grant(tx, space).await? {
-                CandidateError::Missing
-            } else {
-                CandidateError::Denied
-            },
-        );
-    };
-    if !crate::permissions::is_write_role(&role) || kind != "blog" {
+    let grant = crate::grant_authority::space_grant(tx, actor, space).await?;
+    if !grant.can_write() || !grant.is_blog() {
         return Err(CandidateError::Denied);
     }
-    Ok(global)
+    Ok(grant)
 }
 async fn claim(
     tx: &mut Tx,
@@ -210,7 +207,7 @@ async fn target(
     t: &SourceTarget,
     now: i64,
 ) -> Result<Vec<TableBindingV1>, CandidateError> {
-    let global = membership(tx, actor, space).await?;
+    let grant = membership(tx, actor, space).await?;
     match t {
         SourceTarget::Draft { draft_session_id } => {
             claim(tx, actor, space, draft_session_id, now).await?;
@@ -228,7 +225,7 @@ async fn target(
                 .fetch_optional(&mut **tx)
                 .await?;
             let (owner, revision) = row.ok_or(CandidateError::Missing)?;
-            if owner != Some(actor) && global != "admin" {
+            if !grant.owns_or_admin(actor, owner) {
                 return Err(CandidateError::Denied);
             }
             let raw: String = sqlx::query_scalar(sq(

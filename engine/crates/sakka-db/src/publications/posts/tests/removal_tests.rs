@@ -130,3 +130,24 @@ async fn post_publication_status_rechecks_owner_and_survives_removal_tombstone()
     ));
     cleanup(p).await;
 }
+
+#[tokio::test]
+async fn non_blog_space_answers_denied_from_removal() {
+    let (p, a, first) = fixture().await;
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(&p)
+        .await
+        .unwrap();
+    assert!(matches!(
+        enqueue_post_removal(
+            &p,
+            &a,
+            &first.post_id,
+            "1",
+            &uuid::Uuid::new_v4().to_string()
+        )
+        .await,
+        Err(DocumentError::Denied)
+    ));
+    cleanup(p).await;
+}

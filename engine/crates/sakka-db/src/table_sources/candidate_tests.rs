@@ -692,3 +692,20 @@ async fn candidates_retained_bindings_load_each_immutable_revision_once() {
     );
     cleanup(p).await;
 }
+
+#[tokio::test]
+async fn non_blog_space_answers_denied_from_candidates() {
+    let (p, a) = fixture().await;
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(&p)
+        .await
+        .unwrap();
+    let target = SourceTarget::Draft {
+        draft_session_id: uuid::Uuid::new_v4().to_string(),
+    };
+    assert!(matches!(
+        validate_preview(&p, &acting(a), "news", &target, &[], *NOW).await,
+        Err(CandidateError::Denied)
+    ));
+    cleanup(p).await;
+}

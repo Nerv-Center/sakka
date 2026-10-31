@@ -60,22 +60,8 @@ pub async fn enqueue_post_removal(
         .fetch_optional(&mut **tx)
         .await?;
     let (space, category, slug, owner, head) = row.ok_or(DocumentError::Missing)?;
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
-    let auth: Option<(String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor.user_id)
-        .bind(&space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some((global, role, kind)) = auth else {
-        return Err(crate::post_documents::no_grant(&mut tx, &space).await?);
-    };
-    if !crate::permissions::is_write_role(&role)
-        || kind != "blog"
-        || (owner != Some(actor.user_id) && global != "admin")
-    {
+    let grant = crate::grant_authority::space_grant(&mut tx, actor.user_id, &space).await?;
+    if !grant.may_write_post(actor.user_id, owner) {
         return Err(DocumentError::Denied);
     }
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
