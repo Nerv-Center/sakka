@@ -1,9 +1,8 @@
 /* ============================================================================
    Codex theme — POST + INDEX page skin
    ----------------------------------------------------------------------------
-   Loaded only when the space's archetype is "codex" (base.html adds
-   data-archetype="codex" to <body>). EVERY selector below is scoped under
-   body so nothing leaks onto other archetypes.
+   Loaded only when the space's theme is codex. EVERY selector below is scoped
+   under body.
 
    Identity: a fantasy codex / illuminated manuscript. Dark parchment, chiselled
    Cinzel caps, gold accents, ornamental dividers. Continuous with the hub card
@@ -736,7 +735,6 @@ body :is(
 /* Card meta / dates / read-time — gilt small-caps. */
 body :is(
     .post-card-meta,
-    .post-card-read-time,
     .section--grid .item-meta,
     .section--list .item-meta,
     .section--masonry .item-meta,

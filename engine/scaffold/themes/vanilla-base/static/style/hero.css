@@ -17,25 +17,6 @@
     position: relative; z-index: 1; background: transparent;
     border-radius: var(--radius); padding: 18px; isolation: isolate;
 }
-.hero-deco--rune .deco-shape {
-    position: absolute; color: var(--border); z-index: 0; pointer-events: none;
-}
-.ds1 {
-    top: -14px; left: 18px; width: 54px; height: 54px;
-    transform: rotate(8deg);
-}
-.ds2 { top: 6px; left: 120px; width: 34px; height: 34px; }
-.ds3 {
-    top: -22px; right: 240px; width: 40px; height: 40px;
-    transform: rotate(-6deg);
-}
-.ds4 { bottom: 60px; left: -14px; width: 46px; height: 46px; }
-.ds5 {
-    bottom: -16px; left: 150px; width: 38px; height: 38px;
-    transform: rotate(12deg);
-}
-.ds6 { bottom: -12px; right: 150px; width: 50px; height: 50px; }
-.ds7 { top: 46%; left: -18px; width: 30px; height: 30px; }
 
 /* top hero bar */
 .hero-topbar {
@@ -46,12 +27,6 @@
     display: flex; align-items: center; gap: 10px;
     font-weight: 800; font-size: 17px; letter-spacing: -.01em;
 }
-.hero-brand .badge {
-    width: 34px; height: 34px; border-radius: 9px;
-    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
-    color: #fff; display: grid; place-items: center;
-}
-.hero-brand .badge svg { width: 18px; height: 18px; }
 .hero-nav {
     display: flex; gap: 4px; background: color-mix(in srgb, var(--border) 50%, transparent); border-radius: 999px; padding: 4px;
 }
@@ -59,13 +34,11 @@
     display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
     color: var(--muted); text-decoration: none; padding: 6px 13px; border-radius: 999px;
 }
-.hero-nav a .ic { width: 13px; height: 13px; }
-.hero-nav a.is-active { background: var(--hero-panel); color: #fff; }
 
 /* scroll cue */
 .hero-scroll-cue {
     position: absolute; left: 50%; bottom: -20px; transform: translateX(-50%); z-index: 5;
-    display: inline-flex; align-items: center; gap: 9px; background: var(--surface);
+    display: inline-flex; align-items: center; gap: 9px; background: var(--card-bg);
     border: 1px solid var(--border); border-radius: 999px; padding: 9px 18px;
     font-size: 12.5px; font-weight: 700; color: var(--fg); text-decoration: none;
     box-shadow: 0 12px 30px -14px rgb(20 20 50 / 40%);
@@ -139,7 +112,7 @@
 /* sidebar — National Parks marquee index */
 .focus-side { position: relative; transition: background .2s, box-shadow .2s; }
 .focus-side.solid {
-    background: var(--surface); border-radius: 14px; padding: 14px 16px;
+    background: var(--card-bg); border-radius: 14px; padding: 14px 16px;
     box-shadow: 0 1px 0 #ececf3, 0 22px 50px -40px rgb(20 20 40 / 30%);
 }
 .side-head {
@@ -188,12 +161,6 @@
 @media (prefers-reduced-motion: reduce) {
     .np-marquee { animation: none; }
 }
-.side-explore {
-    display: inline-flex; align-items: center; gap: 7px; margin-top: 14px;
-    background: var(--hero-panel); color: #fff; font-weight: 700; font-size: 12.5px;
-    text-decoration: none; padding: 9px 16px; border-radius: 999px;
-}
-.side-explore svg { width: 13px; height: 13px; }
 
 @media (width <= 880px) {
     .hero--focus { grid-template-columns: 1fr; }
@@ -212,18 +179,6 @@
 }
 .hero--carousel .carousel-slide .item-media { position: relative; overflow: hidden; }
 .hero--carousel .carousel-slide .slide-panel { position: relative; background: var(--hero-panel); overflow: hidden; }
-.hero--carousel .slide-panel .pshape { position: absolute; color: rgb(255 255 255 / 90%); width: 26px; height: 26px; }
-.hero--carousel .ps1 { top: 24px; left: 30px; }
-.hero--carousel .ps2 { top: 60px; right: 38px; opacity: 85%; }
-.hero--carousel .ps3 { bottom: 54px; left: 52px; opacity: 70%; }
-.hero--carousel .ps4 { bottom: 28px; right: 58px; opacity: 80%; }
-.hero--carousel .play-btn {
-    position: absolute; top: 50%; left: 38%; transform: translate(-50%, -50%);
-    width: 66px; height: 66px; border-radius: 50%; border: none; cursor: pointer;
-    background: rgb(255 255 255 / 95%); display: grid; place-items: center;
-    z-index: 3; box-shadow: 0 14px 34px -10px rgb(0 0 0 / 60%);
-}
-.hero--carousel .play-btn svg { width: 24px; height: 24px; color: var(--hero-panel); margin-left: 3px; }
 /* The caption is a deliberate light-glass card; its text is paired dark so it
    stays legible regardless of the theme's --fg. */
 .hero--carousel .slide-caption {

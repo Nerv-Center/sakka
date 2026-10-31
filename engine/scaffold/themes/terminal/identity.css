@@ -626,7 +626,6 @@ body .section--grid .item-meta {
     color: var(--tp-dim);
     font-size: 0.72rem;
 }
-body .post-card-read-time,
 body .section--grid .item-meta[data-source="read_time"] { color: var(--tp-accent); }
 
 /* --- post_hero (.section--hero) -------------------------------------------- */
