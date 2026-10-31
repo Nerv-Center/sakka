@@ -25,6 +25,7 @@ fn main() {
         }
         let result = compiler_process::supervisor::shared().compile(
             compiler_process::CompileRequest {
+                data: vec![],
                 body: "= Sandbox stacking\n\nContent survives both boundaries.".into(),
                 modules: vec![],
                 spoiler_labels_json: "{}".into(),

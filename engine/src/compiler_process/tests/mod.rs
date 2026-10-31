@@ -30,7 +30,9 @@ fn production_typst_calls_exist_only_in_the_confined_worker() {
         }
         let source = std::fs::read_to_string(entry.path()).unwrap();
         assert!(
-            !source.contains("compile_typst("),
+            !["compile_typst(", "compile_document("]
+                .iter()
+                .any(|call| source.contains(call)),
             "unconfined Typst call in {relative}"
         );
     }

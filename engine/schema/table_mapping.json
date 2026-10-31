@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TableMappingV1",
+  "description": "Bounded source mapping without an expression language.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "delimiter": {
+          "$ref": "#/$defs/CsvDelimiter"
+        },
+        "header": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "const": "csv"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "delimiter",
+        "header"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "arrayPointer": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JsonColumn"
+          }
+        },
+        "header": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "const": "json"
+        },
+        "missing": {
+          "$ref": "#/$defs/MissingCell"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "arrayPointer",
+        "columns",
+        "missing",
+        "header"
+      ]
+    }
+  ],
+  "$defs": {
+    "CsvDelimiter": {
+      "description": "Explicit CSV source delimiter.",
+      "type": "string",
+      "enum": [
+        ",",
+        "\t"
+      ]
+    },
+    "JsonColumn": {
+      "description": "Literal JSON column pointer and display title.",
+      "type": "object",
+      "properties": {
+        "pointer": {
+          "description": "Literal RFC6901 pointer relative to a selected row.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Literal authored display title.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pointer",
+        "title"
+      ]
+    },
+    "MissingCell": {
+      "description": "Missing JSON property policy.",
+      "type": "string",
+      "enum": [
+        "empty",
+        "error"
+      ]
+    }
+  }
+}

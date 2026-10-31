@@ -4,6 +4,7 @@ use std::time::Instant;
 
 fn request() -> CompileRequest {
     CompileRequest {
+        data: vec![],
         body: "= Recovered".into(),
         modules: vec![],
         spoiler_labels_json: "{}".into(),
@@ -227,4 +228,62 @@ fn sanitized_output_must_still_fit_the_html_limit() {
     );
     assert_child_gone(&service);
     assert!(service.try_reserve().is_ok());
+}
+
+#[test]
+fn isolated_compiler_consumes_only_its_captured_csv_snapshot() {
+    let path = "/sakka-data/11111111-2222-4333-8444-555555555555.csv";
+    let service = CompilerService::fixture(
+        probe_path(),
+        vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+        Duration::from_secs(30),
+    );
+    let mut input = request();
+    input.body = format!(
+        "#table(columns: 3, ..if csv(\"{path}\").len() > 0 {{ (table.header(..csv(\"{path}\").first()), ..csv(\"{path}\").slice(1).flatten()) }} else {{ () }})"
+    );
+    input
+        .data
+        .push(sakka_content::compiler::virtual_inputs::VirtualDataFile {
+            path: path.into(),
+            bytes: "Name,Value,City\n0012,=SUM(A1),桜\n".as_bytes().to_vec(),
+        });
+    let html = service
+        .compile_reserved(
+            service.try_reserve().unwrap(),
+            input.clone(),
+            CancelSignal::default(),
+        )
+        .unwrap();
+    for value in [
+        "<th>Name</th>",
+        "<td>0012</td>",
+        "<td>=SUM(A1)</td>",
+        "<td>桜</td>",
+    ] {
+        assert!(html.contains(value), "{html}");
+    }
+    assert_child_gone(&service);
+    input.data[0].bytes.clear();
+    assert_eq!(
+        service
+            .compile_reserved(
+                service.try_reserve().unwrap(),
+                input.clone(),
+                CancelSignal::default()
+            )
+            .unwrap(),
+        "<table></table>"
+    );
+    assert_child_gone(&service);
+    input.data.clear();
+    assert!(matches!(
+        service.compile_reserved(
+            service.try_reserve().unwrap(),
+            input,
+            CancelSignal::default()
+        ),
+        Err(CompileError::Source(_))
+    ));
+    assert_child_gone(&service);
 }

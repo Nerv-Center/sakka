@@ -19,6 +19,11 @@ use std::path::PathBuf;
 
 #[derive(Debug)]
 pub(super) struct ActivatedBuildError(anyhow::Error);
+impl ActivatedBuildError {
+    pub(super) fn new(error: anyhow::Error) -> Self {
+        Self(error)
+    }
+}
 impl std::fmt::Display for ActivatedBuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Published generation needs export recovery: {}", self.0)
@@ -119,6 +124,8 @@ pub(super) async fn build_in_generation(
     prepare_build_settings(&pool).await?;
     let public_revision = sakka_db::build_revision::read(&pool).await?;
     let output_dir = generation.path().to_path_buf();
+    let mut post_override = None;
+    let mut post_removal = None;
     let (page_override, sidebar_override, portal_override, owned_override, navigation_override) =
         match input {
             Some(sakka_db::publications::Input::Page(page)) => (Some(page), None, None, None, None),
@@ -134,8 +141,23 @@ pub(super) async fn build_in_generation(
             Some(sakka_db::publications::Input::SpaceNavigation(navigation)) => {
                 (None, None, None, None, Some(navigation))
             }
+            Some(sakka_db::publications::Input::PostRemoval(removal)) => {
+                post_removal = Some(removal.post_id);
+                (None, None, None, None, None)
+            }
+            Some(sakka_db::publications::Input::Post(post)) => {
+                post_override = Some(post);
+                (None, None, None, None, None)
+            }
             None => (None, None, None, None, None),
         };
+    let active_post = post_override.as_ref().map(|input| input.post_id.clone());
+    let mut selected_posts =
+        sakka_db::publications::posts::list_published_inputs(&pool, post_override.as_ref()).await?;
+    if let Some(post) = post_removal {
+        selected_posts.posts.retain(|input| input.post_id != post);
+    }
+    let post_inputs = std::sync::Arc::new(selected_posts);
     let mut owned = sakka_content::navigation::identity::OwnedSnapshots {
         portals: vec![],
         pages: sakka_db::space_pages::list_published(&pool).await?,
@@ -349,6 +371,7 @@ pub(super) async fn build_in_generation(
             spaces,
             categories,
             structure_by_theme,
+            post_inputs: Some(std::sync::Arc::clone(&post_inputs)),
         }
     };
 
@@ -360,6 +383,12 @@ pub(super) async fn build_in_generation(
     // preview compilations and other spawn_blocking tasks aren't starved.
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
+    let public_spaces = preloaded
+        .spaces
+        .iter()
+        .filter(|(_, space)| space.visibility.is_readable_without_role())
+        .map(|(slug, _)| slug.clone())
+        .collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("sakka-build".into())
@@ -424,6 +453,30 @@ pub(super) async fn build_in_generation(
         crate::builder::publications::owned_exports::validate(&export_project, &check_exports)
     })
     .await??;
+    let exported_posts = crate::builder::publications::post_exports::exported_ids(
+        &pool,
+        &post_inputs,
+        active_post.as_deref(),
+        &public_spaces,
+    )
+    .await?;
+    let post_plan = crate::builder::publications::post_exports::plan(
+        &pool,
+        &project_dir,
+        std::sync::Arc::clone(&post_inputs),
+        &exported_posts,
+    )
+    .await?;
+    let mut receipt_tx = pool.begin().await?;
+    sakka_db::post_exports::record_in(
+        &mut receipt_tx,
+        generation.id(),
+        &post_inputs,
+        &exported_posts,
+    )
+    .await?;
+    receipt_tx.commit().await?;
+    let post_generation = generation.id().to_owned();
     sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
     let generation = tokio::task::spawn_blocking(move || {
         pipeline::prepare(&project_dir, &generation, minify)?;
@@ -440,6 +493,8 @@ pub(super) async fn build_in_generation(
             &owned_exports,
         )
         .map_err(|e| anyhow::Error::new(ActivatedBuildError(e)))?;
+        crate::builder::publications::post_exports::finalize_plan(&generation.0, post_plan)
+            .map_err(|e| anyhow::Error::new(ActivatedBuildError(e)))?;
         Ok::<_, anyhow::Error>(published)
     })
     .await??;
@@ -450,6 +505,9 @@ pub(super) async fn build_in_generation(
         .commit()
         .await
         .map_err(|e| ActivatedBuildError(e.into()))?;
+    sakka_db::post_exports::finish(&pool, &post_generation)
+        .await
+        .map_err(ActivatedBuildError)?;
     tokio::task::spawn_blocking(move || published.cleanup())
         .await
         .map_err(|e| ActivatedBuildError(e.into()))?;

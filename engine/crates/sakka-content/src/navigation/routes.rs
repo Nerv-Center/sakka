@@ -75,7 +75,13 @@ pub fn output_file(path: &str) -> Result<String> {
         trimmed.into()
     };
     // Reject collisions on case-insensitive export hosts as well as Linux.
-    Ok(file.to_lowercase())
+    Ok(portable_key(&file))
+}
+
+/// Fold a validated literal route name consistently across export hosts and storage.
+/// This uses Rust Unicode lowercase, independent of database locale or ASCII LOWER.
+pub fn portable_key(value: &str) -> String {
+    value.to_lowercase()
 }
 
 #[cfg(test)]

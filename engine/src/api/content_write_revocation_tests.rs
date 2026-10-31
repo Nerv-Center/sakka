@@ -47,7 +47,7 @@ async fn fixture() -> (tempfile::TempDir, Arc<crate::serve::AppState>, String) {
     (tmp, state, session)
 }
 
-async fn finish_after_revocation(
+pub(super) async fn finish_after_revocation(
     app: Router,
     session: &str,
     method: &str,
@@ -83,7 +83,7 @@ async fn finish_after_revocation(
     .await
 }
 
-async fn finish_after_change<F: Future<Output = ()>>(
+pub(super) async fn finish_after_change<F: Future<Output = ()>>(
     app: Router,
     session: &str,
     method: &str,

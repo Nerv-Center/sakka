@@ -33,39 +33,11 @@ pub(super) fn start(
             interval.tick().await; // skip immediate first tick
             loop {
                 interval.tick().await;
-                let proj2 = proj.clone();
-                let count = tokio::task::spawn_blocking(move || {
-                    crate::watcher::clear_due_publish_at(&proj2)
-                })
-                .await
-                .ok()
-                .flatten();
-                if let Some(count) = count {
-                    sakka_git::try_commit_async(
-                        proj.clone(),
-                        format!("Publish {} scheduled post(s)", count),
-                    )
-                    .await;
-                    tracing::info!("Published {} scheduled post(s), rebuilding...", count);
-                    match queue.build().await {
-                        Ok(report) => {
-                            tracing::info!("Scheduled rebuild complete.");
-                            for ex in &report.theme_exclusions {
-                                tracing::warn!(
-                                    "Scheduled rebuild: theme '{}' excluded ({})",
-                                    ex.theme,
-                                    ex.reason
-                                );
-                            }
-                            let content_dir = proj.join("content");
-                            if let Err(e) =
-                                db::posts::sync_from_dir(&sched_pool, &content_dir).await
-                            {
-                                tracing::warn!("DB sync after scheduled rebuild failed: {}", e);
-                            }
-                        }
-                        Err(e) => tracing::error!("Scheduled rebuild failed: {}", e),
-                    }
+                if let Err(error) =
+                    crate::post_schedules::run_tick(&proj, &sched_pool, &queue, chrono::Utc::now())
+                        .await
+                {
+                    tracing::error!("Scheduled publication failed: {error:#}");
                 }
             }
         });

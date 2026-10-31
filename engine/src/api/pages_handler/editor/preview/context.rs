@@ -37,6 +37,9 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
                 })
         })
         .collect();
+    let post_inputs = std::sync::Arc::new(
+        sakka_db::publications::posts::list_published_inputs(&state.pool, None).await?,
+    );
     let themes_dir = state.project_dir.join("themes");
     // Theme manifests live on disk; parsing them must not block an async worker
     // while a debounced preview is waiting on the database and renderer.
@@ -134,6 +137,7 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
             spaces,
             categories,
             structure_by_theme,
+            post_inputs: Some(post_inputs),
         })
     })
     .await

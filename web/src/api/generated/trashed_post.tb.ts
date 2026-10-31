@@ -24,6 +24,8 @@ export const TrashedPost = /* @__PURE__ */ (() => (Type.Object(
     date: Type.String(),
     deleted_at: Type.String(),
     draft: Type.Boolean(),
+    managedPostId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    revision: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     slug: Type.String(),
     space: Type.String(),
     summary: Type.Optional(Type.Union([Type.String(), Type.Null()])),

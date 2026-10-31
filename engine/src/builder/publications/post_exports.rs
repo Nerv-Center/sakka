@@ -1,0 +1,311 @@
+//! Exact managed source mirrors from activated generation receipts. Filesystem
+//! bytes never select public input; unknown edits are preserved as conflicts.
+use anyhow::{Context, Result, ensure};
+use sakka_content::content::{
+    post_visibility::PostVisibility,
+    published_inputs::{PostLocation, PublishedInputOverlay, PublishedPostInput},
+};
+use sakka_db::post_exports::PostExportReceipt;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+pub(in crate::builder) async fn exported_ids(
+    pool: &sakka_db::Pool,
+    overlay: &PublishedInputOverlay,
+    active_post: Option<&str>,
+    public_spaces: &BTreeSet<String>,
+) -> Result<BTreeSet<String>> {
+    let published = sakka_db::publications::posts::published_post_ids(pool).await?;
+    let mut selected = BTreeSet::new();
+    for input in &overlay.posts {
+        let fm = input.envelope.frontmatter()?;
+        if public_spaces.contains(&input.location.space)
+            && fm.visibility != PostVisibility::Private
+            && !fm.draft
+            && fm.deleted_at.is_none()
+            && (active_post == Some(input.post_id.as_str()) || published.contains(&input.post_id))
+        {
+            selected.insert(input.post_id.clone());
+        }
+    }
+    Ok(selected)
+}
+async fn previous(
+    pool: &sakka_db::Pool,
+) -> Result<(Option<PostExportReceipt>, PublishedInputOverlay)> {
+    let receipt = sakka_db::post_exports::active_receipt(pool).await?;
+    let sources = sakka_db::publications::posts::list_published_inputs(pool, None).await?;
+    Ok((receipt, sources))
+}
+pub(in crate::builder) async fn plan(
+    pool: &sakka_db::Pool,
+    project: &Path,
+    overlay: Arc<PublishedInputOverlay>,
+    exported: &BTreeSet<String>,
+) -> Result<Prepared> {
+    let (previous, sources) = previous(pool).await?;
+    let project = project.to_owned();
+    let exported = exported.clone();
+    tokio::task::spawn_blocking(move || {
+        prepare(&project, overlay, &exported, previous.as_ref(), &sources)
+    })
+    .await?
+}
+pub(super) async fn finalize(
+    pool: &sakka_db::Pool,
+    generation: &str,
+    project: &Path,
+) -> Result<()> {
+    let Some(receipt) = sakka_db::post_exports::get(pool, generation).await? else {
+        return Ok(());
+    };
+    if receipt.finalized {
+        return Ok(());
+    }
+    let (previous, sources) = previous(pool).await?;
+    let project = project.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let prepared = prepare(
+            &project,
+            Arc::new(receipt.overlay),
+            &receipt.exported_post_ids,
+            previous.as_ref(),
+            &sources,
+        )?;
+        finalize_plan(&project, prepared)?;
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    sakka_db::post_exports::finish(pool, generation).await?;
+    Ok(())
+}
+pub(in crate::builder) struct Prepared {
+    overlay: Arc<PublishedInputOverlay>,
+    mutations: Vec<Mutation>,
+}
+pub(in crate::builder) fn finalize_plan(project: &Path, prepared: Prepared) -> Result<()> {
+    for mutation in prepared.mutations {
+        apply(project, mutation, &prepared.overlay)?;
+    }
+    Ok(())
+}
+struct Mutation {
+    location: PostLocation,
+    expected: Option<[u8; 32]>,
+    desired: Option<usize>,
+}
+fn prepare(
+    project: &Path,
+    overlay: Arc<PublishedInputOverlay>,
+    exported: &BTreeSet<String>,
+    previous: Option<&PostExportReceipt>,
+    sources: &PublishedInputOverlay,
+) -> Result<Prepared> {
+    overlay.validate()?;
+    sources.validate()?;
+    let mut desired = BTreeMap::new();
+    let inputs: BTreeMap<_, _> = overlay
+        .posts
+        .iter()
+        .enumerate()
+        .map(|(index, input)| (&input.post_id, index))
+        .collect();
+    for id in exported {
+        let index = *inputs.get(id).context("Exported post input is missing")?;
+        let input = &overlay.posts[index];
+        let fm = input.envelope.frontmatter()?;
+        ensure!(
+            fm.visibility != PostVisibility::Private && !fm.draft && fm.deleted_at.is_none(),
+            "Private post cannot be exported"
+        );
+        desired.insert(input.location.clone(), index);
+    }
+    let mut desired_locations = BTreeMap::new();
+    for location in desired.keys() {
+        ensure!(
+            desired_locations
+                .insert(path_key(location)?, location.clone())
+                .is_none(),
+            "Published source paths conflict"
+        );
+    }
+    let mut known: BTreeMap<String, BTreeSet<[u8; 32]>> = BTreeMap::new();
+    for input in &sources.posts {
+        remember(&mut known, input)?;
+    }
+    let mut paths: BTreeSet<PostLocation> = desired.keys().cloned().collect();
+    if let Some(previous) = previous {
+        previous.overlay.validate()?;
+        for input in &previous.overlay.posts {
+            if previous.exported_post_ids.contains(&input.post_id) {
+                paths.insert(input.location.clone());
+                remember(&mut known, input)?;
+            }
+        }
+    }
+    let mut mutations = vec![];
+    for location in paths {
+        let path = checked_path(project, &location, false)?;
+        let existing = fingerprint(&path)?;
+        let target = desired.remove(&location);
+        let target_hash =
+            target.map(|index| source_hash(overlay.posts[index].envelope.raw().as_bytes()));
+        let key = path_key(&location)?;
+        // The portable route key is conservative. Only the filesystem can
+        // prove two spellings currently identify the same file.
+        if target.is_none() && existing.is_some() {
+            if let Some(destination) = desired_locations.get(&key) {
+                let destination = checked_path(project, destination, false)?;
+                if metadata(&destination)?.is_some()
+                    && fs::canonicalize(&path)? == fs::canonicalize(destination)?
+                {
+                    continue;
+                }
+            }
+        }
+        if let Some(hash) = &existing {
+            ensure!(
+                target_hash.as_ref() == Some(hash)
+                    || known.get(&key).is_some_and(|old| old.contains(hash)),
+                "Published source export conflicts with external changes: {}/{}/{}",
+                location.space,
+                location.category,
+                location.slug
+            );
+        }
+        if existing != target_hash {
+            mutations.push(Mutation {
+                location,
+                expected: existing,
+                desired: target,
+            });
+        }
+    }
+    Ok(Prepared { overlay, mutations })
+}
+fn source_hash(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+fn path_key(location: &PostLocation) -> Result<String> {
+    location.validate()?;
+    sakka_content::navigation::routes::output_file(&format!(
+        "/{}/{}/{}/",
+        location.space, location.category, location.slug
+    ))
+}
+fn remember(
+    known: &mut BTreeMap<String, BTreeSet<[u8; 32]>>,
+    input: &PublishedPostInput,
+) -> Result<()> {
+    known
+        .entry(path_key(&input.location)?)
+        .or_default()
+        .insert(source_hash(input.envelope.raw().as_bytes()));
+    Ok(())
+}
+
+fn ordinary(meta: &fs::Metadata) -> Result<()> {
+    ensure!(
+        !meta.file_type().is_symlink(),
+        "Post export path cannot be a symbolic link"
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        ensure!(
+            meta.file_attributes() & 0x400 == 0,
+            "Post export path cannot be a reparse point"
+        );
+    }
+    Ok(())
+}
+fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            ordinary(&meta)?;
+            Ok(Some(meta))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+fn checked_path(project: &Path, location: &PostLocation, create: bool) -> Result<PathBuf> {
+    path_key(location)?;
+    let mut path = project.to_owned();
+    for segment in ["content", &location.space, &location.category] {
+        path.push(segment);
+        match metadata(&path)? {
+            Some(meta) => ensure!(meta.is_dir(), "Post export parent is not a directory"),
+            None if create => {
+                fs::create_dir(&path)?;
+                let meta = fs::symlink_metadata(&path)?;
+                ordinary(&meta)?;
+                ensure!(meta.is_dir(), "Post export parent is not a directory");
+            }
+            None => {}
+        }
+    }
+    path.push(format!("{}.typ", location.slug));
+    if let Some(meta) = metadata(&path)? {
+        ensure!(meta.is_file(), "Post export must be a regular file");
+    }
+    Ok(path)
+}
+fn fingerprint(path: &Path) -> Result<Option<[u8; 32]>> {
+    let Some(meta) = metadata(path)? else {
+        return Ok(None);
+    };
+    ensure!(meta.is_file(), "Post export must be a regular file");
+    let mut source = fs::File::open(path)?.take(8 * 1024 * 1024 + 1);
+    let mut hash = Sha256::new();
+    let mut bytes = [0u8; 64 * 1024];
+    let mut total = 0;
+    loop {
+        let count = source.read(&mut bytes)?;
+        if count == 0 {
+            break;
+        }
+        total += count;
+        ensure!(
+            total <= 8 * 1024 * 1024,
+            "Post export exceeds document limits"
+        );
+        hash.update(&bytes[..count]);
+    }
+    Ok(Some(hash.finalize().into()))
+}
+
+fn apply(project: &Path, mutation: Mutation, overlay: &PublishedInputOverlay) -> Result<()> {
+    let path = checked_path(project, &mutation.location, mutation.desired.is_some())?;
+    ensure!(
+        fingerprint(&path)? == mutation.expected,
+        "Published source export changed during finalization"
+    );
+    if let Some(index) = mutation.desired {
+        let bytes = overlay.posts[index].envelope.raw().as_bytes();
+        let parent = path.parent().context("Post export parent is missing")?;
+        let mut temporary = tempfile::Builder::new()
+            .prefix("_published-")
+            .suffix(".tmp")
+            .tempfile_in(parent)?;
+        temporary.write_all(bytes)?;
+        temporary.as_file().sync_all()?;
+        checked_path(project, &mutation.location, false)?;
+        ensure!(
+            fingerprint(&path)? == mutation.expected,
+            "Published source export changed during finalization"
+        );
+        temporary.persist(&path).map_err(|e| e.error)?;
+    } else if mutation.expected.is_some() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests;

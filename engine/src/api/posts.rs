@@ -23,11 +23,14 @@ use super::{
     ApiError, require_content_creator, require_owner_or_admin, require_space_write, validate_slug,
 };
 
+pub(crate) mod managed;
 mod metadata;
 pub(crate) use metadata::post_info;
 pub use metadata::{
     Contributor, CreatePost, PostAccessQuery, PostEntry, PostFull, PostInfo, UpdatePost,
 };
+mod management;
+pub(crate) use management::private_inventory_response;
 mod mutations;
 pub(crate) use mutations::write_new_source;
 pub use mutations::{create, update};
@@ -118,10 +121,10 @@ pub async fn list_in_space(
 
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::posts::list_discoverable_in_space(
+    let rows = sakka_db::post_documents::list_management_posts(
         &state.pool,
-        &space_slug,
-        auth_user.id,
+        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
+        Some(&space_slug),
         limit,
         offset,
     )
@@ -142,10 +145,10 @@ pub async fn list_in_space(
 ///   1. Readable spaces = public spaces ∪ spaces where the caller holds a role.
 ///      Unlisted/private spaces are URL-only and only appear to a member, exactly
 ///      as in the `/spaces` directory (see [`crate::api::spaces::list`]).
-///      System-admin status grants no bypass.
-///   2. The query keeps non-restricted posts plus the caller's own drafts/shares
-///      and drops everyone else's drafts/private posts before applying the
-///      global date order and requested page.
+///      System-admin status alone grants no space access.
+///   2. Legacy discovery and shares retain their existing policy. Managed current
+///      metadata follows fresh document write membership and owner/admin policy.
+///      The authorized union receives the global date order and requested page.
 pub async fn list_readable(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -153,7 +156,14 @@ pub async fn list_readable(
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::posts::list_readable(&state.pool, auth_user.id, limit, offset).await?;
+    let rows = sakka_db::post_documents::list_management_posts(
+        &state.pool,
+        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
+        None,
+        limit,
+        offset,
+    )
+    .await?;
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
@@ -178,18 +188,33 @@ pub async fn list(
     // return an empty list rather than 404. Optional features (e.g. note
     // `_templates`) probe per-space categories that often don't exist; a 404
     // there is handled client-side but noisy in the console.
-    if !cat_dir.exists() {
-        return Ok(Json(Vec::new()));
-    }
-
+    let frozen = managed::overlay(&state, &space, &category, None).await?;
+    let suppressed_slugs = managed::suppressed_slugs(&frozen);
     let mut posts = Vec::new();
-    for entry in std::fs::read_dir(&cat_dir)? {
+    for input in &frozen.posts {
+        if input.location.space == space && input.location.category == category {
+            let (fm, _) = parse_frontmatter(input.envelope.raw())?;
+            if is_publicly_listed(&fm) {
+                posts.push(post_info(input.location.slug.clone(), &fm));
+            }
+        }
+    }
+    let entries = if cat_dir.exists() {
+        Some(std::fs::read_dir(&cat_dir)?)
+    } else {
+        None
+    };
+    for entry in entries.into_iter().flatten() {
         let entry = entry?;
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("typ") {
             continue;
         }
 
+        let slug = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if suppressed_slugs.contains(&sakka_content::navigation::routes::portable_key(slug)) {
+            continue;
+        }
         let raw = std::fs::read_to_string(&path)?;
         if let Ok((fm, _)) = parse_frontmatter(&raw) {
             // Filter: only listed (public) posts, never drafts. Unlisted =
@@ -274,14 +299,18 @@ pub async fn get_one(
         .join(&category)
         .join(format!("{}.typ", slug));
 
-    if !path.exists() {
-        return Err(ApiError::not_found(format!(
-            "Post not found: {}/{}/{}",
-            space, category, slug
-        )));
-    }
-
-    let raw = std::fs::read_to_string(&path)?;
+    let frozen = managed::overlay(&state, &space, &category, Some(&slug)).await?;
+    let raw = match managed::public_source(&frozen, &space, &category, &slug) {
+        Some(Some(raw)) => raw,
+        Some(None) => return Err(ApiError::not_found("Post not found")),
+        None => std::fs::read_to_string(&path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                ApiError::not_found("Post not found")
+            } else {
+                e.into()
+            }
+        })?,
+    };
     let (fm, body) = parse_frontmatter(&raw)?;
 
     // Post-level access gate — two independent rules:
@@ -367,7 +396,11 @@ pub async fn get_one(
     }
 
     let mut info = post_info(slug.clone(), &fm);
-    info.modified = read_post_mtime(&path);
+    info.modified = if managed::public_source(&frozen, &space, &category, &slug).is_some() {
+        None
+    } else {
+        read_post_mtime(&path)
+    };
     populate_last_editor(&state, &space, &category, &slug, &mut info).await;
     Ok(Json(PostFull { info, body }))
 }

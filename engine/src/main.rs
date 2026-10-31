@@ -18,9 +18,13 @@ mod page_controls;
 mod publication;
 #[cfg(feature = "serve")]
 mod site_themes;
+#[cfg(feature = "serve")]
+mod table_sources;
 
 #[cfg(feature = "serve")]
 mod api;
+#[cfg(feature = "serve")]
+mod post_schedules;
 #[cfg(all(feature = "serve", target_os = "linux"))]
 mod sandbox;
 #[cfg(feature = "serve")]
@@ -45,23 +49,7 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Init { name } => commands::init(&project_dir, name),
         Command::New { kind } => commands::new(&project_dir, kind),
-        Command::Build { drafts, output } => builder::build(
-            &project_dir,
-            &output,
-            drafts,
-            &sakka_content::config::SiteOverrides::default(),
-            &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
-            r#"[{"type":"spaces"}]"#,
-            &[],                               // No standalone pages in CLI build (no DB access)
-            None,                              // No canary in CLI build (no DB access)
-            true,                              // minify
-            None,                              // No preloaded DB data in CLI build (reads TOML)
-            &std::collections::HashMap::new(), // No baitai variant manifest (no DB)
-        )
-        // Per-theme exclusions are already printed by `build()` itself
-        // (and, per-theme, by `TemplateEngine::load_lenient`); the CLI's
-        // exit code only needs success/failure.
-        .map(|_report| ()),
+        Command::Build { drafts, output } => builder::build_cli(&project_dir, &output, drafts),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {
             let output = project_dir.join("public");
