@@ -74,14 +74,7 @@ pub(super) fn protect_api(
     write_limit: Option<RateLimit>,
 ) -> ProtectedApp {
     let specs = route_specs();
-    let config = WebConfig {
-        cookie_name: Some(auth::session_cookie_name(state.is_https).into()),
-        route_prefix: "/api".into(),
-        network_checks: false,
-        compression: false,
-        ..WebConfig::default()
-    };
-    let mut services = WebServices::new(Arc::new(SakkaWebHost::new(state)), config);
+    let mut services = services(state);
     services.maintenance = maintenance;
     if let Some(limit) = write_limit {
         let routes = specs
@@ -92,6 +85,17 @@ pub(super) fn protect_api(
         services.route_limits.push(RouteQuota { limit, routes });
     }
     protect(routes, &specs, services).expect("static Sakka route policy and limits")
+}
+
+pub(super) fn services(state: ApiState) -> WebServices<SakkaWebHost> {
+    let config = WebConfig {
+        cookie_name: Some(auth::session_cookie_name(state.is_https).into()),
+        route_prefix: "/api".into(),
+        network_checks: false,
+        compression: false,
+        ..WebConfig::default()
+    };
+    WebServices::new(Arc::new(SakkaWebHost::new(state)), config)
 }
 
 pub(crate) fn general_limit(state: &ApiState) -> RateLimit {

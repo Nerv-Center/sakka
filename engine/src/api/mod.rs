@@ -21,12 +21,8 @@ pub(crate) use network_boundary::apply_global_limits;
 use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 #[cfg(test)]
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
-#[cfg(test)]
-use request_auth::auth_middleware;
 use request_auth::unauthorized_response;
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
-#[cfg(test)]
-use request_policy::enforce_policy;
 pub(crate) use request_policy::require_admin;
 pub(crate) use request_policy::{
     begin_content_write, begin_content_write_for_spaces, require_any_space_writer,

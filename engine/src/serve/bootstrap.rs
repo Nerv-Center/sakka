@@ -685,7 +685,7 @@ pub fn run(
 
         // When no api_token_hash is configured, the auth middleware injects a
         // synthetic `__dev__` admin user for unauthenticated requests
-        // (see api/mod.rs auth_middleware). That fallback is fine on a
+        // (see the SakkaWebHost authentication adapter). That fallback is fine on a
         // loopback bind, but exposing it on a public interface would silently
         // grant admin access to anyone on the network. Downgrade to 127.0.0.1
         // and shout about it; the operator can fix it by running

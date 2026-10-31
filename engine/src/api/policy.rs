@@ -1,5 +1,5 @@
 //! Runtime route-authorization policy: the single source of truth for each
-//! route's required auth level. Read by the `enforce_policy` middleware and
+//! route's required auth level. Read by the shared request guard and
 //! guarded by the `#[cfg(test)] auth_enforcement` behavioral tests.
 use axum::http::Method;
 use std::collections::HashMap;
@@ -11,15 +11,15 @@ pub(crate) enum AuthLevel {
     Public,
     /// Any authenticated user (on the protected sub-router).
     Auth,
-    /// System admin — enforced by the `enforce_policy` middleware via `require_admin()`.
+    /// System admin — enforced by the shared request guard via `require_admin()`.
     Admin,
     /// Explicitly assigned operator, checked against current database state.
     Operator,
-    /// Space-admin of the `{space}` path param — enforced by the middleware via `require_space_admin()`.
+    /// Space-admin of the `{space}` path param — enforced by the host adapter via `require_space_admin()`.
     SpaceAdmin,
-    /// Space-writer of the `{space}` path param — enforced by the middleware via `require_space_write()`.
+    /// Space-writer of the `{space}` path param — enforced by the host adapter via `require_space_write()`.
     SpaceWrite,
-    /// Space-reader of the `{space}` path param (auth required) — enforced by the middleware via `require_space_read()`.
+    /// Space-reader of the `{space}` path param (auth required) — enforced by the host adapter via `require_space_read()`.
     SpaceRead,
     /// Gate is bespoke and stays in the handler (optional-auth, owner-or-admin,
     /// body-dependent, conditional). The string names why. Must be registered in
@@ -53,24 +53,10 @@ pub(crate) static ROUTE_POLICIES: LazyLock<Vec<RoutePolicy>> = LazyLock::new(|| 
         .collect()
 });
 
-/// A route that the app serves but that is INTENTIONALLY not governed by the
-/// session-auth `enforce_policy` middleware — because it authenticates by a
-/// different mechanism entirely.
-///
-/// These live on sub-routers merged into `router()` *outside* the `protected`
-/// router (see the `.merge(...)` calls at the bottom of `router()`), so the
-/// `enforce_policy` + `auth_middleware` layers never run for them and a
-/// `ROUTE_POLICIES` entry would be dead. Each such route MUST instead be listed
-/// here with its actual auth mechanism.
-///
-/// The `auth_enforcement` tests assert this list is EXACTLY the set of routes on
-/// those merged sub-routers, so adding a route to any merged module (or removing
-/// one) without updating this list fails the build. That is what makes the route
-/// coverage honest: no route may sit silently outside BOTH `ROUTE_POLICIES` and
-/// this allowlist.
-///
-/// Runtime classification preserves each handler's own credential mechanism.
-/// Parity tests require this inventory to match the registered subrouters.
+/// A route with its own worker-key or signed-capability proof. The shared
+/// session boundary deliberately passes it to that guard instead of granting
+/// a human principal. Runtime classification and source parity tests both
+/// consume this inventory; each row states its actual authentication mechanism.
 pub(crate) struct OtherAuthedRoute {
     pub method: Method,
     pub path: &'static str,
