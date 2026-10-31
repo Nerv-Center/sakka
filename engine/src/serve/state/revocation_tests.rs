@@ -41,7 +41,7 @@ async fn cancelled_user_deletion_still_revokes_cached_sessions() {
         .await;
 
     // Make the cache update wait after the real SQL deletion has committed.
-    let cache_reader = state.session_cache.entries.read().await;
+    let cache_reader = state.session_cache.hold_for_test().await;
     let deleting_state = state.clone();
     let deletion = tokio::spawn(async move {
         users_handler::delete(

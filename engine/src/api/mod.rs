@@ -13,24 +13,23 @@ mod network_boundary;
 use limiter::spawn_limiter_eviction;
 mod request_auth;
 mod request_policy;
+mod web_host;
 pub use errors::ApiError;
 pub use network_boundary::ClientIp;
 pub(crate) use network_boundary::apply_global_limits;
 use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 #[cfg(test)]
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
-#[cfg(test)]
-use request_auth::token_authenticates_user_routes;
 use request_auth::{auth_middleware, unauthorized_response};
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
 use request_policy::enforce_policy;
-// Preserve the existing role-guard entry point for API handlers.
-#[allow(unused_imports)]
 pub(crate) use request_policy::require_admin;
 pub(crate) use request_policy::{
     begin_content_write, begin_content_write_for_spaces, require_any_space_writer,
     require_content_creator, require_owner_or_admin, require_space_admin, require_space_write,
 };
+#[cfg(test)]
+use web_host::token_authenticates_user_routes;
 
 #[cfg(test)]
 mod rate_limit_burst_tests;

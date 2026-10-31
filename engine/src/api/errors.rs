@@ -87,3 +87,12 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
         )
     }
 }
+
+/// Preserve the authentication error envelope used by API clients.
+pub(super) fn unauthorized_response() -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        serde_json::json!({ "error": "invalid or missing token" }).to_string(),
+    )
+        .into_response()
+}

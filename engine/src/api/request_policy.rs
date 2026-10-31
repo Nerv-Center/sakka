@@ -1,9 +1,7 @@
 //! Enforce the host's declared account, operator and space authorization.
 //! Content transactions keep their existing live credential and grant checks.
 
-use crate::api::{
-    ApiError, ApiState, access, auth, auth_core, operator_access, policy, presented_credential_hash,
-};
+use crate::api::{ApiError, ApiState, access, auth, auth_core, policy, presented_credential_hash};
 use axum::{
     RequestExt,
     extract::{MatchedPath, RawPathParams, State},
@@ -12,121 +10,61 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-/// Policy-enforcement middleware: validates that the calling user satisfies the
-/// `AuthLevel` declared in `ROUTE_POLICIES` for the matched route.
-///
-/// Runs AFTER `auth_middleware` (which has already injected `AuthUser` into
-/// extensions). Fail-closed: missing `MatchedPath`, unknown route, missing
-/// `AuthUser`, or missing `{space}` param all produce 403 rather than passing
-/// through.
-///
-/// Layer ordering note: in axum, the LAST `.layer()` call in the source is the
-/// outermost (first to see the request). The wiring in `router()` places this
-/// layer first, making it the innermost; `auth_middleware` is placed second,
-/// making it the outermost. This means `auth_middleware` runs first (injects
-/// `AuthUser`), then `enforce_policy` runs (reads that `AuthUser`).
+/// Enforce matched host policy after the authentication adapter proved identity.
 pub(super) async fn enforce_policy(
     State(state): State<ApiState>,
     mut req: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    use policy::AuthLevel;
-
-    // Require a matched path — without it we can't look up the policy.
-    let matched_path = req
+    use app_web::{
+        host::RequestHost,
+        policy::{AccessRequirement, RequestTarget},
+    };
+    let Some(path) = req
         .extensions()
         .get::<MatchedPath>()
-        .map(|p| p.as_str().to_owned());
-    let Some(path) = matched_path else {
+        .map(|path| path.as_str().to_owned())
+    else {
         return ApiError::forbidden("no matched path".to_string()).into_response();
     };
-
-    let method = req.method().clone();
-    let Some(level) = policy::lookup(&method, &path) else {
-        return ApiError::forbidden(format!("no policy for {method} {path}")).into_response();
+    let Some(level) = policy::lookup(req.method(), &path) else {
+        return ApiError::forbidden(format!("no policy for {} {path}", req.method()))
+            .into_response();
     };
-
-    match level {
-        // Public, Auth, HandlerGated: no middleware check — pass through.
-        // Public routes may not even have AuthUser injected; Auth routes have
-        // it injected by auth_middleware which already verified the token.
-        // HandlerGated gates are bespoke — the handler handles them.
-        AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => next.run(req).await,
-
-        // Operators additionally need an explicit, current database assignment.
-        level @ (AuthLevel::Admin | AuthLevel::Operator) => {
-            let user = match req.extensions().get::<auth::AuthUser>().cloned() {
-                Some(u) => u,
-                None => {
-                    return ApiError::forbidden("not authenticated".to_string()).into_response();
-                }
-            };
-            // Instance authority does not reveal private path-scoped resources.
-            if let Ok(params) = req.extract_parts::<RawPathParams>().await
-                && let Some((_, space)) = params.iter().find(|(key, _)| *key == "space")
-            {
-                if let Err(error) = access::require_space_read(&state, Some(&user), space).await {
-                    return error.into_response();
-                }
-                if let Err(error) = require_space_admin(&state.pool, &user, space).await {
-                    return error.into_response();
-                }
-            }
-            let result = if level == AuthLevel::Operator {
-                operator_access::require(&state.pool, &user).await
-            } else {
-                require_admin(&user)
-            };
-            match result {
-                Ok(()) => next.run(req).await,
-                Err(e) => e.into_response(),
-            }
-        }
-
-        // SpaceAdmin / SpaceWrite / SpaceRead: extract {space} from path params.
-        level @ (AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite | AuthLevel::SpaceRead) => {
-            let user = match req.extensions().get::<auth::AuthUser>().cloned() {
-                Some(u) => u,
-                None => {
-                    return ApiError::forbidden("not authenticated".to_string()).into_response();
-                }
-            };
-
-            // RawPathParams is FromRequestParts — consumes from parts but does
-            // not consume the body, so the subsequent next.run(req) still works.
-            let path_params = match req.extract_parts::<RawPathParams>().await {
-                Ok(p) => p,
-                Err(_) => {
-                    return ApiError::forbidden("could not extract path params".to_string())
-                        .into_response();
-                }
-            };
-
-            let space_slug = path_params
+    if matches!(
+        level,
+        policy::AuthLevel::Public | policy::AuthLevel::Auth | policy::AuthLevel::HandlerGated(_)
+    ) {
+        return next.run(req).await;
+    }
+    let Some(user) = req.extensions().get::<auth::AuthUser>().cloned() else {
+        return ApiError::forbidden("not authenticated".to_string()).into_response();
+    };
+    let params = req
+        .extract_parts::<RawPathParams>()
+        .await
+        .ok()
+        .map(|params| {
+            params
                 .iter()
-                .find(|(k, _)| *k == "space")
-                .map(|(_, v)| v.to_owned());
-            let Some(space) = space_slug else {
-                return ApiError::forbidden("missing {space} path param".to_string())
-                    .into_response();
-            };
-
-            let result = match level {
-                AuthLevel::SpaceAdmin => require_space_admin(&state.pool, &user, &space).await,
-                AuthLevel::SpaceWrite => require_space_write(&state.pool, &user, &space).await,
-                AuthLevel::SpaceRead => {
-                    // require_space_read returns 404 for private spaces — pass through unchanged.
-                    access::require_space_read(&state, Some(&user), &space).await
-                }
-                // The outer match arm already constrains to these three variants.
-                _ => unreachable!(),
-            };
-
-            match result {
-                Ok(()) => next.run(req).await,
-                Err(e) => e.into_response(),
-            }
-        }
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect()
+        });
+    let target = RequestTarget {
+        method: req.method().clone(),
+        pattern: path,
+        params,
+    };
+    match crate::api::web_host::SakkaWebHost::new(state)
+        .authorize(
+            &user,
+            &AccessRequirement::HostPolicy("sakka-route".into()),
+            &target,
+        )
+        .await
+    {
+        Ok(()) => next.run(req).await,
+        Err(error) => error.into_response(),
     }
 }
 

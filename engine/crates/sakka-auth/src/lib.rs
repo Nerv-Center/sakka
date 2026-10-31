@@ -12,8 +12,6 @@ pub mod mac;
 pub mod media_cap;
 pub mod share_token;
 
-use std::sync::LazyLock;
-
 // ── Types ───────────────────────────────────────────────────────────────────
 
 /// Authenticated user identity injected by the auth middleware.
@@ -254,69 +252,13 @@ pub fn validate_password(password: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
-// ── Token helpers ───────────────────────────────────────────────────────────
+// Portable credential formats are shared without pulling in HTTP or a database.
+pub use app_web::credentials::{DUMMY_HASH, generate_token, sha256_hex, verify_password};
 
-/// Generate a cryptographically random 48-character alphanumeric token.
-pub fn generate_token() -> String {
-    use rand::RngExt;
-    rand::rng()
-        .sample_iter(rand::distr::Alphanumeric)
-        .take(48)
-        .map(char::from)
-        .collect()
-}
-
-/// SHA-256 hex digest of an input string.
-pub fn sha256_hex(input: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(input.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-// ── Password hashing (argon2id) ─────────────────────────────────────────────
-
-/// Pre-computed argon2id dummy hash for timing-safe login.
-///
-/// When a login attempt targets a non-existent user, this hash is verified
-/// instead — ensuring the response time is indistinguishable from a real
-/// (but wrong) password attempt, preventing user enumeration.
-pub static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
-    hash_password("__sakka_dummy_timing_password__").expect("argon2 failed to compute dummy hash")
-});
-
-/// Hash a password with argon2id using OWASP-recommended parameters
-/// (19 MiB memory, 2 iterations, 1 thread).
-///
-/// All password storage uses this — argon2id is the only accepted scheme.
+/// Hash a password with the shared Argon2id parameters while preserving AuthError.
 pub fn hash_password(password: &str) -> Result<String, AuthError> {
-    use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
-
-    let salt = SaltString::generate(&mut argon2::password_hash::rand_core::OsRng);
-    Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
-        .map(|h| h.to_string())
-        .map_err(|e| AuthError::Internal(format!("argon2 hash failed: {e}")))
-}
-
-/// Verify a password against an argon2id hash.
-///
-/// argon2id (`$argon2…`) is the only accepted scheme. Every other format —
-/// a legacy bcrypt hash (`$2…`), the `"*"` dummy for OIDC-only accounts, or
-/// anything malformed — returns false.
-pub fn verify_password(password: &str, hash: &str) -> bool {
-    if hash.starts_with("$argon2") {
-        use argon2::{Argon2, PasswordHash, PasswordVerifier};
-        let Ok(parsed) = PasswordHash::new(hash) else {
-            return false;
-        };
-        Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .is_ok()
-    } else {
-        false
-    }
+    app_web::credentials::hash_password(password)
+        .map_err(|error| AuthError::Internal(error.to_string()))
 }
 
 // ── Identity resolution trait ───────────────────────────────────────────────

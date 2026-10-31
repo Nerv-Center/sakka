@@ -95,6 +95,7 @@ landlock           = { workspace = true }
 libc               = "0.2.186"
 
 [dev-dependencies]
+app-web = { workspace = true, features = ["http", "test-support"] }
 async-trait      = "0.1"
 tokio            = { workspace = true, features = ["test-util"] }
 sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
