@@ -189,6 +189,65 @@ pub async fn space_write(
     write
 }
 
+/// An admin with a live session and the operator assignment that Page and sidebar
+/// writes require. The global API token cannot make those writes.
+pub async fn operator(pool: &crate::Pool) -> TestWriter {
+    let name = format!("operator-{}", uuid::Uuid::new_v4());
+    let user_id = crate::users::create(pool, &name, "unused-test-hash", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    crate::operators::grant(pool, user_id).await.unwrap();
+    writer(pool, user_id).await
+}
+
+/// Capture a Page publication as the publish request does: an operator's write
+/// that commits only when an operation comes back.
+pub async fn enqueue_page(
+    pool: &crate::Pool,
+    slug: &str,
+    expected: i64,
+    request_id: &str,
+) -> anyhow::Result<Option<crate::publications::Operation>> {
+    use crate::pages::{BeginOperatorWrite, begin_operator_write};
+    let operator = operator(pool).await;
+    let BeginOperatorWrite::Granted(mut write) =
+        begin_operator_write(pool, operator.grant()).await?
+    else {
+        panic!("the test operator cannot write pages");
+    };
+    let operation = write
+        .enqueue_publication(slug, expected, request_id)
+        .await?;
+    if operation.is_some() {
+        write.commit().await?;
+    }
+    Ok(operation)
+}
+
+/// Capture a sidebar publication as the publish request does: an operator's write
+/// that commits only when an operation comes back.
+pub async fn enqueue_sidebar(
+    pool: &crate::Pool,
+    slug: &str,
+    expected: i64,
+    request_id: &str,
+) -> anyhow::Result<Option<crate::publications::Operation>> {
+    use crate::sidebars::{BeginOperatorWrite, begin_operator_write};
+    let operator = operator(pool).await;
+    let BeginOperatorWrite::Granted(mut write) =
+        begin_operator_write(pool, operator.grant()).await?
+    else {
+        panic!("the test operator cannot write sidebars");
+    };
+    let operation = write
+        .enqueue_publication(slug, expected, request_id)
+        .await?;
+    if operation.is_some() {
+        write.commit().await?;
+    }
+    Ok(operation)
+}
+
 pub async fn cleanup(pool: crate::Pool) {
     #[cfg(feature = "postgres")]
     {

@@ -15,7 +15,7 @@ async fn request(pool: &sakka_db::Pool) -> Operation {
     sakka_db::page_drafts::create(pool, "game", &draft, "blank-sections")
         .await
         .unwrap();
-    publications::enqueue_page(pool, "game", 0, "request")
+    sakka_db::test_support::enqueue_page(pool, "game", 0, "request")
         .await
         .unwrap()
         .unwrap()

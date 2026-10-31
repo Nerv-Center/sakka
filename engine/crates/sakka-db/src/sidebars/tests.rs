@@ -27,7 +27,7 @@ async fn sidebar_assignments_reserve_drafts_live_and_pending_snapshots() {
     );
     assert!(get(&pool, "duplicate").await.unwrap().is_none());
     assert!(list_published(&pool).await.unwrap().is_empty());
-    let op = crate::publications::enqueue_sidebar(&pool, "links", 0, "sidebar-request")
+    let op = crate::test_support::enqueue_sidebar(&pool, "links", 0, "sidebar-request")
         .await
         .unwrap()
         .unwrap();
@@ -59,7 +59,7 @@ async fn sidebar_assignments_reserve_drafts_live_and_pending_snapshots() {
             .await
             .is_err()
     );
-    let op = crate::publications::enqueue_sidebar(&pool, "links", 1, "sidebar-next")
+    let op = crate::test_support::enqueue_sidebar(&pool, "links", 1, "sidebar-next")
         .await
         .unwrap()
         .unwrap();
@@ -84,7 +84,7 @@ async fn failed_sidebar_publication_releases_only_pending_assignments() {
     create(&pool, "links", &draft("Links", "news"))
         .await
         .unwrap();
-    let op = crate::publications::enqueue_sidebar(&pool, "links", 0, "pending")
+    let op = crate::test_support::enqueue_sidebar(&pool, "links", 0, "pending")
         .await
         .unwrap()
         .unwrap();

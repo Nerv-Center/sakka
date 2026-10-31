@@ -37,7 +37,7 @@ async fn deleting_a_global_page_releases_only_its_published_destinations() {
     crate::page_drafts::create(&pool, "global", &draft, "blank-sections")
         .await
         .unwrap();
-    let op = crate::publications::enqueue_page(&pool, "global", 0, "global")
+    let op = crate::test_support::enqueue_page(&pool, "global", 0, "global")
         .await
         .unwrap()
         .unwrap();
@@ -108,7 +108,7 @@ async fn portal_and_global_publishers_reject_draft_targets_and_protect_live_link
         .await
         .unwrap();
     assert!(
-        crate::publications::enqueue_page(&pool, "global", 0, "global-draft")
+        crate::test_support::enqueue_page(&pool, "global", 0, "global-draft")
             .await
             .is_err()
     );
