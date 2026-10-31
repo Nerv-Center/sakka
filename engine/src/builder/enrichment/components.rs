@@ -12,7 +12,8 @@ const FIGURE_STYLES: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "",
-                "box-shadow: 0 4px 16px rgb(0 0 0 / 12%), 0 1px 4px rgb(0 0 0 / 8%);                  border-radius: var(--radius); overflow: hidden; background: var(--card-bg);",
+                "box-shadow: 0 4px 16px rgb(0 0 0 / 12%), 0 1px 4px rgb(0 0 0 / 8%); \
+                 border-radius: var(--radius); overflow: hidden; background: var(--card-bg);",
             ),
             (" figcaption", "padding: 0.5rem 0.75rem;"),
         ],
@@ -22,12 +23,15 @@ const FIGURE_STYLES: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "",
-                "background: #fff; padding: 0.75rem 0.75rem 0;                  box-shadow: 0 2px 12px rgb(0 0 0 / 10%); transform: rotate(-1deg);",
+                "background: #fff; padding: 0.75rem 0.75rem 0; \
+                 box-shadow: 0 2px 12px rgb(0 0 0 / 10%); transform: rotate(-1deg); \
+                 color: #222; --code-bg: #f4f4f4;",
             ),
             (" img", "border-radius: 0;"),
             (
                 " figcaption",
-                "padding: 0.75rem 0 1rem; font-family: var(--font-serif);                  font-style: italic; color: #555;",
+                "padding: 0.75rem 0 1rem; font-family: var(--font-serif); \
+                 font-style: italic; color: #555;",
             ),
         ],
     ),
@@ -37,7 +41,8 @@ const FIGURE_STYLES: &[(&str, &[(&str, &str)])] = &[
             ("", "border: 1px solid var(--border); padding: 1rem;"),
             (
                 " figcaption",
-                "margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border);                  font-family: var(--font-serif); font-size: 0.8rem;",
+                "margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border); \
+                 font-family: var(--font-serif); font-size: 0.8rem;",
             ),
         ],
     ),
@@ -46,11 +51,19 @@ const FIGURE_STYLES: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "",
-                "padding: 0.6rem; background: linear-gradient(145deg,                  var(--color-vintage-grad-start), var(--color-vintage-grad-mid),                  var(--color-vintage-grad-end)); border: 2px solid var(--color-vintage-border);                  box-shadow: inset 0 0 40px rgb(0 0 0 / 8%), inset 0 0 4px rgb(0 0 0 / 4%),                  0 2px 8px rgb(0 0 0 / 10%); position: relative;",
+                "padding: 0.6rem; background: linear-gradient(145deg, \
+                 var(--color-vintage-grad-start, #f5f0e8), var(--color-vintage-grad-mid, #e8e0d0), \
+                 var(--color-vintage-grad-end, #f2ece2)); \
+                 border: 2px solid var(--color-vintage-border, #c4b89c); \
+                 box-shadow: inset 0 0 40px rgb(0 0 0 / 8%), inset 0 0 4px rgb(0 0 0 / 4%), \
+                 0 2px 8px rgb(0 0 0 / 10%); position: relative; \
+                 color: #3a3226; --code-bg: #e8e0d0;",
             ),
             (
                 "::before",
-                "content: ''; position: absolute; inset: 0; pointer-events: none;                  background: radial-gradient(ellipse at center, transparent 50%,                  rgb(0 0 0 / 8%) 100%); z-index: 1;",
+                "content: ''; position: absolute; inset: 0; pointer-events: none; \
+                 background: radial-gradient(ellipse at center, transparent 50%, \
+                 rgb(0 0 0 / 8%) 100%); z-index: 1;",
             ),
             (
                 " img",
@@ -58,7 +71,8 @@ const FIGURE_STYLES: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 " figcaption",
-                "color: var(--color-vintage-caption); font-family: var(--font-serif);                  font-style: italic; margin-top: 0.6rem; letter-spacing: 0.01em;",
+                "color: var(--color-vintage-caption, #7a6e5a); font-family: var(--font-serif); \
+                 font-style: italic; margin-top: 0.6rem; letter-spacing: 0.01em;",
             ),
         ],
     ),
@@ -82,8 +96,9 @@ fn figure_style_css(style: &str) -> String {
     rules
         .iter()
         .map(|(suffix, declarations)| {
-            format!(":is(.sakka-prose, .post-body) figure:not({named}){suffix} {{ {declarations} }}
-")
+            format!(
+                ":is(.sakka-prose, .post-body) figure:not({named}){suffix} {{ {declarations} }}\n"
+            )
         })
         .collect()
 }

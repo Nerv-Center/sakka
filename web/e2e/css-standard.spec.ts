@@ -501,6 +501,44 @@ test.describe('The figure style setting', () => {
     expect(await page.locator('.post-body figure').first().evaluate(frame)).toEqual(UNSTYLED)
   })
 
+  test('figure_frames_keep_their_text_readable_in_a_dark_theme', async ({ page, request }) => {
+    const luminance = ([r, g, b]: number[]) => {
+      const linear = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * linear(r!) + 0.7152 * linear(g!) + 0.0722 * linear(b!)
+    }
+    const contrast = (a: number[], b: number[]) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number]
+      return (hi + 0.05) / (lo + 0.05)
+    }
+    const rgb = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.addInitScript(() => {
+      try { localStorage.setItem('theme', 'dark') } catch { /* the OS setting applies */ }
+    })
+    // The lightest colour each frame paints behind its text.
+    for (const [style, paper] of [['polaroid', [255, 255, 255]], ['vintage', [245, 240, 232]]] as const) {
+      expect((await request.put(CONFIG, { data: { set: { style } } })).ok()).toBe(true)
+      await rebuild(request)
+      await page.goto(`/blogs/${PROSE_SPACE}/?_cb=${Date.now()}`, { waitUntil: 'load' })
+      const bodyColor = await page.evaluate(() => getComputedStyle(document.body).color)
+      expect(contrast(rgb(bodyColor), [...paper]), 'the theme text is light').toBeLessThan(3)
+      const { color, header } = await page.locator('.page-prose figure').first().evaluate((el) => {
+        const text = document.createElement('p')
+        text.textContent = 'A figure holding text'
+        const table = document.createElement('table')
+        table.innerHTML = '<thead><tr><th>Head</th></tr></thead>'
+        el.prepend(text, table)
+        const th = getComputedStyle(table.querySelector('th')!)
+        return { color: getComputedStyle(text).color, header: { color: th.color, background: th.backgroundColor } }
+      })
+      expect(contrast(rgb(color), [...paper]), `${style} text colour ${color}`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(rgb(header.color), rgb(header.background)), `${style} table header ${JSON.stringify(header)}`)
+        .toBeGreaterThanOrEqual(4.5)
+    }
+    expect((await request.put(CONFIG, { data: { reset: ['style'] } })).ok()).toBe(true)
+    await rebuild(request)
+  })
+
   test('figure_style_rejects_a_hostile_value', async ({ page, request }) => {
     const hostile = 'polaroid}.hostile-marker{display:none}.x{'
     const rejected = await request.put(CONFIG, { data: { set: { style: hostile } } })

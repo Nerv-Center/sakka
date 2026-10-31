@@ -82,6 +82,31 @@ fn figure_style_css_parses_clean() {
     }
 }
 
+#[test]
+fn figure_style_css_has_single_spaces_and_one_rule_per_line() {
+    for (style, rules) in FIGURE_STYLES {
+        for (suffix, declarations) in *rules {
+            assert_eq!(*declarations, collapse(declarations), "{style}{suffix}");
+        }
+        assert_eq!(
+            figure_style_css(style).lines().count(),
+            rules.len(),
+            "{style}"
+        );
+    }
+}
+
+#[test]
+fn vintage_keeps_its_frame_without_the_theme_tokens() {
+    let css = figure_style_css("vintage");
+    let uses: Vec<&str> = css.split("var(--color-vintage-").skip(1).collect();
+    assert_eq!(uses.len(), 5, "{css}");
+    for rest in uses {
+        let value = rest.split(')').next().unwrap_or_default();
+        assert!(value.contains(", #"), "no fallback in {value}: {css}");
+    }
+}
+
 /// The theme stylesheet holds the same styles for figures that name one.
 #[test]
 fn figure_styles_match_the_theme_stylesheet() {

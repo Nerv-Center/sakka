@@ -119,6 +119,8 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     padding: 0.75rem 0.75rem 0;
     box-shadow: 0 2px 12px rgb(0 0 0 / 10%);
     transform: rotate(-1deg);
+    color: #222;
+    --code-bg: #f4f4f4;
 }
 .figure-polaroid img, .sakka-figure--polaroid img { border-radius: 0; }
 .figure-polaroid figcaption, .sakka-figure--polaroid figcaption {
@@ -144,13 +146,15 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
 /* Figure style: vintage */
 .figure-vintage, .sakka-figure--vintage {
     padding: 0.6rem;
-    background: linear-gradient(145deg, var(--color-vintage-grad-start), var(--color-vintage-grad-mid), var(--color-vintage-grad-end));
-    border: 2px solid var(--color-vintage-border);
+    background: linear-gradient(145deg, var(--color-vintage-grad-start, #f5f0e8), var(--color-vintage-grad-mid, #e8e0d0), var(--color-vintage-grad-end, #f2ece2));
+    border: 2px solid var(--color-vintage-border, #c4b89c);
     box-shadow:
         inset 0 0 40px rgb(0 0 0 / 8%),
         inset 0 0 4px rgb(0 0 0 / 4%),
         0 2px 8px rgb(0 0 0 / 10%);
     position: relative;
+    color: #3a3226;
+    --code-bg: #e8e0d0;
 }
 .figure-vintage::before, .sakka-figure--vintage::before {
     content: '';
@@ -167,7 +171,7 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     border: 1px solid rgb(0 0 0 / 10%);
 }
 .figure-vintage figcaption, .sakka-figure--vintage figcaption {
-    color: var(--color-vintage-caption);
+    color: var(--color-vintage-caption, #7a6e5a);
     font-family: var(--font-serif);
     font-style: italic;
     margin-top: 0.6rem;
