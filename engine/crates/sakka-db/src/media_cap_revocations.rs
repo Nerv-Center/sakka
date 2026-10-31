@@ -8,7 +8,7 @@ use anyhow::Result;
 use crate::{Db, Pool};
 
 pub async fn contains(pool: &Pool, token_hash: &str) -> Result<bool> {
-    let found = sqlx::query_scalar::<_, i64>(crate::sq(
+    let found = sqlx::query_scalar::<_, i32>(crate::sq(
         "SELECT 1 FROM media_cap_revocations WHERE token_hash=$1",
     ))
     .bind(token_hash)
