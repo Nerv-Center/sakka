@@ -513,12 +513,848 @@
       "reason": "Not part of the standard yet; marks a fourth-level heading in the table of contents."
     },
     {
+      "class": "active",
+      "reason": "Not part of the standard yet; scripts add it to the current table of contents link, the chosen notes tag and the chosen reader option, and the wiki page tree marks the current page with it."
+    },
+    {
+      "class": "backdrop-media",
+      "reason": "Not part of the standard yet; the backgrounds script gives it to the image or video inside the page backdrop."
+    },
+    {
+      "class": "breadcrumb",
+      "reason": "A post breadcrumb also has sakka-post-breadcrumb; category and tag index pages have only this name."
+    },
+    {
+      "class": "card-corner--bl",
+      "reason": "Not part of the standard yet; places one corner ornament of a card."
+    },
+    {
+      "class": "card-corner--br",
+      "reason": "Not part of the standard yet; places one corner ornament of a card."
+    },
+    {
+      "class": "card-corner--tl",
+      "reason": "Not part of the standard yet; places one corner ornament of a card."
+    },
+    {
+      "class": "card-corner--tr",
+      "reason": "Not part of the standard yet; places one corner ornament of a card."
+    },
+    {
+      "class": "card-fx-*",
+      "reason": "Not part of the standard yet; a card style names its text effects with this prefix."
+    },
+    {
+      "class": "carousel-fit-*",
+      "reason": "Not part of the standard yet; sets how a carousel slide fits its image."
+    },
+    {
+      "class": "carousel-hidden",
+      "reason": "Not part of the standard yet; the settings preview script adds it to hide the carousel arrows or dots."
+    },
+    {
+      "class": "category-index",
+      "reason": "Not part of the standard yet; the wrapper of a category page."
+    },
+    {
+      "class": "class_",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "code-copy",
+      "reason": "Not part of the standard yet; the components script gives it to the copy button of a code block."
+    },
+    {
+      "class": "current",
+      "reason": "Not part of the standard yet; marks the current post in a series list."
+    },
+    {
+      "class": "dir-search-input",
+      "reason": "Not part of the standard yet; the search box of a directory page, which the directory search script finds by this name."
+    },
+    {
+      "class": "feature-anim",
+      "reason": "Not part of the standard yet; marks an animated card visual."
+    },
+    {
+      "class": "figure-editorial",
+      "reason": "Old name of sakka-figure--editorial; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "figure-lightbox",
+      "reason": "Not part of the standard yet; the components script gives it to the figure lightbox."
+    },
+    {
+      "class": "figure-lightbox-close",
+      "reason": "Not part of the standard yet; the components script gives it to the close button of the figure lightbox."
+    },
+    {
+      "class": "figure-polaroid",
+      "reason": "Old name of sakka-figure--polaroid; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "figure-shadow",
+      "reason": "Old name of sakka-figure--shadow; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "figure-vintage",
+      "reason": "Old name of sakka-figure--vintage; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "filter-count",
+      "reason": "Not part of the standard yet; the count on a notes tag chip, which the notes filter script updates."
+    },
+    {
+      "class": "filter-empty",
+      "reason": "Not part of the standard yet; the filter scripts give it to the message shown when nothing matches."
+    },
+    {
+      "class": "filter-hidden",
+      "reason": "Not part of the standard yet; the filter scripts add it to entries that do not match."
+    },
+    {
+      "class": "footer-wrap",
+      "reason": "Not part of the standard yet; the inner wrapper of the site footer."
+    },
+    {
+      "class": "function_",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "fx-*",
+      "reason": "Not part of the standard yet; names the animation of an animated card visual."
+    },
+    {
+      "class": "has-backdrop",
+      "reason": "Not part of the standard yet; the backgrounds script adds it to the body while a page backdrop shows."
+    },
+    {
+      "class": "hero--carousel",
+      "reason": "Sits on the element with sakka-hero-stage; sakka-hero--carousel is on the outer element with sakka-hero."
+    },
+    {
+      "class": "hero--focus",
+      "reason": "Sits on the element with sakka-hero-stage; sakka-hero--focus is on the outer element with sakka-hero."
+    },
+    {
+      "class": "hero-deco--rune",
+      "reason": "Not part of the standard yet; names the decoration of a hero."
+    },
+    {
+      "class": "hljs",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "hljs-*",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "home",
+      "reason": "Not part of the standard yet; the wrapper of the home page, which the backgrounds script finds by this name."
+    },
+    {
+      "class": "home-hero",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-hero-cta",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-hero-inner",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-hero-subtitle",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-text-body",
+      "reason": "Not part of the standard yet; the text of a home page text section."
+    },
+    {
+      "class": "inherited__",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "is-open",
+      "reason": "Not part of the standard yet; the hero script adds it to the open row of the hero index."
+    },
+    {
+      "class": "item-media",
+      "reason": "A section card pairs it with sakka-card-media and a hero with sakka-hero-media."
+    },
+    {
+      "class": "item-meta",
+      "reason": "A section card pairs it with sakka-card-meta and a hero with sakka-hero-meta."
+    },
+    {
+      "class": "item-title",
+      "reason": "A section card pairs it with sakka-card-title and a hero with sakka-hero-title."
+    },
+    {
+      "class": "language_",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "lead-kicker",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "lead-link",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "m-anchor-*",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-behind",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-flip",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-front",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-lg",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-md",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-sm",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-xl",
+      "reason": "Not part of the standard yet; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "mascot-photo",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "nav-open",
+      "reason": "Not part of the standard yet; the menu script adds it to the header links while the menu is open."
+    },
+    {
+      "class": "nav-type",
+      "reason": "Not part of the standard yet; the label after a header link that says what kind of space it opens."
+    },
+    {
+      "class": "np-marquee",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-meta",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-reveal",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-row",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-tick",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-title",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "post-body",
+      "reason": "A post body also has sakka-prose; a wiki body has only this name."
+    },
+    {
+      "class": "post-card-body",
+      "reason": "Not part of the standard yet; the text column of a post card."
+    },
+    {
+      "class": "post-cover",
+      "reason": "A post cover also has sakka-post-cover; a wiki page cover has only this name."
+    },
+    {
+      "class": "post-license",
+      "reason": "A post license footer also has sakka-post-license; a wiki page license footer has only this name."
+    },
+    {
+      "class": "read-time",
+      "reason": "A post page read time also has sakka-post-read-time; a post card read time has only this name."
+    },
+    {
+      "class": "section-full-bleed",
+      "reason": "Not part of the standard yet; marks a home or space section that spans the page width."
+    },
+    {
+      "class": "section-sticky",
+      "reason": "Not part of the standard yet; marks a sticky home section."
+    },
+    {
+      "class": "section-sticky-content",
+      "reason": "Not part of the standard yet; the content of a sticky home section."
+    },
+    {
+      "class": "section-wrap",
+      "reason": "Not part of the standard yet; the wrapper of each home or space section."
+    },
+    {
+      "class": "side-head",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "site-logo--large",
+      "reason": "Not part of the standard yet; sets the size of the site logo."
+    },
+    {
+      "class": "site-logo--medium",
+      "reason": "Not part of the standard yet; sets the size of the site logo."
+    },
+    {
+      "class": "site-logo--small",
+      "reason": "Not part of the standard yet; sets the size of the site logo."
+    },
+    {
+      "class": "site-title--has-logo",
+      "reason": "Not part of the standard yet; marks a header title that shows a logo."
+    },
+    {
+      "class": "site-title--logo-right",
+      "reason": "Not part of the standard yet; marks a header title with the logo on the right."
+    },
+    {
+      "class": "solid",
+      "reason": "Not part of the standard yet; marks a hero sidebar with a solid background."
+    },
+    {
+      "class": "sortable",
+      "reason": "Not part of the standard yet; the compiler marks sortable tables with it and the components script finds them by it."
+    },
+    {
+      "class": "sp-blur",
+      "reason": "Not part of the standard yet; the inner wrapper of a spoiler with this style."
+    },
+    {
+      "class": "sp-censored",
+      "reason": "Not part of the standard yet; the inner wrapper of a spoiler with this style."
+    },
+    {
+      "class": "sp-mosaic",
+      "reason": "Not part of the standard yet; the inner wrapper of a spoiler with this style."
+    },
+    {
+      "class": "space-grid--glass",
+      "reason": "Marks the spaces grid of a home section by its card style; sakka-card--glass is on the cards."
+    },
+    {
+      "class": "space-grid--minimal",
+      "reason": "Marks the spaces grid of a home section by its card style; sakka-card--minimal is on the cards."
+    },
+    {
+      "class": "space-index",
+      "reason": "Not part of the standard yet; the wrapper of a space page."
+    },
+    {
+      "class": "tag",
+      "reason": "A post page tag also has sakka-post-tag; tags on cards and wiki pages have only this name."
+    },
+    {
+      "class": "tag-index",
+      "reason": "Not part of the standard yet; the wrapper of a tag page."
+    },
+    {
+      "class": "tags",
+      "reason": "Post tags pair it with sakka-post-tags and card tags with sakka-card-tags; wiki page tags have only this name."
+    },
+    {
+      "class": "thumb",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "tk",
+      "reason": "Not part of the standard yet; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "toc-float",
+      "reason": "A post table of contents also has sakka-toc; a wiki page one has only this name."
+    },
+    {
+      "class": "toc-float-label",
+      "reason": "A post table of contents label also has sakka-toc-label; a wiki page one has only this name."
+    },
+    {
+      "class": "wikilink",
+      "reason": "Not part of the standard yet; the compiler marks links between wiki pages with it."
+    },
+    {
+      "class": "backlinks",
+      "reason": "Old name of sakka-post-backlinks, kept on the same element."
+    },
+    {
+      "class": "broadsheet-masthead",
+      "reason": "Old name of sakka-masthead, kept on the same element."
+    },
+    {
+      "class": "card-body",
+      "reason": "Old name of sakka-card-body, kept on the same element."
+    },
+    {
+      "class": "card-chrome",
+      "reason": "Old name of sakka-card-chrome, kept on the same element."
+    },
+    {
+      "class": "card-corner",
+      "reason": "Old name of sakka-card-corner, kept on the same element."
+    },
+    {
+      "class": "card-desc",
+      "reason": "Old name of sakka-card-desc, kept on the same element."
+    },
+    {
+      "class": "card-divider",
+      "reason": "Old name of sakka-card-divider, kept on the same element."
+    },
+    {
+      "class": "card-eyebrow",
+      "reason": "Old name of sakka-card-eyebrow, kept on the same element."
+    },
+    {
+      "class": "card-footer",
+      "reason": "Old name of sakka-card-footer, kept on the same element."
+    },
+    {
+      "class": "card-media",
+      "reason": "Old name of sakka-card-media, kept on the same element."
+    },
+    {
+      "class": "card-meta",
+      "reason": "Old name of sakka-card-meta, kept on the same element."
+    },
+    {
+      "class": "card-nameplate",
+      "reason": "Old name of sakka-card-nameplate, kept on the same element."
+    },
+    {
+      "class": "card-nameplate-tagline",
+      "reason": "Old name of sakka-card-nameplate-tagline, kept on the same element."
+    },
+    {
+      "class": "card-nameplate-text",
+      "reason": "Old name of sakka-card-nameplate-text, kept on the same element."
+    },
+    {
+      "class": "card-title",
+      "reason": "Old name of sakka-card-title, kept on the same element."
+    },
+    {
+      "class": "carousel-dot",
+      "reason": "Old name of sakka-carousel-dot, kept on the same element."
+    },
+    {
+      "class": "carousel-dots",
+      "reason": "Old name of sakka-carousel-dots, kept on the same element."
+    },
+    {
+      "class": "carousel-next",
+      "reason": "Old name of sakka-carousel-next, kept on the same element."
+    },
+    {
+      "class": "carousel-pause",
+      "reason": "Old name of sakka-carousel-pause, kept on the same element."
+    },
+    {
+      "class": "carousel-prev",
+      "reason": "Old name of sakka-carousel-prev, kept on the same element."
+    },
+    {
+      "class": "carousel-slide",
+      "reason": "Old name of sakka-carousel-slide, kept on the same element."
+    },
+    {
+      "class": "carousel-thumbnail",
+      "reason": "Old name of sakka-carousel-thumbnail, kept on the same element."
+    },
+    {
+      "class": "carousel-track",
+      "reason": "Old name of sakka-carousel-track, kept on the same element."
+    },
+    {
+      "class": "carousel-viewport",
+      "reason": "Old name of sakka-carousel-viewport, kept on the same element."
+    },
+    {
+      "class": "cat-nav",
+      "reason": "Old name of sakka-space-header-subnav, kept on the same element."
+    },
+    {
+      "class": "compare-after",
+      "reason": "Old name of sakka-compare-after, kept on the same element."
+    },
+    {
+      "class": "compare-before",
+      "reason": "Old name of sakka-compare-before, kept on the same element."
+    },
+    {
+      "class": "compare-handle",
+      "reason": "Old name of sakka-compare-handle, kept on the same element."
+    },
+    {
+      "class": "compare-handle-line",
+      "reason": "Old name of sakka-compare-handle-line, kept on the same element."
+    },
+    {
+      "class": "compare-handle-thumb",
+      "reason": "Old name of sakka-compare-handle-thumb, kept on the same element."
+    },
+    {
+      "class": "compare-label",
+      "reason": "Old name of sakka-compare-label, kept on the same element."
+    },
+    {
+      "class": "compare-play",
+      "reason": "Old name of sakka-compare-play, kept on the same element."
+    },
+    {
+      "class": "content-wrap",
+      "reason": "Old name of sakka-content, kept on the same element."
+    },
+    {
+      "class": "dateline",
+      "reason": "Old name of sakka-masthead-dateline, kept on the same element."
+    },
+    {
+      "class": "dir-count",
+      "reason": "Old name of sakka-directory-count, kept on the same element."
+    },
+    {
+      "class": "dir-grid",
+      "reason": "Old name of sakka-card-list, kept on the same element."
+    },
+    {
+      "class": "dir-header",
+      "reason": "Old name of sakka-directory-header, kept on the same element."
+    },
+    {
+      "class": "dir-page",
+      "reason": "Old name of sakka-directory, kept on the same element."
+    },
+    {
+      "class": "dir-search",
+      "reason": "Old name of sakka-directory-search, kept on the same element."
+    },
+    {
+      "class": "focus-lead",
+      "reason": "Old name of sakka-hero-lead, kept on the same element."
+    },
+    {
+      "class": "focus-side",
+      "reason": "Old name of sakka-hero-side, kept on the same element."
+    },
+    {
+      "class": "footer-custom",
+      "reason": "Old name of sakka-site-footer-text, kept on the same element."
+    },
+    {
+      "class": "footer-powered",
+      "reason": "Old name of sakka-site-footer-powered, kept on the same element."
+    },
+    {
+      "class": "footer-title",
+      "reason": "Old name of sakka-site-footer-text, kept on the same element."
+    },
+    {
       "class": "hero",
       "reason": "Old name of sakka-hero-stage, kept on the same element."
     },
     {
+      "class": "hero-brand",
+      "reason": "Old name of sakka-hero-brand, kept on the same element."
+    },
+    {
+      "class": "hero-deco",
+      "reason": "Old name of sakka-hero-deco, kept on the same element."
+    },
+    {
+      "class": "hero-deco-image",
+      "reason": "Old name of sakka-hero-mascot, kept on the same element."
+    },
+    {
+      "class": "hero-nav",
+      "reason": "Old name of sakka-hero-nav, kept on the same element."
+    },
+    {
+      "class": "hero-scroll-cue",
+      "reason": "Old name of sakka-hero-scroll-cue, kept on the same element."
+    },
+    {
       "class": "hero-stage",
       "reason": "Old name of sakka-hero, kept on the same element."
+    },
+    {
+      "class": "hero-topbar",
+      "reason": "Old name of sakka-hero-topbar, kept on the same element."
+    },
+    {
+      "class": "item-body",
+      "reason": "Old name of sakka-card-body, kept on the same element."
+    },
+    {
+      "class": "item-cta",
+      "reason": "Old name of sakka-hero-cta, kept on the same element."
+    },
+    {
+      "class": "item-desc",
+      "reason": "Old name of sakka-card-desc, kept on the same element."
+    },
+    {
+      "class": "item-eyebrow",
+      "reason": "Old name of sakka-card-eyebrow, kept on the same element."
+    },
+    {
+      "class": "item-kicker",
+      "reason": "Old name of sakka-hero-kicker, kept on the same element."
+    },
+    {
+      "class": "item-summary",
+      "reason": "Old name of sakka-hero-summary, kept on the same element."
+    },
+    {
+      "class": "nav-toggle",
+      "reason": "Old name of sakka-site-header-menu-toggle, kept on the same element."
+    },
+    {
+      "class": "np-index",
+      "reason": "Old name of sakka-hero-index, kept on the same element."
+    },
+    {
+      "class": "np-item",
+      "reason": "Old name of sakka-hero-index-item, kept on the same element."
+    },
+    {
+      "class": "page-backdrop",
+      "reason": "Old name of sakka-page-backdrop, kept on the same element."
+    },
+    {
+      "class": "page-bg",
+      "reason": "Old name of sakka-page, kept on the same element."
+    },
+    {
+      "class": "pagination",
+      "reason": "Old name of sakka-pagination, kept on the same element."
+    },
+    {
+      "class": "pagination-info",
+      "reason": "Old name of sakka-pagination-info, kept on the same element."
+    },
+    {
+      "class": "pagination-next",
+      "reason": "Old name of sakka-pagination-next, kept on the same element."
+    },
+    {
+      "class": "pagination-prev",
+      "reason": "Old name of sakka-pagination-prev, kept on the same element."
+    },
+    {
+      "class": "post",
+      "reason": "Old name of sakka-post, kept on the same element."
+    },
+    {
+      "class": "post-card",
+      "reason": "Old name of sakka-card, kept on the same element."
+    },
+    {
+      "class": "post-card-cover",
+      "reason": "Old name of sakka-card-body, kept on the same element."
+    },
+    {
+      "class": "post-card-meta",
+      "reason": "Old name of sakka-card-meta, kept on the same element."
+    },
+    {
+      "class": "post-card-space",
+      "reason": "Old name of sakka-card-space, kept on the same element."
+    },
+    {
+      "class": "post-cards",
+      "reason": "Old name of sakka-card-list--posts, kept on the same element."
+    },
+    {
+      "class": "post-header",
+      "reason": "Old name of sakka-post-header, kept on the same element."
+    },
+    {
+      "class": "post-meta",
+      "reason": "Old name of sakka-post-meta, kept on the same element."
+    },
+    {
+      "class": "post-nav",
+      "reason": "Old name of sakka-post-nav, kept on the same element."
+    },
+    {
+      "class": "post-nav-next",
+      "reason": "Old name of sakka-post-nav-next, kept on the same element."
+    },
+    {
+      "class": "post-nav-prev",
+      "reason": "Old name of sakka-post-nav-prev, kept on the same element."
+    },
+    {
+      "class": "section--columns",
+      "reason": "Old name of sakka-card-list--columns, kept on the same element."
+    },
+    {
+      "class": "section--editorial",
+      "reason": "Old name of sakka-card-list--editorial, kept on the same element."
+    },
+    {
+      "class": "section--grid",
+      "reason": "Old name of sakka-card-list--grid, kept on the same element."
+    },
+    {
+      "class": "section--hero",
+      "reason": "Old name of sakka-card-list--hero, kept on the same element."
+    },
+    {
+      "class": "section--lead",
+      "reason": "Old name of sakka-card-list--lead, kept on the same element."
+    },
+    {
+      "class": "section--list",
+      "reason": "Old name of sakka-card-list--list, kept on the same element."
+    },
+    {
+      "class": "section--masonry",
+      "reason": "Old name of sakka-card-list--masonry, kept on the same element."
+    },
+    {
+      "class": "section-item",
+      "reason": "Old name of sakka-card, kept on the same element."
+    },
+    {
+      "class": "series-nav",
+      "reason": "Old name of sakka-post-series, kept on the same element."
+    },
+    {
+      "class": "site-footer",
+      "reason": "Old name of sakka-site-footer, kept on the same element."
+    },
+    {
+      "class": "site-header",
+      "reason": "Old name of sakka-site-header, kept on the same element."
+    },
+    {
+      "class": "site-logo",
+      "reason": "Old name of sakka-site-header-logo, kept on the same element."
+    },
+    {
+      "class": "site-nav",
+      "reason": "Old name of sakka-site-header-nav, kept on the same element."
+    },
+    {
+      "class": "site-title",
+      "reason": "Old name of sakka-site-header-title, kept on the same element."
+    },
+    {
+      "class": "slide-caption",
+      "reason": "Old name of sakka-hero-caption, kept on the same element."
+    },
+    {
+      "class": "slide-panel",
+      "reason": "Old name of sakka-hero-panel, kept on the same element."
+    },
+    {
+      "class": "sp-body",
+      "reason": "Old name of sakka-spoiler-body, kept on the same element."
+    },
+    {
+      "class": "sp-btn",
+      "reason": "Old name of sakka-spoiler-button, kept on the same element."
+    },
+    {
+      "class": "sp-btn-label",
+      "reason": "Old name of sakka-spoiler-button-label, kept on the same element."
+    },
+    {
+      "class": "sp-redacted",
+      "reason": "Old name of sakka-spoiler-redacted, kept on the same element."
+    },
+    {
+      "class": "sp-redacted-text",
+      "reason": "Old name of sakka-spoiler-redacted-text, kept on the same element."
+    },
+    {
+      "class": "sp-rehide",
+      "reason": "Old name of sakka-spoiler-rehide, kept on the same element."
+    },
+    {
+      "class": "sp-toggle",
+      "reason": "Old name of sakka-spoiler-toggle, kept on the same element."
+    },
+    {
+      "class": "sp-wrap",
+      "reason": "Old name of sakka-spoiler-wrap, kept on the same element."
+    },
+    {
+      "class": "space-card",
+      "reason": "Old name of sakka-card, kept on the same element."
+    },
+    {
+      "class": "space-card--chapter",
+      "reason": "Old name of sakka-card--chapter, kept on the same element."
+    },
+    {
+      "class": "space-card--codex",
+      "reason": "Old name of sakka-card--codex, kept on the same element."
+    },
+    {
+      "class": "space-card--dominant",
+      "reason": "Old name of sakka-card--dominant, kept on the same element."
+    },
+    {
+      "class": "space-card--editorial",
+      "reason": "Old name of sakka-card--editorial, kept on the same element."
+    },
+    {
+      "class": "space-card--glass",
+      "reason": "Old name of sakka-card--glass, kept on the same element."
+    },
+    {
+      "class": "space-card--goo",
+      "reason": "Old name of sakka-card--goo, kept on the same element."
+    },
+    {
+      "class": "space-card--minimal",
+      "reason": "Old name of sakka-card--minimal, kept on the same element."
+    },
+    {
+      "class": "space-card--terminal",
+      "reason": "Old name of sakka-card--terminal, kept on the same element."
+    },
+    {
+      "class": "space-grid",
+      "reason": "Old name of sakka-card-list--spaces, kept on the same element."
+    },
+    {
+      "class": "space-header",
+      "reason": "Old name of sakka-space-header, kept on the same element."
+    },
+    {
+      "class": "space-header-desc",
+      "reason": "Old name of sakka-space-header-desc, kept on the same element."
+    },
+    {
+      "class": "theme-toggle",
+      "reason": "Old name of sakka-site-header-theme-toggle, kept on the same element."
     }
   ],
   "objects": [

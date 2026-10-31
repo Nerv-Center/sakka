@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
-import { test, expect, workerServer, type Page } from './fixtures'
+import { test, expect, workerServer, type APIRequestContext, type Page } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
 import { heroSection, removePortalSpace, seedPortalSpace } from './_portal'
 import { deletePost, seedPost } from './_helpers'
@@ -456,18 +456,44 @@ test.describe('Legacy shell selectors', () => {
   })
 })
 
-test('prose_styles_apply_to_page_content', async ({ page }) => {
+/** Run `check` with each built-in skin as the site's theme, then put the theme back. */
+async function inEachSkin(request: APIRequestContext, check: () => Promise<void>) {
+  const setTheme = async (theme: unknown) => finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': theme } }))
+  const { values } = await (await request.get('/api/settings/instance')).json() as { values: Record<string, unknown> }
+  try {
+    for (const skin of ['terminal', 'codex', 'editorial']) {
+      await setTheme(skin)
+      await check()
+    }
+  } finally {
+    await setTheme(values['site.default_theme'] ?? '')
+  }
+}
+
+test('prose_styles_apply_to_page_content', async ({ page, request }) => {
+  test.setTimeout(240_000)
   const look = (el: Element) => {
     const s = getComputedStyle(el)
     return `${s.borderLeftWidth} ${s.borderLeftStyle} ${s.borderLeftColor}`
   }
-  await page.goto(`/blogs/example/general/${FULL_POST}/`, { waitUntil: 'load' })
-  const inPost = await page.locator('.post-body blockquote').first().evaluate(look)
-  expect(inPost).toMatch(/^3px solid/)
-  for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
-    await page.goto(path, { waitUntil: 'load' })
-    expect(await page.locator('.page-content blockquote').first().evaluate(look), path).toBe(inPost)
+  const samePages = async (selector: string) => {
+    await page.goto(`/blogs/example/general/${FULL_POST}/`, { waitUntil: 'load' })
+    const inPost = await page.locator(`.post-body ${selector}`).first().evaluate(look)
+    for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
+      await page.goto(path, { waitUntil: 'load' })
+      expect(await page.locator(`.page-content ${selector}`).first().evaluate(look), path).toBe(inPost)
+    }
+    return inPost
   }
+  expect(await samePages('blockquote')).toMatch(/^3px solid/)
+  await inEachSkin(request, async () => {
+    await samePages('blockquote')
+    // A rule on the post body stays on posts: page prose has its own wrapper's look.
+    expect(await page.locator('.page-content .sakka-prose').first().evaluate((el) => {
+      const s = getComputedStyle(el)
+      return [getComputedStyle(el, '::after').content, s.borderLeftWidth, s.paddingLeft, s.fontSize]
+    })).toEqual(['none', '0px', '0px', '16px'])
+  })
 })
 
 test('post_and_toc_parts_keep_their_legacy_classes', async ({ page }) => {
@@ -814,15 +840,20 @@ test('section_css_sizes_the_prose_inside_it', async ({ page }) => {
   expect(await page.locator('[data-page-section="sized"] .page-prose p').evaluate(size)).toBe('32px')
 })
 
-test('links_block_icon_keeps_its_size', async ({ page }) => {
+test('links_block_icon_keeps_its_size', async ({ page, request }) => {
+  test.setTimeout(240_000)
   await page.route(`**${TALL_ICON}`, (route) => route.fulfill({
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="30"><rect width="10" height="30"/></svg>',
   }))
-  await page.goto(`/${PLAIN_PAGE}/`, { waitUntil: 'load' })
-  const icon = page.locator('.contacts-icon')
-  await expect.poll(() => icon.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBeGreaterThan(0)
-  expect(await icon.evaluate((el) => getComputedStyle(el).height)).toBe('20px')
+  const check = async () => {
+    await page.goto(`/${PLAIN_PAGE}/`, { waitUntil: 'load' })
+    const icon = page.locator('.contacts-icon')
+    await expect.poll(() => icon.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBeGreaterThan(0)
+    expect(await icon.evaluate((el) => getComputedStyle(el).height)).toBe('20px')
+  }
+  await check()
+  await inEachSkin(request, check)
 })
 
 test('reader_text_size_only_changes_posts', async ({ page }) => {

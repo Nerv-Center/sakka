@@ -1,5 +1,11 @@
 use super::*;
+use lightningcss::selector::{Component, Selector};
+use lightningcss::stylesheet::{ParserOptions, StyleSheet};
+use lightningcss::visit_types;
+use lightningcss::visitor::{Visit, VisitTypes, Visitor};
 use std::collections::BTreeSet;
+use std::convert::Infallible;
+use std::path::PathBuf;
 
 fn class_pattern_ok(class: &str) -> bool {
     // ^[a-z][a-z0-9]*(-[a-z0-9]+)*(--[a-z0-9]+(-[a-z0-9]+)*)?$
@@ -184,11 +190,11 @@ fn allowed_classes_cover_standard_legacy_and_states() {
     );
     assert!(!s.is_allowed_class("sakka-carouselx"));
     assert!(!s.is_allowed_class("sakka-unknown"));
-    assert!(!s.is_allowed_class("is-open"), "no object declares it");
+    assert!(!s.is_allowed_class("is-pinned"), "no object declares it");
 
     let mut s = s.clone();
-    s.objects[0].states.push("open".into());
-    assert!(s.is_allowed_class("is-open"));
+    s.objects[0].states.push("pinned".into());
+    assert!(s.is_allowed_class("is-pinned"));
 }
 
 fn legacy(class: &str) -> Legacy {
@@ -220,7 +226,8 @@ fn legacy_prefixes_may_not_cover_an_object_namespace() {
 fn legacy_entries_need_a_kebab_stem() {
     assert_eq!(problems_with_legacy("wiki-*"), Vec::<String>::new());
     assert_eq!(problems_with_legacy("contacts"), Vec::<String>::new());
-    for bad in ["wiki*", "-*", "sakka-*-x", "Wiki-*", "a__b"] {
+    assert_eq!(problems_with_legacy("class_"), Vec::<String>::new());
+    for bad in ["wiki*", "-*", "sakka-*-x", "Wiki-*", "a__b", "_"] {
         assert!(
             !problems_with_legacy(bad).is_empty(),
             "{bad} should be rejected"
@@ -617,4 +624,110 @@ reason = "y"
     let classes: Vec<&str> = s.legacy.iter().map(|l| l.class.as_str()).collect();
     assert_eq!(classes, ["from-standard", "from-legacy"]);
     assert_eq!(s.renamed["old-gadget"], "sakka-gadget");
+}
+
+/// Collects every class named in a selector, including those inside
+/// functional pseudo-classes.
+#[derive(Default)]
+struct SelectorClasses(BTreeSet<String>);
+
+impl SelectorClasses {
+    fn walk(&mut self, selector: &Selector<'_>) {
+        for component in selector.iter_raw_match_order() {
+            match component {
+                Component::Class(class) => {
+                    self.0.insert(class.to_string());
+                }
+                Component::Negation(list)
+                | Component::Is(list)
+                | Component::Where(list)
+                | Component::Has(list)
+                | Component::Any(_, list) => list.iter().for_each(|s| self.walk(s)),
+                Component::NthOf(data) => data.selectors().iter().for_each(|s| self.walk(s)),
+                Component::Slotted(inner) | Component::Host(Some(inner)) => self.walk(inner),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl<'i> Visitor<'i> for SelectorClasses {
+    type Error = Infallible;
+
+    fn visit_types(&self) -> VisitTypes {
+        visit_types!(SELECTORS)
+    }
+
+    fn visit_selector(&mut self, selector: &mut Selector<'i>) -> Result<(), Infallible> {
+        self.walk(selector);
+        Ok(())
+    }
+}
+
+fn selector_classes(css: &str, file: &str) -> BTreeSet<String> {
+    let mut sheet = StyleSheet::parse(css, ParserOptions::default())
+        .unwrap_or_else(|e| panic!("{file} does not parse: {e}"));
+    let mut classes = SelectorClasses::default();
+    let _ = sheet.visit(&mut classes);
+    classes.0
+}
+
+#[test]
+fn the_selector_check_sees_classes_inside_functional_pseudo_classes() {
+    let classes = selector_classes(
+        ".a:not(.b), :is(.c) .d, :where(.e, .f), .g:has(> .h), .i { & .j { color: red } }\n\
+         @media (width > 1px) { @layer x { .k:nth-child(2 of .l) { color: red } } }",
+        "test.css",
+    );
+    let expected = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    assert_eq!(classes, expected.map(String::from).into());
+
+    let flagged: Vec<String> = selector_classes(".sakka-card:not(.unknown) { color: red }", "test.css")
+        .into_iter()
+        .filter(|c| !standard().is_allowed_class(c))
+        .collect();
+    assert_eq!(flagged, ["unknown"]);
+}
+
+fn themes_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes")
+}
+
+fn read_scaffold_file(path: &std::path::Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn vanilla_base_and_skins_select_only_standard_names() {
+    let root = themes_dir().join("vanilla-base/static");
+    let load = |path: &str| std::fs::read_to_string(root.join(path)).ok();
+    let vanilla = crate::imports::inline_local_imports(&read_scaffold_file(&root.join("style.css")), &load)
+        .expect("vanilla-base bundles");
+    let mut sheets = vec![("vanilla-base/static/style.css".to_string(), vanilla)];
+    for skin in ["editorial", "terminal", "codex"] {
+        let file = format!("{skin}/identity.css");
+        let css = read_scaffold_file(&themes_dir().join(&file));
+        sheets.push((file, css));
+    }
+
+    let mut seen = 0;
+    let mut offending = Vec::new();
+    for (file, css) in &sheets {
+        let classes = selector_classes(css, file);
+        assert!(!classes.is_empty(), "{file} selects no classes");
+        seen += classes.len();
+        offending.extend(
+            classes
+                .into_iter()
+                .filter(|class| !standard().is_allowed_class(class))
+                .map(|class| format!("{class} ({file})")),
+        );
+    }
+    assert!(seen >= 800, "expected at least 800 classes, saw {seen}");
+    assert!(
+        offending.is_empty(),
+        "{} classes are outside the standard and the legacy list:\n{}",
+        offending.len(),
+        offending.join("\n")
+    );
 }

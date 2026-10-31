@@ -344,7 +344,8 @@ impl Standard {
                     }
                 }
                 None => {
-                    if !is_valid_class(&l.class) {
+                    // highlight.js's own names end in underscores.
+                    if !is_valid_class(l.class.trim_end_matches('_')) {
                         problems.push(format!("legacy entry {} is not a class name", l.class));
                     }
                 }
