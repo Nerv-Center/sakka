@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
-import { test, expect, workerServer } from './fixtures'
+import { test, expect, workerServer, type Page } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
 import { heroSection, removePortalSpace, seedPortalSpace } from './_portal'
 import { deletePost, seedPost } from './_helpers'
@@ -95,6 +95,8 @@ const COMPONENT_POST_BODY = `#import "sakka.typ": spoiler, compare, media
 #spoiler(style: "mosaic")[Mosaic]
 
 #spoiler(style: "censored")[Censored]
+
+#spoiler(style: "block")[Block]
 
 Text #spoiler(style: "redacted")[redacted] text.
 
@@ -553,49 +555,83 @@ test('video_overlay_parts_keep_their_look', async ({ page }) => {
   await expect(dialog).toHaveCount(0)
 })
 
-// The standard names alone give the look the old names give: strip the old
-// names from live markup and compare computed styles.
-test('standard_selectors_match_their_legacy_twins', async ({ page }) => {
-  const check = async (legacyToStrip: string[], probes: string[]) => {
-    const snapshot = () => page.evaluate((selectors) => selectors.map((selector) => {
-      const el = document.querySelector(selector)
-      if (!el) return `${selector}: missing`
+// Either set of names alone gives the look both give: a standard selector that
+// is missing fails with the old names stripped, and one that matches too much
+// fails with the standard names stripped.
+async function checkTwins(
+  page: Page,
+  path: string,
+  names: Record<'legacy' | 'standard', string[]>,
+  probes: string[],
+  drive?: () => Promise<void>,
+) {
+  for (const [stripped, classes] of Object.entries(names)) {
+    await page.goto(path, { waitUntil: 'load' })
+    await page.addStyleTag({ content: '*, *::before { transition: none !important }' })
+    await drive?.()
+    const elements = await page.evaluateHandle((selectors) => selectors.map((selector) => document.querySelector(selector)), probes)
+    const missing = await elements.evaluate((list, selectors) => selectors.filter((_, i) => !list[i]), probes)
+    expect(missing, 'probes on the page').toEqual([])
+    const snapshot = () => elements.evaluate((list, selectors) => selectors.map((selector, index) => {
+      const el = list[index]!
       const s = getComputedStyle(el)
-      return [selector, s.display, s.position, s.filter, s.margin, s.padding, s.borderTopWidth, s.backgroundColor, s.gap, s.cursor, s.zIndex].join('|')
+      const look = [
+        s.display, s.position, s.filter, s.margin, s.padding, s.borderTopWidth, s.borderTopStyle, s.borderTopColor,
+        s.backgroundColor, s.color, s.opacity, s.pointerEvents, s.userSelect, s.gap, s.cursor, s.zIndex,
+      ]
+      return `${selector}: ${look.join(' | ')} | backdrop ${getComputedStyle(el, '::backdrop').backgroundColor}`
     }), probes)
-    const before = await snapshot()
-    expect(before.filter((line) => line.endsWith('missing'))).toEqual([])
-    await page.evaluate((names) => {
-      for (const name of names) {
+    const both = await snapshot()
+    await page.evaluate((list) => {
+      for (const name of list) {
         for (const el of document.querySelectorAll(`.${name}`)) el.classList.remove(name)
       }
-    }, legacyToStrip)
-    expect(await snapshot()).toEqual(before)
+    }, classes)
+    expect(await snapshot(), `${path} with the ${stripped} names stripped`).toEqual(both)
   }
-  await page.goto(`/blogs/example/general/${COMPONENT_POST}/`, { waitUntil: 'load' })
-  await check(
-    [
-      'sp-toggle', 'sp-wrap', 'sp-blur', 'sp-mosaic', 'sp-censored', 'sp-body', 'sp-btn', 'sp-btn-label', 'sp-rehide',
-      'sp-redacted', 'sp-redacted-text', 'compare-before', 'compare-after', 'compare-handle', 'compare-handle-line',
-      'compare-handle-thumb', 'compare-play',
-    ],
-    [
-      '.sakka-spoiler-toggle', '.sakka-spoiler-wrap', '.sakka-spoiler--blur .sakka-spoiler-wrap > div',
-      '.sakka-spoiler--blur .sakka-spoiler-body', '.sakka-spoiler--mosaic .sakka-spoiler-body',
-      '.sakka-spoiler--censored .sakka-spoiler-body', '.sakka-spoiler-button', '.sakka-spoiler-button-label',
-      '.sakka-spoiler-rehide', '.sakka-spoiler-redacted', '.sakka-spoiler-redacted-text', '.sakka-compare-before',
-      '.sakka-compare-after', '.sakka-compare-handle', '.sakka-compare-handle-line', '.sakka-compare-handle-thumb',
-      '.sakka-compare-play',
-    ],
-  )
-  await page.goto(`/blogs/${COMPONENTS_SPACE}/`, { waitUntil: 'load' })
-  await check(
-    ['page-gallery', 'page-video', 'page-video-open', 'page-tabs', 'page-buttons', 'page-button'],
-    [
-      '.sakka-gallery', '.sakka-gallery-item', '.sakka-gallery img', '.sakka-video', '.sakka-video-open',
-      '.sakka-tabs-list', '.sakka-tabs-tab', '.sakka-tabs-panel', '.sakka-button-row', '.sakka-button-row-button',
-    ],
-  )
+}
+
+const POST_TWINS = {
+  legacy: [
+    'sp-toggle', 'sp-wrap', 'sp-blur', 'sp-mosaic', 'sp-censored', 'sp-body', 'sp-btn', 'sp-btn-label', 'sp-rehide',
+    'sp-redacted', 'sp-redacted-text', 'revealed', 'compare-before', 'compare-after', 'compare-label', 'compare-handle',
+    'compare-handle-line', 'compare-handle-thumb', 'compare-play',
+  ],
+  standard: [
+    'sakka-spoiler-toggle', 'sakka-spoiler-wrap', 'sakka-spoiler-body', 'sakka-spoiler-button',
+    'sakka-spoiler-button-label', 'sakka-spoiler-rehide', 'sakka-spoiler-redacted', 'sakka-spoiler-redacted-text',
+    'sakka-spoiler--blur', 'sakka-spoiler--mosaic', 'sakka-spoiler--censored', 'sakka-spoiler--redacted',
+    'sakka-compare-before', 'sakka-compare-after', 'sakka-compare-label', 'sakka-compare-handle',
+    'sakka-compare-handle-line', 'sakka-compare-handle-thumb', 'sakka-compare-play', 'sakka-figure',
+  ],
+}
+// Located before any name is stripped, so a probe may use either set.
+const POST_PROBES = [
+  '.sakka-spoiler-toggle', '.sakka-spoiler-wrap', '.sakka-spoiler--blur .sakka-spoiler-wrap > div',
+  '.sakka-spoiler--blur .sakka-spoiler-body', '.sakka-spoiler--mosaic .sakka-spoiler-body',
+  '.sakka-spoiler--censored .sakka-spoiler-body', '.sakka-spoiler--blur .sakka-spoiler-button',
+  '.sakka-spoiler--blur .sakka-spoiler-button-label', '.sakka-spoiler--censored .sakka-spoiler-button-label',
+  '.sp-btn-dark', '.sp-btn-dark .sakka-spoiler-button-label', '.sakka-spoiler-rehide', '.sakka-spoiler-redacted',
+  '.sakka-spoiler-redacted-text', '.sakka-compare-before', '.sakka-compare-after', '.sakka-compare-label',
+  '.sakka-compare-handle', '.sakka-compare-handle-line', '.sakka-compare-handle-thumb', '.sakka-compare-play',
+]
+const PAGE_TWINS = {
+  legacy: ['page-gallery', 'page-video', 'page-video-open', 'page-video-dialog', 'page-video-close', 'page-tabs', 'page-buttons', 'page-button'],
+  standard: [
+    'sakka-gallery', 'sakka-gallery-item', 'sakka-video', 'sakka-video-open', 'sakka-video-link', 'sakka-video-dialog',
+    'sakka-video-close', 'sakka-tabs', 'sakka-tabs-list', 'sakka-tabs-tab', 'sakka-tabs-panel', 'sakka-button-row',
+    'sakka-button-row-button',
+  ],
+}
+const PAGE_PROBES = [
+  '.sakka-gallery', '.sakka-gallery-item', '.sakka-gallery img', '.sakka-gallery figcaption', '.sakka-video',
+  '.sakka-video-open', '.sakka-tabs-list', '.sakka-tabs-tab', '.sakka-tabs-tab[aria-selected="true"]',
+  '.sakka-tabs-panel', '.sakka-tabs-panel[hidden]', '.sakka-button-row', '.sakka-button-row-button',
+]
+
+test('standard_selectors_match_their_legacy_twins', async ({ page }) => {
+  await checkTwins(page, `/blogs/example/general/${COMPONENT_POST}/`, POST_TWINS, POST_PROBES)
+  await checkTwins(page, `/blogs/${COMPONENTS_SPACE}/`, PAGE_TWINS, PAGE_PROBES)
 })
 
 test('section_css_sizes_the_prose_inside_it', async ({ page }) => {

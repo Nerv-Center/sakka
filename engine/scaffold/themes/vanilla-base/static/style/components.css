@@ -365,7 +365,7 @@ table.sortable th:hover { background: var(--border); }
     padding: 0.45rem 1rem; border-radius: var(--radius-sm);
     font-size: 0.85rem; pointer-events: none; white-space: nowrap;
 }
-.sp-btn-dark .sp-btn-label, .sakka-spoiler-button-label {
+.sp-btn-dark .sp-btn-label, .sp-btn-dark .sakka-spoiler-button-label {
     background: rgb(255 255 255 / 15%);
     border: 1px solid rgb(255 255 255 / 30%);
 }
