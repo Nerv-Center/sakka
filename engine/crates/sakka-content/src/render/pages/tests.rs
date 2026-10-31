@@ -667,7 +667,8 @@ fn a_block_page_marks_only_its_text_blocks_as_prose() {
     let html = render_scaffold_page("block", &blocks.to_string());
     assert_eq!(html.matches("sakka-prose").count(), 2, "{html}");
     assert_eq!(
-        html.matches(r#"class="page-block page-block--text sakka-prose""#).count(),
+        html.matches(r#"class="page-block page-block--text sakka-prose""#)
+            .count(),
         2,
         "{html}"
     );

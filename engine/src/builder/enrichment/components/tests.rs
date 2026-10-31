@@ -24,15 +24,9 @@ async fn built_with_component(component: &str, config: serde_json::Value) -> Str
     let themes_dir = tmp.path().join("themes");
     fs::create_dir_all(&themes_dir).unwrap();
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::theme_configs::set(
-        &pool,
-        "vanilla-base",
-        "component",
-        component,
-        &config,
-    )
-    .await
-    .unwrap();
+    sakka_db::theme_configs::set(&pool, "vanilla-base", "component", component, &config)
+        .await
+        .unwrap();
     append_component_vars(&tmp.path().join("out"), &themes_dir, &pool, "vanilla-base")
         .await
         .unwrap();
@@ -43,7 +37,9 @@ async fn built_with_component(component: &str, config: serde_json::Value) -> Str
 async fn figure_style_setting_is_written_to_the_stylesheet() {
     let css = built_with_figure_style("polaroid").await;
     assert!(css.contains("transform: rotate(-1deg)"), "{css}");
-    let rule = css.find(":is(.sakka-prose, .post-body) figure").expect("figure rule");
+    let rule = css
+        .find(":is(.sakka-prose, .post-body) figure")
+        .expect("figure rule");
     let start = css.rfind("@layer sakka-settings").expect("settings layer");
     let open = start + css[start..].find('{').expect("layer block");
     let mut depth = 0;
@@ -60,7 +56,10 @@ async fn figure_style_setting_is_written_to_the_stylesheet() {
         .expect("layer block ends");
     assert!(start < rule, "{css}");
     let last = css.rfind("rotate(-1deg)").expect("polaroid rule");
-    assert!(last < end, "the figure rules must end inside the layer: {css}");
+    assert!(
+        last < end,
+        "the figure rules must end inside the layer: {css}"
+    );
 }
 
 #[tokio::test]
@@ -77,7 +76,14 @@ fn figure_style_css_only_answers_to_the_style_names() {
     for style in STYLES {
         assert!(!figure_style_css(style).is_empty(), "{style}");
     }
-    for style in ["none", "", " polaroid", "polaroid ", "polaroid;", "../polaroid"] {
+    for style in [
+        "none",
+        "",
+        " polaroid",
+        "polaroid ",
+        "polaroid;",
+        "../polaroid",
+    ] {
         assert_eq!(figure_style_css(style), "", "{style:?}");
     }
 }
@@ -87,10 +93,16 @@ fn figure_style_css_stays_inside_prose_and_leaves_named_figures_alone() {
     for style in STYLES {
         let css = figure_style_css(style);
         for selector in css.lines().filter_map(|rule| rule.split(" {").next()) {
-            assert!(selector.starts_with(":is(.sakka-prose, .post-body) figure:not("), "{selector}");
+            assert!(
+                selector.starts_with(":is(.sakka-prose, .post-body) figure:not("),
+                "{selector}"
+            );
             for other in STYLES {
                 assert!(selector.contains(&format!(".figure-{other}")), "{selector}");
-                assert!(selector.contains(&format!(".sakka-figure--{other}")), "{selector}");
+                assert!(
+                    selector.contains(&format!(".sakka-figure--{other}")),
+                    "{selector}"
+                );
             }
         }
     }

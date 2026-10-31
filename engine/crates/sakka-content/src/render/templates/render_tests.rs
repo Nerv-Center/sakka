@@ -311,7 +311,8 @@ fn home_spaces_uniform_card_style() {
         "og tile should expose its monogram (Text Blog -> T):\n{out}"
     );
     assert_eq!(
-        out.matches(r#"class="card-title sakka-card-title""#).count(),
+        out.matches(r#"class="card-title sakka-card-title""#)
+            .count(),
         3,
         "every gallery tile should render the name as a card-title panel row:\n{out}"
     );
@@ -554,7 +555,9 @@ fn render_vanilla(template: &str, ctx_value: serde_json::Value) -> String {
     let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
     let ctx = Context::from_serialize(&ctx_value).unwrap();
-    engine.render("vanilla-base", template, &ctx).expect("render")
+    engine
+        .render("vanilla-base", template, &ctx)
+        .expect("render")
 }
 
 fn probe_card(style: &str) -> String {
@@ -576,12 +579,18 @@ fn card_gets_a_standard_variant_only_for_a_registry_style() {
     let listed = probe_card("dominant");
     assert!(listed.contains("space-card--dominant"), "{listed}");
     assert!(listed.contains("sakka-card--dominant"), "{listed}");
-    assert!(listed.contains(r#"class="card-title sakka-card-title""#), "{listed}");
+    assert!(
+        listed.contains(r#"class="card-title sakka-card-title""#),
+        "{listed}"
+    );
 
     let authored = probe_card("myprobe");
     assert!(authored.contains("space-card--myprobe"), "{authored}");
     assert!(!authored.contains("sakka-card--"), "{authored}");
-    assert!(authored.contains("sakka-card "), "the object class stays: {authored}");
+    assert!(
+        authored.contains("sakka-card "),
+        "the object class stays: {authored}"
+    );
 }
 
 fn probe_section(style: &str) -> String {
@@ -605,7 +614,10 @@ fn section_gets_standard_variants_only_for_a_registry_style() {
     assert!(listed.contains("section--grid"), "{listed}");
     assert!(listed.contains("sakka-card-list--grid"), "{listed}");
     assert!(listed.contains("sakka-card--grid-item"), "{listed}");
-    assert!(listed.contains(r#"class="item-title sakka-card-title""#), "{listed}");
+    assert!(
+        listed.contains(r#"class="item-title sakka-card-title""#),
+        "{listed}"
+    );
 
     let authored = probe_section("myeditorial");
     assert!(authored.contains("section--myeditorial"), "{authored}");
@@ -626,7 +638,11 @@ fn section_gets_standard_variants_only_for_a_registry_style() {
 fn class_lists_with(html: &str, legacy: &str) -> Vec<Vec<String>> {
     let re = regex::Regex::new(r#"class="([^"]*)""#).unwrap();
     re.captures_iter(html)
-        .map(|c| c[1].split_whitespace().map(String::from).collect::<Vec<_>>())
+        .map(|c| {
+            c[1].split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
         .filter(|classes| classes.iter().any(|c| c == legacy))
         .collect()
 }
@@ -636,7 +652,9 @@ fn class_lists_with(html: &str, legacy: &str) -> Vec<Vec<String>> {
 #[test]
 fn card_slot_container_matches_every_card_kind() {
     let container = crate::css_slots::slot("card").unwrap().default_container;
-    let class = container.strip_prefix('.').expect("a single class selector");
+    let class = container
+        .strip_prefix('.')
+        .expect("a single class selector");
     let posts = render_vanilla(
         "partials/home_posts.html",
         serde_json::json!({
@@ -653,7 +671,10 @@ fn card_slot_container_matches_every_card_kind() {
     ] {
         let roots = class_lists_with(&html, legacy);
         assert_eq!(roots.len(), 1, "one {kind} root:\n{html}");
-        assert!(roots[0].iter().any(|c| c == class), "{kind} lacks {container}:\n{html}");
+        assert!(
+            roots[0].iter().any(|c| c == class),
+            "{kind} lacks {container}:\n{html}"
+        );
     }
 }
 
@@ -696,8 +717,14 @@ fn card_root_carries_the_face() {
     );
     let root = html.split('>').next().unwrap();
     assert!(root.contains(r#"data-face="og""#), "{html}");
-    assert!(html.contains(r#"class="card-body sakka-card-body" data-face="og""#), "{html}");
-    assert!(!probe_card("minimal").contains("data-face"), "no visual slot, no face");
+    assert!(
+        html.contains(r#"class="card-body sakka-card-body" data-face="og""#),
+        "{html}"
+    );
+    assert!(
+        !probe_card("minimal").contains("data-face"),
+        "no visual slot, no face"
+    );
 }
 
 /// Each card part means the same on every kind: `body` wraps the media and
@@ -713,8 +740,14 @@ fn post_card_parts_match_the_other_kinds() {
             }
         }),
     );
-    assert!(html.contains(r#"<div class="post-card-cover sakka-card-body">"#), "{html}");
-    assert!(html.contains(r#"<img class="sakka-card-media" src="/media/c.jpg""#), "{html}");
+    assert!(
+        html.contains(r#"<div class="post-card-cover sakka-card-body">"#),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"<img class="sakka-card-media" src="/media/c.jpg""#),
+        "{html}"
+    );
     assert!(html.contains(r#"<div class="post-card-body">"#), "{html}");
 }
 
@@ -880,8 +913,17 @@ fn each_hero_has_its_own_scroll_target() {
     .unwrap();
     let page = engine.render("probe", "page.html", &ctx).unwrap();
     for n in [1, 2] {
-        assert_eq!(page.matches(&format!(r##"href="#hero-end-{n}""##)).count(), 1, "{page}");
-        assert_eq!(page.matches(&format!(r#"<div id="hero-end-{n}"></div>"#)).count(), 1, "{page}");
+        assert_eq!(
+            page.matches(&format!(r##"href="#hero-end-{n}""##)).count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(
+            page.matches(&format!(r#"<div id="hero-end-{n}"></div>"#))
+                .count(),
+            1,
+            "{page}"
+        );
     }
 
     // A section page renders the partial once per section, with the section's id.
@@ -891,7 +933,10 @@ fn each_hero_has_its_own_scroll_target() {
     ctx.insert("section", &hero);
     let page = engine.render("probe", "partials/hero.html", &ctx).unwrap();
     assert!(page.contains(r##"href="#hero-end-lead-hero""##), "{page}");
-    assert!(page.contains(r#"<div id="hero-end-lead-hero"></div>"#), "{page}");
+    assert!(
+        page.contains(r#"<div id="hero-end-lead-hero"></div>"#),
+        "{page}"
+    );
 
     let alone = probe_hero("focus", "focus", "rune");
     assert!(alone.contains(r##"href="#hero-end-1""##), "{alone}");
@@ -900,4 +945,3 @@ fn each_hero_has_its_own_scroll_target() {
     let target = alone.find(r#"<div id="hero-end-1">"#).unwrap();
     assert!(target > alone.find("sakka-hero-mascot").unwrap(), "{alone}");
 }
-

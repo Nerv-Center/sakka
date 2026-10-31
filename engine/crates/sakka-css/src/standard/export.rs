@@ -4,7 +4,7 @@
 //! test fails when either file drifts. This module does not read or write the
 //! files outside the tests.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::standard::{Standard, ValueKind};
 

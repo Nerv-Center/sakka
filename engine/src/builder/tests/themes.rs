@@ -674,13 +674,17 @@ const LAYER_ORDER: &str = "@layer theme, sakka-tokens, sakka-settings, sakka-rea
 /// (`@layer sakka-tokens`, `:root`), or None when `needle` sits outside
 /// every block. Comments and strings are skipped.
 fn outermost_block(css: &str, needle: &str) -> Option<String> {
-    let at = css.find(needle).unwrap_or_else(|| panic!("{needle} missing from:\n{css}"));
+    let at = css
+        .find(needle)
+        .unwrap_or_else(|| panic!("{needle} missing from:\n{css}"));
     let bytes = css.as_bytes();
     let (mut depth, mut i, mut start, mut prelude) = (0usize, 0usize, 0usize, String::new());
     while i < at {
         match bytes[i] {
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                i = css[i + 2..].find("*/").map_or(css.len(), |end| i + 2 + end + 2);
+                i = css[i + 2..]
+                    .find("*/")
+                    .map_or(css.len(), |end| i + 2 + end + 2);
                 if depth == 0 {
                     start = i;
                 }
@@ -739,10 +743,19 @@ fn layer_order_is_declared_first() {
 
     for style in [
         out_dir.join("static").join("style.css"),
-        out_dir.join("static").join("themes").join("vanilla-base").join("style.css"),
+        out_dir
+            .join("static")
+            .join("themes")
+            .join("vanilla-base")
+            .join("style.css"),
     ] {
         let css = fs::read_to_string(&style).unwrap();
-        assert_eq!(first_statement(&css), first_statement(LAYER_ORDER), "{}", style.display());
+        assert_eq!(
+            first_statement(&css),
+            first_statement(LAYER_ORDER),
+            "{}",
+            style.display()
+        );
         // The reader settings are bundled into their own layer.
         assert_eq!(
             outermost_block(&css, ":root[data-font=\"serif\"]").as_deref(),
@@ -750,8 +763,16 @@ fn layer_order_is_declared_first() {
         );
         // The base theme's own rules sit in the `theme.base` sublayer, so a
         // skin's rules, directly in `theme`, beat them at any specificity.
-        for marker in [".post-header h1, .sakka-post-title {", ".site-header {", ".space-card--chapter .card-media {"] {
-            assert_eq!(outermost_block(&css, marker).as_deref(), Some("@layer theme.base"), "{marker}");
+        for marker in [
+            ".post-header h1, .sakka-post-title {",
+            ".site-header {",
+            ".space-card--chapter .card-media {",
+        ] {
+            assert_eq!(
+                outermost_block(&css, marker).as_deref(),
+                Some("@layer theme.base"),
+                "{marker}"
+            );
         }
     }
 }
@@ -778,10 +799,19 @@ fn identity_tokens_and_skin_are_layered() {
     inject_theme_identity(&themes_dir, "skinned", &out_dir).unwrap();
 
     let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
-    assert_eq!(outermost_block(&css, ".skin-marker").as_deref(), Some("@layer theme"));
-    assert_eq!(outermost_block(&css, "--leading:").as_deref(), Some("@layer sakka-tokens"));
+    assert_eq!(
+        outermost_block(&css, ".skin-marker").as_deref(),
+        Some("@layer theme")
+    );
+    assert_eq!(
+        outermost_block(&css, "--leading:").as_deref(),
+        Some("@layer sakka-tokens")
+    );
     // The dark token values are layered too.
-    assert_eq!(outermost_block(&css, "--bg: #141414").as_deref(), Some("@layer sakka-tokens"));
+    assert_eq!(
+        outermost_block(&css, "--bg: #141414").as_deref(),
+        Some("@layer sakka-tokens")
+    );
 }
 
 /// Build the scaffold site with one custom CSS snippet and cards set to
@@ -831,10 +861,19 @@ async fn tokens_and_settings_are_layered() {
 
     assert_eq!(first_statement(&css), first_statement(LAYER_ORDER));
     // The token block.
-    assert_eq!(outermost_block(&css, "--leading:").as_deref(), Some("@layer sakka-tokens"));
+    assert_eq!(
+        outermost_block(&css, "--leading:").as_deref(),
+        Some("@layer sakka-tokens")
+    );
     // The layout and component variables.
-    assert_eq!(outermost_block(&css, "--post-width:").as_deref(), Some("@layer sakka-settings"));
-    assert_eq!(outermost_block(&css, "--spoiler-blur:").as_deref(), Some("@layer sakka-settings"));
+    assert_eq!(
+        outermost_block(&css, "--post-width:").as_deref(),
+        Some("@layer sakka-settings")
+    );
+    assert_eq!(
+        outermost_block(&css, "--spoiler-blur:").as_deref(),
+        Some("@layer sakka-settings")
+    );
     // Custom CSS comes after them, outside every layer.
     assert_eq!(outermost_block(&css, ".custom-marker"), None);
     assert!(css.rfind("@layer sakka-settings") < css.find(".custom-marker"));
@@ -847,7 +886,10 @@ async fn dark_mode_card_shadows_follow_the_cards_depth() {
     let settings = &css[css.find("/* component vars").expect("component vars")..];
     let settings = &settings[..settings.find("/* custom css */").unwrap_or(settings.len())];
     // Light values on the root, dark values under both dark selectors.
-    assert!(settings.contains("--shadow: 0 2px 8px rgb(0 0 0 / 12%);"), "{settings}");
+    assert!(
+        settings.contains("--shadow: 0 2px 8px rgb(0 0 0 / 12%);"),
+        "{settings}"
+    );
     for dark in [
         "[data-theme=\"dark\"] {",
         "@media (prefers-color-scheme: dark) {",
@@ -855,8 +897,14 @@ async fn dark_mode_card_shadows_follow_the_cards_depth() {
     ] {
         assert!(settings.contains(dark), "{dark} missing from:\n{settings}");
     }
-    assert!(settings.contains("--shadow: 0 2px 8px rgb(0 0 0 / 40%);"), "{settings}");
-    assert!(settings.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 50%);"), "{settings}");
+    assert!(
+        settings.contains("--shadow: 0 2px 8px rgb(0 0 0 / 40%);"),
+        "{settings}"
+    );
+    assert!(
+        settings.contains("--shadow-lg: 0 8px 24px rgb(0 0 0 / 50%);"),
+        "{settings}"
+    );
 }
 
 #[test]
@@ -876,13 +924,26 @@ fn linked_theme_stylesheets_are_bundled_into_the_theme_layer() {
     let css = fs::read_to_string(out_dir.join("static").join("style.css")).unwrap();
     // contact-icons.css, card-animations.css and highlight.min.css.
     for marker in [".contact-icon {", "@keyframes fx-drift", ".hljs{"] {
-        assert_eq!(outermost_block(&css, marker).as_deref(), Some("@layer theme"), "{marker}");
+        assert_eq!(
+            outermost_block(&css, marker).as_deref(),
+            Some("@layer theme"),
+            "{marker}"
+        );
     }
     // The pages no longer link them on their own.
     for template in ["base.html", "post.html", "wiki_page.html"] {
-        let html = fs::read_to_string(tmp.path().join("themes").join("vanilla-base").join(template))
-            .unwrap();
-        for sheet in ["contact-icons.css", "card-animations.css", "highlight.min.css"] {
+        let html = fs::read_to_string(
+            tmp.path()
+                .join("themes")
+                .join("vanilla-base")
+                .join(template),
+        )
+        .unwrap();
+        for sheet in [
+            "contact-icons.css",
+            "card-animations.css",
+            "highlight.min.css",
+        ] {
             assert!(!html.contains(sheet), "{template} still links {sheet}");
         }
     }
@@ -898,13 +959,21 @@ fn an_unlayered_theme_stylesheet_is_built_into_the_theme_layer() {
     let themes_dir = tmp.path().join("themes");
     let child = themes_dir.join("old-copy");
     fs::create_dir_all(child.join("static")).unwrap();
-    fs::write(child.join("theme.toml"), "name = \"Old copy\"\ninherits = \"vanilla-base\"\n").unwrap();
+    fs::write(
+        child.join("theme.toml"),
+        "name = \"Old copy\"\ninherits = \"vanilla-base\"\n",
+    )
+    .unwrap();
     fs::write(
         child.join("tokens.json"),
         r##"{ "color": { "accent": { "$type": "color", "$value": "#c0ffee", "$extensions": { "sakka": { "cssVar": "--accent" } } } } }"##,
     )
     .unwrap();
-    fs::write(child.join("static").join("style.css"), ":root { --accent: #123456; }\n").unwrap();
+    fs::write(
+        child.join("static").join("style.css"),
+        ":root { --accent: #123456; }\n",
+    )
+    .unwrap();
     let out_dir = tmp.path().join("out");
 
     copy_theme_static_assets(
@@ -915,10 +984,24 @@ fn an_unlayered_theme_stylesheet_is_built_into_the_theme_layer() {
     )
     .unwrap();
 
-    let css = fs::read_to_string(out_dir.join("static").join("themes").join("old-copy").join("style.css"))
-        .unwrap();
-    assert_eq!(outermost_block(&css, "--accent: #123456").as_deref(), Some("@layer theme"), "{css}");
-    assert_eq!(outermost_block(&css, "--accent: #c0ffee").as_deref(), Some("@layer sakka-tokens"), "{css}");
+    let css = fs::read_to_string(
+        out_dir
+            .join("static")
+            .join("themes")
+            .join("old-copy")
+            .join("style.css"),
+    )
+    .unwrap();
+    assert_eq!(
+        outermost_block(&css, "--accent: #123456").as_deref(),
+        Some("@layer theme"),
+        "{css}"
+    );
+    assert_eq!(
+        outermost_block(&css, "--accent: #c0ffee").as_deref(),
+        Some("@layer sakka-tokens"),
+        "{css}"
+    );
 }
 
 /// A copy of the layered base theme with overrides appended outside any
@@ -947,8 +1030,22 @@ fn rules_appended_to_a_layered_copy_are_built_into_the_theme_layer() {
     )
     .unwrap();
 
-    let css = fs::read_to_string(out_dir.join("static").join("themes").join("layered-copy").join("style.css"))
-        .unwrap();
-    assert_eq!(outermost_block(&css, ".copied-rule").as_deref(), Some("@layer theme"), "{css}");
-    assert_eq!(outermost_block(&css, "--radius: 4px").as_deref(), Some("@layer theme"), "{css}");
+    let css = fs::read_to_string(
+        out_dir
+            .join("static")
+            .join("themes")
+            .join("layered-copy")
+            .join("style.css"),
+    )
+    .unwrap();
+    assert_eq!(
+        outermost_block(&css, ".copied-rule").as_deref(),
+        Some("@layer theme"),
+        "{css}"
+    );
+    assert_eq!(
+        outermost_block(&css, "--radius: 4px").as_deref(),
+        Some("@layer theme"),
+        "{css}"
+    );
 }

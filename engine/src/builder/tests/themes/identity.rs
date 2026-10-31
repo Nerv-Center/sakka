@@ -44,11 +44,24 @@ fn identity_folder_follows_identity_css_in_name_order_in_one_wrapper() {
             .find(selector)
             .unwrap_or_else(|| panic!("{selector} is missing:\n{added}"))
     };
-    let order = [".root{", ".first{", ".second{", ".third{", ".fourth{", ".fifth{"].map(position);
+    let order = [
+        ".root{", ".first{", ".second{", ".third{", ".fourth{", ".fifth{",
+    ]
+    .map(position);
     assert!(order.is_sorted(), "rule order is wrong:\n{added}");
-    assert!(!added.contains(".not-css"), "only .css files are read:\n{added}");
-    assert!(!added.contains(".nested"), "subfolders are not read:\n{added}");
-    assert_eq!(added.matches("@layer theme {").count(), 1, "one wrapper:\n{added}");
+    assert!(
+        !added.contains(".not-css"),
+        "only .css files are read:\n{added}"
+    );
+    assert!(
+        !added.contains(".nested"),
+        "subfolders are not read:\n{added}"
+    );
+    assert_eq!(
+        added.matches("@layer theme {").count(),
+        1,
+        "one wrapper:\n{added}"
+    );
     assert_eq!(
         outermost_block(&added, ".fifth{").as_deref(),
         Some("@layer theme"),
@@ -59,7 +72,10 @@ fn identity_folder_follows_identity_css_in_name_order_in_one_wrapper() {
 #[test]
 fn identity_folder_works_without_identity_css() {
     let added = inject_identity_files(&[("identity/one.css", ".one{color:red}")]);
-    assert_eq!(outermost_block(&added, ".one{").as_deref(), Some("@layer theme"));
+    assert_eq!(
+        outermost_block(&added, ".one{").as_deref(),
+        Some("@layer theme")
+    );
 }
 
 #[test]

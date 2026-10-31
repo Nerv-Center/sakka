@@ -88,11 +88,13 @@ impl TemplateEngine {
             "standard_variant",
             |value: &str, kwargs: tera::Kwargs, _: &tera::State| -> tera::TeraResult<bool> {
                 let object: &str = kwargs.must_get("of")?;
-                let declared = sakka_css::standard::standard().object(object).ok_or_else(|| {
-                    tera::Error::message(format!(
-                        "standard_variant: the CSS standard has no object {object:?}"
-                    ))
-                })?;
+                let declared = sakka_css::standard::standard()
+                    .object(object)
+                    .ok_or_else(|| {
+                        tera::Error::message(format!(
+                            "standard_variant: the CSS standard has no object {object:?}"
+                        ))
+                    })?;
                 Ok(declared.variants.iter().any(|v| v.name == value))
             },
         );

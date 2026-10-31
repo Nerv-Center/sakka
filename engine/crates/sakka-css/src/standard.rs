@@ -362,7 +362,9 @@ impl Standard {
                 problems.push(format!("renamed class {old} is also a [[legacy]] entry"));
             }
             if !classes.contains(new) {
-                problems.push(format!("renamed class {old}: {new} is not a standard class"));
+                problems.push(format!(
+                    "renamed class {old}: {new} is not a standard class"
+                ));
             }
         }
         problems

@@ -626,8 +626,13 @@ mod tests {
             .unwrap();
         // A saved edit beats the generated Shape and Layout settings, which
         // set the same variables earlier in that layer.
-        assert!(css.starts_with("@layer sakka-settings {
-"), "{css}");
+        assert!(
+            css.starts_with(
+                "@layer sakka-settings {
+"
+            ),
+            "{css}"
+        );
         assert!(css.trim_end().ends_with('}'), "{css}");
         assert!(css.contains("--radius: 3px;"), "{css}");
     }

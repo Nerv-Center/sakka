@@ -90,7 +90,11 @@ fn only_prose_sections_are_marked_as_prose() {
         false,
     );
     assert_eq!(html.matches("sakka-prose").count(), 2, "{html}");
-    assert_eq!(html.matches(r#"class="page-prose sakka-prose""#).count(), 2, "{html}");
+    assert_eq!(
+        html.matches(r#"class="page-prose sakka-prose""#).count(),
+        2,
+        "{html}"
+    );
 }
 
 #[test]
@@ -123,7 +127,12 @@ fn content_components_keep_legacy_classes_beside_standard_ones() {
         assert!(html.contains(class), "{class} missing: {html}");
     }
     assert_eq!(html.matches(r#"class="page-buttons""#).count(), 0, "{html}");
-    assert_eq!(html.matches(r#"class="page-buttons sakka-button-row""#).count(), 2, "{html}");
+    assert_eq!(
+        html.matches(r#"class="page-buttons sakka-button-row""#)
+            .count(),
+        2,
+        "{html}"
+    );
 }
 
 fn render(document: serde_json::Value, snippets: Vec<ManagedSnippet>, scripts: bool) -> String {

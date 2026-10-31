@@ -119,11 +119,13 @@ Freshly compiled body.
 ";
     fs::write(
         category.join("post.typ"),
-        format!("---
+        format!(
+            "---
 title = \"Post\"
 date = \"2026-01-01\"
 ---
-{body}"),
+{body}"
+        ),
     )
     .unwrap();
     let output = project.path().join("public");
@@ -132,21 +134,15 @@ date = \"2026-01-01\"
     let mut cache = BuildCache::load(project.path());
     let key = cache.posts.keys().next().unwrap().clone();
     let helper_hash = crate::cache::multi_hash(&[]).to_string();
-    let older_hash = crate::cache::multi_hash(&[
-        "isolated-compiler-v1",
-        &helper_hash,
-        "",
-        "/media",
-        body,
-    ]);
+    let older_hash =
+        crate::cache::multi_hash(&["isolated-compiler-v1", &helper_hash, "", "/media", body]);
     cache.insert(key, older_hash, "<script>stale()</script>".into());
     cache.save(project.path()).unwrap();
 
     rebuild(project.path(), &output);
 
     let active = crate::publication::Snapshot::open(&output).unwrap();
-    let page =
-        fs::read_to_string(active.path().join("blogs/blog/notes/post/index.html")).unwrap();
+    let page = fs::read_to_string(active.path().join("blogs/blog/notes/post/index.html")).unwrap();
     assert!(!page.contains("stale()"), "cached HTML survived: {page}");
     assert!(page.contains("Freshly compiled body."), "{page}");
 }

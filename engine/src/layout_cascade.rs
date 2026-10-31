@@ -185,7 +185,9 @@ pub fn layout_css(l: &EffectiveLayout) -> String {
         // a skin's), which keeps content from showing through as it scrolls.
         // The old class name stays for themes whose own base.html predates the
         // standard names.
-        css.push_str(".sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; }\n");
+        css.push_str(
+            ".sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; }\n",
+        );
     }
     css.push_str(&format!(
         ".post-body {{ max-width: var(--post-width, {}rem); }}\n",
@@ -279,7 +281,10 @@ mod tests {
             .lines()
             .find(|line| line.starts_with(".sakka-site-header, .site-header {"))
             .expect("sticky rule");
-        assert_eq!(rule, ".sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; }");
+        assert_eq!(
+            rule,
+            ".sakka-site-header, .site-header { position: sticky; top: 0; z-index: 100; }"
+        );
         // A fallback for themes without a header background, below every rule
         // a theme writes directly in its layer, and outside the settings block.
         let fallback = "@layer theme.base { .sakka-site-header, .site-header { background-color: var(--nav-bg, var(--bg)); } }\n";

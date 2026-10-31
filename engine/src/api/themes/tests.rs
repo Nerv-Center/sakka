@@ -390,7 +390,10 @@ async fn vanilla_copy(tmp: &std::path::Path) -> Arc<AppState> {
     finish_build(&state, &theme.build_id.unwrap()).await;
     // A build publishes only the themes the site uses.
     let mut patch = serde_json::Map::new();
-    patch.insert("site.default_theme".to_string(), serde_json::json!("harbour"));
+    patch.insert(
+        "site.default_theme".to_string(),
+        serde_json::json!("harbour"),
+    );
     let _ = crate::api::settings_scoped::patch_instance_settings(
         crate::api::settings_scoped::test_headers_for(&state, 1).await,
         State(state.clone()),

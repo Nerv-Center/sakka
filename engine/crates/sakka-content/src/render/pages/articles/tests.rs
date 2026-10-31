@@ -70,7 +70,10 @@ fn post_keeps_its_legacy_classes_beside_the_standard_ones() {
         let lists = class_lists(&html, legacy);
         assert!(!lists.is_empty(), "no {legacy}: {html}");
         for list in lists {
-            assert!(list.contains(&standard), "{legacy} without {standard}: {list:?}");
+            assert!(
+                list.contains(&standard),
+                "{legacy} without {standard}: {list:?}"
+            );
         }
     }
 }
@@ -93,6 +96,8 @@ fn license_footer_prints_the_part_it_is_given() {
             .unwrap()
     };
     assert!(render(None).contains(r#"<footer class="post-license">"#));
-    assert!(render(Some("sakka-post-license"))
-        .contains(r#"<footer class="post-license sakka-post-license">"#));
+    assert!(
+        render(Some("sakka-post-license"))
+            .contains(r#"<footer class="post-license sakka-post-license">"#)
+    );
 }

@@ -38,7 +38,10 @@ fn spoiler_variant_classes_only_come_from_the_registry() {
         assert!(!html.contains("sakka-spoiler--"), "{style}: {html}");
     }
     let block = compile("#spoiler(style: \"block\")[Hidden]");
-    assert!(block.contains("sp-btn sp-btn-dark sakka-spoiler-button"), "{block}");
+    assert!(
+        block.contains("sp-btn sp-btn-dark sakka-spoiler-button"),
+        "{block}"
+    );
 }
 
 /// The inline form is not a block spoiler: saved `.sakka-spoiler` rules and
@@ -59,9 +62,8 @@ fn redacted_spoiler_takes_part_and_variant_classes_only() {
 
 #[test]
 fn compare_keeps_legacy_classes_beside_standard_ones() {
-    let html = compile(
-        "#compare(\"a.mp4\", \"b.mp4\", label-before: \"Before\", label-after: \"After\")",
-    );
+    let html =
+        compile("#compare(\"a.mp4\", \"b.mp4\", label-before: \"Before\", label-after: \"After\")");
     for class in [
         r#"class="compare-before sakka-compare-before""#,
         r#"class="compare-after sakka-compare-after""#,

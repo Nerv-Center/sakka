@@ -80,7 +80,10 @@ pub fn read_identity_css(theme_dir: &Path) -> anyhow::Result<Option<String>> {
         Ok(entries) => {
             for entry in entries {
                 let entry = entry.with_context(|| reading("identity"))?;
-                if entry.file_type().with_context(|| reading("identity"))?.is_dir()
+                if entry
+                    .file_type()
+                    .with_context(|| reading("identity"))?
+                    .is_dir()
                     || entry.path().extension().and_then(|e| e.to_str()) != Some("css")
                 {
                     continue;

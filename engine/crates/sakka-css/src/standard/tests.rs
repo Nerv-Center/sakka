@@ -287,7 +287,10 @@ fn shell_objects_have_their_parts_variants_and_settings() {
         .collect();
     assert_eq!(variants, ["logo-right"]);
     assert!(s.object("sidebar").is_some(), "sidebar is declared");
-    assert_eq!(s.setting_var("content", "max-width").as_deref(), Some("--max-width"));
+    assert_eq!(
+        s.setting_var("content", "max-width").as_deref(),
+        Some("--max-width")
+    );
     assert_eq!(
         s.setting_var("content", "grid-min-width").as_deref(),
         Some("--grid-min-width")
@@ -313,7 +316,11 @@ fn a_setting_may_take_over_a_foundation_variable_but_two_settings_may_not() {
     assert_eq!(s.validate(), Vec::<String>::new());
 
     let mut twice = s.clone();
-    let content = twice.objects.iter().position(|o| o.name == "content").unwrap();
+    let content = twice
+        .objects
+        .iter()
+        .position(|o| o.name == "content")
+        .unwrap();
     let mut copy = twice.objects[content].settings[0].clone();
     copy.name = "again".into();
     twice.objects[content].settings.push(copy);
@@ -376,7 +383,10 @@ fn card_objects_have_their_parts_variants_and_settings() {
             "featured"
         ]
     );
-    assert_eq!(s.setting_var("card", "accent").as_deref(), Some("--card-accent"));
+    assert_eq!(
+        s.setting_var("card", "accent").as_deref(),
+        Some("--card-accent")
+    );
     let attr = |object: &str, setting: &str| {
         s.object(object)
             .unwrap()
@@ -391,7 +401,17 @@ fn card_objects_have_their_parts_variants_and_settings() {
     let list = s.object("card-list").expect("card-list is declared");
     assert_eq!(
         names(&list.variants, |v| &v.name),
-        ["spaces", "posts", "editorial", "grid", "list", "masonry", "columns", "hero", "lead"]
+        [
+            "spaces",
+            "posts",
+            "editorial",
+            "grid",
+            "list",
+            "masonry",
+            "columns",
+            "hero",
+            "lead"
+        ]
     );
     assert_eq!(attr("card-list", "layout").as_deref(), Some("data-layout"));
     let layout = list.settings.iter().find(|x| x.name == "layout").unwrap();
@@ -412,8 +432,20 @@ fn post_prose_and_toc_objects_have_their_parts_and_settings() {
     assert_eq!(
         names(&post.parts, |p| &p.name),
         [
-            "cover", "header", "breadcrumb", "title", "meta", "read-time", "tags", "tag",
-            "series", "license", "nav", "nav-prev", "nav-next", "backlinks",
+            "cover",
+            "header",
+            "breadcrumb",
+            "title",
+            "meta",
+            "read-time",
+            "tags",
+            "tag",
+            "series",
+            "license",
+            "nav",
+            "nav-prev",
+            "nav-next",
+            "backlinks",
         ]
     );
     let toc = s.object("toc").expect("toc is declared");
@@ -435,8 +467,14 @@ fn post_prose_and_toc_objects_have_their_parts_and_settings() {
             ("caption", Some("figcaption")),
         ]
     );
-    assert_eq!(s.setting_var("prose", "measure").as_deref(), Some("--post-width"));
-    assert_eq!(s.setting_var("prose", "leading").as_deref(), Some("--leading"));
+    assert_eq!(
+        s.setting_var("prose", "measure").as_deref(),
+        Some("--post-width")
+    );
+    assert_eq!(
+        s.setting_var("prose", "leading").as_deref(),
+        Some("--leading")
+    );
 }
 
 #[test]
@@ -446,7 +484,13 @@ fn content_component_objects_have_their_parts_variants_and_settings() {
     assert_eq!(
         names(&spoiler.parts, |p| &p.name),
         [
-            "toggle", "wrap", "body", "button", "button-label", "rehide", "redacted",
+            "toggle",
+            "wrap",
+            "body",
+            "button",
+            "button-label",
+            "rehide",
+            "redacted",
             "redacted-text",
         ]
     );
@@ -454,7 +498,10 @@ fn content_component_objects_have_their_parts_variants_and_settings() {
         names(&spoiler.variants, |v| &v.name),
         ["blur", "mosaic", "censored", "redacted"]
     );
-    assert_eq!(s.setting_var("spoiler", "blur").as_deref(), Some("--spoiler-blur"));
+    assert_eq!(
+        s.setting_var("spoiler", "blur").as_deref(),
+        Some("--spoiler-blur")
+    );
     assert_eq!(
         s.setting_var("spoiler", "placeholder-bg").as_deref(),
         Some("--spoiler-placeholder-bg")
@@ -467,7 +514,15 @@ fn content_component_objects_have_their_parts_variants_and_settings() {
     let compare = s.object("compare").expect("compare is declared");
     assert_eq!(
         names(&compare.parts, |p| &p.name),
-        ["before", "after", "label", "play", "handle", "handle-line", "handle-thumb"]
+        [
+            "before",
+            "after",
+            "label",
+            "play",
+            "handle",
+            "handle-line",
+            "handle-thumb"
+        ]
     );
     assert_eq!(
         s.setting_var("compare", "handle-color").as_deref(),
@@ -491,7 +546,10 @@ fn content_component_objects_have_their_parts_variants_and_settings() {
     assert_eq!(parts("button-row"), ["button"]);
 
     for class in ["sakka-spoiler", "sakka-compare"] {
-        assert!(s.legacy.iter().all(|l| l.class != class), "{class} is an object now");
+        assert!(
+            s.legacy.iter().all(|l| l.class != class),
+            "{class} is an object now"
+        );
     }
 }
 
@@ -572,7 +630,10 @@ fn a_renamed_value_must_be_a_standard_class() {
         "{problems:?}"
     );
     let problems = with_renamed("old-gadget", "wiki-tree").validate();
-    assert!(!problems.is_empty(), "a legacy prefix match is not a standard class");
+    assert!(
+        !problems.is_empty(),
+        "a legacy prefix match is not a standard class"
+    );
 }
 
 #[test]
@@ -695,10 +756,11 @@ fn the_selector_check_sees_classes_inside_functional_pseudo_classes() {
     let expected = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
     assert_eq!(classes, expected.map(String::from).into());
 
-    let flagged: Vec<String> = selector_classes(".sakka-card:not(.unknown) { color: red }", "test.css")
-        .into_iter()
-        .filter(|c| !standard().is_allowed_class(c))
-        .collect();
+    let flagged: Vec<String> =
+        selector_classes(".sakka-card:not(.unknown) { color: red }", "test.css")
+            .into_iter()
+            .filter(|c| !standard().is_allowed_class(c))
+            .collect();
     assert_eq!(flagged, ["unknown"]);
 }
 

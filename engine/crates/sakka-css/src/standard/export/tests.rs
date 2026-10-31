@@ -25,10 +25,18 @@ fn standard_exports_are_current() {
     let hint = "run `cargo test -p sakka-css export_standard -- --ignored` to regenerate";
     let md = std::fs::read_to_string(markdown_path())
         .unwrap_or_else(|e| panic!("STANDARD.md is missing ({e}); {hint}"));
-    assert_eq!(md, to_markdown(standard()), "STANDARD.md is out of date; {hint}");
+    assert_eq!(
+        md,
+        to_markdown(standard()),
+        "STANDARD.md is out of date; {hint}"
+    );
     let json = std::fs::read_to_string(json_path())
         .unwrap_or_else(|e| panic!("css-standard.json is missing ({e}); {hint}"));
-    assert_eq!(json, json_text(), "css-standard.json is out of date; {hint}");
+    assert_eq!(
+        json,
+        json_text(),
+        "css-standard.json is out of date; {hint}"
+    );
 }
 
 #[test]
@@ -90,10 +98,15 @@ fn markdown_has_the_four_sections_in_order() {
 #[test]
 fn markdown_lists_the_stylesheet_order() {
     let md = to_markdown(standard());
-    let positions: Vec<usize> = ["`theme`", "`sakka-tokens`", "`sakka-settings`", "`sakka-reader`"]
-        .iter()
-        .map(|l| md.find(l).unwrap_or_else(|| panic!("missing layer {l}")))
-        .collect();
+    let positions: Vec<usize> = [
+        "`theme`",
+        "`sakka-tokens`",
+        "`sakka-settings`",
+        "`sakka-reader`",
+    ]
+    .iter()
+    .map(|l| md.find(l).unwrap_or_else(|| panic!("missing layer {l}")))
+    .collect();
     assert!(positions.windows(2).all(|w| w[0] < w[1]));
 }
 
@@ -179,7 +192,10 @@ fn json_gives_a_class_part_its_class_and_an_element_part_its_selector() {
 fn markdown_shows_the_selector_of_an_element_part() {
     let md = to_markdown(&small_standard());
     assert!(md.contains("- `sakka-gadget-knob`: A part."), "{md}");
-    assert!(md.contains("- `.sakka-gadget blockquote`: An element part."), "{md}");
+    assert!(
+        md.contains("- `.sakka-gadget blockquote`: An element part."),
+        "{md}"
+    );
     assert!(!md.contains("sakka-gadget-lever"), "{md}");
 }
 
@@ -190,15 +206,26 @@ fn markdown_names_the_variable_or_attribute_column() {
         md.contains("| Setting | Variable or attribute | Kind | Responsive | Stateful |"),
         "{md}"
     );
-    assert!(md.contains("`--gadget-spacing`") && md.contains("`data-layout`"), "{md}");
+    assert!(
+        md.contains("`--gadget-spacing`") && md.contains("`data-layout`"),
+        "{md}"
+    );
 }
 
 #[test]
 fn markdown_omits_empty_sections() {
     let md = to_markdown(&small_standard());
     let bare = &md[md.find("### bare").unwrap()..];
-    for heading in ["#### Parts", "#### Variants", "#### Settings", "#### States"] {
-        assert!(!bare.contains(heading), "bare object lists {heading}: {bare}");
+    for heading in [
+        "#### Parts",
+        "#### Variants",
+        "#### Settings",
+        "#### States",
+    ] {
+        assert!(
+            !bare.contains(heading),
+            "bare object lists {heading}: {bare}"
+        );
     }
     assert!(!md.contains("None."), "{md}");
     let gadget = &md[md.find("### gadget").unwrap()..md.find("### bare").unwrap()];
