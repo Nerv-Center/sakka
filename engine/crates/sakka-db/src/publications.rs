@@ -110,21 +110,6 @@ pub async fn latest_sidebar(pool: &Pool, slug: &str) -> Result<Option<Operation>
         .bind(slug).fetch_optional(pool).await?)
 }
 
-pub async fn enqueue_sidebar(
-    pool: &Pool,
-    slug: &str,
-    expected: i64,
-    request_id: &str,
-) -> Result<Option<Operation>> {
-    let mut tx = pool.begin().await?;
-    let operation = enqueue_sidebar_in(&mut tx, slug, expected, request_id).await?;
-    if operation.is_none() {
-        return Ok(None);
-    }
-    tx.commit().await?;
-    Ok(operation)
-}
-
 /// Capture one sidebar publication inside a caller-owned write transaction.
 pub(crate) async fn enqueue_sidebar_in(
     tx: &mut sqlx::Transaction<'_, Db>,
@@ -165,24 +150,9 @@ pub async fn latest_page(pool: &Pool, slug: &str) -> Result<Option<Operation>> {
         .bind(slug).fetch_optional(pool).await?)
 }
 
-/// One INSERT captures the requested revision and enforces cross-process
-/// exclusion. A retry may recover an earlier operation after the draft changes.
-pub async fn enqueue_page(
-    pool: &Pool,
-    slug: &str,
-    expected: i64,
-    request_id: &str,
-) -> Result<Option<Operation>> {
-    let mut tx = pool.begin().await?;
-    let operation = enqueue_page_in(&mut tx, slug, expected, request_id).await?;
-    if operation.is_none() {
-        return Ok(None);
-    }
-    tx.commit().await?;
-    Ok(operation)
-}
-
-/// Capture one page publication within the caller's write transaction.
+/// Capture one page publication within the caller's write transaction. One INSERT
+/// captures the requested revision and enforces cross-process exclusion. A retry
+/// may recover an earlier operation after the draft changes.
 pub(crate) async fn enqueue_page_in(
     tx: &mut sqlx::Transaction<'_, Db>,
     slug: &str,

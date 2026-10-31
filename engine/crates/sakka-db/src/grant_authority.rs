@@ -62,6 +62,42 @@
 //! let _ = sakka_db::publications::enqueue_space_navigation;
 //! ```
 //!
+//! Their drafts are saved through the same writer, so a Page cannot be created,
+//! saved or deleted without it:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_portals::save_state;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_pages::create;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_pages::save_state;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_pages::delete;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_navigation::save_state;
+//! ```
+//!
+//! Instance Pages and sidebars are captured by
+//! [`PageWrite`](crate::pages::PageWrite) and
+//! [`SidebarWrite`](crate::sidebars::SidebarWrite), which keep the operator's
+//! credential and assignment locked until they commit:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_page;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_sidebar;
+//! ```
+//!
 //! The file watcher records external renames for no user, so
 //! `observe_external_rename` takes [`BackgroundWork`] where other managed writes
 //! take a credential. A call that names no actor does not compile:

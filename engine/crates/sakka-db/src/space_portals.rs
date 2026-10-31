@@ -31,24 +31,9 @@ pub async fn get(pool: &Pool, space: &str) -> Result<Option<StoredPortal>> {
     .transpose()
 }
 
-/// The first save and later updates each use one conditional write. An old tab
-/// cannot recreate an existing owner or receive a later writer's draft back.
-pub async fn save_state(
-    pool: &Pool,
-    space: &str,
-    draft: &SpacePortalDraft,
-    expected: i64,
-) -> Result<Option<StoredPortal>> {
-    draft.validate(space)?;
-    let mut tx = pool.begin().await?;
-    let saved = save_state_in(&mut tx, space, draft, expected).await?;
-    if saved.is_some() {
-        tx.commit().await?;
-    }
-    Ok(saved)
-}
-
-/// Save a Portal draft in the caller's authority transaction.
+/// Save a Portal draft in the caller's authority transaction. The first save and
+/// later updates each use one conditional write. An old tab cannot recreate an
+/// existing owner or receive a later writer's draft back.
 pub(crate) async fn save_state_in(
     tx: &mut crate::Transaction<'_>,
     space: &str,
