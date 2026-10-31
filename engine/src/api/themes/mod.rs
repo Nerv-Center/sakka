@@ -168,10 +168,7 @@ pub async fn put_card(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
 
-    // Ensure static/ exists before resolving its child path (resolve_theme_file
-    // canonicalizes the parent directory and fails if it is absent).
     let themes_dir = state.project_dir.join("themes");
-    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
@@ -190,7 +187,11 @@ pub async fn put_card(
         "sakka-card",
         &key,
         body.css.trim(),
-    )?;
+    )
+    .map_err(style_write_error)?;
+    // Ensure static/ exists before resolving its child path (resolve_theme_file
+    // canonicalizes the parent directory and fails if it is absent).
+    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
     let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
     let css_out = edit.css;
     // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
@@ -208,6 +209,15 @@ pub async fn put_card(
         .await;
 
     Ok(Json(OkKeyResponse { ok: true, key }))
+}
+
+/// A style write's error as a response: what the admin can fix is said in full.
+fn style_write_error(error: sakka_content::render::theme_css::StyleWriteError) -> ApiError {
+    use sakka_content::render::theme_css::StyleWriteError;
+    match error {
+        StyleWriteError::Inheritance(message) => ApiError::conflict(message),
+        StyleWriteError::Io(error) => error.into(),
+    }
 }
 
 /// Write `content` to `path` atomically: stage it in a uniquely-named sibling
@@ -535,7 +545,6 @@ pub async fn put_section(
             .await?;
 
     let themes_dir = state.project_dir.join("themes");
-    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
@@ -554,7 +563,11 @@ pub async fn put_section(
         "sakka-section",
         &key,
         body.css.trim(),
-    )?;
+    )
+    .map_err(style_write_error)?;
+    // Ensure static/ exists before resolving its child path (resolve_theme_file
+    // canonicalizes the parent directory and fails if it is absent).
+    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
     let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
     let css_out = edit.css;
     // CSS first: an orphan CSS block is inert; a broken TOML reference is not.

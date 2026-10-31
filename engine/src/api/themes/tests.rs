@@ -873,6 +873,67 @@ async fn a_child_theme_reads_its_own_part_file() {
     );
 }
 
+/// A theme whose parent is not installed cannot be saved: the admin learns why
+/// and nothing is written that would hide the parent's stylesheet later.
+#[tokio::test]
+async fn a_style_edit_on_a_theme_with_a_missing_parent_is_refused() {
+    const MANIFEST: &str = "name = \"Orphan\"\ninherits = \"gone\"\n";
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = crate::api::themes::catalog::tests::project_state(tmp.path()).await;
+    let theme = state.project_dir.join("themes/orphan");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), MANIFEST).unwrap();
+    let Json(glass) = get_card(
+        State(state.clone()),
+        Path(("vanilla-base".to_string(), "glass".to_string())),
+    )
+    .await
+    .unwrap();
+    let Json(grid) = get_section(
+        State(state.clone()),
+        Path(("vanilla-base".to_string(), "grid".to_string())),
+    )
+    .await
+    .unwrap();
+
+    let card_error = put_card(
+        State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
+        Path(("orphan".to_string(), "glass".to_string())),
+        Json(CardWrite {
+            spec: glass.spec,
+            css: ".g {}".to_string(),
+        }),
+    )
+    .await
+    .err()
+    .expect("the card write is refused");
+    let section_error = put_section(
+        State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
+        Path(("orphan".to_string(), "grid".to_string())),
+        Json(SectionWrite {
+            spec: grid.spec,
+            css: ".g {}".to_string(),
+        }),
+    )
+    .await
+    .err()
+    .expect("the section write is refused");
+
+    for error in [card_error, section_error] {
+        assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+        assert!(format!("{error:?}").contains("not installed"), "{error:?}");
+    }
+    assert!(!theme.join("static").exists(), "nothing is written");
+    assert_eq!(
+        std::fs::read_to_string(theme.join("theme.toml")).unwrap(),
+        MANIFEST
+    );
+}
+
 /// A child theme's own `style.css` is a deliberate replacement of the parent's:
 /// an edit adds to it and brings nothing in.
 #[tokio::test]

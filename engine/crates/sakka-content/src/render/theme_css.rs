@@ -150,6 +150,33 @@ fn static_chain(themes_dir: &Path, theme: &str) -> Vec<PathBuf> {
         .unwrap_or_else(|_| vec![themes_dir.join(theme).join("static")])
 }
 
+/// Why a theme's style files could not be worked out for a write.
+#[derive(Debug)]
+pub enum StyleWriteError {
+    /// What the theme inherits cannot be told; the text says what to do. It
+    /// holds no paths, so it can be shown to the admin.
+    Inheritance(String),
+    /// A file could not be read.
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for StyleWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Inheritance(message) => f.write_str(message),
+            Self::Io(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for StyleWriteError {}
+
+impl From<std::io::Error> for StyleWriteError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
 /// A marker-block edit to one file of a theme's own `static/` folder.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StyleBlockEdit {
@@ -181,7 +208,7 @@ pub fn upsert_style_block(
     kind: &str,
     key: &str,
     body: &str,
-) -> std::io::Result<StyleBlockEdit> {
+) -> Result<StyleBlockEdit, StyleWriteError> {
     use crate::render::card_blocks::upsert_block;
     let (open, close) = markers(kind, key);
     let files = own_style_files(themes_dir, theme)?;
@@ -253,7 +280,10 @@ fn holds(css: &str, open: &str, close: &str) -> bool {
 /// nearest ancestor's, standing in for the file a first write creates, and the
 /// parts of it the theme overrides. Readers use the same list, so an editor
 /// always sees what a save would replace.
-pub fn own_style_files(themes_dir: &Path, theme: &str) -> std::io::Result<Vec<(String, String)>> {
+pub fn own_style_files(
+    themes_dir: &Path,
+    theme: &str,
+) -> Result<Vec<(String, String)>, StyleWriteError> {
     let static_dir = themes_dir.join(theme).join("static");
     let files = style_files(&static_dir)?;
     if !files.is_empty() {
@@ -300,25 +330,48 @@ fn style_files_from(static_dir: &Path, entry: String) -> Vec<(String, String)> {
 
 /// The text, as written, of the `style.css` the build would publish for `theme`
 /// if the theme had none: its nearest ancestor's. A symlinked file is passed
-/// over, as the build's copy skips it. None when no ancestor has a `style.css`,
-/// or when the chain cannot be resolved, which the build reports itself.
+/// over, as the build's copy skips it. None when the theme has no parent or no
+/// ancestor has a `style.css`.
 ///
-/// A file that exists but cannot be read is an error, so the caller does not
-/// write a `style.css` that drops the inherited rules.
-fn inherited_style(themes_dir: &Path, theme: &str) -> std::io::Result<Option<String>> {
-    let Ok(chain) = crate::render::templates::theme_directories(themes_dir, theme) else {
-        return Ok(None);
-    };
-    chain
-        .iter()
-        .rev()
-        .skip(1)
-        .map(|folder| folder.join("static"))
-        .find(|folder| {
-            std::fs::symlink_metadata(folder.join("style.css")).is_ok_and(|meta| meta.is_file())
+/// An error when what the theme inherits cannot be told: a parent that does not
+/// resolve, a manifest that cannot be parsed, or a stylesheet that exists but
+/// cannot be read. Writing only the block then would hide the inherited rules.
+fn inherited_style(themes_dir: &Path, theme: &str) -> Result<Option<String>, StyleWriteError> {
+    use crate::render::manifest::ThemeManifest;
+    // theme_directories reads a malformed manifest as "no parent", so each one
+    // on the way is loaded strictly.
+    let manifest = |folder: &Path| {
+        ThemeManifest::load(folder).map_err(|error| {
+            eprintln!("WARNING: theme {theme}: {error:#}");
+            let name = folder.file_name().unwrap_or_default().to_string_lossy();
+            StyleWriteError::Inheritance(format!(
+                "The theme.toml of theme '{name}' cannot be read. Correct the file and save again."
+            ))
         })
-        .map(|folder| read_inside(&folder, "style.css"))
-        .transpose()
+    };
+    let has_parent = manifest(&themes_dir.join(theme))?.is_some_and(|m| m.inherits.is_some());
+    if !has_parent {
+        return Ok(None);
+    }
+    let chain =
+        crate::render::templates::theme_directories(themes_dir, theme).map_err(|error| {
+            eprintln!("WARNING: theme {theme}: {error:#}");
+            StyleWriteError::Inheritance(format!(
+                "Theme '{theme}' inherits a theme that is not installed or not valid. \
+             Install that theme, or correct the inherits line in its theme.toml."
+            ))
+        })?;
+    for folder in chain.iter().rev().skip(1) {
+        manifest(folder)?;
+        let static_dir = folder.join("static");
+        match std::fs::symlink_metadata(static_dir.join("style.css")) {
+            Ok(meta) if meta.is_file() => return Ok(Some(read_inside(&static_dir, "style.css")?)),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

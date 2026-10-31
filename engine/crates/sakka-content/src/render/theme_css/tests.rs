@@ -518,21 +518,75 @@ inherits = \"base\"
     }
 }
 
-/// An inheritance chain that does not resolve has nothing to copy; the write
-/// goes through as it would for a theme with no parent.
+/// With the parent absent there is no telling what the theme inherits, and a
+/// block-only file would hide the parent's stylesheet once it is back.
 #[test]
-fn a_theme_with_a_missing_parent_gets_only_the_block() {
+fn a_theme_with_a_missing_parent_is_refused() {
     let tmp = tempfile::TempDir::new().unwrap();
     write(
         &tmp.path().join("child/theme.toml"),
-        "name = \"Child\"
-inherits = \"gone\"
-",
+        "name = \"Child\"\ninherits = \"gone\"\n",
     );
 
-    let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
+    let error = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}")
+        .unwrap_err()
+        .to_string();
 
-    assert_eq!(edit.css, CHILD_BLOCK);
+    assert!(error.contains("not installed"), "{error}");
+    assert!(error.contains("inherits"), "{error}");
+}
+
+/// A manifest that cannot be parsed reads as "no parent" elsewhere, which here
+/// would write the same block-only file. This holds at any level of the chain.
+#[test]
+fn a_theme_with_an_unparsable_manifest_is_refused() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    write(&tmp.path().join("child/theme.toml"), "inherits = [\n");
+    let error = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("theme.toml"), "{error}");
+    assert!(!error.contains(&*tmp.path().to_string_lossy()), "{error}");
+
+    write(
+        &tmp.path().join("child/theme.toml"),
+        "name = \"Child\"\ninherits = \"middle\"\n",
+    );
+    write(&tmp.path().join("middle/theme.toml"), "inherits = [\n");
+    let error = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("'middle'"), "{error}");
+}
+
+/// The build's copy skips a symlinked `style.css`, so the ancestor past it is
+/// the one the theme publishes.
+#[test]
+fn a_first_style_write_passes_over_a_symlinked_ancestor_stylesheet() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    child_of_split_base(tmp.path());
+    let inherited = std::fs::read_to_string(tmp.path().join("base/static/style.css")).unwrap();
+    let elsewhere = tmp.path().join("child/static/elsewhere.css");
+    write(&elsewhere, ".elsewhere {}\n");
+    write(
+        &tmp.path().join("grandchild/theme.toml"),
+        "name = \"Grandchild\"\ninherits = \"child\"\n",
+    );
+    let link = tmp.path().join("child/static/style.css");
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&elsewhere, &link);
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&elsewhere, &link);
+    if linked.is_err() {
+        // Creating a link needs a privilege this Windows account may not hold.
+        return;
+    }
+
+    let edit =
+        upsert_style_block(tmp.path(), "grandchild", "sakka-card", "glass", ".g {}").unwrap();
+
+    assert!(edit.css.starts_with(&inherited), "{}", edit.css);
+    assert!(!edit.css.contains(".elsewhere"), "{}", edit.css);
 }
 
 /// Writing only the block when the ancestor's file cannot be read would drop
