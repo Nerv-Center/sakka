@@ -60,6 +60,26 @@ pub fn multi_hash(parts: &[&str]) -> u64 {
     hasher.finish()
 }
 
+/// The input hash of one compiled post. The engine version stands for the
+/// built-in helper, the sanitizer and Typst, none of which are read from the
+/// project, so an upgrade compiles every post again.
+pub fn compile_hash(
+    engine_version: &str,
+    helper_hash: &str,
+    spoiler_labels_json: &str,
+    media_base: &str,
+    body: &str,
+) -> u64 {
+    multi_hash(&[
+        "isolated-compiler-v1",
+        engine_version,
+        helper_hash,
+        spoiler_labels_json,
+        media_base,
+        body,
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +125,13 @@ mod tests {
         assert_eq!(loaded.get("a", 1), Some("<p>a</p>"));
         assert_eq!(loaded.get("b", 2), Some("<p>b</p>"));
         assert_eq!(loaded.get("a", 99), None);
+    }
+
+    #[test]
+    fn compile_hash_changes_with_the_engine_version() {
+        let hash = |version| compile_hash(version, "helpers", "[]", "/media", "= Body");
+        assert_eq!(hash("1.0.0"), hash("1.0.0"));
+        assert_ne!(hash("1.0.0"), hash("1.0.1"));
     }
 
     #[test]

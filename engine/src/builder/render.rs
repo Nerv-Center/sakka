@@ -175,13 +175,13 @@ pub(super) fn render_with_portals(
             let media_base = space_media_base.get(&sid).unwrap_or(&default_media_base);
             // Include spoiler_labels_json and media_base in the hash so
             // config changes invalidate cached posts and force recompilation.
-            let hash = multi_hash(&[
-                "isolated-compiler-v1",
+            let hash = crate::cache::compile_hash(
+                env!("CARGO_PKG_VERSION"),
                 &helper_hash,
                 spoiler_labels_json,
                 media_base,
                 &graph.content(cid).typst_body,
-            ]);
+            );
             (cid, sid, cache_key, hash)
         })
         .collect();
