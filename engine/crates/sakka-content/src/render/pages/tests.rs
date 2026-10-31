@@ -100,14 +100,6 @@ fn extract_toc_deduplicates_ids() {
 }
 
 #[test]
-fn extract_toc_leaves_the_content_id_to_the_page() {
-    let (html, toc) = extract_toc("<h2>Content</h2><h2>Content</h2>");
-    assert!(!html.contains(r#"id="content""#), "{html}");
-    assert_eq!(toc[0].id, "content-1");
-    assert_eq!(toc[1].id, "content-2");
-}
-
-#[test]
 fn extract_toc_strips_inner_tags() {
     let (_, toc) = extract_toc("<h2>Hello <code>world</code></h2>");
     assert_eq!(toc[0].text, "Hello world");

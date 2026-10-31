@@ -400,7 +400,7 @@ description = "The date of the lead item."
 
 [[objects.parts]]
 name = "scroll-cue"
-description = "The link that scrolls to the page content."
+description = "The link that scrolls past the hero."
 
 [[objects.parts]]
 name = "mascot"

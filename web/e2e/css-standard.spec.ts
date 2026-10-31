@@ -117,6 +117,7 @@ test.beforeAll(async ({ request }) => {
   expect(await seedPortalSpace(request, 'CSS standard focus hero', HERO_POSTS, [
     { id: 'masthead', name: 'Masthead', type: 'masthead' },
     heroSection({ ...hero, hero_style: 'focus' }),
+    { ...heroSection({ ...hero, hero_style: 'focus' }), id: 'second-hero' },
   ], 'A space with a focus hero')).toBe(FOCUS_HERO)
   await seedPost(CAROUSEL_POST, 'CSS standard carousel', {
     body: '#import "sakka.typ": carousel\n\n#carousel([One], [Two])\n',
@@ -239,10 +240,32 @@ test.describe('Legacy shell selectors', () => {
 
 test('hero_scroll_cue_target_exists', async ({ page }) => {
   await page.goto(`/blogs/${FOCUS_HERO}/`, { waitUntil: 'load' })
-  const cue = page.locator('.hero-scroll-cue')
-  await expect(cue).toBeAttached()
-  expect(await cue.evaluate((el: HTMLAnchorElement) => document.querySelector(el.hash) !== null)).toBe(true)
-  expect(await page.locator('#content').evaluate((el) => el.classList.contains('sakka-content'))).toBe(true)
+  const targets = await page.locator('.hero-scroll-cue').evaluateAll((cues: HTMLAnchorElement[]) =>
+    cues.map((cue) => ({ hash: cue.hash, found: document.querySelectorAll(cue.hash).length })))
+  expect(targets).toHaveLength(2)
+  expect(targets.map((t) => t.found)).toEqual([1, 1])
+  expect(targets[0]!.hash).not.toBe(targets[1]!.hash)
+})
+
+test('hero_scroll_cue_target_is_below_the_cue', async ({ page }) => {
+  await page.goto(`/blogs/${FOCUS_HERO}/`, { waitUntil: 'load' })
+  const below = await page.locator('.hero-scroll-cue').first().evaluate((el: HTMLAnchorElement) => {
+    const target = document.querySelector(el.hash)!
+    return target.getBoundingClientRect().top >= el.getBoundingClientRect().top
+  })
+  expect(below).toBe(true)
+})
+
+test('hero_scroll_cue_scrolls_past_the_hero', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 200 })
+  await page.goto(`/blogs/${FOCUS_HERO}/`, { waitUntil: 'load' })
+  const cue = page.locator('.hero-scroll-cue').first()
+  await cue.scrollIntoViewIfNeeded()
+  const before = await page.evaluate(() => window.scrollY)
+  await cue.click()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
+  const heroBottom = await page.locator('.sakka-hero').first().evaluate((el) => el.getBoundingClientRect().bottom)
+  expect(Math.abs(heroBottom)).toBeLessThanOrEqual(4)
 })
 
 test('the current carousel dot has aria-current and the current look', async ({ page }) => {

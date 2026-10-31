@@ -158,7 +158,7 @@ Class: `sakka-hero`
 - `sakka-hero-summary`: The summary of an item.
 - `sakka-hero-cta`: The Read link on a carousel slide.
 - `sakka-hero-meta`: The date of the lead item.
-- `sakka-hero-scroll-cue`: The link that scrolls to the page content.
+- `sakka-hero-scroll-cue`: The link that scrolls past the hero.
 - `sakka-hero-mascot`: The decorator image.
 - `sakka-hero-lead`: The first item of a focus hero.
 - `sakka-hero-side`: The column beside the lead item.

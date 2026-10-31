@@ -44,6 +44,7 @@
         {% if section.section_type == "masthead" %}
             {% include "partials/section_masthead.html" %}
         {% elif section.section_type == "hero" %}
+            {% set hero_index = loop.index %}
             {% include "partials/hero.html" %}
         {% elif section.style %}
             {% include "partials/section.html" %}

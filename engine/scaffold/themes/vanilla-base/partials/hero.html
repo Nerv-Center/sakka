@@ -8,6 +8,13 @@
     unchanged, a bare filename is prefixed /media/) — the template renders it
     verbatim, the same contract item.cover already has. #}
 {%- set img = p.hero_image | default(value="") %}
+{#- A page can have several heroes, so the scroll target's id must be unique:
+    section pages give the section an id, and the section loops in home.html and
+    space_index.html pass hero_index. A hero rendered on its own, as the previews
+    do, has neither. #}
+{%- set hero_number = hero_index | default(value=1) %}
+{%- set hero_key = section.id | default(value=hero_number) %}
+{%- set scroll_target = "hero-end-" ~ hero_key %}
 <div class="hero-stage sakka-hero{% if section.style is standard_variant(of="hero") %} sakka-hero--{{ section.style }}{% endif %}"{% if deco %} data-decorator="{{ deco }}"{% endif %}>
   <div class="hero-deco sakka-hero-deco{% if deco %} hero-deco--{{ deco }}{% endif %}">
     {%- if p.top_bar %}
@@ -70,11 +77,12 @@
     </div>
     {%- endif %}
 
-    {%- if deco %}<a class="hero-scroll-cue sakka-hero-scroll-cue" href="#content">Scroll</a>{% endif %}
+    {%- if deco %}<a class="hero-scroll-cue sakka-hero-scroll-cue" href="#{{ scroll_target }}">Scroll</a>{% endif %}
   </div>
   {%- if deco and img %}
   <div class="hero-deco-image sakka-hero-mascot m-{{ p.mascot_size | default(value='lg') }} m-{{ p.mascot_layer | default(value='behind') }} m-anchor-{{ p.mascot_anchor | default(value='bottom-right') }}{% if p.mascot_flip %} m-flip{% endif %}" aria-hidden="true">
     <img class="mascot-photo" src="{{ img }}" alt="">
   </div>
   {%- endif %}
+  {%- if deco %}<div id="{{ scroll_target }}"></div>{% endif %}
 </div>

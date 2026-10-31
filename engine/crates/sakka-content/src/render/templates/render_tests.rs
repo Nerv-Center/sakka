@@ -833,3 +833,69 @@ fn masthead_dateline_keeps_its_legacy_class() {
         .unwrap();
     assert_paired(&html, &[("dateline", "sakka-masthead-dateline")]);
 }
+
+/// Each hero on a page has its own scroll target, and a hero rendered on its
+/// own, as the previews do, still has one.
+#[test]
+fn each_hero_has_its_own_scroll_target() {
+    let scaffold = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scaffold/themes/vanilla-base/partials/hero.html");
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("probe");
+    std::fs::create_dir_all(theme.join("partials")).unwrap();
+    std::fs::copy(scaffold, theme.join("partials/hero.html")).unwrap();
+    // The loop space_index.html and home.html put the partial in.
+    const INCLUDE: &str = r#"{% set hero_index = loop.index %}
+            {% include "partials/hero.html" %}"#;
+    for page in ["space_index.html", "home.html"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes/vanilla-base")
+            .join(page);
+        let source = std::fs::read_to_string(path).unwrap().replace("
+", "
+");
+        assert!(source.contains(INCLUDE), "{page} does not pass hero_index");
+    }
+    std::fs::write(theme.join("base.html"), "{% block content %}{% endblock %}").unwrap();
+    std::fs::write(
+        theme.join("page.html"),
+        format!(
+            r#"{{% extends "base.html" %}}{{% block content %}}{{% for section in sections %}}{{% if section.style %}}{INCLUDE}{{% endif %}}{{% endfor %}}{{% endblock %}}"#
+        ),
+    )
+    .unwrap();
+    let engine = TemplateEngine::load(tmp.path(), &["probe"]).unwrap();
+    let hero = serde_json::json!({
+        "style": "focus", "mode": "focus", "slots": [], "items": [],
+        "props": { "decorator": "rune" },
+    });
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "sections": [hero, hero],
+        "space": { "name": "S", "base_path": "/b/s" },
+        "categories": [],
+        "site": { "base_url": "" },
+    }))
+    .unwrap();
+    let page = engine.render("probe", "page.html", &ctx).unwrap();
+    for n in [1, 2] {
+        assert_eq!(page.matches(&format!(r##"href="#hero-end-{n}""##)).count(), 1, "{page}");
+        assert_eq!(page.matches(&format!(r#"<div id="hero-end-{n}"></div>"#)).count(), 1, "{page}");
+    }
+
+    // A section page renders the partial once per section, with the section's id.
+    let mut ctx = ctx;
+    let mut hero = hero;
+    hero["id"] = "lead-hero".into();
+    ctx.insert("section", &hero);
+    let page = engine.render("probe", "partials/hero.html", &ctx).unwrap();
+    assert!(page.contains(r##"href="#hero-end-lead-hero""##), "{page}");
+    assert!(page.contains(r#"<div id="hero-end-lead-hero"></div>"#), "{page}");
+
+    let alone = probe_hero("focus", "focus", "rune");
+    assert!(alone.contains(r##"href="#hero-end-1""##), "{alone}");
+    assert!(alone.contains(r#"<div id="hero-end-1"></div>"#), "{alone}");
+    // The target closes the stage, after the mascot.
+    let target = alone.find(r#"<div id="hero-end-1">"#).unwrap();
+    assert!(target > alone.find("sakka-hero-mascot").unwrap(), "{alone}");
+}
+
