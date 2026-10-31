@@ -18,6 +18,7 @@ impl SessionCache {
     pub async fn get(&self, hash: &str) -> Option<AuthUser> {
         self.get_with_generation(hash).await.0
     }
+    #[cfg(test)]
     pub async fn get_with_generation(&self, hash: &str) -> (Option<AuthUser>, SessionGeneration) {
         self.inner
             .get_with_generation(hash, chrono::Utc::now().timestamp())
@@ -83,9 +84,11 @@ impl SessionCache {
         let (_, generation) = self.get_with_generation(&hash).await;
         assert!(self.insert_if_current(hash, user, generation).await);
     }
+    #[cfg(test)]
     pub async fn invalidate(&self, hash: &str) {
         self.inner.invalidate(hash).await;
     }
+    #[cfg(test)]
     pub async fn invalidate_user(&self, user_id: i64) {
         self.inner
             .invalidate_where(move |user| user.id == user_id)
