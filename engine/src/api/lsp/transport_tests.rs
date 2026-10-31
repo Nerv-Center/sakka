@@ -70,6 +70,11 @@ async fn exercise(
     if operation == "healthy" {
         limits.initialize = Duration::from_secs(10);
     }
+    // On Windows a probe's startup can be charged over 100 ms of CPU, so the
+    // budget used for the "cpu" fault would end these with ResourceLimit.
+    if matches!(operation, "healthy" | "wait") {
+        limits.window_cpu = Duration::MAX;
+    }
     let supervisor =
         tokio::task::spawn_blocking(move || run_with_limits(image, root, channels, permit, limits));
     let ready = tokio::time::timeout(Duration::from_secs(10), receive)
@@ -161,9 +166,10 @@ async fn malformed_output_floods_and_stalled_pipes_are_reaped_before_recovery() 
         }
         exercise("healthy", limits, true).await.unwrap();
     }
-    assert!(matches!(
-        exercise("wait", limits, false).await,
-        Err(CompileError::Deadline)
-    ));
+    let result = exercise("wait", limits, false).await;
+    assert!(
+        matches!(result, Err(CompileError::Deadline)),
+        "wait before initialize: {result:?}"
+    );
     exercise("healthy", limits, true).await.unwrap();
 }
