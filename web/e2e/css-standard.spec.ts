@@ -65,6 +65,7 @@ const FIRST_POST = 'css-standard-first-post'
 const LAST_POST = 'css-standard-last-post'
 const PLAIN_PAGE = 'css-standard-plain-page'
 const PROSE_SPACE = 'css-standard-prose'
+const COMPONENTS_SPACE = 'css-standard-components'
 const PROSE_HTML = '<blockquote><p>Quote</p></blockquote><pre><code>code</code></pre><table><tbody><tr><td>Cell</td></tr></tbody></table><figure><img src="/a.png" alt=""><figcaption>Caption</figcaption></figure>'
 const TALL_ICON = '/media/css-standard-tall-icon.svg'
 const PROSE_ELEMENTS = ['blockquote', 'code', 'table', 'figure', 'figcaption']
@@ -193,6 +194,25 @@ test.beforeAll(async ({ request }) => {
     { id: 'prose', name: 'Prose', type: 'text', body: PROSE_HTML },
     { id: 'sized', name: 'Sized', type: 'text', body: '<p>Sized</p>', css: '& { font-size: 2rem }', css_enabled: true },
   ])).toBe(PROSE_SPACE)
+  await removePortalSpace(request, COMPONENTS_SPACE, [])
+  expect(await seedPortalSpace(request, 'CSS standard components', [], [
+    {
+      id: 'gallery', name: 'Gallery', type: 'gallery',
+      images: [{ src: '/media/a.jpg', alt: 'A', caption: 'A' }],
+    },
+    {
+      id: 'video', name: 'Video', type: 'video', title: 'Trailer',
+      url: 'https://youtu.be/abcdefghijk', presentation: 'overlay',
+    },
+    {
+      id: 'tabs', name: 'Tabs', type: 'tabs',
+      tabs: [
+        { id: 'one', label: 'One', sections: [{ id: 'one-text', name: 'One', type: 'text', body: '<p>One</p>' }] },
+        { id: 'two', label: 'Two', sections: [{ id: 'two-text', name: 'Two', type: 'text', body: '<p>Two</p>' }] },
+      ],
+    },
+    { id: 'buttons', name: 'Buttons', type: 'buttons', body: '<p>Go</p>', items: [{ label: 'Play', url: 'https://example.com/' }] },
+  ])).toBe(COMPONENTS_SPACE)
   await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
   const created = await request.post('/api/admin/pages', {
     data: { slug: PLAIN_PAGE, title: 'CSS standard plain page', template: 'blank-block' },
@@ -214,6 +234,7 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
   await removePortalSpace(request, PROSE_SPACE, [])
+  await removePortalSpace(request, COMPONENTS_SPACE, [])
   for (const post of [FIRST_POST, FULL_POST, LAST_POST]) await deletePost(post)
   await deletePost(CAROUSEL_POST)
   await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
@@ -369,6 +390,84 @@ test('post_and_toc_parts_keep_their_legacy_classes', async ({ page }) => {
     await expect(elements.first(), name).toBeAttached()
     expect(await elements.count(), legacy).toBe(await page.locator(`.${name}.${legacy}`).count())
   }
+})
+
+test.describe('The figure style setting', () => {
+  const CONFIG = '/api/components/figure/config?theme=vanilla-base'
+  const frame = (el: Element) => {
+    const s = getComputedStyle(el)
+    return { padding: s.padding, background: s.backgroundColor, transform: s.transform }
+  }
+  const UNSTYLED = { padding: '0px', background: 'rgba(0, 0, 0, 0)', transform: 'none' }
+  const POLAROID = {
+    padding: '12px 12px 0px',
+    background: 'rgb(255, 255, 255)',
+    transform: expect.stringMatching(/^matrix/),
+  }
+
+  test.afterAll(async ({ request }) => {
+    expect((await request.put(CONFIG, { data: { reset: ['style'] } })).ok()).toBe(true)
+    await rebuild(request)
+  })
+
+  test('figure_style_setting_reaches_the_site', async ({ page, request }) => {
+    const postPath = `/blogs/example/general/${FULL_POST}/`
+    const figures = [
+      { path: postPath, selector: '.post-body figure' },
+      { path: `/blogs/${PROSE_SPACE}/`, selector: '.page-prose figure' },
+      { path: `/${PLAIN_PAGE}/`, selector: '.page-block--text figure' },
+    ]
+    for (const { path, selector } of figures) {
+      await page.goto(`${path}?_cb=${Date.now()}`, { waitUntil: 'load' })
+      expect(await page.locator(selector).first().evaluate(frame), path).toEqual(UNSTYLED)
+    }
+
+    const saved = await request.put(CONFIG, { data: { set: { style: 'polaroid' } } })
+    expect(saved.ok(), await saved.text()).toBe(true)
+    await rebuild(request)
+
+    // The markup has no style class: the setting reaches figures through the
+    // stylesheet, so posts compiled earlier get it too.
+    for (const { path, selector } of figures) {
+      await page.goto(`${path}?_cb=${Date.now()}`, { waitUntil: 'load' })
+      const figure = page.locator(selector).first()
+      expect(await figure.evaluate(frame), path).toEqual(POLAROID)
+      expect(await figure.evaluate((el) => el.className), path).not.toContain('figure-')
+    }
+
+    // Figures outside prose keep their look.
+    await page.goto(`${postPath}?_cb=${Date.now()}`, { waitUntil: 'load' })
+    expect(await page.locator('.post-cover').evaluate(frame)).toEqual(UNSTYLED)
+    await page.goto(`/blogs/${COMPONENTS_SPACE}/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    expect(await page.locator('.page-gallery figure').first().evaluate(frame)).toEqual(UNSTYLED)
+
+    // A figure that names its own style keeps it.
+    await page.goto(`/blogs/${PROSE_SPACE}/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    const own = page.locator('.page-prose figure').first()
+    await own.evaluate((el) => el.classList.add('figure-editorial'))
+    expect((await own.evaluate(frame)).padding).toBe('16px')
+    expect((await own.evaluate(frame)).transform).toBe('none')
+
+    // Back to none: the next build removes it.
+    expect((await request.put(CONFIG, { data: { set: { style: 'none' } } })).ok()).toBe(true)
+    await rebuild(request)
+    await page.goto(`${postPath}?_cb=${Date.now()}`, { waitUntil: 'load' })
+    expect(await page.locator('.post-body figure').first().evaluate(frame)).toEqual(UNSTYLED)
+  })
+
+  test('figure_style_rejects_a_hostile_value', async ({ page, request }) => {
+    const hostile = 'polaroid}.hostile-marker{display:none}.x{'
+    const rejected = await request.put(CONFIG, { data: { set: { style: hostile } } })
+    expect(rejected.status()).toBe(400)
+    const stored = await (await request.get(CONFIG)).text()
+    expect(stored).not.toContain('hostile-marker')
+
+    await rebuild(request)
+    const css = await (await request.get(`/static/style.css?_cb=${Date.now()}`)).text()
+    expect(css).not.toContain('hostile-marker')
+    await page.goto(`/blogs/example/general/${FULL_POST}/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    expect(await page.locator('.post-body figure').first().evaluate(frame)).toEqual(UNSTYLED)
+  })
 })
 
 test('section_css_sizes_the_prose_inside_it', async ({ page }) => {

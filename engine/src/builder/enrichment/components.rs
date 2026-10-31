@@ -4,6 +4,90 @@ use crate::builder::enrichment::merge_component_cfg;
 use anyhow::Result;
 use std::path::Path;
 
+/// The rules of each figure style, as written in the theme's `post.css`: what
+/// follows the figure in the selector, and the declarations.
+const FIGURE_STYLES: &[(&str, &[(&str, &str)])] = &[
+    (
+        "shadow",
+        &[
+            (
+                "",
+                "box-shadow: 0 4px 16px rgb(0 0 0 / 12%), 0 1px 4px rgb(0 0 0 / 8%);                  border-radius: var(--radius); overflow: hidden; background: var(--card-bg);",
+            ),
+            (" figcaption", "padding: 0.5rem 0.75rem;"),
+        ],
+    ),
+    (
+        "polaroid",
+        &[
+            (
+                "",
+                "background: #fff; padding: 0.75rem 0.75rem 0;                  box-shadow: 0 2px 12px rgb(0 0 0 / 10%); transform: rotate(-1deg);",
+            ),
+            (" img", "border-radius: 0;"),
+            (
+                " figcaption",
+                "padding: 0.75rem 0 1rem; font-family: var(--font-serif);                  font-style: italic; color: #555;",
+            ),
+        ],
+    ),
+    (
+        "editorial",
+        &[
+            ("", "border: 1px solid var(--border); padding: 1rem;"),
+            (
+                " figcaption",
+                "margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border);                  font-family: var(--font-serif); font-size: 0.8rem;",
+            ),
+        ],
+    ),
+    (
+        "vintage",
+        &[
+            (
+                "",
+                "padding: 0.6rem; background: linear-gradient(145deg,                  var(--color-vintage-grad-start), var(--color-vintage-grad-mid),                  var(--color-vintage-grad-end)); border: 2px solid var(--color-vintage-border);                  box-shadow: inset 0 0 40px rgb(0 0 0 / 8%), inset 0 0 4px rgb(0 0 0 / 4%),                  0 2px 8px rgb(0 0 0 / 10%); position: relative;",
+            ),
+            (
+                "::before",
+                "content: ''; position: absolute; inset: 0; pointer-events: none;                  background: radial-gradient(ellipse at center, transparent 50%,                  rgb(0 0 0 / 8%) 100%); z-index: 1;",
+            ),
+            (
+                " img",
+                "filter: sepia(0.2); border-radius: 0; border: 1px solid rgb(0 0 0 / 10%);",
+            ),
+            (
+                " figcaption",
+                "color: var(--color-vintage-caption); font-family: var(--font-serif);                  font-style: italic; margin-top: 0.6rem; letter-spacing: 0.01em;",
+            ),
+        ],
+    ),
+];
+
+/// Rules that give figures in post bodies and prose the site's figure style.
+///
+/// They select the plain element, so a setting reaches compiled posts with no
+/// recompile, and they skip a figure that names its own style. Only a name in
+/// [`FIGURE_STYLES`] gives rules: the stored text never reaches the stylesheet,
+/// and anything else, `none` included, gives nothing.
+fn figure_style_css(style: &str) -> String {
+    let Some((_, rules)) = FIGURE_STYLES.iter().find(|(name, _)| *name == style) else {
+        return String::new();
+    };
+    let named = FIGURE_STYLES
+        .iter()
+        .map(|(name, _)| format!(".figure-{name}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    rules
+        .iter()
+        .map(|(suffix, declarations)| {
+            format!(":is(.sakka-prose, .post-body) figure:not({named}){suffix} {{ {declarations} }}
+")
+        })
+        .collect()
+}
+
 /// Read component config from DB and append CSS custom properties to the
 /// built static/style.css. Idempotent — safe to call on every build.
 /// `themes_dir` is the project themes directory (manifests provide each
@@ -79,6 +163,7 @@ pub(in crate::builder) async fn append_component_vars(
     let generate_component_css = |spoiler_cfg: &serde_json::Value,
                                   carousel_cfg: &serde_json::Value,
                                   compare_cfg: &serde_json::Value,
+                                  figure_cfg: &serde_json::Value,
                                   cards_cfg: &serde_json::Value,
                                   shape_cfg: &serde_json::Value,
                                   buttons_cfg: &serde_json::Value,
@@ -174,6 +259,7 @@ pub(in crate::builder) async fn append_component_vars(
         if cm_labels == "false" {
             css.push_str(".compare-label { display: none !important; }\n");
         }
+        css.push_str(&figure_style_css(&v(figure_cfg, "style", "none")));
         css.push_str("}\n");
         css
     };
@@ -203,6 +289,7 @@ pub(in crate::builder) async fn append_component_vars(
         let spoiler_cfg = cfg("spoiler");
         let carousel_cfg = cfg("carousel");
         let compare_cfg = cfg("compare");
+        let figure_cfg = cfg("figure");
         let cards_cfg = cfg("cards");
         let shape_cfg = cfg("shape");
         let buttons_cfg = cfg("buttons");
@@ -211,6 +298,7 @@ pub(in crate::builder) async fn append_component_vars(
             &spoiler_cfg,
             &carousel_cfg,
             &compare_cfg,
+            &figure_cfg,
             &cards_cfg,
             &shape_cfg,
             &buttons_cfg,
@@ -262,3 +350,6 @@ fn theme_has_dark_mode(themes_dir: &Path, theme: &str) -> bool {
         .and_then(|(base, delta)| tokens::token_dark_values(&base, delta.as_deref()))
         .is_ok_and(|dark| !dark.is_empty())
 }
+
+#[cfg(test)]
+mod tests;
