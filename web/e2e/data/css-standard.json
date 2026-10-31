@@ -477,14 +477,6 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "hero-stage",
-      "reason": "Old name of sakka-hero, kept on the same element."
-    },
-    {
-      "class": "hero",
-      "reason": "Old name of sakka-hero-stage, kept on the same element."
-    },
-    {
       "class": "carousel-dot-active",
       "reason": "Not part of the standard yet; the carousel script adds it to the current dot, and the carousel and hero styles select it."
     },
@@ -519,6 +511,14 @@
     {
       "class": "toc-h4",
       "reason": "Not part of the standard yet; marks a fourth-level heading in the table of contents."
+    },
+    {
+      "class": "hero",
+      "reason": "Old name of sakka-hero-stage, kept on the same element."
+    },
+    {
+      "class": "hero-stage",
+      "reason": "Old name of sakka-hero, kept on the same element."
     }
   ],
   "objects": [

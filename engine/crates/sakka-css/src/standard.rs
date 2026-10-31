@@ -1,13 +1,13 @@
 //! The CSS standard registry: every themeable object, its parts, variants,
-//! settings and states, plus the foundation variables and the legacy class
-//! names CSS may still select.
+//! settings and states, plus the foundation variables and the legacy and
+//! renamed class names CSS may still select.
 //!
 //! The data lives in `standard.toml` and `legacy.toml`, embedded at build time and parsed once.
 //! [`Standard::validate`] reports naming and uniqueness problems; the tests
 //! assert the embedded data is clean. This module does not read or rewrite
 //! CSS; it only describes the names themes may use.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde::Deserialize;
@@ -23,6 +23,9 @@ pub struct Standard {
     pub objects: Vec<Object>,
     #[serde(default)]
     pub legacy: Vec<Legacy>,
+    /// Old class names with one standard twin, old name to standard name.
+    #[serde(default)]
+    pub renamed: BTreeMap<String, String>,
 }
 
 /// A theme-wide variable that keeps its existing name.
@@ -122,18 +125,28 @@ static STANDARD: OnceLock<Standard> = OnceLock::new();
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LegacyFile {
+    #[serde(default)]
+    renamed: BTreeMap<String, String>,
+    #[serde(default)]
     legacy: Vec<Legacy>,
+}
+
+/// Builds the registry from the text of `standard.toml` and `legacy.toml`.
+fn load(standard_toml: &str, legacy_toml: &str) -> Standard {
+    let mut standard: Standard = toml::from_str(standard_toml).expect("standard.toml is invalid");
+    let file: LegacyFile = toml::from_str(legacy_toml).expect("legacy.toml is invalid");
+    standard.legacy.extend(file.legacy);
+    standard.renamed.extend(file.renamed);
+    standard
 }
 
 /// The embedded standard. Panics if `standard.toml` or `legacy.toml` does not parse.
 pub fn standard() -> &'static Standard {
     STANDARD.get_or_init(|| {
-        let mut standard: Standard =
-            toml::from_str(include_str!("../standard.toml")).expect("standard.toml is invalid");
-        let legacy: LegacyFile =
-            toml::from_str(include_str!("../legacy.toml")).expect("legacy.toml is invalid");
-        standard.legacy = legacy.legacy;
-        standard
+        load(
+            include_str!("../standard.toml"),
+            include_str!("../legacy.toml"),
+        )
     })
 }
 
@@ -153,6 +166,13 @@ fn is_word_list(s: &str) -> bool {
 
 fn is_valid_name(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && is_word_list(s)
+}
+
+fn is_valid_class(s: &str) -> bool {
+    match s.split_once("--") {
+        Some((head, variant)) => is_valid_name(head) && is_word_list(variant),
+        None => is_valid_name(s),
+    }
 }
 
 impl Object {
@@ -208,6 +228,17 @@ impl Standard {
                 .clone()
                 .unwrap_or_else(|| format!("--sakka-{object}-{setting}")),
         )
+    }
+
+    /// Every legacy name: the hand-written entries, then the renamed classes
+    /// with a reason generated from their standard name.
+    pub fn legacy_entries(&self) -> Vec<Legacy> {
+        let mut out = self.legacy.clone();
+        out.extend(self.renamed.iter().map(|(old, new)| Legacy {
+            class: old.clone(),
+            reason: format!("Old name of {new}, kept on the same element."),
+        }));
+        out
     }
 
     /// Human-readable problems; empty means the registry is valid.
@@ -313,23 +344,30 @@ impl Standard {
                     }
                 }
                 None => {
-                    let valid = match l.class.split_once("--") {
-                        Some((head, variant)) => is_valid_name(head) && is_word_list(variant),
-                        None => is_valid_name(&l.class),
-                    };
-                    if !valid {
+                    if !is_valid_class(&l.class) {
                         problems.push(format!("legacy entry {} is not a class name", l.class));
                     }
                 }
             }
         }
+        for (old, new) in &self.renamed {
+            if !is_valid_class(old) {
+                problems.push(format!("renamed class {old} is not a class name"));
+            }
+            if classes.contains(old) {
+                problems.push(format!("renamed class {old} is a standard class"));
+            }
+            if !classes.contains(new) {
+                problems.push(format!("renamed class {old}: {new} is not a standard class"));
+            }
+        }
         problems
     }
 
-    /// True for standard classes, legacy matches and `is-<state>` classes
-    /// declared by any object.
+    /// True for standard classes, legacy matches, renamed classes and
+    /// `is-<state>` classes declared by any object.
     pub fn is_allowed_class(&self, class: &str) -> bool {
-        if self.classes().contains(class) {
+        if self.classes().contains(class) || self.renamed.contains_key(class) {
             return true;
         }
         let legacy = self.legacy.iter().any(|l| match l.class.strip_suffix('*') {

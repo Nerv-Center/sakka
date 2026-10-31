@@ -71,7 +71,7 @@ pub fn to_json(s: &Standard) -> Value {
             "kind": kind_name(&f.kind),
         })).collect::<Vec<_>>(),
         "objects": objects,
-        "legacy": s.legacy.iter().map(|l| json!({
+        "legacy": s.legacy_entries().iter().map(|l| json!({
             "class": l.class,
             "reason": l.reason,
         })).collect::<Vec<_>>(),
@@ -149,7 +149,7 @@ pub fn to_markdown(s: &Standard) -> String {
     out.push_str("\n## Legacy names\n\n");
     out.push_str("These class names are outside the objects above. CSS may still select them; where an object covers the same element, new CSS should use the object. A name ending in `-*` covers every class that starts with the text before it.\n\n");
     out.push_str("| Class | Reason |\n| --- | --- |\n");
-    for l in &s.legacy {
+    for l in &s.legacy_entries() {
         out.push_str(&format!("| `{}` | {} |\n", l.class, l.reason));
     }
     out

@@ -1,3 +1,9 @@
+# Old class names with one standard twin on the same element, old name to
+# standard name. The documents generate a reason for each.
+[renamed]
+hero = "sakka-hero-stage"
+hero-stage = "sakka-hero"
+
 [[legacy]]
 class = "sakka-deco-*"
 reason = "Not part of the standard yet; decoration layers keep their current names."
@@ -381,14 +387,6 @@ reason = "Utility class that authored content can use; it keeps its current name
 [[legacy]]
 class = "max-w-content"
 reason = "Utility class that authored content can use; it keeps its current name."
-
-[[legacy]]
-class = "hero-stage"
-reason = "Old name of sakka-hero, kept on the same element."
-
-[[legacy]]
-class = "hero"
-reason = "Old name of sakka-hero-stage, kept on the same element."
 
 [[legacy]]
 class = "carousel-dot-active"

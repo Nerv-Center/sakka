@@ -537,3 +537,84 @@ fn an_element_part_does_not_claim_a_class() {
     s.objects.push(named);
     assert_eq!(s.validate(), Vec::<String>::new());
 }
+
+fn with_renamed(old: &str, new: &str) -> Standard {
+    let mut s = standard().clone();
+    s.renamed.insert(old.into(), new.into());
+    s
+}
+
+#[test]
+fn a_renamed_class_is_allowed_only_by_its_exact_name() {
+    let s = with_renamed("old-gadget", "sakka-card");
+    assert!(s.is_allowed_class("old-gadget"));
+    assert!(!s.is_allowed_class("old-gadget-x"));
+    assert!(standard().is_allowed_class("hero-stage"));
+    assert!(standard().is_allowed_class("hero"));
+    assert_eq!(standard().renamed["hero-stage"], "sakka-hero");
+    assert_eq!(standard().renamed["hero"], "sakka-hero-stage");
+}
+
+#[test]
+fn a_renamed_value_must_be_a_standard_class() {
+    let problems = with_renamed("old-gadget", "sakka-no-such-class").validate();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("old-gadget") && p.contains("sakka-no-such-class")),
+        "{problems:?}"
+    );
+    let problems = with_renamed("old-gadget", "wiki-tree").validate();
+    assert!(!problems.is_empty(), "a legacy prefix match is not a standard class");
+}
+
+#[test]
+fn a_renamed_key_may_not_be_a_standard_class() {
+    let problems = with_renamed("sakka-card", "sakka-post").validate();
+    assert!(
+        problems.iter().any(|p| p.contains("sakka-card")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_renamed_key_must_be_a_class_name() {
+    for bad in ["old-*", "Old", "a__b"] {
+        assert!(
+            !with_renamed(bad, "sakka-card").validate().is_empty(),
+            "{bad} should be rejected"
+        );
+    }
+}
+
+#[test]
+fn a_valid_renamed_entry_is_not_a_problem() {
+    assert_eq!(
+        with_renamed("old-gadget", "sakka-card").validate(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn legacy_entries_in_either_file_are_kept() {
+    let s = load(
+        r#"
+version = 1
+
+[[legacy]]
+class = "from-standard"
+reason = "x"
+"#,
+        r#"
+[renamed]
+old-gadget = "sakka-gadget"
+
+[[legacy]]
+class = "from-legacy"
+reason = "y"
+"#,
+    );
+    let classes: Vec<&str> = s.legacy.iter().map(|l| l.class.as_str()).collect();
+    assert_eq!(classes, ["from-standard", "from-legacy"]);
+    assert_eq!(s.renamed["old-gadget"], "sakka-gadget");
+}

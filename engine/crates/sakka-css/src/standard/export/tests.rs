@@ -205,3 +205,17 @@ fn markdown_omits_empty_sections() {
     assert!(gadget.contains("#### Parts") && gadget.contains("#### Settings"));
     assert!(!gadget.contains("#### Variants") && !gadget.contains("#### States"));
 }
+
+#[test]
+fn renamed_classes_appear_in_both_legacy_lists_with_a_generated_reason() {
+    let reason = "Old name of sakka-hero, kept on the same element.";
+    let v = to_json(standard());
+    let entry = v["legacy"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["class"] == "hero-stage")
+        .expect("hero-stage in the JSON legacy list");
+    assert_eq!(entry["reason"], reason);
+    assert!(to_markdown(standard()).contains(&format!("| `hero-stage` | {reason} |")));
+}

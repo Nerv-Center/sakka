@@ -562,8 +562,6 @@ These class names are outside the objects above. CSS may still select them; wher
 | `sr-only` | Utility class that authored content can use; it keeps its current name. |
 | `w-full` | Utility class that authored content can use; it keeps its current name. |
 | `max-w-content` | Utility class that authored content can use; it keeps its current name. |
-| `hero-stage` | Old name of sakka-hero, kept on the same element. |
-| `hero` | Old name of sakka-hero-stage, kept on the same element. |
 | `carousel-dot-active` | Not part of the standard yet; the carousel script adds it to the current dot, and the carousel and hero styles select it. |
 | `sp-btn-dark` | Not part of the standard yet; the overlay of a block spoiler also carries this old name, which the styles select. |
 | `compare-label-before` | Not part of the standard yet; the label over the before side keeps this old name, which positions it. |
@@ -573,3 +571,5 @@ These class names are outside the objects above. CSS may still select them; wher
 | `post-nav-space` | Not part of the standard yet; marks a previous or next post link that leaves the current category, when the category has no post in that direction. |
 | `toc-h3` | Not part of the standard yet; marks a third-level heading in the table of contents. |
 | `toc-h4` | Not part of the standard yet; marks a fourth-level heading in the table of contents. |
+| `hero` | Old name of sakka-hero-stage, kept on the same element. |
+| `hero-stage` | Old name of sakka-hero, kept on the same element. |
