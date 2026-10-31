@@ -14,6 +14,7 @@ Blog platform with CMS written in Rust+Vue, produces static html/css with some j
 - **Authentication** -- password login, passkeys (WebAuthn), TOTP 2FA, OIDC providers, personal API tokens
 - **Security** -- IP block and reputation, rate limiting, anti-bot crawler
 - **Theming** -- CSS custom properties, theme editor, per-space visual overrides
+- **CSS standard** -- class names themes and custom CSS can rely on: [CSS standard](engine/crates/sakka-css/STANDARD.md)
 
 ## Quick start
 
