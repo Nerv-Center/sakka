@@ -41,10 +41,11 @@
 use crate::{Db, sq};
 use anyhow::Result;
 
-/// Credential presented by a request that can grant durable access.
+/// What a request presented for a managed write or a durable grant.
 #[derive(Clone, Copy)]
 pub enum GrantActor<'a> {
-    /// The configured global API token, validated by request middleware.
+    /// The configured global API token, validated by request middleware, or the
+    /// development fallback when none is configured.
     GlobalToken,
     /// A browser session or user-scoped personal API token.
     Personal {

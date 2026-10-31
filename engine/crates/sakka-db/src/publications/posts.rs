@@ -99,6 +99,12 @@ async fn withdraw_public_source(tx: &mut Tx<'_>, post: &str) -> Result<(), Docum
     crate::build_revision::mark_privacy_change_in(tx).await?;
     Ok(())
 }
+/// Check an admission's identities before it locks the queue.
+fn valid_admission(post: &str, expected: &str, request: &str) -> Result<i64, DocumentError> {
+    id(post)?;
+    id(request)?;
+    revision(expected)
+}
 /// A request explicitly selects a retained revision, independently of the current draft.
 pub async fn enqueue_post(
     pool: &Pool,
@@ -108,9 +114,7 @@ pub async fn enqueue_post(
     request: &str,
 ) -> Result<Operation, DocumentError> {
     let mut tx = begin_write(pool).await?;
-    id(post)?;
-    id(request)?;
-    let expected = revision(expected)?;
+    let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
     let (operation, _) = admit_in(&mut tx, &actor, now, post, expected, request).await?;
@@ -128,9 +132,7 @@ pub(crate) async fn enqueue_scheduled_in(
     expected: &str,
     request: &str,
 ) -> Result<(Operation, bool), DocumentError> {
-    id(post)?;
-    id(request)?;
-    let expected = revision(expected)?;
+    let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(tx).await?;
     let actor = WriteActor::stored_requester(requested_by);
     admit_in(tx, &actor, now, post, expected, request).await
