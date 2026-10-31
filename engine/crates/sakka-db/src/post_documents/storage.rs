@@ -1,9 +1,10 @@
 //! Transaction-local identity, authorization and immutable source helpers.
 use super::*;
+use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
 pub(super) type Tx = sqlx::Transaction<'static, Db>;
 #[derive(sqlx::FromRow)]
-pub(super) struct Head {
+pub(crate) struct Head {
     pub post_id: String,
     pub space: String,
     pub category: String,
@@ -105,6 +106,13 @@ pub(super) async fn authorize(
     owner: Option<Option<i64>>,
 ) -> Result<(), DocumentError> {
     let grant = crate::grant_authority::space_grant(tx, user_id, &location.space).await?;
+    check_grant(&grant, user_id, owner)
+}
+fn check_grant(
+    grant: &SpaceGrant,
+    user_id: i64,
+    owner: Option<Option<i64>>,
+) -> Result<(), DocumentError> {
     if !grant.can_write() || owner.is_some_and(|id| !grant.owns_or_admin(user_id, id)) {
         return Err(DocumentError::Denied);
     }
@@ -115,16 +123,68 @@ pub(super) async fn authorize(
     }
     Ok(())
 }
-pub(super) async fn load_head(tx: &mut Tx, post: &str, lock: bool) -> Result<Head, DocumentError> {
-    let head = load_retained_head(tx, post, lock).await?;
-    if head.deleted_at.is_some() {
-        return Err(DocumentError::Missing);
+/// Which heads a write may lock.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum HeadScope {
+    /// A tombstoned head answers as missing, before any grant check.
+    Active,
+    /// A tombstoned head answers like a live one.
+    Retained,
+}
+impl HeadScope {
+    fn check(self, head: &Head) -> Result<(), DocumentError> {
+        if self == Self::Active && head.deleted_at.is_some() {
+            return Err(DocumentError::Missing);
+        }
+        Ok(())
     }
+}
+/// Take the writer's grant in the post's space, then lock the post's head until the
+/// transaction ends. Lock order is publication queue, user, space, post, so the
+/// caller has already taken the first two.
+///
+/// Only the head names the space, so the first read of it takes no lock, and every
+/// decision uses the locked read. A head whose space changed between the two reads
+/// answers a conflict: this transaction holds the old space's grant, and taking the
+/// new space's after the head would break the order.
+pub(crate) async fn lock_head(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: &WriteActor,
+    post: &str,
+    scope: HeadScope,
+) -> Result<(Head, SpaceGrant), DocumentError> {
+    let unlocked = read_head(tx, post, false).await?;
+    scope.check(&unlocked)?;
+    let grant = crate::grant_authority::space_grant(tx, actor.user_id(), &unlocked.space).await?;
+    let head = read_head(tx, post, true).await?;
+    if head.space != unlocked.space {
+        return Err(DocumentError::Conflict);
+    }
+    scope.check(&head)?;
+    Ok((head, grant))
+}
+/// [`lock_head`] with the document store's answers for the grant it took.
+pub(super) async fn lock_writable_head(
+    tx: &mut Tx,
+    actor: &WriteActor,
+    post: &str,
+    scope: HeadScope,
+) -> Result<Head, DocumentError> {
+    let (head, grant) = lock_head(tx, actor, post, scope).await?;
+    check_grant(&grant, actor.user_id(), Some(head.owner_id))?;
+    Ok(head)
+}
+pub(super) async fn load_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+    let head = load_retained_head(tx, post).await?;
+    HeadScope::Active.check(&head)?;
     Ok(head)
 }
 /// Retained source reads still authorize against the current owner and space.
-pub(super) async fn load_retained_head(
-    tx: &mut Tx,
+pub(super) async fn load_retained_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+    read_head(tx, post, false).await
+}
+async fn read_head(
+    tx: &mut sqlx::Transaction<'_, Db>,
     post: &str,
     lock: bool,
 ) -> Result<Head, DocumentError> {

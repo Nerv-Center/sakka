@@ -9,7 +9,7 @@ pub async fn retained_source_locations(
 ) -> Result<Vec<PostLocation>, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
+    let head = load_retained_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,
@@ -53,14 +53,7 @@ pub async fn purge_retained_document(
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let head = load_retained_head(&mut tx, post, true).await?;
-    authorize(
-        &mut tx,
-        actor.user_id(),
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let head = lock_writable_head(&mut tx, &actor, post, HeadScope::Retained).await?;
     let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
         .bind(actor.user_id())
         .fetch_optional(&mut **tx)

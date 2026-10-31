@@ -112,7 +112,7 @@ pub async fn revision_metadata(
     valid_id(post)?;
     let after = after.map(revision).transpose()?.unwrap_or(0);
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
+    let head = load_retained_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,
@@ -155,7 +155,7 @@ pub async fn revision_metadata_newest(
     valid_id(post)?;
     let before = before.map(revision).transpose()?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
+    let head = load_retained_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,
@@ -215,7 +215,7 @@ pub async fn get_revision(
     valid_id(post)?;
     let saved = revision(saved)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
+    let head = load_retained_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,

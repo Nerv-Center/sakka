@@ -1,7 +1,7 @@
 //! Captured managed-post publication and durable route claims; no filesystem I/O.
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
-use crate::post_documents::{DocumentError, PostLocation};
+use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_head};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
     frontmatter::Frontmatter,
@@ -57,18 +57,8 @@ pub(crate) async fn authorize(
     actor: &WriteActor,
     post: &str,
 ) -> Result<(), DocumentError> {
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT space,owner_id FROM post_document_heads WHERE post_id=$1 AND deleted_at IS NULL FOR UPDATE";
-    #[cfg(feature = "sqlite")]
-    let sql =
-        "SELECT space,owner_id FROM post_document_heads WHERE post_id=$1 AND deleted_at IS NULL";
-    let row: Option<(String, Option<i64>)> = sqlx::query_as(sq(sql))
-        .bind(post)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let (space, owner) = row.ok_or(DocumentError::Missing)?;
-    let grant = crate::grant_authority::space_grant(tx, actor.user_id(), &space).await?;
-    if !grant.may_write_post(actor.user_id(), owner) {
+    let (head, grant) = lock_head(tx, actor, post, HeadScope::Active).await?;
+    if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }
     Ok(())

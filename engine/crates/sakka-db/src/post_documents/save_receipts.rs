@@ -21,14 +21,7 @@ pub async fn save_document_once(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let mut head = load_head(&mut tx, post, true).await?;
-    authorize(
-        &mut tx,
-        actor.user_id(),
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let mut head = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     let request_hash = hash(
         &serde_json::to_vec(&(expected, &document))
             .map_err(|e| DocumentError::Storage(e.into()))?,

@@ -33,6 +33,7 @@ pub use source_access::{SourceSelection, select_source};
 
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
+pub(crate) use storage::{HeadScope, lock_head};
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
 /// Adoption rechecks the same policy again in its write transaction.
@@ -72,7 +73,7 @@ pub async fn get_document(
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post, false).await?;
+    let head = load_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,
@@ -92,7 +93,7 @@ pub async fn get_retained_document(
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
+    let head = load_retained_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,
@@ -115,7 +116,7 @@ pub async fn find_by_location(
     authorize(&mut tx, actor.user_id, location, None).await?;
     let id = find_id(&mut tx, location).await?;
     let result = if let Some(id) = id {
-        let head = load_head(&mut tx, &id, false).await?;
+        let head = load_head(&mut tx, &id).await?;
         authorize(&mut tx, actor.user_id, location, Some(head.owner_id)).await?;
         Some(state_at(&mut tx, &head, head.draft_revision).await?)
     } else {
@@ -147,7 +148,7 @@ pub async fn history_page(
     }
     let after = after.map(revision).transpose()?.unwrap_or(0);
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
+    let head = load_retained_head(&mut tx, post).await?;
     authorize(
         &mut tx,
         actor.user_id,

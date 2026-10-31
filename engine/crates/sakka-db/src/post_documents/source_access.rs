@@ -34,7 +34,7 @@ pub async fn select_source(
 
     // An active managed head owns the address even if a legacy mirror remains.
     if let Some(post) = find_id(&mut tx, location).await? {
-        let head = load_head(&mut tx, &post, false).await?;
+        let head = load_head(&mut tx, &post).await?;
         authorize(
             &mut tx,
             actor.user_id,
@@ -58,7 +58,7 @@ pub async fn select_source(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(post) = alias {
-        let head = load_retained_head(&mut tx, &post, false).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
         authorize(
             &mut tx,
             actor.user_id,
@@ -93,7 +93,7 @@ pub async fn select_source(
         sakka_content::navigation::routes::portable_key(category) == category_key
             && sakka_content::navigation::routes::portable_key(slug) == slug_key
     }) {
-        let head = load_retained_head(&mut tx, &post, false).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
         authorize(
             &mut tx,
             actor.user_id,
@@ -113,7 +113,7 @@ pub async fn select_source(
     )
     .await?
     {
-        let head = load_retained_head(&mut tx, &post, false).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
         // A deleted identity's exact old address can be reused by a new
         // indexed legacy post; that row's current owner wins.
         let exact_reuse =
@@ -147,7 +147,7 @@ pub async fn select_source(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(post) = retained {
-        let head = load_retained_head(&mut tx, &post, false).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
         authorize(
             &mut tx,
             actor.user_id,

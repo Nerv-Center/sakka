@@ -645,9 +645,7 @@ async fn post_documents_counter_overflow_and_noop_at_limit() {
     let (p, a) = fixture().await;
     let first = create_document(&p, a.grant(), request()).await.unwrap();
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let h = super::load_head(&mut tx, &first.post_id, true)
-        .await
-        .unwrap();
+    let h = super::load_head(&mut tx, &first.post_id).await.unwrap();
     let e = super::envelope_at(&mut tx, &first.post_id, 1)
         .await
         .unwrap();

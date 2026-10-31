@@ -5,6 +5,7 @@ use super::*;
 use std::time::Duration;
 
 const LOCK_NOT_AVAILABLE: &str = "55P03";
+const FOREIGN_KEY_VIOLATION: &str = "23503";
 
 /// A transaction holding the `news` row, which a writer's grant read waits for.
 struct SpaceHolder {
@@ -65,6 +66,17 @@ fn error_code(error: &sqlx::Error) -> Option<String> {
         .map(|code| code.into_owned())
 }
 
+async fn head_is_locked(p: &crate::Pool, post: &str) -> bool {
+    let mut tx = p.begin().await.unwrap();
+    let probe =
+        sqlx::query("SELECT post_id FROM post_document_heads WHERE post_id=$1 FOR UPDATE NOWAIT")
+            .bind(post)
+            .fetch_optional(&mut *tx)
+            .await;
+    tx.rollback().await.unwrap();
+    row_was_locked(probe)
+}
+
 async fn user_is_locked(p: &crate::Pool, user: i64) -> bool {
     let mut tx = p.begin().await.unwrap();
     let probe = sqlx::query("SELECT id FROM users WHERE id=$1 FOR UPDATE NOWAIT")
@@ -95,6 +107,57 @@ fn spawn_write(
 ) -> tokio::task::JoinHandle<Result<(), DocumentError>> {
     let (p, owner, target) = (p.clone(), owner.clone(), target.clone());
     tokio::spawn(async move { run(&p, owner.grant(), write, &target).await })
+}
+
+#[tokio::test]
+async fn every_write_waits_for_the_space_before_locking_the_post() {
+    let (p, owner) = admin_owner().await;
+    let mut locked_post_first = Vec::new();
+    for (index, write) in ALL_WRITES.into_iter().enumerate() {
+        let target = prepare(&p, &owner, write, &format!("post-{index}")).await;
+        let holder = hold_news(&p).await;
+        let running = spawn_write(&p, &owner, write, &target);
+        wait_until_blocked_by(&p, holder.pid).await;
+        assert!(
+            user_is_locked(&p, owner.user_id).await,
+            "{write:?} reached the space before the user"
+        );
+        if head_is_locked(&p, &target.post).await {
+            locked_post_first.push(write);
+        }
+        holder.tx.rollback().await.unwrap();
+        let result = running.await.unwrap();
+        assert!(result.is_ok(), "{write:?}: {result:?}");
+    }
+    assert_eq!(locked_post_first, []);
+    cleanup(p).await;
+}
+
+/// Dispatch presents no credential, so it reaches the head through the stored requester.
+#[tokio::test]
+async fn schedule_dispatch_waits_for_the_space_before_locking_the_post() {
+    let (p, owner) = admin_owner().await;
+    let target = prepare(&p, &owner, ManagedWrite::Schedule, "due").await;
+    crate::post_schedules::schedule_post(
+        &p,
+        owner.grant(),
+        &target.post,
+        schedule_request("2020-01-01T00:00:00Z"),
+    )
+    .await
+    .unwrap();
+    let holder = hold_news(&p).await;
+    let dispatch_pool = p.clone();
+    let running = tokio::spawn(async move {
+        crate::post_schedules::dispatch_due_posts(&dispatch_pool, chrono::Utc::now()).await
+    });
+    wait_until_blocked_by(&p, holder.pid).await;
+    let locked_post_first = head_is_locked(&p, &target.post).await;
+    holder.tx.rollback().await.unwrap();
+    let admitted = running.await.unwrap().unwrap();
+    assert!(!locked_post_first);
+    assert_eq!(admitted, 1);
+    cleanup(p).await;
 }
 
 /// `permissions::set_authorized` locks the space and then writes the permission row,
@@ -134,6 +197,61 @@ async fn role_change_during_a_save_does_not_deadlock_and_the_save_sees_it() {
     change.tx.commit().await.unwrap();
     let result = running.await.unwrap();
     assert!(matches!(result, Err(DocumentError::Denied)), "{result:?}");
+    cleanup(p).await;
+}
+
+/// A space's slug change checks every head that names it, which waits for a head
+/// locked by a writer. The writer must not then be waiting for that space.
+#[tokio::test]
+async fn space_slug_change_during_a_save_does_not_deadlock() {
+    let (p, owner) = admin_owner().await;
+    let target = prepare(&p, &owner, ManagedWrite::Save, "slug-change").await;
+    let mut change = hold_news(&p).await;
+    let running = spawn_write(&p, &owner, ManagedWrite::Save, &target);
+    wait_until_blocked_by(&p, change.pid).await;
+    let renamed = sqlx::query("UPDATE spaces SET slug='renamed' WHERE slug='news'")
+        .execute(&mut *change.tx)
+        .await;
+    let renamed = renamed.map(drop).map_err(|error| error_code(&error));
+    change.tx.rollback().await.unwrap();
+    let result = running.await.unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(renamed, Err(Some(FOREIGN_KEY_VIOLATION.to_string())));
+    cleanup(p).await;
+}
+
+/// The writer holds the old space's grant, not the new one's, and cannot retry the
+/// read in order while it holds the old lock.
+#[tokio::test]
+async fn head_that_moved_space_during_the_wait_answers_conflict() {
+    let (p, owner) = admin_owner().await;
+    let target = prepare(&p, &owner, ManagedWrite::Save, "moved-space").await;
+    // The adopted authoring session's foreign key pins a head to its space.
+    sqlx::query("DELETE FROM authoring_sessions WHERE adopted_post_id=$1")
+        .bind(&target.post)
+        .execute(&p)
+        .await
+        .unwrap();
+    let mut mover = p.begin().await.unwrap();
+    let mover_pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *mover)
+        .await
+        .unwrap();
+    sqlx::query("SELECT post_id FROM post_document_heads WHERE post_id=$1 FOR UPDATE")
+        .bind(&target.post)
+        .fetch_one(&mut *mover)
+        .await
+        .unwrap();
+    let running = spawn_write(&p, &owner, ManagedWrite::Save, &target);
+    wait_until_blocked_by(&p, mover_pid).await;
+    sqlx::query("UPDATE post_document_heads SET space='other' WHERE post_id=$1")
+        .bind(&target.post)
+        .execute(&mut *mover)
+        .await
+        .unwrap();
+    mover.commit().await.unwrap();
+    let result = running.await.unwrap();
+    assert!(matches!(result, Err(DocumentError::Conflict)), "{result:?}");
     cleanup(p).await;
 }
 

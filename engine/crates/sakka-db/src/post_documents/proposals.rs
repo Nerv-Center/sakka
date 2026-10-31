@@ -108,7 +108,7 @@ pub async fn list_external_proposals(
 ) -> Result<Vec<ExternalProposalSummary>, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let h = load_head(&mut tx, post, false).await?;
+    let h = load_head(&mut tx, post).await?;
     authorize(&mut tx, actor.user_id, &h.location(), Some(h.owner_id)).await?;
     let rows:Vec<(String,String,String,String,i64)>=sqlx::query_as(sq("SELECT source_hash,space,category,slug,observed_at FROM post_document_external_proposals WHERE post_id=$1 ORDER BY observed_at,source_hash LIMIT 8")).bind(post).fetch_all(&mut *tx).await?;
     tx.commit().await?;
@@ -159,7 +159,7 @@ pub async fn get_external_proposal(
 ) -> Result<ExternalProposal, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let h = load_head(&mut tx, post, false).await?;
+    let h = load_head(&mut tx, post).await?;
     authorize(&mut tx, actor.user_id, &h.location(), Some(h.owner_id)).await?;
     let proposal = read_in(&mut tx, post, source_hash).await?;
     tx.commit().await?;
@@ -177,8 +177,7 @@ pub async fn accept_external_proposal(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let mut h = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
+    let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }

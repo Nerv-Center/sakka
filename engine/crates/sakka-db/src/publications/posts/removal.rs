@@ -51,17 +51,8 @@ pub async fn enqueue_post_removal(
     let mut tx = begin_write(pool).await?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT space,category,slug,owner_id,draft_revision FROM post_document_heads WHERE post_id=$1 FOR UPDATE";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT space,category,slug,owner_id,draft_revision FROM post_document_heads WHERE post_id=$1";
-    let row: Option<(String, String, String, Option<i64>, i64)> = sqlx::query_as(sq(sql))
-        .bind(post)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let (space, category, slug, owner, head) = row.ok_or(DocumentError::Missing)?;
-    let grant = crate::grant_authority::space_grant(&mut tx, actor.user_id(), &space).await?;
-    if !grant.may_write_post(actor.user_id(), owner) {
+    let (head, grant) = lock_head(&mut tx, &actor, post, HeadScope::Retained).await?;
+    if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
@@ -96,7 +87,7 @@ pub async fn enqueue_post_removal(
         tx.commit().await?;
         return Ok(op);
     }
-    if head != expected {
+    if head.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
     let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
@@ -131,7 +122,7 @@ pub async fn enqueue_post_removal(
         details: None,
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
-    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(space).bind(category).bind(slug).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&head.space).bind(&head.category).bind(&head.slug).execute(&mut **tx).await?;
     sqlx::query(sq(
         "UPDATE post_document_heads SET deleted_at=$1 WHERE post_id=$2 AND draft_revision=$3",
     ))

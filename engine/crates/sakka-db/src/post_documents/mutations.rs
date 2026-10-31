@@ -48,7 +48,7 @@ pub async fn create_document(
         if old_hash != request_hash {
             return Err(DocumentError::Conflict);
         }
-        let mut h = load_head(&mut tx, &post, false).await?;
+        let mut h = load_head(&mut tx, &post).await?;
         authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
         let (space,category,slug):(String,String,String)=sqlx::query_as(sq("SELECT space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2")).bind(&post).bind(rev).fetch_one(&mut **tx).await?;
         h.space = space;
@@ -130,14 +130,7 @@ pub async fn save_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let mut head = load_head(&mut tx, post, true).await?;
-    authorize(
-        &mut tx,
-        actor.user_id(),
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let mut head = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     let result = save_authorized_in(&mut tx, &actor, &mut head, expected, document).await?;
     tx.commit().await?;
     Ok(result)
@@ -204,7 +197,7 @@ pub async fn adopt_legacy_post(
     .await?;
     authorize(&mut tx, actor.user_id(), location, None).await?;
     if let Some(id) = find_id(&mut tx, location).await? {
-        let h = load_head(&mut tx, &id, false).await?;
+        let h = load_head(&mut tx, &id).await?;
         authorize(&mut tx, actor.user_id(), location, Some(h.owner_id)).await?;
         let result = state_at(&mut tx, &h, h.draft_revision).await?;
         tx.commit().await?;
@@ -277,9 +270,8 @@ pub async fn restore_revision(
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let mut h = load_retained_head(&mut tx, post, true).await?;
+    let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Retained).await?;
     let location = h.location();
-    authorize(&mut tx, actor.user_id(), &location, Some(h.owner_id)).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
@@ -365,8 +357,7 @@ pub async fn move_document(
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let mut h = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
+    let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.space != location.space {
         return Err(DocumentError::Invalid(
             "Cross-space moves require protected copy".into(),
@@ -420,8 +411,7 @@ pub async fn tombstone_document(
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let h = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
+    let h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
