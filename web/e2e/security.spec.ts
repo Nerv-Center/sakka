@@ -3,7 +3,7 @@
  *
  * Most security tests (path traversal, file upload rejection, slug
  * validation, security headers, CORS, secrets isolation) are covered by
- * Rust unit tests in engine/src/api/ and engine/crates/sakka-security/.
+ * Rust unit tests in engine/src/api/ and the Mamori crate.
  *
  * The preview sandbox iframe test was removed because PreviewPane now
  * uses Shadow DOM (no iframe). HTML sanitization (ammonia) is tested

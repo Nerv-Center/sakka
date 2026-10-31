@@ -17,7 +17,7 @@
 use super::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use sakka_security::rate_limit::TokenBucket;
+use mamori::rate_limit::TokenBucket;
 use std::sync::Arc;
 use tempfile::TempDir;
 use tower::ServiceExt;

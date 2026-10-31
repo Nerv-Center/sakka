@@ -25,13 +25,13 @@ use crate::api;
 use crate::api::packages::PackageCache;
 #[cfg(test)]
 use crate::builder;
+use mamori::crawlers::{self, CrawlerFlags, CrawlerPolicy};
+use mamori::login_backoff::LoginBackoff;
+use mamori::rate_limit::{RateLimiter, TokenBucket};
 use sakka_content::config::SiteConfig;
 use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
-use sakka_security::crawlers::{self, CrawlerFlags, CrawlerPolicy};
-use sakka_security::login_backoff::LoginBackoff;
-use sakka_security::rate_limit::{RateLimiter, TokenBucket};
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
@@ -86,6 +86,7 @@ use policy::apply_cache_headers;
 use policy::apply_security_headers;
 #[cfg(test)]
 pub(crate) use policy::build_ip_reputation_config;
+use policy::security_header_map;
 #[cfg(test)]
 use policy::static_cache_control;
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};

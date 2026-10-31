@@ -52,7 +52,7 @@ async fn native_sakka_uses_current_sessions_policy_and_transport_identity() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
-    let server = tokio::spawn(app_web::server::serve(listener, app, async {
+    let server = tokio::spawn(kiban::server::serve(listener, app, async {
         let _ = stop_rx.await;
     }));
     assert_eq!(request(address, "GET", "/api/health", &[]).await.0, 200);

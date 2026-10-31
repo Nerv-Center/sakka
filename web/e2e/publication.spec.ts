@@ -22,7 +22,7 @@ const test = base.extend<{ publicReader: void }>({
       }
       await expect.poll(async () => {
         const response = await readPublic('/')
-        return { status: response.status, challenge: (await response.text()).includes('sakka_crawler_clearance=') }
+        return { status: response.status, challenge: (await response.text()).includes('mamori_crawler_clearance=') }
       }, { timeout: 70_000, intervals: [1000, 2000, 5000] }).toEqual({ status: 200, challenge: false })
       await use()
     } finally {
@@ -33,7 +33,7 @@ const test = base.extend<{ publicReader: void }>({
           || (policy === 'custom' && Boolean(values['crawler.honeypot'] || values['crawler.tarpit']))
         await expect.poll(async () => {
           const response = await readPublic('/')
-          return { status: response.status, challenge: (await response.text()).includes('sakka_crawler_clearance=') }
+          return { status: response.status, challenge: (await response.text()).includes('mamori_crawler_clearance=') }
         }, { timeout: 70_000, intervals: [1000, 2000, 5000] }).toEqual({ status: 200, challenge })
       }
     }

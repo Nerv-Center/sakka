@@ -1,10 +1,10 @@
 //! Bridge HTTP credential presentation to Sakka's typed authentication adapter.
 use crate::api::auth;
 pub(super) use crate::api::errors::unauthorized_response;
-use app_web::credentials::presented_credential;
+use kiban::credentials::presented_credential;
 
 pub(crate) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
-    app_web::credentials::bearer_token(req.headers())
+    kiban::credentials::bearer_token(req.headers())
 }
 
 /// Fingerprint the same selected credential used for authentication.

@@ -176,7 +176,7 @@ export function geoLayer(
  * `undefined` while the layer is off, and a count once it's on. A count of
  * exactly 0 means the layer is on but nothing has loaded — first fetch
  * still pending, or every fetch since has come back empty/failed and been
- * rejected by `apply_fetch_result` (engine/crates/sakka-security/src/ip_reputation.rs)
+ * rejected by `apply_fetch_result` (Mamori, src/ip_reputation/blocklists.rs)
  * — which used to render identically to a healthy list, since the toggle
  * was the only signal this function had. Report that as `unavailable`
  * rather than `blocking` (which would be a lie) or `not-configured`
@@ -201,7 +201,7 @@ export function binaryLayer(
 
 /**
  * Mirrors `IpReputationConfig::has_any_provider` in
- * engine/crates/sakka-security/src/ip_reputation.rs: AbuseIPDB and
+ * Mamori, src/ip_reputation/providers.rs: AbuseIPDB and
  * GetIPIntel each need only their own key/email, but CrowdSec needs BOTH
  * its Local API URL and its bouncer key — a URL with no key (or a key with
  * no URL) can't reach a CrowdSec instance, so it doesn't count as

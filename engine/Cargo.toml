@@ -8,10 +8,10 @@ publish = false
 workspace = true
 
 [package.metadata.cargo-machete]
-ignored = ["rquickjs", "sakka-monitor"]
+ignored = ["rquickjs"]
 
 [dependencies]
-app-web = { workspace = true, features = ["http"], optional = true }
+kiban = { workspace = true, features = ["http"], optional = true }
 # Always present — needed by CLI commands and build pipeline
 sakka-content = { path = "crates/sakka-content" }
 sakka-git     = { path = "crates/sakka-git" }
@@ -25,10 +25,10 @@ baitai-types  = { path = "crates/baitai-types",  optional = true }
 sakka-analytics = { path = "crates/sakka-analytics", optional = true }
 
 # Opt-in error reporting (--features monitor)
-sakka-monitor = { path = "crates/sakka-monitor", optional = true }
+banpei = { workspace = true, optional = true }
 
 # Security: rate limiting, crawlers, IP reputation, headers
-sakka-security = { path = "crates/sakka-security" }
+mamori = { workspace = true }
 
 # Portable auth types, validation, password hashing (argon2id)
 sakka-auth = { path = "crates/sakka-auth" }
@@ -94,7 +94,7 @@ landlock           = { workspace = true }
 libc               = "0.2.186"
 
 [dev-dependencies]
-app-web = { workspace = true, features = ["http", "test-support"] }
+kiban = { workspace = true, features = ["http", "test-support"] }
 async-trait      = "0.1"
 tokio            = { workspace = true, features = ["test-util"] }
 sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
@@ -116,7 +116,7 @@ default = ["serve", "sqlite"]
 sqlite = ["sakka-db?/sqlite"]
 postgres = ["sakka-db?/postgres"]
 serve = [
-    "dep:app-web",
+    "dep:kiban",
     "dep:sakka-db",
     "dep:sakka-media",
     "dep:baitai-types",
@@ -144,8 +144,8 @@ serve = [
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
-monitor = ["dep:sakka-monitor", "app-web?/monitor"]
-monitor-sentry = ["monitor", "sakka-monitor/sentry", "app-web?/monitor-sentry"]
+monitor = ["dep:banpei", "kiban?/monitor"]
+monitor-sentry = ["monitor", "banpei/sentry", "kiban?/monitor-sentry"]
 
 [[bench]]
 name = "compiler_isolation"

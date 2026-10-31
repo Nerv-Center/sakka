@@ -4,7 +4,7 @@
 //! only a fallback.
 
 use super::*;
-use sakka_security::crawlers::{CrawlerFlags, CrawlerPolicy};
+use mamori::crawlers::{CrawlerFlags, CrawlerPolicy};
 
 fn as_json(flags: CrawlerFlags) -> serde_json::Value {
     serde_json::to_value(flags).unwrap()
@@ -91,7 +91,7 @@ async fn importing_a_crawler_policy_reaches_the_crawler_cache_at_once() {
 /// does, instead of after the observer's 60-second refresh.
 #[tokio::test]
 async fn importing_observation_settings_applies_them_at_once() {
-    use sakka_security::crawlers::observation::ObservationMode;
+    use mamori::crawlers::observation::ObservationMode;
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;
     assert_eq!(

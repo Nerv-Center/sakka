@@ -1,7 +1,7 @@
 //! Preserve Sakka cache entry points over one shared typed session store.
 //! Account lookups stay in Sakka and are checked against its current database.
 use crate::api::auth::AuthUser;
-use app_web::session::{SessionCache as SharedCache, SessionGeneration};
+use kiban::session::{SessionCache as SharedCache, SessionGeneration};
 use std::{sync::Arc, time::Duration};
 
 /// Sakka's account/session adapter to the shared admission cache.

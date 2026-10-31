@@ -99,7 +99,7 @@ async fn hot_apply_carries_counters_across_swap() {
         .expect("checker built");
     before.block_log.record_block_at(
         "203.0.113.9".parse().unwrap(),
-        sakka_security::ip_reputation::BlockReason::TorExit,
+        mamori::ip_reputation::BlockReason::TorExit,
         None,
         1_700_000_000,
     );
@@ -163,19 +163,18 @@ async fn hot_apply_carries_tor_list_across_swap() {
     )
     .await;
 
-    let seed_list = Arc::new(sakka_security::ip_reputation::TorExitList::new());
-    let config = sakka_security::ip_reputation::IpReputationConfig {
+    let seed_list = Arc::new(mamori::ip_reputation::TorExitList::new());
+    let config = mamori::ip_reputation::IpReputationConfig {
         enabled: true,
         block_tor: true,
         ..Default::default()
     };
-    let carried = sakka_security::ip_reputation::CarriedState {
+    let carried = mamori::ip_reputation::CarriedState {
         tor_list: Some(seed_list.clone()),
         ..Default::default()
     };
-    let seeded =
-        sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
-            .expect("tor blocking alone activates the checker");
+    let seeded = mamori::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+        .expect("tor blocking alone activates the checker");
     let before = Arc::new(seeded);
     *state.ip_reputation.write().await = Some(before.clone());
 
@@ -228,19 +227,18 @@ async fn hot_apply_carries_vpn_list_across_swap() {
     )
     .await;
 
-    let seed_list = Arc::new(sakka_security::ip_reputation::VpnList::new());
-    let config = sakka_security::ip_reputation::IpReputationConfig {
+    let seed_list = Arc::new(mamori::ip_reputation::VpnList::new());
+    let config = mamori::ip_reputation::IpReputationConfig {
         enabled: true,
         block_vpn: true,
         ..Default::default()
     };
-    let carried = sakka_security::ip_reputation::CarriedState {
+    let carried = mamori::ip_reputation::CarriedState {
         vpn_list: Some(seed_list.clone()),
         ..Default::default()
     };
-    let seeded =
-        sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
-            .expect("vpn blocking alone activates the checker");
+    let seeded = mamori::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+        .expect("vpn blocking alone activates the checker");
     let before = Arc::new(seeded);
     *state.ip_reputation.write().await = Some(before.clone());
 
@@ -264,7 +262,7 @@ async fn hot_apply_carries_vpn_list_across_swap() {
 
 /// The DDoS case at the config level: PATCHing `geoip.blocked_countries`
 /// must reach the rebuilt config even with no MMDB configured. `GeoIpDb`
-/// enforcement given a config is `sakka-security`'s own concern (covered
+/// enforcement given a config is `mamori`'s own concern (covered
 /// by its geoip tests); this only proves hot-apply's rebuild reads the
 /// freshly-patched value rather than whatever config the stale checker
 /// was built from — so no MMDB fixture is needed here.
@@ -375,6 +373,11 @@ async fn hot_apply_applies_provider_call_quotas() {
         .expect("master switch is still on");
     assert_eq!(config.abuseipdb_daily_quota, Some(50_000));
     assert_eq!(config.getipintel_minute_quota, Some(500));
+    assert_eq!(
+        config.getipintel_daily_quota,
+        Some(u32::MAX),
+        "the per-minute allowance is the only GetIPIntel limit Sakka applies"
+    );
 }
 
 /// Negative case: a PATCH that touches no `REPUTATION_KEYS` entry must

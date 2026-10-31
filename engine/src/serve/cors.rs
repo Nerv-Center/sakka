@@ -48,14 +48,14 @@ fn credentialed(base_url: &str, bind: &str, port: u16) -> CorsLayer {
     } else {
         AllowOrigin::exact(HeaderValue::from_str(trimmed).unwrap_or_else(|_| local()))
     };
-    app_web::cors::credentialed_with_origin(origin)
+    kiban::cors::credentialed_with_origin(origin)
 }
 
 /// Any origin, never credentials. Browsers refuse a `*` answer to a request
 /// that carries cookies, so a cross-origin reader gets exactly what an
 /// anonymous request already gets.
 fn anonymous() -> CorsLayer {
-    app_web::cors::anonymous()
+    kiban::cors::anonymous()
 }
 
 #[cfg(test)]

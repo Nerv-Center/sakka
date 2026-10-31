@@ -1,13 +1,13 @@
 //! Sakka firewall persistence and reputation decisions for shared network admission.
 //! The framework supplies transport identity; database rules and provider policy stay here.
 use crate::api::ApiState;
-use app_web::host::{AccessFailure, NetworkInput};
-pub(super) use app_web::limits::RealClientIp;
 use axum::{
     http::{Extensions, StatusCode},
     response::IntoResponse,
 };
-use sakka_security::ip_reputation::LocalVerdict;
+use kiban::host::{AccessFailure, NetworkInput};
+pub(super) use kiban::limits::RealClientIp;
+use mamori::ip_reputation::LocalVerdict;
 // Burst sizes used by the GovernorLayer configs below. Under `cfg(test)`
 // they're inflated so the route-coverage and handler tests — which fire
 // many requests in sequence under a shared loopback bucket — don't hit
@@ -140,7 +140,7 @@ pub(super) async fn check(
     // Offloading the whole check, as this used to, put every request
     // through a `spawn_blocking` dispatch and briefly onto a blocking-pool
     // thread — a pool shared with argon2id login hashing — to do work that
-    // never blocks. `benches/reputation_dispatch.rs` in `sakka-security`
+    // never blocks. `benches/reputation_dispatch.rs` in `mamori`
     // measures the difference between the two shapes.
     //
     // Failing OPEN on `Err` is a deliberate choice for this specific

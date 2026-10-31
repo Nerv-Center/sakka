@@ -253,11 +253,11 @@ pub fn validate_password(password: &str) -> Result<(), AuthError> {
 }
 
 // Portable credential formats are shared without pulling in HTTP or a database.
-pub use app_web::credentials::{DUMMY_HASH, generate_token, sha256_hex, verify_password};
+pub use kiban::credentials::{DUMMY_HASH, generate_token, sha256_hex, verify_password};
 
 /// Hash a password with the shared Argon2id parameters while preserving AuthError.
 pub fn hash_password(password: &str) -> Result<String, AuthError> {
-    app_web::credentials::hash_password(password)
+    kiban::credentials::hash_password(password)
         .map_err(|error| AuthError::Internal(error.to_string()))
 }
 

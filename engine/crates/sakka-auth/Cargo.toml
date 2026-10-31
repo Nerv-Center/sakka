@@ -12,7 +12,7 @@ name = "sakka_auth"
 path = "src/lib.rs"
 
 [dependencies]
-app-web = { workspace = true, features = ["credentials"] }
+kiban = { workspace = true, features = ["credentials"] }
 serde   = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }

@@ -1,5 +1,5 @@
 //! Sakka's client-IP entry points backed by instance-owned shared resolution.
-pub use app_web::proxy::{TrustedProxies, resolve};
+pub use kiban::proxy::{TrustedProxies, resolve};
 
 #[cfg(test)]
 mod tests {

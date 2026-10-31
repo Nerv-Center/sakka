@@ -54,7 +54,7 @@ pub(super) fn session_cookie_name(is_https: bool) -> &'static str {
 
 /// Build a `Set-Cookie` header value for session authentication.
 pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
-    app_web::credentials::format_session_cookie(
+    kiban::credentials::format_session_cookie(
         session_cookie_name(is_https),
         token,
         is_https,
@@ -64,13 +64,13 @@ pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
 }
 
 fn clear_session_cookie(is_https: bool) -> String {
-    app_web::credentials::format_session_cookie(session_cookie_name(is_https), "", is_https, 0)
+    kiban::credentials::format_session_cookie(session_cookie_name(is_https), "", is_https, 0)
         .expect("configured session cookie name is valid")
 }
 
 /// Extract the host-isolated cookie while rejecting duplicate names.
 pub(crate) fn extract_cookie_token(headers: &HeaderMap, is_https: bool) -> Option<String> {
-    app_web::credentials::cookie_token(headers, session_cookie_name(is_https))
+    kiban::credentials::cookie_token(headers, session_cookie_name(is_https))
 }
 
 // ---------------------------------------------------------------------------

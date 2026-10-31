@@ -473,7 +473,7 @@ mod global_token_ua {
 
     /// Exercise the production shared guard with one synthetic authenticated route.
     fn app(state: Arc<AppState>) -> Router {
-        use app_web::{
+        use kiban::{
             policy::{AccessRequirement, RouteSpec},
             server::protect,
         };

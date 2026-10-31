@@ -190,14 +190,14 @@ pub(super) async fn build_in_generation(
     let home_sections = sakka_db::settings::build::home_sections(&pool).await?;
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::build::crawler_policy(&pool).await?;
-    let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
-    let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
+    let policy = mamori::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
+    let flags = if policy == mamori::crawlers::CrawlerPolicy::Custom {
         let settings = sakka_db::settings::build::crawler_custom_flags(&pool).await?;
-        sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
+        mamori::crawlers::CrawlerFlags::from_db_settings(&settings)
     } else {
-        sakka_security::crawlers::CrawlerFlags::from_policy(policy)
+        mamori::crawlers::CrawlerFlags::from_policy(policy)
     };
-    let canary = if sakka_security::crawlers::canary_active(&flags) {
+    let canary = if mamori::crawlers::canary_active(&flags) {
         Some(sakka_db::settings::build::canary_secret(&pool).await?)
     } else {
         None
@@ -459,14 +459,14 @@ pub(super) async fn build_in_generation(
 async fn prepare_build_settings(pool: &sakka_db::Pool) -> Result<()> {
     sakka_db::settings::build::custom_snippets_migrated(pool).await?;
     let policy = sakka_db::settings::build::crawler_policy(pool).await?;
-    let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy);
-    let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
+    let policy = mamori::crawlers::CrawlerPolicy::from_str_lossy(&policy);
+    let flags = if policy == mamori::crawlers::CrawlerPolicy::Custom {
         let settings = sakka_db::settings::build::crawler_custom_flags(pool).await?;
-        sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
+        mamori::crawlers::CrawlerFlags::from_db_settings(&settings)
     } else {
-        sakka_security::crawlers::CrawlerFlags::from_policy(policy)
+        mamori::crawlers::CrawlerFlags::from_policy(policy)
     };
-    if sakka_security::crawlers::canary_active(&flags) {
+    if mamori::crawlers::canary_active(&flags) {
         sakka_db::settings::build::canary_secret(pool).await?;
     }
     Ok(())

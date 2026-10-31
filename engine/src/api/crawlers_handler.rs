@@ -5,7 +5,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
-use sakka_security::crawlers::{self, CrawlerPolicy};
+use mamori::crawlers::{self, CrawlerPolicy};
 
 use sakka_content::config::SiteConfig;
 

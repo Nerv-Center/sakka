@@ -2,7 +2,7 @@
 //! API routes carry their shared classification; public and self-gating reader
 //! routes remain pinned by the top-level route inventory tests.
 use crate::{api::web_host::SakkaWebHost, serve::AppState};
-use app_web::{
+use kiban::{
     axum::{Router, http::HeaderMap},
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, wrap_outer},
 };
@@ -36,14 +36,14 @@ pub(crate) fn outer(
 #[cfg(feature = "monitor")]
 fn diagnostics(
     config: &sakka_content::config::MonitoringConfig,
-) -> Arc<app_web::telemetry::WebDiagnostics> {
-    let config = sakka_monitor::MonitorConfig {
+) -> Arc<kiban::telemetry::WebDiagnostics> {
+    let config = banpei::MonitorConfig {
         enabled: config.enabled,
         dsn: config.dsn.clone(),
         environment: config.environment.clone(),
         sample_rate: config.sample_rate,
     };
-    Arc::new(app_web::telemetry::WebDiagnostics::new(
+    Arc::new(kiban::telemetry::WebDiagnostics::new(
         &config,
         concat!("sakka@", env!("CARGO_PKG_VERSION")),
     ))

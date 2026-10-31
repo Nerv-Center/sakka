@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, Method, header},
     response::Response,
 };
-use sakka_security::crawlers::{
+use mamori::crawlers::{
     identity::IdentityVerdict,
     observation::{CollectionLease, ObservationConfig, ObservationMode},
 };
@@ -43,7 +43,7 @@ fn eligible(path: &str, surface: Surface) -> bool {
         || path.starts_with("/api/")
         || path.starts_with("/invite/")
         || path.starts_with("/.well-known/")
-        || path == sakka_security::crawlers::HONEYPOT_PATH
+        || path == mamori::crawlers::HONEYPOT_PATH
         || matches!(path, "/robots.txt" | "/sitemap.xml" | "/favicon.ico")
     {
         return false;
@@ -406,7 +406,7 @@ mod tests {
         );
         let events = state.collection_observer.drain(128);
         assert!(events.iter().any(|event| event.reason
-            == sakka_security::crawlers::observation::ObservationReason::Bytes
+            == mamori::crawlers::observation::ObservationReason::Bytes
             && event.counts.bytes == 9));
     }
 }

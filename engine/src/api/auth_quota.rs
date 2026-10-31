@@ -59,8 +59,8 @@ pub(super) async fn admit(
 }
 
 /// Delete one bounded batch per interval under the server's shutdown owner.
-pub(super) fn cleanup(pool: sakka_db::Pool) -> app_web::server::Maintenance {
-    app_web::server::Maintenance::new(CLEANUP_PERIOD, true, move || {
+pub(super) fn cleanup(pool: sakka_db::Pool) -> kiban::server::Maintenance {
+    kiban::server::Maintenance::new(CLEANUP_PERIOD, true, move || {
         let pool = pool.clone();
         async move {
             if let Err(error) = sakka_db::auth_quota::prune_idle(&pool, CLEANUP_BATCH).await {

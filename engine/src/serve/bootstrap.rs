@@ -547,8 +547,8 @@ pub fn run(
             startup_settings,
             firewall_pool: firewall_pool.clone(),
             crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
-        collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
-        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
+        collection_observer: Arc::new(mamori::crawlers::observation::CollectionObserver::new(Default::default())),
+        crawler_identity: mamori::crawlers::identity::IdentityStore::new(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
             )),
@@ -639,17 +639,7 @@ pub fn run(
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
-        let security_headers = Arc::new(sakka_security::security_headers::resolve_security_headers(
-            &sakka_security::security_headers::HeadersConfig {
-                content_security_policy: config.headers.content_security_policy.clone(),
-                x_frame_options: config.headers.x_frame_options.clone(),
-                cross_origin_opener_policy: config.headers.cross_origin_opener_policy.clone(),
-                x_content_type_options: config.headers.x_content_type_options.clone(),
-                referrer_policy: config.headers.referrer_policy.clone(),
-                permissions_policy: config.headers.permissions_policy.clone(),
-            },
-            &config.base_url,
-        ).into_iter().collect::<axum::http::HeaderMap>());
+        let security_headers = Arc::new(security_header_map(&config.headers, &config.base_url)?);
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))
@@ -727,7 +717,7 @@ pub fn run(
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
-        app_web::server::serve(listener,app,shutdown_signal()).await?;
+        kiban::server::serve(listener,app,shutdown_signal()).await?;
 
         Ok(())
     })

@@ -153,32 +153,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 
 [[package]]
-name = "app-web"
-version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2#4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2"
-dependencies = [
- "argon2",
- "axum",
- "governor",
- "http-body-util",
- "password-hash",
- "rand 0.10.2",
- "sakka-monitor 0.1.0",
- "sakka-security 0.1.0",
- "schemars",
- "serde",
- "sha2 0.11.0",
- "subtle",
- "tokio",
- "tower",
- "tower-http 0.7.0",
- "tower_governor",
- "tracing",
- "url",
- "zeroize",
-]
-
-[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -485,6 +459,16 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "banpei"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/kiban?rev=8ce50e306e03e9a1d03ddcd233fd2afa35b6fb2c#8ce50e306e03e9a1d03ddcd233fd2afa35b6fb2c"
+dependencies = [
+ "sentry",
+ "serde",
+ "tracing",
 ]
 
 [[package]]
@@ -2888,6 +2872,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiban"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/kiban?rev=8ce50e306e03e9a1d03ddcd233fd2afa35b6fb2c#8ce50e306e03e9a1d03ddcd233fd2afa35b6fb2c"
+dependencies = [
+ "argon2",
+ "axum",
+ "banpei",
+ "governor",
+ "http-body-util",
+ "mamori",
+ "password-hash",
+ "rand 0.10.2",
+ "schemars",
+ "serde",
+ "sha2 0.11.0",
+ "subtle",
+ "tokio",
+ "tower",
+ "tower-http 0.7.0",
+ "tower_governor",
+ "tracing",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3103,6 +3113,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
 
 [[package]]
+name = "mamori"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/kiban?rev=8ce50e306e03e9a1d03ddcd233fd2afa35b6fb2c#8ce50e306e03e9a1d03ddcd233fd2afa35b6fb2c"
+dependencies = [
+ "chrono",
+ "hmac 0.13.0",
+ "http",
+ "maxminddb",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tracing",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "maplit"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3133,19 +3162,6 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
-
-[[package]]
-name = "maxminddb"
-version = "0.29.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65e84ef32bcbf18a95548989e880db4af6fafd563463753afb4b9a149fb2782c"
-dependencies = [
- "ipnetwork",
- "log",
- "memchr",
- "serde",
- "thiserror 2.0.18",
-]
 
 [[package]]
 name = "maxminddb"
@@ -5348,11 +5364,11 @@ name = "sakka"
 version = "1.0.0-rc.26"
 dependencies = [
  "anyhow",
- "app-web",
  "async-trait",
  "axum",
  "baitai-hub",
  "baitai-types",
+ "banpei",
  "brotli",
  "bs58",
  "bytes",
@@ -5365,8 +5381,10 @@ dependencies = [
  "h2",
  "http-body-util",
  "include_dir",
+ "kiban",
  "landlock",
  "libc",
+ "mamori",
  "mime_guess",
  "notify",
  "oxc",
@@ -5386,8 +5404,6 @@ dependencies = [
  "sakka-db",
  "sakka-git",
  "sakka-media",
- "sakka-monitor 1.0.0-rc.26",
- "sakka-security 1.0.0-rc.26",
  "schemars",
  "serde",
  "serde_json",
@@ -5429,9 +5445,9 @@ dependencies = [
 name = "sakka-auth"
 version = "1.0.0-rc.26"
 dependencies = [
- "app-web",
  "bs58",
  "hmac 0.13.0",
+ "kiban",
  "proptest",
  "schemars",
  "serde",
@@ -5483,12 +5499,12 @@ dependencies = [
  "baitai-types",
  "chrono",
  "filetime",
+ "mamori",
  "mime_guess",
  "rand 0.10.2",
  "sakka-auth",
  "sakka-content",
  "sakka-git",
- "sakka-security 0.1.0",
  "schemars",
  "serde",
  "serde_json",
@@ -5539,64 +5555,6 @@ dependencies = [
  "webp",
  "zune-core",
  "zune-jpegxl",
-]
-
-[[package]]
-name = "sakka-monitor"
-version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2#4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2"
-dependencies = [
- "sentry",
- "serde",
- "tracing",
-]
-
-[[package]]
-name = "sakka-monitor"
-version = "1.0.0-rc.26"
-dependencies = [
- "sakka-monitor 0.1.0",
- "toml 1.1.2+spec-1.1.0",
-]
-
-[[package]]
-name = "sakka-security"
-version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/crateyard?rev=4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2#4177974c91dc1f3a7ad4a84d6c11cbbcfb8e7ca2"
-dependencies = [
- "chrono",
- "hmac 0.13.0",
- "http",
- "maxminddb 0.32.0",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tracing",
- "ureq",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "sakka-security"
-version = "1.0.0-rc.26"
-dependencies = [
- "chrono",
- "criterion",
- "hmac 0.13.0",
- "http",
- "maxminddb 0.29.0",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tokio",
- "tracing",
- "ureq",
- "url",
- "zeroize",
 ]
 
 [[package]]

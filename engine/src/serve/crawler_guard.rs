@@ -7,7 +7,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use sakka_security::crawlers::{self, CrawlerFlags};
+use mamori::crawlers::{self, CrawlerFlags};
 
 use super::AppState;
 
@@ -185,7 +185,7 @@ pub(crate) async fn reader_middleware(
 mod tests {
     use super::*;
     use axum::{Router, body::Body, http::Request as HttpRequest};
-    use sakka_security::crawlers::CrawlerPolicy;
+    use mamori::crawlers::CrawlerPolicy;
     use tower::ServiceExt;
 
     async fn state(path: &std::path::Path) -> Arc<AppState> {
@@ -256,6 +256,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn crawler_wire_strings_are_the_mamori_ones() {
+        assert_eq!(crawlers::HONEYPOT_PATH, "/_mamori/crawler-trap");
+        assert_eq!(crawlers::JS_CHALLENGE_COOKIE, "mamori_crawler_clearance");
+        let page = crawlers::inject_honeypot("<html><body></body></html>");
+        assert!(page.contains(r#"<a id="mamori-crawler-trap" href="/_mamori/crawler-trap""#));
+    }
+
     #[tokio::test]
     async fn forged_cookie_is_challenged_and_valid_clearance_is_not_cacheable() {
         let tmp = tempfile::tempdir().unwrap();
@@ -267,7 +275,7 @@ mod tests {
             None,
             Some("_sk=0"),
             Some("unrelated_sk_suffix=anything"),
-            Some("sakka_crawler_clearance=forged"),
+            Some("mamori_crawler_clearance=forged"),
         ] {
             let response = app
                 .clone()

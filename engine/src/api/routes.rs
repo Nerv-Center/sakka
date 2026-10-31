@@ -13,13 +13,13 @@ use crate::api::{
     stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
     unauthorized_response, user_profile_handler, users_handler, webauthn_handler,
 };
-use app_web::{limits::RateLimit, server::ProtectedApp};
 use axum::{
     Router,
     http::{HeaderValue, Method, Request, StatusCode, header},
     middleware::{self, Next},
     routing::{get, post},
 };
+use kiban::{limits::RateLimit, server::ProtectedApp};
 use std::time::Duration;
 
 #[cfg(test)]

@@ -262,12 +262,12 @@ pub struct AppState {
     /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
     /// out and drop the read guard before doing anything else with it —
     /// never hold the lock across `is_allowed` or a provider query. Those
-    /// are plain blocking calls (not `async fn` — `sakka-security` has no
+    /// are plain blocking calls (not `async fn` — `mamori` has no
     /// tokio dependency), so a caller on the async request path must also
     /// run them via `tokio::task::spawn_blocking`, same as any other
     /// blocking work, rather than calling them inline.
     pub ip_reputation:
-        Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
+        Arc<tokio::sync::RwLock<Option<Arc<mamori::ip_reputation::IpReputationChecker>>>>,
     /// Serializes the read -> build -> swap sequence in
     /// `settings_scoped.rs::rebuild_ip_reputation` so two concurrent
     /// settings writes that each trigger a hot-apply rebuild can't
@@ -298,8 +298,8 @@ pub struct AppState {
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Bound sleeping tarpit responses globally; saturation returns a cheap 403.
     pub crawler_tarpit_slots: Arc<tokio::sync::Semaphore>,
-    pub collection_observer: Arc<sakka_security::crawlers::observation::CollectionObserver>,
-    pub crawler_identity: sakka_security::crawlers::identity::IdentityStore,
+    pub collection_observer: Arc<mamori::crawlers::observation::CollectionObserver>,
+    pub crawler_identity: mamori::crawlers::identity::IdentityStore,
     /// The restart-required settings as this process loaded them at
     /// startup. The settings API reports a stored value that differs as
     /// waiting for a restart.
@@ -438,10 +438,10 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
         rebuild_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
-        collection_observer: Arc::new(
-            sakka_security::crawlers::observation::CollectionObserver::new(Default::default()),
-        ),
-        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
+        collection_observer: Arc::new(mamori::crawlers::observation::CollectionObserver::new(
+            Default::default(),
+        )),
+        crawler_identity: mamori::crawlers::identity::IdentityStore::new(),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),

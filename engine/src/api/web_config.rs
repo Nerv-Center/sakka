@@ -5,7 +5,7 @@ use crate::api::{
     policy::{self, AuthLevel},
     web_host::SakkaWebHost,
 };
-use app_web::{
+use kiban::{
     axum::{Router, http::Method},
     limits::{RateLimit, RouteQuota},
     policy::{AccessRequirement, RouteSpec},

@@ -5,7 +5,7 @@ use axum::{
     extract::ConnectInfo,
     http::{Request, StatusCode},
 };
-use sakka_security::crawlers::{CrawlerFlags, CrawlerPolicy};
+use mamori::crawlers::{CrawlerFlags, CrawlerPolicy};
 use tower::ServiceExt;
 
 async fn state(tmp: &std::path::Path) -> Arc<AppState> {

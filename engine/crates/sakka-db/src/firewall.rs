@@ -182,7 +182,7 @@ pub async fn revision(pool: &Pool) -> Result<i64> {
 }
 
 // Keep the database-facing utility paths stable for existing callers.
-pub use shared_security::network::{cidr_match, parse_ip_list};
+pub use mamori::network::{cidr_match, parse_ip_list};
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
