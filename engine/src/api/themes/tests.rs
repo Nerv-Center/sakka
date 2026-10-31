@@ -635,10 +635,7 @@ async fn a_child_theme_style_edit_keeps_the_inherited_rules() {
         own[inherited.len()..].contains("@layer theme {\n/* >>> sakka-card:glass */"),
         "{own}"
     );
-    assert!(
-        !built.contains("@import url(\"style/"),
-        "imports stay inlined"
-    );
+    assert!(!built.contains("@import"), "imports stay inlined");
 }
 
 #[tokio::test]

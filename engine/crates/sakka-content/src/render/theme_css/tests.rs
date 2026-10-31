@@ -325,28 +325,18 @@ fn style_css_blocks_stay_in_place_and_new_ones_stay_layered() {
 /// empty `static/`, as the card and section writes leave it.
 fn child_of_split_base(themes: &Path) -> std::path::PathBuf {
     split_theme(&themes.join("base/static"));
-    write(
-        &themes.join("base/theme.toml"),
-        "name = \"Base\"
-",
-    );
+    write(&themes.join("base/theme.toml"), "name = \"Base\"\n");
     write(
         &themes.join("child/theme.toml"),
-        "name = \"Child\"
-inherits = \"base\"
-",
+        "name = \"Child\"\ninherits = \"base\"\n",
     );
     let static_dir = themes.join("child/static");
     std::fs::create_dir_all(&static_dir).unwrap();
     static_dir
 }
 
-const CHILD_BLOCK: &str = "@layer theme {
-/* >>> sakka-card:glass */
-.g {}
-/* <<< sakka-card:glass */
-}
-";
+const CHILD_BLOCK: &str =
+    "@layer theme {\n/* >>> sakka-card:glass */\n.g {}\n/* <<< sakka-card:glass */\n}\n";
 
 #[test]
 fn a_first_style_write_follows_the_inherited_imports_and_order() {
@@ -360,10 +350,7 @@ fn a_first_style_write_follows_the_inherited_imports_and_order() {
         edit,
         StyleBlockEdit {
             file: "style.css".into(),
-            css: format!(
-                "{inherited}
-{CHILD_BLOCK}"
-            ),
+            css: format!("{inherited}\n{CHILD_BLOCK}"),
         }
     );
     // Written, the file bundles the ancestor's parts and reads like any other.
@@ -391,18 +378,12 @@ fn a_first_style_write_follows_the_inherited_imports_and_order() {
 fn a_first_style_write_copies_the_nearest_ancestor() {
     let tmp = tempfile::TempDir::new().unwrap();
     child_of_split_base(tmp.path());
-    let near = "@layer theme {
-/* >>> sakka-card:glass */
-.near {}
-/* <<< sakka-card:glass */
-}
-";
+    let near =
+        "@layer theme {\n/* >>> sakka-card:glass */\n.near {}\n/* <<< sakka-card:glass */\n}\n";
     write(&tmp.path().join("child/static/style.css"), near);
     write(
         &tmp.path().join("grandchild/theme.toml"),
-        "name = \"Grandchild\"
-inherits = \"child\"
-",
+        "name = \"Grandchild\"\ninherits = \"child\"\n",
     );
 
     // A block the ancestor's file holds is replaced in the copy, not repeated.
@@ -499,16 +480,10 @@ fn the_block_reader_does_not_follow_a_symlink_out_of_the_theme() {
 #[test]
 fn a_theme_with_no_ancestor_stylesheet_gets_only_the_block() {
     let tmp = tempfile::TempDir::new().unwrap();
-    write(
-        &tmp.path().join("base/theme.toml"),
-        "name = \"Base\"
-",
-    );
+    write(&tmp.path().join("base/theme.toml"), "name = \"Base\"\n");
     write(
         &tmp.path().join("child/theme.toml"),
-        "name = \"Child\"
-inherits = \"base\"
-",
+        "name = \"Child\"\ninherits = \"base\"\n",
     );
     std::fs::create_dir_all(tmp.path().join("child/static")).unwrap();
 
@@ -598,4 +573,32 @@ fn an_unreadable_ancestor_stylesheet_fails_the_write() {
     std::fs::write(tmp.path().join("base/static/style.css"), [0xff, 0xfe]).unwrap();
 
     assert!(upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").is_err());
+}
+
+/// A zero-byte `style.css` is still the theme's own: the theme asked for no
+/// inherited rules, so none are brought in.
+#[test]
+fn a_zero_byte_own_stylesheet_stays_the_themes_own() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    write(&static_dir.join("style.css"), "");
+
+    let edit = upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").unwrap();
+
+    assert_eq!(edit.file, "style.css");
+    assert_eq!(edit.css, CHILD_BLOCK);
+}
+
+/// An own `style.css` that cannot be read is not replaced by the ancestor's.
+#[test]
+fn an_unreadable_own_stylesheet_is_not_replaced() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    std::fs::write(static_dir.join("style.css"), [0xff, 0xfe]).unwrap();
+
+    assert!(upsert_style_block(tmp.path(), "child", "sakka-card", "glass", ".g {}").is_err());
+    assert_eq!(
+        std::fs::read(static_dir.join("style.css")).unwrap(),
+        [0xff, 0xfe]
+    );
 }
