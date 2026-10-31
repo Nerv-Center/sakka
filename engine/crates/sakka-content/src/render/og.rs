@@ -25,14 +25,30 @@ impl Default for ThemeColors {
 /// style.css `:root { ... }` block.  Falls back to dark defaults.
 pub fn extract_theme_colors(style_css: &str) -> ThemeColors {
     let mut colors = ThemeColors::default();
+    apply_root_colors(&mut colors, style_css);
+    colors
+}
 
+/// [`extract_theme_colors`] of `style_css`, with each variable the emitted
+/// `token_css` sets taking precedence, as it does on the published page.
+pub fn theme_colors_with_tokens(token_css: Option<&str>, style_css: &str) -> ThemeColors {
+    let mut colors = extract_theme_colors(style_css);
+    if let Some(token_css) = token_css {
+        apply_root_colors(&mut colors, token_css);
+    }
+    colors
+}
+
+/// Set each of `--bg`, `--fg`, `--accent` that the first `:root` block of `css`
+/// declares.
+fn apply_root_colors(colors: &mut ThemeColors, css: &str) {
     // Find `:root { ... }` block — simple brace-depth scan.
-    let Some(root_start) = style_css.find(":root") else {
-        return colors;
+    let Some(root_start) = css.find(":root") else {
+        return;
     };
-    let after_root = &style_css[root_start..];
+    let after_root = &css[root_start..];
     let Some(open) = after_root.find('{') else {
-        return colors;
+        return;
     };
     let block = &after_root[open..];
     let mut depth = 0;
@@ -78,8 +94,6 @@ pub fn extract_theme_colors(style_css: &str) -> ThemeColors {
     if let Some(v) = extract_var(root_block, "accent") {
         colors.accent = v;
     }
-
-    colors
 }
 
 pub struct OgParams<'a> {

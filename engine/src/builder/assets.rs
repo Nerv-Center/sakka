@@ -595,25 +595,9 @@ pub(super) fn inject_theme_identity(
     let mut appended = String::new();
 
     // ── 1. Token CSS ──────────────────────────────────────────────────────
-    let tokens_path = theme_dir.join("tokens.json");
-    if let Some(theme_json) = optional_text(&tokens_path)? {
-        let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
-        let base_json_opt = inherits
-            .as_deref()
-            .map(|name| optional_text(&themes_dir.join(name).join("tokens.json")))
-            .transpose()?
-            .flatten();
-        let result = match base_json_opt {
-            Some(ref base_json) => {
-                sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
-            }
-            None => sakka_content::render::tokens::emit_css(&theme_json, None),
-        };
-        match result {
-            // After the theme's layer, so the tokens beat the base theme's values.
-            Ok(css) => appended.push_str(&format!("@layer sakka-tokens {{\n{css}}}\n")),
-            Err(e) => tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e),
-        }
+    if let Some(css) = theme_token_css(themes_dir, theme_name)? {
+        // After the theme's layer, so the tokens beat the base theme's values.
+        appended.push_str(&format!("@layer sakka-tokens {{\n{css}}}\n"));
     }
 
     // ── 2. Structural skin (identity.css and identity/ in theme root) ─────
@@ -636,6 +620,36 @@ pub(super) fn inject_theme_identity(
         format!("{existing}\n/* identity */\n{appended}"),
     )?;
     Ok(())
+}
+
+/// The CSS custom properties of a theme's `tokens.json`, with its parent's tokens
+/// as the base when it inherits another. None when the theme has no tokens or
+/// they cannot be emitted, which is logged. Filesystem failures are errors.
+pub(super) fn theme_token_css(themes_dir: &Path, theme_name: &str) -> Result<Option<String>> {
+    let theme_dir = themes_dir.join(theme_name);
+    let tokens_path = theme_dir.join("tokens.json");
+    let Some(theme_json) = optional_text(&tokens_path)? else {
+        return Ok(None);
+    };
+    let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
+    let base_json_opt = inherits
+        .as_deref()
+        .map(|name| optional_text(&themes_dir.join(name).join("tokens.json")))
+        .transpose()?
+        .flatten();
+    let result = match base_json_opt {
+        Some(ref base_json) => {
+            sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
+        }
+        None => sakka_content::render::tokens::emit_css(&theme_json, None),
+    };
+    match result {
+        Ok(css) => Ok(Some(css)),
+        Err(e) => {
+            tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e);
+            Ok(None)
+        }
+    }
 }
 
 /// Copy root assets and included-space assets without changing their URL paths.

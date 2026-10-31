@@ -284,11 +284,17 @@ pub(super) fn generate_og_images(
     Ok(())
 }
 
-/// The OG image colours of `theme`, read from its `static/style.css` and the
-/// files it imports.
+/// The OG image colours of `theme`: each from its tokens, as the build emits
+/// them, else from its `static/style.css` and the files it imports.
 fn theme_colors(themes_dir: &Path, theme: &str) -> og::ThemeColors {
     let css = sakka_content::render::theme_css::read_theme_style(themes_dir, theme);
-    og::extract_theme_colors(&css.unwrap_or_default())
+    // A token file that cannot be read aborts publication where the stylesheet
+    // is written; a social card alone does not need to fail for it.
+    let tokens = super::assets::theme_token_css(themes_dir, theme).unwrap_or_else(|error| {
+        tracing::warn!("reading tokens of theme {theme}: {error:#}");
+        None
+    });
+    og::theme_colors_with_tokens(tokens.as_deref(), &css.unwrap_or_default())
 }
 
 #[cfg(test)]
