@@ -390,20 +390,6 @@ pub async fn list_published_inputs(
     tx.commit().await?;
     Ok(overlay)
 }
-/// Explicit engine retirement after public deletion/export cleanup; history remains intact.
-pub async fn retire_public_post(pool: &Pool, post: &str) -> Result<(), DocumentError> {
-    id(post)?;
-    let mut tx = begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
-    let pending:i64=sqlx::query_scalar(sq("SELECT COUNT(*) FROM post_publication_claims c JOIN publication_operations o ON o.id=c.operation_id WHERE c.post_id=$1 AND o.status IN ('queued','building')")).bind(post).fetch_one(&mut **tx).await?;
-    if pending != 0 {
-        return Err(DocumentError::Conflict);
-    }
-    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
-    reconcile_routes(&mut tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
 pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<()> {
     let value: serde_json::Value = serde_json::from_str(&op.snapshot_json)?;
     if value.get("kind").is_some() {

@@ -37,6 +37,13 @@
 //! ```compile_fail
 //! let _ = sakka_db::publications::posts::enqueue_scheduled_in;
 //! ```
+//!
+//! A post leaves public reach through a captured removal, which takes a
+//! [`GrantActor`]. Retirement has no public entry point of its own:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::posts::retire_public_post;
+//! ```
 
 use crate::{Db, sq};
 use anyhow::Result;
