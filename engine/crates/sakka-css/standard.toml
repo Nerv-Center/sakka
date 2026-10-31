@@ -557,6 +557,120 @@ name = "powered"
 description = "The Powered by Sakka line."
 
 [[objects]]
+name = "post"
+description = "A single post: its header, its navigation and what follows the body."
+
+[[objects.parts]]
+name = "cover"
+description = "The cover image above the header."
+
+[[objects.parts]]
+name = "header"
+description = "The breadcrumb, title, meta line and tags."
+
+[[objects.parts]]
+name = "breadcrumb"
+description = "The links to the space and category."
+
+[[objects.parts]]
+name = "title"
+description = "The post title."
+
+[[objects.parts]]
+name = "meta"
+description = "The date and reading time."
+
+[[objects.parts]]
+name = "read-time"
+description = "The reading time."
+
+[[objects.parts]]
+name = "tags"
+description = "The list of tags."
+
+[[objects.parts]]
+name = "tag"
+description = "One tag link."
+
+[[objects.parts]]
+name = "series"
+description = "The list of episodes in the post's series."
+
+[[objects.parts]]
+name = "license"
+description = "The license footer."
+
+[[objects.parts]]
+name = "nav"
+description = "The links to the previous and next post."
+
+[[objects.parts]]
+name = "nav-prev"
+description = "The link to the previous post."
+
+[[objects.parts]]
+name = "nav-next"
+description = "The link to the next post."
+
+[[objects.parts]]
+name = "backlinks"
+description = "The list of posts that reference this one."
+
+[[objects]]
+name = "prose"
+description = "Written content: a post body, page content or a page builder text section."
+
+[[objects.parts]]
+name = "quote"
+element = "blockquote"
+description = "A block quote."
+
+[[objects.parts]]
+name = "code"
+element = "code"
+description = "Code, inline or inside a pre block."
+
+[[objects.parts]]
+name = "table"
+element = "table"
+description = "A table."
+
+[[objects.parts]]
+name = "figure"
+element = "figure"
+description = "An image or other media with an optional caption."
+
+[[objects.parts]]
+name = "caption"
+element = "figcaption"
+description = "The caption of a figure."
+
+[[objects.settings]]
+name = "measure"
+var = "--post-width"
+kind = "length"
+responsive = true
+description = "Maximum width of a post body."
+
+[[objects.settings]]
+name = "leading"
+var = "--leading"
+kind = "number"
+description = "Line height of the text."
+
+[[objects]]
+name = "toc"
+description = "The table of contents beside a post."
+
+[[objects.parts]]
+name = "label"
+description = "The heading above the list."
+
+[[objects.parts]]
+name = "item"
+description = "One entry in the list."
+
+[[objects]]
 name = "sidebar"
 description = "A column beside the content."
 

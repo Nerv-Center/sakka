@@ -76,6 +76,23 @@ fn slide_profile_is_authored_data_and_escapes_detail_text() {
     assert!(html.contains("&lt;img src=x onerror=bad()&gt;"));
 }
 
+#[test]
+fn only_prose_sections_are_marked_as_prose() {
+    let html = render(
+        json!({"sections":[
+            {"id":"hero","name":"Hero","type":"hero","title":"Hero title","subtitle":"Tagline"},
+            {"id":"intro","name":"Intro","type":"text","body":"Introduction"},
+            {"id":"tabs","name":"Tabs","type":"tabs","tabs":[{"id":"one","label":"One","sections":[
+                {"id":"nested","name":"Nested","type":"text","body":"Nested text"}
+            ]}]},
+        ]}),
+        vec![],
+        false,
+    );
+    assert_eq!(html.matches("sakka-prose").count(), 2, "{html}");
+    assert_eq!(html.matches(r#"class="page-prose sakka-prose""#).count(), 2, "{html}");
+}
+
 fn render(document: serde_json::Value, snippets: Vec<ManagedSnippet>, scripts: bool) -> String {
     let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();

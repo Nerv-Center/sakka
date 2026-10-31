@@ -236,6 +236,61 @@ Class: `sakka-site-footer`
 - `sakka-site-footer-text`: The footer text.
 - `sakka-site-footer-powered`: The Powered by Sakka line.
 
+### post
+
+A single post: its header, its navigation and what follows the body.
+
+Class: `sakka-post`
+
+#### Parts
+
+- `sakka-post-cover`: The cover image above the header.
+- `sakka-post-header`: The breadcrumb, title, meta line and tags.
+- `sakka-post-breadcrumb`: The links to the space and category.
+- `sakka-post-title`: The post title.
+- `sakka-post-meta`: The date and reading time.
+- `sakka-post-read-time`: The reading time.
+- `sakka-post-tags`: The list of tags.
+- `sakka-post-tag`: One tag link.
+- `sakka-post-series`: The list of episodes in the post's series.
+- `sakka-post-license`: The license footer.
+- `sakka-post-nav`: The links to the previous and next post.
+- `sakka-post-nav-prev`: The link to the previous post.
+- `sakka-post-nav-next`: The link to the next post.
+- `sakka-post-backlinks`: The list of posts that reference this one.
+
+### prose
+
+Written content: a post body, page content or a page builder text section.
+
+Class: `sakka-prose`
+
+#### Parts
+
+- `.sakka-prose blockquote`: A block quote.
+- `.sakka-prose code`: Code, inline or inside a pre block.
+- `.sakka-prose table`: A table.
+- `.sakka-prose figure`: An image or other media with an optional caption.
+- `.sakka-prose figcaption`: The caption of a figure.
+
+#### Settings
+
+| Setting | Variable or attribute | Kind | Responsive | Stateful |
+| --- | --- | --- | --- | --- |
+| measure | `--post-width` | length | yes | no |
+| leading | `--leading` | number | no | no |
+
+### toc
+
+The table of contents beside a post.
+
+Class: `sakka-toc`
+
+#### Parts
+
+- `sakka-toc-label`: The heading above the list.
+- `sakka-toc-item`: One entry in the list.
+
 ### sidebar
 
 A column beside the content.

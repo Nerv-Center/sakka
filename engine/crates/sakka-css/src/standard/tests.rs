@@ -66,6 +66,7 @@ fn colliding_classes_are_reported() {
     let mut card = s.object("card").unwrap().clone();
     card.parts.push(Part {
         name: "title".into(),
+        element: None,
         description: "x".into(),
     });
     s.objects.retain(|o| o.name != "card");
@@ -386,4 +387,85 @@ fn card_objects_have_their_parts_variants_and_settings() {
                 .to_vec()
         }
     );
+}
+
+#[test]
+fn post_prose_and_toc_objects_have_their_parts_and_settings() {
+    let s = standard();
+    let post = s.object("post").expect("post is declared");
+    assert_eq!(
+        names(&post.parts, |p| &p.name),
+        [
+            "cover", "header", "breadcrumb", "title", "meta", "read-time", "tags", "tag",
+            "series", "license", "nav", "nav-prev", "nav-next", "backlinks",
+        ]
+    );
+    let toc = s.object("toc").expect("toc is declared");
+    assert_eq!(names(&toc.parts, |p| &p.name), ["label", "item"]);
+
+    let prose = s.object("prose").expect("prose is declared");
+    let elements: Vec<(&str, Option<&str>)> = prose
+        .parts
+        .iter()
+        .map(|p| (p.name.as_str(), p.element.as_deref()))
+        .collect();
+    assert_eq!(
+        elements,
+        [
+            ("quote", Some("blockquote")),
+            ("code", Some("code")),
+            ("table", Some("table")),
+            ("figure", Some("figure")),
+            ("caption", Some("figcaption")),
+        ]
+    );
+    assert_eq!(s.setting_var("prose", "measure").as_deref(), Some("--post-width"));
+    assert_eq!(s.setting_var("prose", "leading").as_deref(), Some("--leading"));
+}
+
+#[test]
+fn an_element_part_generates_no_class() {
+    let s = standard();
+    let classes = s.classes();
+    assert!(classes.contains("sakka-prose"));
+    for part in ["quote", "code", "table", "figure", "caption"] {
+        let class = format!("sakka-prose-{part}");
+        assert!(!classes.contains(&class), "{class}");
+        assert!(!s.is_allowed_class(&class), "{class}");
+    }
+}
+
+#[test]
+fn an_element_part_selects_the_element_inside_its_object() {
+    let s = standard();
+    let selector = |object: &str, part: &str| {
+        let o = s.object(object).unwrap();
+        o.part_selector(o.parts.iter().find(|p| p.name == part).unwrap())
+    };
+    assert_eq!(selector("prose", "quote"), ".sakka-prose blockquote");
+    assert_eq!(selector("post", "title"), ".sakka-post-title");
+}
+
+#[test]
+fn an_element_part_needs_an_element_name() {
+    let mut s = standard().clone();
+    let prose = s.objects.iter_mut().find(|o| o.name == "prose").unwrap();
+    prose.parts[0].element = Some("blockquote > p".into());
+    assert!(
+        s.validate().iter().any(|p| p.contains("blockquote > p")),
+        "{:?}",
+        s.validate()
+    );
+}
+
+#[test]
+fn an_element_part_does_not_claim_a_class() {
+    let mut s = standard().clone();
+    let mut named = s.objects[0].clone();
+    named.name = "prose-quote".into();
+    named.parts.clear();
+    named.variants.clear();
+    named.settings.clear();
+    s.objects.push(named);
+    assert_eq!(s.validate(), Vec::<String>::new());
 }

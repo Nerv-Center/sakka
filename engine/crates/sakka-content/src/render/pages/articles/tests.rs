@@ -40,3 +40,64 @@ fn public_article_navigation_never_discloses_private_posts() {
     assert!(html.contains("live-post"));
     assert!(!html.contains("secret-post"));
 }
+
+/// The class lists of the elements that carry `legacy`.
+fn class_lists<'a>(html: &'a str, legacy: &str) -> Vec<Vec<&'a str>> {
+    html.split("class=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(|list| list.split_whitespace().collect::<Vec<_>>())
+        .filter(|list| list.contains(&legacy))
+        .collect()
+}
+
+#[test]
+fn post_keeps_its_legacy_classes_beside_the_standard_ones() {
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
+    let graph = crate::content::graph::build_test_graph();
+    let html =
+        render_post_page(&engine, &graph, graph.resolve_wikilink("ep-001").unwrap()).unwrap();
+    for (legacy, standard) in [
+        ("post", "sakka-post"),
+        ("post-header", "sakka-post-header"),
+        ("breadcrumb", "sakka-post-breadcrumb"),
+        ("post-meta", "sakka-post-meta"),
+        ("post-body", "sakka-prose"),
+        ("post-nav", "sakka-post-nav"),
+        ("post-nav-next", "sakka-post-nav-next"),
+    ] {
+        let lists = class_lists(&html, legacy);
+        assert!(!lists.is_empty(), "no {legacy}: {html}");
+        for list in lists {
+            assert!(list.contains(&standard), "{legacy} without {standard}: {list:?}");
+        }
+    }
+}
+
+#[test]
+fn only_a_post_gives_the_license_footer_the_post_part() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scaffold/themes/vanilla-base");
+    let source = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+    assert!(source("post.html").contains("post_license_part"));
+    assert!(!source("wiki_page.html").contains("post_license_part"));
+
+    let engine = TemplateEngine::load(dir.parent().unwrap(), &["vanilla-base"]).unwrap();
+    let render = |part: Option<&str>| {
+        let mut ctx = tera::Context::from_serialize(&serde_json::json!({
+            "site": { "show_license_footer": true },
+            "post": { "license": "All rights reserved" },
+        }))
+        .unwrap();
+        if let Some(part) = part {
+            ctx.insert("post_license_part", part);
+        }
+        engine
+            .render("vanilla-base", "partials/post_license.html", &ctx)
+            .unwrap()
+    };
+    assert!(render(None).contains(r#"<footer class="post-license">"#));
+    assert!(render(Some("sakka-post-license"))
+        .contains(r#"<footer class="post-license sakka-post-license">"#));
+}

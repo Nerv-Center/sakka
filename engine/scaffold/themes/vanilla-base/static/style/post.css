@@ -1,22 +1,23 @@
 /* Post */
-.post-cover {
+.post-cover, .sakka-post-cover {
     margin: 0 0 2rem;
     border-radius: var(--radius);
     overflow: hidden;
 }
-.post-cover img {
+.post-cover img, .sakka-post-cover img {
     width: 100%;
     max-height: 24rem;
     object-fit: cover;
     display: block;
 }
-.post-header { margin-bottom: 2rem; }
-.post-header h1 { font-size: 2rem; margin: 0.5rem 0; }
+.post-header, .sakka-post-header { margin-bottom: 2rem; }
+.post-header h1, .sakka-post-title { font-size: 2rem; margin: 0.5rem 0; }
 /* Heading ornament (e.g. a prompt glyph) — empty by default; any theme can set --ornament. */
-.post-header h1::before { content: var(--ornament); }
+.post-header h1::before, .sakka-post-title::before { content: var(--ornament); }
 /* Headings take the display-font + heading-weight tokens. */
-.post-header h1,
-.post-body h1, .post-body h2, .post-body h3, .post-body h4 {
+.post-header h1, .sakka-post-title,
+.post-body h1, .post-body h2, .post-body h3, .post-body h4,
+.sakka-prose h1, .sakka-prose h2, .sakka-prose h3, .sakka-prose h4 {
     font-family: var(--font-display);
     font-weight: var(--display-weight);
 }
@@ -27,23 +28,23 @@
 body { --density-scale: 1; }
 body[data-density="compact"]  { --density-scale: 0.85; }
 body[data-density="spacious"] { --density-scale: 1.2; }
-.post-meta {
+.post-meta, .sakka-post-meta {
     display: flex;
     gap: 1rem;
     align-items: center;
     color: var(--muted);
     font-size: 0.875rem;
 }
-.read-time::before {
+.read-time::before, .sakka-post-read-time::before {
     content: "\00b7";
     margin-right: 0.5rem;
 }
 
-.breadcrumb { color: var(--muted); font-size: 0.875rem; }
-.breadcrumb span { margin: 0 0.25rem; }
+.breadcrumb, .sakka-post-breadcrumb { color: var(--muted); font-size: 0.875rem; }
+.breadcrumb span, .sakka-post-breadcrumb span { margin: 0 0.25rem; }
 
-.tags { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
-.tag {
+.tags, .sakka-post-tags { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
+.tag, .sakka-post-tag {
     display: inline-block;
     padding: 0.125rem 0.5rem;
     background: var(--border);
@@ -51,15 +52,15 @@ body[data-density="spacious"] { --density-scale: 1.2; }
     font-size: 0.8rem;
     color: var(--fg);
 }
-.tag:hover { background: var(--accent); color: #fff; text-decoration: none; }
+.tag:hover, .sakka-post-tag:hover { background: var(--accent); color: #fff; text-decoration: none; }
 
-.post-body { font-size: var(--font-size-body); line-height: var(--leading); transition: font-size var(--transition-fast); }
-.post-body h1 { font-size: 1.75rem; margin: calc(2.5rem * var(--density-scale)) 0 0.75rem; line-height: 1.2; }
-.post-body h2 { font-size: 1.5rem; margin: calc(2rem * var(--density-scale)) 0 0.75rem; line-height: 1.25; }
-.post-body h3 { font-size: 1.25rem; margin: calc(1.75rem * var(--density-scale)) 0 0.5rem; line-height: 1.3; }
-.post-body h4 { font-size: 1.1rem; margin: calc(1.5rem * var(--density-scale)) 0 0.5rem; line-height: 1.3; }
-.post-body p { margin-bottom: calc(1.25rem * var(--density-scale)); }
-.post-body pre {
+.post-body, .sakka-prose { font-size: var(--font-size-body); line-height: var(--leading); transition: font-size var(--transition-fast); }
+.post-body h1, .sakka-prose h1 { font-size: 1.75rem; margin: calc(2.5rem * var(--density-scale)) 0 0.75rem; line-height: 1.2; }
+.post-body h2, .sakka-prose h2 { font-size: 1.5rem; margin: calc(2rem * var(--density-scale)) 0 0.75rem; line-height: 1.25; }
+.post-body h3, .sakka-prose h3 { font-size: 1.25rem; margin: calc(1.75rem * var(--density-scale)) 0 0.5rem; line-height: 1.3; }
+.post-body h4, .sakka-prose h4 { font-size: 1.1rem; margin: calc(1.5rem * var(--density-scale)) 0 0.5rem; line-height: 1.3; }
+.post-body p, .sakka-prose p { margin-bottom: calc(1.25rem * var(--density-scale)); }
+.post-body pre, .sakka-prose pre {
     background: var(--code-bg);
     border: 1px solid var(--code-border);
     padding: 1rem;
@@ -69,31 +70,31 @@ body[data-density="spacious"] { --density-scale: 1.2; }
     tab-size: 4;
     max-height: 40rem;
 }
-.post-body code {
+.post-body code, .sakka-prose code {
     font-size: 0.88em;
     font-family: var(--font-meta);
 }
-.post-body :not(pre) > code {
+.post-body :not(pre) > code, .sakka-prose :not(pre) > code {
     background: var(--code-bg);
     border: 1px solid var(--code-border);
     padding: 0.15em 0.35em;
     border-radius: var(--radius-sm);
 }
-.post-body img {
+.post-body img, .sakka-prose img {
     max-width: 100%;
     height: auto;
     border-radius: var(--radius);
 }
-.post-body blockquote {
+.post-body blockquote, .sakka-prose blockquote {
     border-left: 3px solid var(--accent);
     padding: 0.5rem 1rem;
     margin: 1.25rem 0;
     color: var(--muted);
     font-style: italic;
 }
-.post-body blockquote p:last-child { margin-bottom: 0; }
-.post-body figure, figure { margin: 1.5rem 0; }
-.post-body figcaption, figure figcaption {
+.post-body blockquote p:last-child, .sakka-prose blockquote p:last-child { margin-bottom: 0; }
+.post-body figure, .sakka-prose figure, figure { margin: 1.5rem 0; }
+.post-body figcaption, .sakka-prose figcaption, figure figcaption {
     text-align: center;
     font-size: 0.875rem;
     color: var(--muted);
@@ -171,28 +172,28 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     letter-spacing: 0.01em;
 }
 
-.post-body hr {
+.post-body hr, .sakka-prose hr {
     border: none;
     border-top: 1px solid var(--border);
     margin: 2rem 0;
 }
-.post-body ul, .post-body ol { margin-bottom: 1.25rem; padding-left: 1.5rem; }
-.post-body li { margin-bottom: 0.25rem; }
-.post-body table {
+.post-body ul, .post-body ol, .sakka-prose ul, .sakka-prose ol { margin-bottom: 1.25rem; padding-left: 1.5rem; }
+.post-body li, .sakka-prose li { margin-bottom: 0.25rem; }
+.post-body table, .sakka-prose table {
     width: 100%;
     border-collapse: collapse;
     margin-bottom: 1.25rem;
 }
-.post-body th, .post-body td {
+.post-body th, .post-body td, .sakka-prose th, .sakka-prose td {
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--border);
     text-align: left;
 }
-.post-body th { background: var(--code-bg); font-weight: 600; }
-.post-body tr:nth-child(even) td { background: color-mix(in srgb, var(--code-bg) 50%, transparent); }
+.post-body th, .sakka-prose th { background: var(--code-bg); font-weight: 600; }
+.post-body tr:nth-child(even) td, .sakka-prose tr:nth-child(even) td { background: color-mix(in srgb, var(--code-bg) 50%, transparent); }
 
 /* ── Floating TOC — fixed in right margin ─────────────────────────────────────── */
-.toc-float {
+.toc-float, .sakka-toc {
     position: fixed;
     top: 5rem;
     right: calc((100vw - var(--max-width)) / 2 - 16rem);
@@ -201,12 +202,12 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     overflow-y: auto;
     transition: opacity var(--transition-base), transform var(--transition-base);
 }
-.toc-float.hidden {
+.toc-float.hidden, .sakka-toc.hidden {
     opacity: 0%;
     pointer-events: none;
     transform: translateX(1rem);
 }
-.toc-float-label {
+.toc-float-label, .sakka-toc-label {
     font-size: 0.68rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -214,12 +215,12 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     color: var(--muted);
     margin-bottom: 0.5rem;
 }
-.toc-float ul {
+.toc-float ul, .sakka-toc ul {
     list-style: none;
     padding: 0;
     border-left: 2px solid var(--border);
 }
-.toc-float li a {
+.toc-float li a, .sakka-toc-item a {
     display: block;
     padding: 0.2rem 0 0.2rem 0.75rem;
     font-size: 0.78rem;
@@ -230,20 +231,20 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     transition: color 0.15s, border-color 0.15s;
     text-decoration: none;
 }
-.toc-float li a:hover { color: var(--fg); }
-.toc-float li a.active {
+.toc-float li a:hover, .sakka-toc-item a:hover { color: var(--fg); }
+.toc-float li a.active, .sakka-toc-item a.active {
     color: var(--accent);
     border-left-color: var(--accent);
     font-weight: 500;
 }
-.toc-float .toc-h3 a { padding-left: 1.5rem; font-size: 0.74rem; }
-.toc-float .toc-h4 a { padding-left: 2.25rem; font-size: 0.72rem; }
+.toc-float .toc-h3 a, .sakka-toc .toc-h3 a { padding-left: 1.5rem; font-size: 0.74rem; }
+.toc-float .toc-h4 a, .sakka-toc .toc-h4 a { padding-left: 2.25rem; font-size: 0.72rem; }
 /* Hide floating TOC when viewport can't fit the margin */
-@media (width <= 80rem) { .toc-float { display: none; } }
+@media (width <= 80rem) { .toc-float, .sakka-toc { display: none; } }
 /* When width is narrow, more room — lower breakpoint */
-:root[data-width="narrow"] .toc-float { right: calc((100vw - 36rem) / 2 - 16rem); }
+:root[data-width="narrow"] .toc-float, :root[data-width="narrow"] .sakka-toc { right: calc((100vw - 36rem) / 2 - 16rem); }
 /* When width is wide, less room — hide earlier */
-@media (width <= 92rem) { :root[data-width="wide"] .toc-float { display: none; } }
+@media (width <= 92rem) { :root[data-width="wide"] .toc-float, :root[data-width="wide"] .sakka-toc { display: none; } }
 
 /* Code copy button */
 .code-copy {

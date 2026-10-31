@@ -53,11 +53,15 @@ pub struct Object {
     pub states: Vec<String>,
 }
 
-/// A named piece of an object, class `sakka-<object>-<name>`.
+/// A named piece of an object, class `sakka-<object>-<name>`. A part with an
+/// `element` has no class: it is that HTML element inside the object, for
+/// content that the compiler and authors write, where no class can be relied on.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
     pub name: String,
+    #[serde(default)]
+    pub element: Option<String>,
     pub description: String,
 }
 
@@ -139,6 +143,23 @@ fn is_valid_name(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && is_word_list(s)
 }
 
+impl Object {
+    /// The class of a part, or `None` for an element part.
+    pub fn part_class(&self, part: &Part) -> Option<String> {
+        part.element
+            .is_none()
+            .then(|| format!("sakka-{}-{}", self.name, part.name))
+    }
+
+    /// The CSS selector that finds a part.
+    pub fn part_selector(&self, part: &Part) -> String {
+        match &part.element {
+            Some(element) => format!(".sakka-{} {element}", self.name),
+            None => format!(".sakka-{}-{}", self.name, part.name),
+        }
+    }
+}
+
 impl Standard {
     pub fn object(&self, name: &str) -> Option<&Object> {
         self.objects.iter().find(|o| o.name == name)
@@ -149,11 +170,7 @@ impl Standard {
         let mut out = BTreeSet::new();
         for o in &self.objects {
             out.insert(format!("sakka-{}", o.name));
-            out.extend(
-                o.parts
-                    .iter()
-                    .map(|p| format!("sakka-{}-{}", o.name, p.name)),
-            );
+            out.extend(o.parts.iter().filter_map(|p| o.part_class(p)));
             out.extend(
                 o.variants
                     .iter()
@@ -202,8 +219,8 @@ impl Standard {
                 }
             };
             claim(format!("sakka-{}", o.name));
-            for p in &o.parts {
-                claim(format!("sakka-{}-{}", o.name, p.name));
+            for class in o.parts.iter().filter_map(|p| o.part_class(p)) {
+                claim(class);
             }
             for v in &o.variants {
                 claim(format!("sakka-{}--{}", o.name, v.name));
@@ -214,6 +231,14 @@ impl Standard {
             for p in &o.parts {
                 if !is_valid_name(&p.name) {
                     problems.push(format!("part {:?} of {} is not kebab-case", p.name, o.name));
+                }
+                if let Some(element) = &p.element
+                    && (element.contains('-') || !is_valid_name(element))
+                {
+                    problems.push(format!(
+                        "part {} of {}: {element:?} is not an element name",
+                        p.name, o.name
+                    ));
                 }
             }
             for v in &o.variants {

@@ -50,10 +50,10 @@ pub fn to_json(s: &Standard) -> Value {
             json!({
                 "name": o.name,
                 "class": format!("sakka-{}", o.name),
-                "parts": o.parts.iter().map(|p| json!({
-                    "name": p.name,
-                    "class": format!("sakka-{}-{}", o.name, p.name),
-                })).collect::<Vec<_>>(),
+                "parts": o.parts.iter().map(|p| match o.part_class(p) {
+                    Some(class) => json!({ "name": p.name, "class": class }),
+                    None => json!({ "name": p.name, "selector": o.part_selector(p) }),
+                }).collect::<Vec<_>>(),
                 "variants": o.variants.iter().map(|v| json!({
                     "name": v.name,
                     "class": format!("sakka-{}--{}", o.name, v.name),
@@ -106,7 +106,11 @@ pub fn to_markdown(s: &Standard) -> String {
         if !o.parts.is_empty() {
             out.push_str("\n#### Parts\n\n");
             out.push_str(&list(o.parts.iter().map(|p| {
-                format!("`sakka-{}-{}`: {}", o.name, p.name, p.description)
+                let name = match o.part_class(p) {
+                    Some(class) => class,
+                    None => o.part_selector(p),
+                };
+                format!("`{name}`: {}", p.description)
             })));
         }
         if !o.variants.is_empty() {

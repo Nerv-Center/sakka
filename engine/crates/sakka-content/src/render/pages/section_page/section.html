@@ -42,7 +42,7 @@
 </div>
 {% else %}
 {% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
-<div class="page-prose">{{ section.body | safe }}</div>
+<div class="page-prose sakka-prose">{{ section.body | safe }}</div>
 {% if section.type == "buttons" %}
 <div class="page-buttons">{% for item in section.items %}{% if item.url and item.label %}<a class="page-button" href="{{ item.url }}">{% if item.image %}<img src="{{ item.image }}" alt="{{ item.label }}" loading="lazy">{% else %}{{ item.label }}{% endif %}</a>{% endif %}{% endfor %}</div>
 {% endif %}

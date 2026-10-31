@@ -141,3 +141,41 @@ it('dismisses the mobile settings sheet by swiping its handle', async () => {
     expect(document.querySelector('.sakka-bar-reader-panel')!.classList.contains('open')).toBe(false)
   } finally { await window.happyDOM.close() }
 })
+
+async function readerOn(content: string) {
+  const window = new Window({ url: 'http://localhost/', width: 1280 })
+  window.document.body.innerHTML = content
+  runInNewContext(script, {
+    window, document: window.document, localStorage: window.localStorage,
+    fetch: async () => ({ ok: false, json: async () => ({}) }),
+    setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
+    requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
+  })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  return window
+}
+
+const TOC = (cls: string) => `<nav class="${cls}"><ul><li><a href="#one">One</a></li></ul></nav>`
+
+it.each([
+  ['a page builder page', '<article class="page"><div class="page-content"><div class="section-page"><section class="page-section"><div class="page-prose sakka-prose"><h2 id="one">One</h2></div></section></div></div></article>'],
+  ['a plain page', '<article class="page"><div class="page-content sakka-prose"><h2 id="one">One</h2></div></article>'],
+])('gives %s the site controls and no scroll spy on its prose', async (_name, content) => {
+  const window = await readerOn(content + TOC('toc-float sakka-toc'))
+  try {
+    expect(window.document.querySelector('.sakka-bar--reader')).toBeNull()
+    expect(window.document.querySelector('.sakka-toc a.active')).toBeNull()
+  } finally { await window.happyDOM.close() }
+})
+
+it.each([
+  ['legacy', '<article class="post"><div class="post-body"><h2 id="one">One</h2></div></article>', 'toc-float'],
+  ['standard', '<article class="sakka-post"><div class="sakka-prose"><h2 id="one">One</h2></div></article>', 'sakka-toc'],
+  ['legacy and standard', '<article class="post sakka-post"><div class="post-body sakka-prose"><h2 id="one">One</h2></div></article>', 'toc-float sakka-toc'],
+])('finds the post body and the table of contents by their %s names', async (_name, content, tocClass) => {
+  const window = await readerOn(content + TOC(tocClass))
+  try {
+    expect(window.document.querySelector('.sakka-bar--reader')).not.toBeNull()
+    expect(window.document.querySelector('nav a.active')?.getAttribute('href')).toBe('#one')
+  } finally { await window.happyDOM.close() }
+})

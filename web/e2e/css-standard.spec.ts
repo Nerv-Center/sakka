@@ -1,13 +1,20 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
-import { test, expect } from './fixtures'
+import { test, expect, workerServer } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
 import { heroSection, removePortalSpace, seedPortalSpace } from './_portal'
 import { deletePost, seedPost } from './_helpers'
 
 // Checks public pages against the CSS standard exported by
 // `cargo test -p sakka-css export_standard -- --ignored`.
+
+// Series and references are only read from the post file; the API does not set them.
+function writeSeededPost(slug: string, title: string, date: string, frontmatter: string[], body: string) {
+  const file = join(dirname(workerServer().dbPath), 'content', 'example', 'general', `${slug}.typ`)
+  writeFileSync(file, ['---', `title = "${title}"`, `date = "${date}"`, ...frontmatter, '---', '', body, ''].join('\n'))
+}
 
 async function finishSave(request: Parameters<typeof finishBuildId>[0], response: APIResponse) {
   expect(response.ok(), await response.text()).toBe(true)
@@ -17,7 +24,9 @@ async function finishSave(request: Parameters<typeof finishBuildId>[0], response
 }
 
 interface Named { name: string; class: string }
-interface StandardObject { name: string; class: string; parts: Named[]; variants: Named[] }
+// A part is a class, or an element inside the object that content writes.
+type Part = { name: string; class: string } | { name: string; selector: string }
+interface StandardObject { name: string; class: string; parts: Part[]; variants: Named[] }
 interface Standard { objects: StandardObject[]; legacy: { class: string; reason: string }[] }
 
 const standard: Standard = JSON.parse(
@@ -51,11 +60,36 @@ const HERO_POSTS = ['css-standard-hero-one', 'css-standard-hero-two']
 const CAROUSEL_HERO = 'css-standard-carousel-hero'
 const FOCUS_HERO = 'css-standard-focus-hero'
 const CAROUSEL_POST = 'css-standard-carousel'
+const FULL_POST = 'css-standard-full-post'
+const FIRST_POST = 'css-standard-first-post'
+const LAST_POST = 'css-standard-last-post'
+const PLAIN_PAGE = 'css-standard-plain-page'
+const PROSE_SPACE = 'css-standard-prose'
+const PROSE_HTML = '<blockquote><p>Quote</p></blockquote><pre><code>code</code></pre><table><tbody><tr><td>Cell</td></tr></tbody></table><figure><img src="/a.png" alt=""><figcaption>Caption</figcaption></figure>'
+const PROSE_ELEMENTS = ['blockquote', 'code', 'table', 'figure', 'figcaption']
+const FULL_POST_BODY = `#import "sakka.typ": media
+
+== First heading
+
+#quote(block: true)[A quote]
+
+== Second heading
+
+\`inline\`
+
+\`\`\`rust
+fn main() {}
+\`\`\`
+
+#table(columns: 2, [a], [b])
+
+#media("https://example.com/a.png", caption: [A caption])
+`
 const HERO_FRAME_PARTS = [
   'hero-stage', 'hero-deco', 'hero-topbar', 'hero-brand', 'hero-scroll-cue', 'hero-mascot',
   'hero-item', 'hero-media', 'hero-title',
 ]
-export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string[] }[] = [
+export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string[]; elements?: string[] }[] = [
   {
     page: '/',
     objects: [...SHELL_OBJECTS, 'card', 'card-list'],
@@ -104,6 +138,26 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
     objects: [...SHELL_OBJECTS, 'carousel'],
     parts: ['carousel-track', 'carousel-slide', 'carousel-prev', 'carousel-next', 'carousel-dots', 'carousel-dot'],
   },
+  {
+    page: `/blogs/example/general/${FULL_POST}/`,
+    objects: [...SHELL_OBJECTS, 'post', 'prose', 'toc'],
+    parts: [
+      'post-cover', 'post-header', 'post-breadcrumb', 'post-title', 'post-meta', 'post-read-time',
+      'post-tags', 'post-tag', 'post-series', 'post-license', 'post-nav', 'post-nav-prev', 'post-nav-next',
+      'post-backlinks', 'toc-label', 'toc-item',
+    ],
+    elements: PROSE_ELEMENTS,
+  },
+  {
+    page: `/blogs/${PROSE_SPACE}/`,
+    objects: [...SHELL_OBJECTS, 'prose'],
+    elements: PROSE_ELEMENTS,
+  },
+  {
+    page: `/${PLAIN_PAGE}/`,
+    objects: [...SHELL_OBJECTS, 'prose'],
+    elements: PROSE_ELEMENTS,
+  },
 ]
 
 test.beforeAll(async ({ request }) => {
@@ -122,10 +176,40 @@ test.beforeAll(async ({ request }) => {
   await seedPost(CAROUSEL_POST, 'CSS standard carousel', {
     body: '#import "sakka.typ": carousel\n\n#carousel([One], [Two])\n',
   })
+  await seedPost(FIRST_POST, 'CSS standard first post')
+  await seedPost(FULL_POST, 'CSS standard full post')
+  await seedPost(LAST_POST, 'CSS standard last post')
+  writeSeededPost(FIRST_POST, 'CSS standard first post', '2020-01-01', [
+    `refs = ["example/general/${FULL_POST}"]`, 'series = "css-standard"', 'episode = 1',
+  ], 'Content.')
+  writeSeededPost(LAST_POST, 'CSS standard last post', '2020-01-03', [], 'Content.')
+  writeSeededPost(FULL_POST, 'CSS standard full post', '2020-01-02', [
+    'tags = ["alpha", "beta"]', 'series = "css-standard"', 'episode = 2', 'cover = "cover.png"',
+    'license = "All rights reserved"',
+  ], FULL_POST_BODY)
+  await removePortalSpace(request, PROSE_SPACE, [])
+  expect(await seedPortalSpace(request, 'CSS standard prose', [], [
+    { id: 'prose', name: 'Prose', type: 'text', body: PROSE_HTML },
+  ])).toBe(PROSE_SPACE)
+  await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
+  const created = await request.post('/api/admin/pages', {
+    data: { slug: PLAIN_PAGE, title: 'CSS standard plain page', template: 'blank-block' },
+  })
+  expect(created.ok(), await created.text()).toBe(true)
+  const updated = await request.put(`/api/admin/pages/${PLAIN_PAGE}`, {
+    data: {
+      title: 'CSS standard plain page', mode: 'block', layout: 'default', in_nav: false, nav_order: 0,
+      body: [{ type: 'text', heading: 'Prose', body: PROSE_HTML }],
+    },
+  })
+  expect(updated.ok(), await updated.text()).toBe(true)
   await rebuild(request)
 })
 
 test.afterAll(async ({ request }) => {
+  await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
+  await removePortalSpace(request, PROSE_SPACE, [])
+  for (const post of [FIRST_POST, FULL_POST, LAST_POST]) await deletePost(post)
   await deletePost(CAROUSEL_POST)
   await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
   await removePortalSpace(request, FOCUS_HERO, HERO_POSTS)
@@ -136,7 +220,9 @@ test.afterAll(async ({ request }) => {
 const SIBLING_PARTS = new Set(['sakka-page-backdrop', 'sakka-page-decoration'])
 
 const standardClasses = new Set(
-  standard.objects.flatMap((o) => [o.class, ...o.parts.map((p) => p.class), ...o.variants.map((v) => v.class)]),
+  standard.objects.flatMap((o) => [
+    o.class, ...o.parts.flatMap((p) => ('class' in p ? [p.class] : [])), ...o.variants.map((v) => v.class),
+  ]),
 )
 
 // The admin bar is not themeable and stays outside the standard.
@@ -150,7 +236,7 @@ function isAllowed(cls: string): boolean {
   )
 }
 
-for (const { page: path, objects, parts = [] } of REQUIRED_OBJECTS) {
+for (const { page: path, objects, parts = [], elements = [] } of REQUIRED_OBJECTS) {
   const required = standard.objects.filter((o) => objects.includes(o.name))
 
   test.describe(`CSS standard on ${path}`, () => {
@@ -170,6 +256,12 @@ for (const { page: path, objects, parts = [] } of REQUIRED_OBJECTS) {
       }
     })
 
+    test('every required prose element appears', async ({ page }) => {
+      for (const element of elements) {
+        await expect(page.locator(`.sakka-prose ${element}`).first(), element).toBeAttached()
+      }
+    })
+
     test('every sakka class is in the standard', async ({ page }) => {
       const classes = await page.evaluate(() => {
         const found = new Set<string>()
@@ -183,7 +275,8 @@ for (const { page: path, objects, parts = [] } of REQUIRED_OBJECTS) {
 
     test('parts sit inside their object', async ({ page }) => {
       for (const o of required) {
-        for (const part of o.parts.filter((p) => !SIBLING_PARTS.has(p.class))) {
+        const classParts = o.parts.flatMap((p) => ('class' in p ? [p] : []))
+        for (const part of classParts.filter((p) => !SIBLING_PARTS.has(p.class))) {
           const outside = await page.evaluate(
             ({ partClass, objectClass }) =>
               [...document.querySelectorAll(`.${partClass}`)].filter((el) => !el.closest(`.${objectClass}`)).length,
@@ -236,6 +329,31 @@ test.describe('Legacy shell selectors', () => {
       await expect(page.locator(legacy), legacy).toBeAttached()
     }
   })
+})
+
+test('prose_styles_apply_to_page_content', async ({ page }) => {
+  const look = (el: Element) => {
+    const s = getComputedStyle(el)
+    return `${s.borderLeftWidth} ${s.borderLeftStyle} ${s.borderLeftColor}`
+  }
+  await page.goto(`/blogs/example/general/${FULL_POST}/`, { waitUntil: 'load' })
+  const inPost = await page.locator('.post-body blockquote').first().evaluate(look)
+  expect(inPost).toMatch(/^3px solid/)
+  for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
+    await page.goto(path, { waitUntil: 'load' })
+    expect(await page.locator('.page-content blockquote').first().evaluate(look), path).toBe(inPost)
+  }
+})
+
+test('reader_settings_stay_off_pages_with_prose', async ({ page }) => {
+  for (const path of [`/blogs/${PROSE_SPACE}/`, `/${PLAIN_PAGE}/`]) {
+    await page.goto(path, { waitUntil: 'load' })
+    await expect(page.locator('.sakka-prose').first(), path).toBeAttached()
+    await expect(page.locator('.sakka-bar').first(), path).toBeAttached()
+    await expect(page.locator('.sakka-bar--reader'), path).toHaveCount(0)
+  }
+  await page.goto(`/blogs/example/general/${FULL_POST}/`, { waitUntil: 'load' })
+  await expect(page.locator('.sakka-bar--reader')).toBeAttached()
 })
 
 test('hero_scroll_cue_target_exists', async ({ page }) => {

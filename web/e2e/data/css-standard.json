@@ -660,6 +660,132 @@
       "variants": []
     },
     {
+      "class": "sakka-post",
+      "name": "post",
+      "parts": [
+        {
+          "class": "sakka-post-cover",
+          "name": "cover"
+        },
+        {
+          "class": "sakka-post-header",
+          "name": "header"
+        },
+        {
+          "class": "sakka-post-breadcrumb",
+          "name": "breadcrumb"
+        },
+        {
+          "class": "sakka-post-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-post-meta",
+          "name": "meta"
+        },
+        {
+          "class": "sakka-post-read-time",
+          "name": "read-time"
+        },
+        {
+          "class": "sakka-post-tags",
+          "name": "tags"
+        },
+        {
+          "class": "sakka-post-tag",
+          "name": "tag"
+        },
+        {
+          "class": "sakka-post-series",
+          "name": "series"
+        },
+        {
+          "class": "sakka-post-license",
+          "name": "license"
+        },
+        {
+          "class": "sakka-post-nav",
+          "name": "nav"
+        },
+        {
+          "class": "sakka-post-nav-prev",
+          "name": "nav-prev"
+        },
+        {
+          "class": "sakka-post-nav-next",
+          "name": "nav-next"
+        },
+        {
+          "class": "sakka-post-backlinks",
+          "name": "backlinks"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-prose",
+      "name": "prose",
+      "parts": [
+        {
+          "name": "quote",
+          "selector": ".sakka-prose blockquote"
+        },
+        {
+          "name": "code",
+          "selector": ".sakka-prose code"
+        },
+        {
+          "name": "table",
+          "selector": ".sakka-prose table"
+        },
+        {
+          "name": "figure",
+          "selector": ".sakka-prose figure"
+        },
+        {
+          "name": "caption",
+          "selector": ".sakka-prose figcaption"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "length",
+          "name": "measure",
+          "responsive": true,
+          "stateful": false,
+          "var": "--post-width"
+        },
+        {
+          "kind": "number",
+          "name": "leading",
+          "responsive": false,
+          "stateful": false,
+          "var": "--leading"
+        }
+      ],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-toc",
+      "name": "toc",
+      "parts": [
+        {
+          "class": "sakka-toc-label",
+          "name": "label"
+        },
+        {
+          "class": "sakka-toc-item",
+          "name": "item"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
       "class": "sakka-sidebar",
       "name": "sidebar",
       "parts": [],

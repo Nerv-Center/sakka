@@ -1,6 +1,6 @@
 {% if site.show_license_footer %}
 {% if post.license_badge %}
-<footer class="post-license">
+<footer class="post-license{% if post_license_part %} {{ post_license_part }}{% endif %}">
     {% if site.show_license_badge %}
     <a href="{{ post.license_url }}" rel="license">
         <img src="{{ theme_static }}/licenses/{{ post.license_badge }}"
@@ -10,7 +10,7 @@
     <span>Licensed under <a href="{{ post.license_url }}" rel="license">{{ post.license_name }}</a></span>
 </footer>
 {% elif post.license %}
-<footer class="post-license">
+<footer class="post-license{% if post_license_part %} {{ post_license_part }}{% endif %}">
     <span>{{ post.license }}</span>
 </footer>
 {% endif %}

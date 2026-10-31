@@ -56,7 +56,7 @@ table.sortable th {
 table.sortable th:hover { background: var(--border); }
 
 /* Series navigation */
-.series-nav {
+.series-nav, .sakka-post-series {
     margin-bottom: 2rem;
     padding: 1rem;
     background: var(--card-bg);
@@ -64,13 +64,13 @@ table.sortable th:hover { background: var(--border); }
     border-radius: var(--radius);
     box-shadow: var(--shadow);
 }
-.series-nav h2 { font-size: 1rem; margin-bottom: 0.5rem; }
-.series-nav ol { margin-left: 1.5rem; }
-.series-nav li { padding: 0.125rem 0; }
-.series-nav li.current { font-weight: 700; }
+.series-nav h2, .sakka-post-series h2 { font-size: 1rem; margin-bottom: 0.5rem; }
+.series-nav ol, .sakka-post-series ol { margin-left: 1.5rem; }
+.series-nav li, .sakka-post-series li { padding: 0.125rem 0; }
+.series-nav li.current, .sakka-post-series li.current { font-weight: 700; }
 
 /* Prev/next navigation */
-.post-nav {
+.post-nav, .sakka-post-nav {
     display: flex;
     justify-content: space-between;
     gap: 1rem;
@@ -78,22 +78,22 @@ table.sortable th:hover { background: var(--border); }
     padding-top: 1.5rem;
     border-top: 1px solid var(--border);
 }
-.post-nav-prev, .post-nav-next {
+.post-nav-prev, .post-nav-next, .sakka-post-nav-prev, .sakka-post-nav-next {
     max-width: 45%;
     font-size: 0.9rem;
 }
-.post-nav-next { margin-left: auto; text-align: right; }
+.post-nav-next, .sakka-post-nav-next { margin-left: auto; text-align: right; }
 .post-nav-space { opacity: 60%; font-style: italic; }
 
 /* Backlinks */
-.backlinks {
+.backlinks, .sakka-post-backlinks {
     margin-top: 3rem;
     padding-top: 1.5rem;
     border-top: 1px solid var(--border);
 }
-.backlinks h2 { font-size: 1rem; color: var(--muted); margin-bottom: 0.5rem; }
-.backlinks ul { list-style: none; }
-.backlinks li { padding: 0.125rem 0; }
+.backlinks h2, .sakka-post-backlinks h2 { font-size: 1rem; color: var(--muted); margin-bottom: 0.5rem; }
+.backlinks ul, .sakka-post-backlinks ul { list-style: none; }
+.backlinks li, .sakka-post-backlinks li { padding: 0.125rem 0; }
 
 /* Pagination */
 .pagination {
@@ -158,7 +158,7 @@ table.sortable th:hover { background: var(--border); }
 .error-btn-outline:hover { border-color: var(--accent); }
 
 /* License badge footer */
-.post-license {
+.post-license, .sakka-post-license {
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -168,9 +168,9 @@ table.sortable th:hover { background: var(--border); }
     font-size: 0.85rem;
     color: var(--muted);
 }
-.post-license img { flex-shrink: 0; }
-.post-license a { color: var(--muted); }
-.post-license a:hover { color: var(--accent); }
+.post-license img, .sakka-post-license img { flex-shrink: 0; }
+.post-license a, .sakka-post-license a { color: var(--muted); }
+.post-license a:hover, .sakka-post-license a:hover { color: var(--accent); }
 
 /* ── Linktree page ────────────────────────────────────────────────────────── */
 

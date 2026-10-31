@@ -66,7 +66,10 @@ fn json_lists_every_standard_class() {
         got.insert(o["class"].as_str().unwrap().to_string());
         for key in ["parts", "variants"] {
             for p in o[key].as_array().unwrap() {
-                got.insert(p["class"].as_str().unwrap().to_string());
+                // An element part has a selector and no class.
+                if let Some(class) = p["class"].as_str() {
+                    got.insert(class.to_string());
+                }
             }
         }
     }
@@ -120,6 +123,11 @@ description = "A test object."
 name = "knob"
 description = "A part."
 
+[[objects.parts]]
+name = "lever"
+element = "blockquote"
+description = "An element part."
+
 [[objects.settings]]
 name = "gap"
 var = "--gadget-spacing"
@@ -155,6 +163,24 @@ fn json_describes_variable_and_attribute_settings() {
     assert_eq!(layout["kind"], "keyword: wide, narrow");
     assert_eq!(layout["responsive"], false);
     assert_eq!(layout["stateful"], false);
+}
+
+#[test]
+fn json_gives_a_class_part_its_class_and_an_element_part_its_selector() {
+    let v = to_json(&small_standard());
+    let parts = &v["objects"][0]["parts"];
+    assert_eq!(parts[0]["class"], "sakka-gadget-knob");
+    assert!(parts[0].get("selector").is_none(), "{parts}");
+    assert_eq!(parts[1]["selector"], ".sakka-gadget blockquote");
+    assert!(parts[1].get("class").is_none(), "{parts}");
+}
+
+#[test]
+fn markdown_shows_the_selector_of_an_element_part() {
+    let md = to_markdown(&small_standard());
+    assert!(md.contains("- `sakka-gadget-knob`: A part."), "{md}");
+    assert!(md.contains("- `.sakka-gadget blockquote`: An element part."), "{md}");
+    assert!(!md.contains("sakka-gadget-lever"), "{md}");
 }
 
 #[test]
