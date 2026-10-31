@@ -870,6 +870,50 @@ async fn a_child_theme_reads_its_own_part_file() {
     );
 }
 
+/// A delete reaches a block in a part file the child overrides and does not
+/// create a `style.css`; the ancestor's entry keeps applying.
+#[tokio::test]
+async fn deleting_a_block_from_a_child_themes_part_file_removes_it() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = site_on_theme(tmp.path(), "mine", |theme| {
+        std::fs::create_dir_all(theme.join("static/style")).unwrap();
+        std::fs::write(
+            theme.join("theme.toml"),
+            "name = \"Mine\"\ninherits = \"vanilla-base\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            theme.join("static/style/cards.css"),
+            "/* >>> sakka-card:glass */\n.space-card--glass { color: red; }\n/* <<< sakka-card:glass */\n",
+        )
+        .unwrap();
+    })
+    .await;
+
+    let _ = delete_card(
+        State(state.clone()),
+        Extension(crate::api::settings::tests_support::admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
+        Path(("mine".to_string(), "glass".to_string())),
+    )
+    .await
+    .unwrap();
+
+    assert!(!theme_source(&state, "mine", "static/style/cards.css").contains("sakka-card:glass"));
+    assert!(
+        !state
+            .project_dir
+            .join("themes/mine/static/style.css")
+            .exists(),
+        "no copy of the ancestor's entry"
+    );
+    assert!(
+        built_theme_css(&state, "mine")
+            .await
+            .contains(INHERITED_SELECTOR)
+    );
+}
+
 /// A theme whose parent is not installed cannot be saved: the admin learns why
 /// and nothing is written that would hide the parent's stylesheet later.
 #[tokio::test]

@@ -589,6 +589,70 @@ fn a_zero_byte_own_stylesheet_stays_the_themes_own() {
     assert_eq!(edit.css, CHILD_BLOCK);
 }
 
+/// Removal finds the block where the editor reads it, in a part the child
+/// overrides, and leaves the ancestor's entry in charge.
+#[test]
+fn removing_a_block_edits_a_part_file_the_theme_already_has() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    write(
+        &static_dir.join("style/cards.css"),
+        "/* >>> sakka-card:glass */\n.mine {}\n/* <<< sakka-card:glass */\n.kept {}\n",
+    );
+
+    let edit = remove_style_block(tmp.path(), "child", "sakka-card", "glass")
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        edit,
+        StyleBlockEdit {
+            file: "style/cards.css".into(),
+            css: ".kept {}\n".into(),
+        }
+    );
+}
+
+/// A block only the chain supplies is not the theme's to remove, and removing
+/// it must not create a `style.css`, wherever in the ancestor it sits.
+#[test]
+fn removing_a_block_only_the_chain_supplies_changes_nothing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let static_dir = child_of_split_base(tmp.path());
+    assert_eq!(
+        remove_style_block(tmp.path(), "child", "sakka-section", "grid").unwrap(),
+        None,
+        "in the ancestor's part"
+    );
+
+    write(&static_dir.join("style.css"), CHILD_BLOCK);
+    write(
+        &tmp.path().join("grandchild/theme.toml"),
+        "name = \"Grandchild\"\ninherits = \"child\"\n",
+    );
+    assert_eq!(
+        remove_style_block(tmp.path(), "grandchild", "sakka-card", "glass").unwrap(),
+        None,
+        "in the ancestor's style.css"
+    );
+}
+
+/// Unlike a write, a removal cannot hide inherited rules, so a parent that does
+/// not resolve does not stop it.
+#[test]
+fn removing_a_block_on_a_theme_with_a_missing_parent_changes_nothing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    write(
+        &tmp.path().join("child/theme.toml"),
+        "name = \"Child\"\ninherits = \"gone\"\n",
+    );
+
+    assert_eq!(
+        remove_style_block(tmp.path(), "child", "sakka-card", "glass").unwrap(),
+        None
+    );
+}
+
 /// An own `style.css` that cannot be read is not replaced by the ancestor's.
 #[test]
 fn an_unreadable_own_stylesheet_is_not_replaced() {

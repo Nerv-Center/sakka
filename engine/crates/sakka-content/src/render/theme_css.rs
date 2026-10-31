@@ -247,7 +247,11 @@ pub fn upsert_style_block(
 
 /// Remove the `/* >>> <kind>:<key> */` block from the first file of the
 /// theme's own stylesheet that holds it, as [`upsert_style_block`] finds it.
-/// None when no file holds it.
+/// None when no file holds it, which includes a block only the chain supplies:
+/// with no `style.css` of the theme's own, the ancestor's text that stands in
+/// for it in [`own_style_files`] is not searched, so a removal never creates
+/// one. A parent that does not resolve leaves nothing to search either; unlike
+/// a write, a removal cannot hide inherited rules, so it is not refused.
 pub fn remove_style_block(
     themes_dir: &Path,
     theme: &str,
@@ -255,8 +259,15 @@ pub fn remove_style_block(
     key: &str,
 ) -> std::io::Result<Option<StyleBlockEdit>> {
     let (open, close) = markers(kind, key);
-    Ok(style_files(&themes_dir.join(theme).join("static"))?
+    let files = match own_style_files(themes_dir, theme) {
+        Ok(files) => files,
+        Err(StyleWriteError::Inheritance(_)) => Vec::new(),
+        Err(StyleWriteError::Io(error)) => return Err(error),
+    };
+    let has_entry = read_inside(&themes_dir.join(theme).join("static"), "style.css").is_ok();
+    Ok(files
         .into_iter()
+        .filter(|(file, _)| has_entry || file != "style.css")
         .find(|(_, css)| holds(css, &open, &close))
         .map(|(file, css)| StyleBlockEdit {
             css: crate::render::card_blocks::remove_block(&css, &open, &close),
