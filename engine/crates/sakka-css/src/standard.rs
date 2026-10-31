@@ -2,7 +2,7 @@
 //! settings and states, plus the foundation variables and the legacy class
 //! names CSS may still select.
 //!
-//! The data lives in `standard.toml`, embedded at build time and parsed once.
+//! The data lives in `standard.toml` and `legacy.toml`, embedded at build time and parsed once.
 //! [`Standard::validate`] reports naming and uniqueness problems; the tests
 //! assert the embedded data is clean. This module does not read or rewrite
 //! CSS; it only describes the names themes may use.
@@ -118,10 +118,22 @@ pub struct Legacy {
 
 static STANDARD: OnceLock<Standard> = OnceLock::new();
 
-/// The embedded standard. Panics if `standard.toml` does not parse.
+/// The legacy class list, kept in its own file because it is long.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyFile {
+    legacy: Vec<Legacy>,
+}
+
+/// The embedded standard. Panics if `standard.toml` or `legacy.toml` does not parse.
 pub fn standard() -> &'static Standard {
     STANDARD.get_or_init(|| {
-        toml::from_str(include_str!("../standard.toml")).expect("standard.toml is invalid")
+        let mut standard: Standard =
+            toml::from_str(include_str!("../standard.toml")).expect("standard.toml is invalid");
+        let legacy: LegacyFile =
+            toml::from_str(include_str!("../legacy.toml")).expect("legacy.toml is invalid");
+        standard.legacy = legacy.legacy;
+        standard
     })
 }
 
