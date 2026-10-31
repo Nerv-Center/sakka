@@ -55,7 +55,7 @@
     color: var(--muted);
 }
 
-/* ── Directory pages (/wikis/, /notes/) ───────────────────────────────────────── */
+/* ── Directory pages (/blogs/, /wikis/, /notes/) ───────────────────────────────────────── */
 .dir-page, .sakka-directory {
     max-width: var(--max-width);
     margin: 0 auto;

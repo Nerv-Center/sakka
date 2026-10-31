@@ -96,18 +96,82 @@ reason = "Not part of the standard yet; the error page keeps its current names."
 
 [[legacy]]
 class = "search-*"
-reason = "Not part of the standard yet; the search overlay keeps its current names."
+reason = "Not part of the standard yet; the search overlay and its trigger keep these names."
 
 [[legacy]]
-class = "text-*"
+class = "text-fg"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "bg-*"
+class = "text-muted"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "font-*"
+class = "text-accent"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "bg-card"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "bg-code"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-xs"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-base"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-lg"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-2xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "font-bold"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "font-semi"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "text-center"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "uppercase"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "truncate"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "no-underline"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "leading-tight"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "leading-relaxed"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -115,7 +179,15 @@ class = "flex"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "flex-*"
+class = "flex-col"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "flex-wrap"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "flex-1"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -131,15 +203,47 @@ class = "hidden"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "items-*"
+class = "items-center"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "justify-*"
+class = "items-baseline"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "gap-*"
+class = "items-start"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "justify-center"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "justify-between"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-xs"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-md"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-lg"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "gap-2xl"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -147,23 +251,83 @@ class = "m-0"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "mt-*"
+class = "mt-sm"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "mb-*"
+class = "mt-md"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "p-*"
+class = "mt-lg"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "px-*"
+class = "mt-xl"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "py-*"
+class = "mt-2xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mb-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mb-md"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mb-lg"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mb-xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "mb-2xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "p-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "p-md"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "p-lg"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "p-xl"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "px-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "px-md"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "px-lg"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "py-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "py-md"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "py-lg"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -171,7 +335,11 @@ class = "border"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "border-*"
+class = "border-t"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "border-b"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -179,7 +347,15 @@ class = "rounded"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "rounded-*"
+class = "rounded-sm"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "rounded-lg"
+reason = "Utility class that authored content can use; it keeps its current name."
+
+[[legacy]]
+class = "rounded-full"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -187,7 +363,7 @@ class = "shadow"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "shadow-*"
+class = "shadow-lg"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
@@ -207,32 +383,16 @@ class = "max-w-content"
 reason = "Utility class that authored content can use; it keeps its current name."
 
 [[legacy]]
-class = "uppercase"
-reason = "Utility class that authored content can use; it keeps its current name."
-
-[[legacy]]
-class = "truncate"
-reason = "Utility class that authored content can use; it keeps its current name."
-
-[[legacy]]
-class = "no-underline"
-reason = "Utility class that authored content can use; it keeps its current name."
-
-[[legacy]]
-class = "leading-*"
-reason = "Utility class that authored content can use; it keeps its current name."
-
-[[legacy]]
 class = "hero-stage"
-reason = "Not part of the standard yet; the page hero is now sakka-hero; this old name stays on the same element."
+reason = "Old name of sakka-hero, kept on the same element."
 
 [[legacy]]
 class = "hero"
-reason = "Not part of the standard yet; the hero slide area is now sakka-hero-stage; this old name stays on the same element."
+reason = "Old name of sakka-hero-stage, kept on the same element."
 
 [[legacy]]
 class = "carousel-dot-active"
-reason = "Not part of the standard yet; the carousel script adds it to the current dot, and the hero styles select it."
+reason = "Not part of the standard yet; the carousel script adds it to the current dot, and the carousel and hero styles select it."
 
 [[legacy]]
 class = "sp-btn-dark"
@@ -256,7 +416,7 @@ reason = "Not part of the standard yet; the call-to-action link above the button
 
 [[legacy]]
 class = "post-nav-space"
-reason = "Not part of the standard yet; marks a previous or next post link that points into another space."
+reason = "Not part of the standard yet; marks a previous or next post link that leaves the current category, when the category has no post in that direction."
 
 [[legacy]]
 class = "toc-h3"

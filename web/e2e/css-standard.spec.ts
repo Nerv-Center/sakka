@@ -68,6 +68,9 @@ const PLAIN_PAGE = 'css-standard-plain-page'
 const PROSE_SPACE = 'css-standard-prose'
 const COMPONENTS_SPACE = 'css-standard-components'
 const INDEX_SPACE = 'css-standard-index'
+const WIKI_SPACE = 'css-standard-wiki'
+const NOTES_SPACE = 'css-standard-notes'
+const DIRECTORY_PARTS = ['directory-header', 'directory-count', 'directory-search']
 const INDEX_POSTS = Array.from({ length: 11 }, (_, i) => `css-standard-index-post-${i + 1}`)
 const PROSE_HTML = '<blockquote><p>Quote</p></blockquote><pre><code>code</code></pre><table><tbody><tr><td>Cell</td></tr></tbody></table><figure><img src="/a.png" alt=""><figcaption>Caption</figcaption></figure>'
 const TALL_ICON = '/media/css-standard-tall-icon.svg'
@@ -130,7 +133,17 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
   {
     page: '/blogs/',
     objects: [...SHELL_OBJECTS, 'card', 'card-list', 'directory'],
-    parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS, 'directory-header', 'directory-count', 'directory-search'],
+    parts: [...SHELL_PARTS, ...SPACE_CARD_PARTS, ...DIRECTORY_PARTS],
+  },
+  {
+    page: '/wikis/',
+    objects: [...SHELL_OBJECTS, 'directory'],
+    parts: DIRECTORY_PARTS,
+  },
+  {
+    page: '/notes/',
+    objects: [...SHELL_OBJECTS, 'directory'],
+    parts: DIRECTORY_PARTS,
   },
   // A space with a description and a second category shows the whole header.
   {
@@ -279,6 +292,12 @@ test.beforeAll(async ({ request }) => {
   for (const post of INDEX_POSTS) await seedPost(post, post, { space: INDEX_SPACE })
   const category = await request.post(`/api/spaces/${INDEX_SPACE}/categories`, { data: { name: 'Extra' } })
   expect(category.ok(), await category.text()).toBe(true)
+  for (const [slug, type] of [[WIKI_SPACE, 'wiki'], [NOTES_SPACE, 'notes']]) {
+    await request.delete(`/api/spaces/${slug}`)
+    const typed = await request.post('/api/spaces', { data: { name: `CSS standard ${type}`, space_type: type, visibility: 'public' } })
+    expect(typed.ok(), await typed.text()).toBe(true)
+    expect((await typed.json() as { slug: string }).slug).toBe(slug)
+  }
   await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
   const created = await request.post('/api/admin/pages', {
     data: { slug: PLAIN_PAGE, title: 'CSS standard plain page', template: 'blank-block' },
@@ -302,6 +321,8 @@ test.afterAll(async ({ request }) => {
   await removePortalSpace(request, PROSE_SPACE, [])
   await removePortalSpace(request, COMPONENTS_SPACE, [])
   await removePortalSpace(request, INDEX_SPACE, INDEX_POSTS)
+  await request.delete(`/api/spaces/${WIKI_SPACE}`)
+  await request.delete(`/api/spaces/${NOTES_SPACE}`)
   for (const post of [FIRST_POST, FULL_POST, LAST_POST]) await deletePost(post)
   await deletePost(CAROUSEL_POST)
   await deletePost(COMPONENT_POST)
@@ -318,7 +339,7 @@ test.afterAll(async ({ request }) => {
 const SIBLING_PARTS = new Set([
   'sakka-page-backdrop', 'sakka-page-decoration', 'sakka-spoiler-redacted', 'sakka-spoiler-redacted-text',
   'sakka-video-dialog', 'sakka-video-close',
-  // The category links follow the header block and show when the space has a portal masthead or hero instead.
+  // The category links follow the header block and show when the space has a masthead or hero instead.
   'sakka-space-header-subnav',
 ])
 const OBJECTLESS_VARIANTS = new Set(['sakka-spoiler--redacted'])

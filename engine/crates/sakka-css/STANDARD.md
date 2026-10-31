@@ -462,7 +462,7 @@ Styles apply in this order, later entries overriding earlier ones:
 
 ## Legacy names
 
-These class names are deprecated. CSS may still select them, but new CSS should use the objects above. A name ending in `-*` covers every class that starts with the text before it.
+These class names are outside the objects above. CSS may still select them; where an object covers the same element, new CSS should use the object. A name ending in `-*` covers every class that starts with the text before it.
 
 | Class | Reason |
 | --- | --- |
@@ -490,46 +490,86 @@ These class names are deprecated. CSS may still select them, but new CSS should 
 | `contact-icon` | Not part of the standard yet; contact icons keep their current names. |
 | `contact-icon-*` | Not part of the standard yet; contact icons keep their current names. |
 | `error-*` | Not part of the standard yet; the error page keeps its current names. |
-| `search-*` | Not part of the standard yet; the search overlay keeps its current names. |
-| `text-*` | Utility class that authored content can use; it keeps its current name. |
-| `bg-*` | Utility class that authored content can use; it keeps its current name. |
-| `font-*` | Utility class that authored content can use; it keeps its current name. |
+| `search-*` | Not part of the standard yet; the search overlay and its trigger keep these names. |
+| `text-fg` | Utility class that authored content can use; it keeps its current name. |
+| `text-muted` | Utility class that authored content can use; it keeps its current name. |
+| `text-accent` | Utility class that authored content can use; it keeps its current name. |
+| `bg-card` | Utility class that authored content can use; it keeps its current name. |
+| `bg-code` | Utility class that authored content can use; it keeps its current name. |
+| `text-xs` | Utility class that authored content can use; it keeps its current name. |
+| `text-sm` | Utility class that authored content can use; it keeps its current name. |
+| `text-base` | Utility class that authored content can use; it keeps its current name. |
+| `text-lg` | Utility class that authored content can use; it keeps its current name. |
+| `text-xl` | Utility class that authored content can use; it keeps its current name. |
+| `text-2xl` | Utility class that authored content can use; it keeps its current name. |
+| `font-bold` | Utility class that authored content can use; it keeps its current name. |
+| `font-semi` | Utility class that authored content can use; it keeps its current name. |
+| `text-center` | Utility class that authored content can use; it keeps its current name. |
+| `uppercase` | Utility class that authored content can use; it keeps its current name. |
+| `truncate` | Utility class that authored content can use; it keeps its current name. |
+| `no-underline` | Utility class that authored content can use; it keeps its current name. |
+| `leading-tight` | Utility class that authored content can use; it keeps its current name. |
+| `leading-relaxed` | Utility class that authored content can use; it keeps its current name. |
 | `flex` | Utility class that authored content can use; it keeps its current name. |
-| `flex-*` | Utility class that authored content can use; it keeps its current name. |
+| `flex-col` | Utility class that authored content can use; it keeps its current name. |
+| `flex-wrap` | Utility class that authored content can use; it keeps its current name. |
+| `flex-1` | Utility class that authored content can use; it keeps its current name. |
 | `inline-flex` | Utility class that authored content can use; it keeps its current name. |
 | `grid` | Utility class that authored content can use; it keeps its current name. |
 | `hidden` | Utility class that authored content can use; it keeps its current name. |
-| `items-*` | Utility class that authored content can use; it keeps its current name. |
-| `justify-*` | Utility class that authored content can use; it keeps its current name. |
-| `gap-*` | Utility class that authored content can use; it keeps its current name. |
+| `items-center` | Utility class that authored content can use; it keeps its current name. |
+| `items-baseline` | Utility class that authored content can use; it keeps its current name. |
+| `items-start` | Utility class that authored content can use; it keeps its current name. |
+| `justify-center` | Utility class that authored content can use; it keeps its current name. |
+| `justify-between` | Utility class that authored content can use; it keeps its current name. |
+| `gap-xs` | Utility class that authored content can use; it keeps its current name. |
+| `gap-sm` | Utility class that authored content can use; it keeps its current name. |
+| `gap-md` | Utility class that authored content can use; it keeps its current name. |
+| `gap-lg` | Utility class that authored content can use; it keeps its current name. |
+| `gap-xl` | Utility class that authored content can use; it keeps its current name. |
+| `gap-2xl` | Utility class that authored content can use; it keeps its current name. |
 | `m-0` | Utility class that authored content can use; it keeps its current name. |
-| `mt-*` | Utility class that authored content can use; it keeps its current name. |
-| `mb-*` | Utility class that authored content can use; it keeps its current name. |
-| `p-*` | Utility class that authored content can use; it keeps its current name. |
-| `px-*` | Utility class that authored content can use; it keeps its current name. |
-| `py-*` | Utility class that authored content can use; it keeps its current name. |
+| `mt-sm` | Utility class that authored content can use; it keeps its current name. |
+| `mt-md` | Utility class that authored content can use; it keeps its current name. |
+| `mt-lg` | Utility class that authored content can use; it keeps its current name. |
+| `mt-xl` | Utility class that authored content can use; it keeps its current name. |
+| `mt-2xl` | Utility class that authored content can use; it keeps its current name. |
+| `mb-sm` | Utility class that authored content can use; it keeps its current name. |
+| `mb-md` | Utility class that authored content can use; it keeps its current name. |
+| `mb-lg` | Utility class that authored content can use; it keeps its current name. |
+| `mb-xl` | Utility class that authored content can use; it keeps its current name. |
+| `mb-2xl` | Utility class that authored content can use; it keeps its current name. |
+| `p-sm` | Utility class that authored content can use; it keeps its current name. |
+| `p-md` | Utility class that authored content can use; it keeps its current name. |
+| `p-lg` | Utility class that authored content can use; it keeps its current name. |
+| `p-xl` | Utility class that authored content can use; it keeps its current name. |
+| `px-sm` | Utility class that authored content can use; it keeps its current name. |
+| `px-md` | Utility class that authored content can use; it keeps its current name. |
+| `px-lg` | Utility class that authored content can use; it keeps its current name. |
+| `py-sm` | Utility class that authored content can use; it keeps its current name. |
+| `py-md` | Utility class that authored content can use; it keeps its current name. |
+| `py-lg` | Utility class that authored content can use; it keeps its current name. |
 | `border` | Utility class that authored content can use; it keeps its current name. |
-| `border-*` | Utility class that authored content can use; it keeps its current name. |
+| `border-t` | Utility class that authored content can use; it keeps its current name. |
+| `border-b` | Utility class that authored content can use; it keeps its current name. |
 | `rounded` | Utility class that authored content can use; it keeps its current name. |
-| `rounded-*` | Utility class that authored content can use; it keeps its current name. |
+| `rounded-sm` | Utility class that authored content can use; it keeps its current name. |
+| `rounded-lg` | Utility class that authored content can use; it keeps its current name. |
+| `rounded-full` | Utility class that authored content can use; it keeps its current name. |
 | `shadow` | Utility class that authored content can use; it keeps its current name. |
-| `shadow-*` | Utility class that authored content can use; it keeps its current name. |
+| `shadow-lg` | Utility class that authored content can use; it keeps its current name. |
 | `overflow-hidden` | Utility class that authored content can use; it keeps its current name. |
 | `sr-only` | Utility class that authored content can use; it keeps its current name. |
 | `w-full` | Utility class that authored content can use; it keeps its current name. |
 | `max-w-content` | Utility class that authored content can use; it keeps its current name. |
-| `uppercase` | Utility class that authored content can use; it keeps its current name. |
-| `truncate` | Utility class that authored content can use; it keeps its current name. |
-| `no-underline` | Utility class that authored content can use; it keeps its current name. |
-| `leading-*` | Utility class that authored content can use; it keeps its current name. |
-| `hero-stage` | Not part of the standard yet; the page hero is now sakka-hero; this old name stays on the same element. |
-| `hero` | Not part of the standard yet; the hero slide area is now sakka-hero-stage; this old name stays on the same element. |
-| `carousel-dot-active` | Not part of the standard yet; the carousel script adds it to the current dot, and the hero styles select it. |
+| `hero-stage` | Old name of sakka-hero, kept on the same element. |
+| `hero` | Old name of sakka-hero-stage, kept on the same element. |
+| `carousel-dot-active` | Not part of the standard yet; the carousel script adds it to the current dot, and the carousel and hero styles select it. |
 | `sp-btn-dark` | Not part of the standard yet; the overlay of a block spoiler also carries this old name, which the styles select. |
 | `compare-label-before` | Not part of the standard yet; the label over the before side keeps this old name, which positions it. |
 | `compare-label-after` | Not part of the standard yet; the label over the after side keeps this old name, which positions it. |
 | `revealed` | Not part of the standard yet; the spoiler script adds it to a redacted span once the reader reveals it. |
 | `page-button` | Not part of the standard yet; the call-to-action link above the buttons of a page section keeps its current name. |
-| `post-nav-space` | Not part of the standard yet; marks a previous or next post link that points into another space. |
+| `post-nav-space` | Not part of the standard yet; marks a previous or next post link that leaves the current category, when the category has no post in that direction. |
 | `toc-h3` | Not part of the standard yet; marks a third-level heading in the table of contents. |
 | `toc-h4` | Not part of the standard yet; marks a fourth-level heading in the table of contents. |

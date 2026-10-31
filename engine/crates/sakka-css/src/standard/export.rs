@@ -147,7 +147,7 @@ pub fn to_markdown(s: &Standard) -> String {
     out.push_str("5. Custom CSS outside any layer: snippets, addons and page-builder CSS\n");
 
     out.push_str("\n## Legacy names\n\n");
-    out.push_str("These class names are deprecated. CSS may still select them, but new CSS should use the objects above. A name ending in `-*` covers every class that starts with the text before it.\n\n");
+    out.push_str("These class names are outside the objects above. CSS may still select them; where an object covers the same element, new CSS should use the object. A name ending in `-*` covers every class that starts with the text before it.\n\n");
     out.push_str("| Class | Reason |\n| --- | --- |\n");
     for l in &s.legacy {
         out.push_str(&format!("| `{}` | {} |\n", l.class, l.reason));

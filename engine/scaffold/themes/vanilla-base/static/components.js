@@ -703,7 +703,7 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
 
     var grid    = document.querySelector('.dir-grid');
     var cards   = Array.from(grid.querySelectorAll('.sakka-card, .space-card'));
-    var countEl = document.querySelector('.dir-count');
+    var countEl = document.querySelector('.sakka-directory-count, .dir-count');
     var emptyEl = null;
 
     input.addEventListener('input', function() {

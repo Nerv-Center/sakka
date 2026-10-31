@@ -190,18 +190,82 @@
     },
     {
       "class": "search-*",
-      "reason": "Not part of the standard yet; the search overlay keeps its current names."
+      "reason": "Not part of the standard yet; the search overlay and its trigger keep these names."
     },
     {
-      "class": "text-*",
+      "class": "text-fg",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "bg-*",
+      "class": "text-muted",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "font-*",
+      "class": "text-accent",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "bg-card",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "bg-code",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-xs",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-base",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "font-bold",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "font-semi",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-center",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "uppercase",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "truncate",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "no-underline",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "leading-tight",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "leading-relaxed",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -209,7 +273,15 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "flex-*",
+      "class": "flex-col",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "flex-wrap",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "flex-1",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -225,15 +297,47 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "items-*",
+      "class": "items-center",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "justify-*",
+      "class": "items-baseline",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "gap-*",
+      "class": "items-start",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "justify-center",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "justify-between",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-xs",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-2xl",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -241,23 +345,83 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "mt-*",
+      "class": "mt-sm",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "mb-*",
+      "class": "mt-md",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "p-*",
+      "class": "mt-lg",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "px-*",
+      "class": "mt-xl",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "py-*",
+      "class": "mt-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "px-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "px-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "px-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "py-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "py-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "py-lg",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -265,7 +429,11 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "border-*",
+      "class": "border-t",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "border-b",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -273,7 +441,15 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "rounded-*",
+      "class": "rounded-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "rounded-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "rounded-full",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -281,7 +457,7 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "shadow-*",
+      "class": "shadow-lg",
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
@@ -301,32 +477,16 @@
       "reason": "Utility class that authored content can use; it keeps its current name."
     },
     {
-      "class": "uppercase",
-      "reason": "Utility class that authored content can use; it keeps its current name."
-    },
-    {
-      "class": "truncate",
-      "reason": "Utility class that authored content can use; it keeps its current name."
-    },
-    {
-      "class": "no-underline",
-      "reason": "Utility class that authored content can use; it keeps its current name."
-    },
-    {
-      "class": "leading-*",
-      "reason": "Utility class that authored content can use; it keeps its current name."
-    },
-    {
       "class": "hero-stage",
-      "reason": "Not part of the standard yet; the page hero is now sakka-hero; this old name stays on the same element."
+      "reason": "Old name of sakka-hero, kept on the same element."
     },
     {
       "class": "hero",
-      "reason": "Not part of the standard yet; the hero slide area is now sakka-hero-stage; this old name stays on the same element."
+      "reason": "Old name of sakka-hero-stage, kept on the same element."
     },
     {
       "class": "carousel-dot-active",
-      "reason": "Not part of the standard yet; the carousel script adds it to the current dot, and the hero styles select it."
+      "reason": "Not part of the standard yet; the carousel script adds it to the current dot, and the carousel and hero styles select it."
     },
     {
       "class": "sp-btn-dark",
@@ -350,7 +510,7 @@
     },
     {
       "class": "post-nav-space",
-      "reason": "Not part of the standard yet; marks a previous or next post link that points into another space."
+      "reason": "Not part of the standard yet; marks a previous or next post link that leaves the current category, when the category has no post in that direction."
     },
     {
       "class": "toc-h3",

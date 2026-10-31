@@ -165,6 +165,15 @@ fn foundations_match_vanilla_base_tokens() {
 }
 
 #[test]
+fn utility_classes_are_listed_by_exact_name() {
+    let s = standard();
+    assert!(s.is_allowed_class("text-muted"));
+    assert!(s.is_allowed_class("max-w-content"));
+    assert!(!s.is_allowed_class("text-mutd"), "a typo of a utility");
+    assert!(!s.is_allowed_class("flex-row"), "not defined by the theme");
+}
+
+#[test]
 fn allowed_classes_cover_standard_legacy_and_states() {
     let s = standard();
     assert!(s.is_allowed_class("sakka-card"));

@@ -84,7 +84,7 @@ fn markdown_has_the_four_sections_in_order() {
     assert!(at("## Objects") < at("## Stylesheet order"));
     assert!(at("## Stylesheet order") < at("## Legacy names"));
     assert!(md.contains("sakka-card-glass-default"));
-    assert!(md.to_lowercase().contains("deprecated"));
+    assert!(md.contains("outside the objects above"));
 }
 
 #[test]
