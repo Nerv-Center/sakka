@@ -14,10 +14,7 @@ use axum::{
     routing::{delete, post},
 };
 use sakka_content::content::source_envelope::SourceEnvelope;
-use sakka_db::{
-    post_documents::{DocumentActor, PostLocation},
-    users::Role,
-};
+use sakka_db::{post_documents::PostLocation, users::Role};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -282,7 +279,7 @@ async fn held_proposal_accept_cannot_commit_after_password_change() {
     .unwrap();
     let proposals = sakka_db::post_documents::list_external_proposals(
         &f.state.pool,
-        &DocumentActor::without_credential(f.user_id),
+        &sakka_db::post_documents::DocumentReader::new(f.user_id),
         &f.post,
     )
     .await
@@ -445,7 +442,9 @@ async fn admitted_managed_purge_cannot_commit_after_password_change() {
     let f = Fixture::new("public", Role::Admin).await;
     sakka_db::post_documents::tombstone_document(
         &f.state.pool,
-        &DocumentActor::without_credential(f.user_id),
+        sakka_db::test_support::writer(&f.state.pool, f.user_id)
+            .await
+            .grant(),
         &f.post,
         "1",
     )

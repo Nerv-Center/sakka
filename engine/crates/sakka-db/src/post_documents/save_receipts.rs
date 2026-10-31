@@ -10,7 +10,7 @@ struct Receipt {
 /// Commit the immutable source and its exact acknowledgement reference together.
 pub async fn save_document_once(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
     request: &str,
@@ -20,15 +20,21 @@ pub async fn save_document_once(
     valid_id(request)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
-    hold_credential(&mut tx, actor).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
     let mut head = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    authorize(
+        &mut tx,
+        actor.user_id(),
+        &head.location(),
+        Some(head.owner_id),
+    )
+    .await?;
     let request_hash = hash(
         &serde_json::to_vec(&(expected, &document))
             .map_err(|e| DocumentError::Storage(e.into()))?,
     );
     let receipt:Option<Receipt>=sqlx::query_as(sq("SELECT revision,request_hash,published_revision,schedule_json FROM post_document_save_receipts WHERE post_id=$1 AND actor_id=$2 AND request_id=$3"))
- .bind(post).bind(actor.user_id).bind(request).fetch_optional(&mut **tx).await?;
+ .bind(post).bind(actor.user_id()).bind(request).fetch_optional(&mut **tx).await?;
     if let Some(receipt) = receipt {
         if receipt.request_hash != request_hash {
             return Err(DocumentError::Conflict);
@@ -50,7 +56,8 @@ pub async fn save_document_once(
         return Ok(result);
     }
     let result =
-        super::mutations::save_authorized_in(&mut tx, actor, &mut head, expected, document).await?;
+        super::mutations::save_authorized_in(&mut tx, &actor, &mut head, expected, document)
+            .await?;
     let schedule = result
         .schedule
         .as_ref()
@@ -58,7 +65,7 @@ pub async fn save_document_once(
         .transpose()
         .map_err(|e| DocumentError::Storage(e.into()))?;
     sqlx::query(sq("INSERT INTO post_document_save_receipts(post_id,actor_id,request_id,request_hash,revision,published_revision,schedule_json,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)"))
-  .bind(post).bind(actor.user_id).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(chrono::Utc::now().timestamp()).execute(&mut **tx).await?;
+  .bind(post).bind(actor.user_id()).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(chrono::Utc::now().timestamp()).execute(&mut **tx).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -66,7 +73,7 @@ pub async fn save_document_once(
 mod tests {
     use super::*;
     use crate::test_support::{cleanup, pool};
-    async fn setup() -> (Pool, DocumentActor, PostDocumentState) {
+    async fn setup() -> (Pool, crate::test_support::TestWriter, PostDocumentState) {
         let p = pool().await;
         sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
             .execute(&p)
@@ -96,7 +103,7 @@ Original 😀
         .draft();
         let state = create_document(
             &p,
-            &actor,
+            actor.grant(),
             CreateDocumentRequest {
                 space: "news".into(),
                 category: "articles".into(),
@@ -116,21 +123,22 @@ Original 😀
         let request = uuid::Uuid::new_v4().to_string();
         let mut wanted = first.document.clone();
         wanted.body = "Saved A 😀\r\n".into();
-        let ack = save_document_once(&p, &a, &first.post_id, "1", &request, wanted.clone())
+        let ack = save_document_once(&p, a.grant(), &first.post_id, "1", &request, wanted.clone())
             .await
             .unwrap();
         assert_eq!(ack.draft_revision, "2");
         let mut later = ack.document.clone();
         later.body = "Later private B\n".into();
-        save_document(&p, &a, &first.post_id, "2", later)
+        save_document(&p, a.grant(), &first.post_id, "2", later)
             .await
             .unwrap();
-        let replay = save_document_once(&p, &a, &first.post_id, "1", &request, wanted.clone())
-            .await
-            .unwrap();
+        let replay =
+            save_document_once(&p, a.grant(), &first.post_id, "1", &request, wanted.clone())
+                .await
+                .unwrap();
         assert_eq!(replay, ack);
         assert_eq!(
-            get_document(&p, &a, &first.post_id)
+            get_document(&p, &a.reader(), &first.post_id)
                 .await
                 .unwrap()
                 .document
@@ -139,14 +147,14 @@ Original 😀
         );
         wanted.body = "Forged reuse".into();
         assert!(matches!(
-            save_document_once(&p, &a, &first.post_id, "1", &request, wanted).await,
+            save_document_once(&p, a.grant(), &first.post_id, "1", &request, wanted).await,
             Err(DocumentError::Conflict)
         ));
         crate::permissions::set(&p, a.user_id, "news", "reader")
             .await
             .unwrap();
         assert!(matches!(
-            save_document_once(&p, &a, &first.post_id, "1", &request, first.document).await,
+            save_document_once(&p, a.grant(), &first.post_id, "1", &request, first.document).await,
             Err(DocumentError::Denied)
         ));
         cleanup(p).await;
@@ -157,7 +165,7 @@ Original 😀
         let request = uuid::Uuid::new_v4().to_string();
         let ack = save_document_once(
             &p,
-            &a,
+            a.grant(),
             &first.post_id,
             "1",
             &request,
@@ -168,11 +176,11 @@ Original 😀
         assert_eq!(ack.draft_revision, "1");
         let mut later = ack.document.clone();
         later.metadata.title = "Later title".into();
-        save_document(&p, &a, &first.post_id, "1", later)
+        save_document(&p, a.grant(), &first.post_id, "1", later)
             .await
             .unwrap();
         assert_eq!(
-            save_document_once(&p, &a, &first.post_id, "1", &request, first.document)
+            save_document_once(&p, a.grant(), &first.post_id, "1", &request, first.document)
                 .await
                 .unwrap(),
             ack
@@ -185,10 +193,21 @@ Original 😀
         let mut wanted = first.document.clone();
         wanted.body = "Must not save".into();
         assert!(matches!(
-            save_document_once(&p, &a, &first.post_id, "1", "not-a-request-id", wanted).await,
+            save_document_once(
+                &p,
+                a.grant(),
+                &first.post_id,
+                "1",
+                "not-a-request-id",
+                wanted
+            )
+            .await,
             Err(DocumentError::Invalid(_))
         ));
-        assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), first);
+        assert_eq!(
+            get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
+            first
+        );
         cleanup(p).await;
     }
 }

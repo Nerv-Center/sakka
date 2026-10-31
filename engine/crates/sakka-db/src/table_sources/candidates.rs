@@ -1,6 +1,7 @@
 //! Actor-scoped, expiring fetch proofs and transient authoring-session ownership.
 //! Network fetching belongs to the engine; issue rechecks authority after I/O.
-use crate::{Db, Pool, begin_write, post_documents::DocumentActor, sq};
+use crate::grant_authority::{GrantActor, WriteActor};
+use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::table_sources::{
     BindingResolution, CanonicalTable, TableBindingV1, TableSnapshotV1,
 };
@@ -88,6 +89,7 @@ impl From<crate::grant_authority::GrantError> for CandidateError {
     fn from(e: crate::grant_authority::GrantError) -> Self {
         use crate::grant_authority::GrantError;
         match e {
+            GrantError::CredentialRevoked => Self::CredentialRevoked,
             GrantError::Hidden => Self::Missing,
             GrantError::Denied => Self::Denied,
             GrantError::Storage(e) => Self::Storage(e),
@@ -153,17 +155,6 @@ async fn lock(tx: &mut Tx, key: &str) -> Result<(), CandidateError> {
     #[cfg(feature = "sqlite")]
     let _ = (tx, key);
     Ok(())
-}
-async fn hold(tx: &mut Tx, actor: &DocumentActor) -> Result<(), CandidateError> {
-    if actor
-        .holds_credential(tx)
-        .await
-        .map_err(CandidateError::Storage)?
-    {
-        Ok(())
-    } else {
-        Err(CandidateError::CredentialRevoked)
-    }
 }
 async fn membership(
     tx: &mut Tx,
@@ -325,7 +316,7 @@ async fn starting(
 /// Claim target access and capture the enabled exact configuration before fetching.
 pub async fn prepare_snapshot(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     space: &str,
     connection: &str,
     request: SnapshotRequest,
@@ -334,8 +325,8 @@ pub async fn prepare_snapshot(
     validate_request(&request)?;
     timestamp(now)?;
     let mut tx = begin_write(pool).await?;
-    hold(&mut tx, actor).await?;
-    let current = target(&mut tx, actor.user_id, space, &request.target, now).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let current = target(&mut tx, actor.user_id(), space, &request.target, now).await?;
     let config = config(
         &mut tx,
         space,
@@ -345,7 +336,7 @@ pub async fn prepare_snapshot(
     .await?;
     starting(
         &mut tx,
-        actor.user_id,
+        actor.user_id(),
         space,
         connection,
         &request,
@@ -355,7 +346,7 @@ pub async fn prepare_snapshot(
     .await?;
     tx.commit().await?;
     Ok(PreparedSnapshot {
-        actor: actor.user_id,
+        actor: actor.user_id(),
         space: space.into(),
         config,
         request,
@@ -364,14 +355,13 @@ pub async fn prepare_snapshot(
 /// Store only canonical captured data after rechecking the preparation's authority.
 pub async fn issue_snapshot(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     space: &str,
     prepared: PreparedSnapshot,
     table: &CanonicalTable,
     now: i64,
 ) -> Result<SnapshotCandidate, CandidateError> {
-    let actor_id = actor.user_id;
-    if prepared.actor != actor_id || prepared.space != space {
+    if prepared.space != space {
         return Err(CandidateError::Denied);
     }
     let canonical = sakka_content::content::table_sources::parse_canonical_csv(&table.csv_utf8)
@@ -384,7 +374,10 @@ pub async fn issue_snapshot(
     let r = &prepared.request;
     let connection = &prepared.config.connection.id;
     let mut tx = begin_write(pool).await?;
-    hold(&mut tx, actor).await?;
+    let actor_id = WriteActor::hold(&mut tx, actor).await?.user_id();
+    if prepared.actor != actor_id {
+        return Err(CandidateError::Denied);
+    }
     let current = target(&mut tx, actor_id, space, &r.target, now).await?;
     config(&mut tx, space, connection, &r.expected_connection_revision).await?;
     starting(&mut tx, actor_id, space, connection, r, &current, now).await?;
@@ -571,18 +564,18 @@ async fn check_bindings(
 /// Claim transient ownership and validate preview input under the same transaction.
 pub async fn validate_preview(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     space: &str,
     target_id: &SourceTarget,
     bindings: &[TableBindingV1],
     now: i64,
 ) -> Result<(), CandidateError> {
     let mut tx = begin_write(pool).await?;
-    hold(&mut tx, actor).await?;
-    let current = target(&mut tx, actor.user_id, space, target_id, now).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let current = target(&mut tx, actor.user_id(), space, target_id, now).await?;
     check_bindings(
         &mut tx,
-        actor.user_id,
+        actor.user_id(),
         space,
         target_id,
         bindings,

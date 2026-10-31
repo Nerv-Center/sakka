@@ -1,6 +1,7 @@
 //! Captured managed-post publication and durable route claims; no filesystem I/O.
 use super::Operation;
-use crate::post_documents::{DocumentActor, DocumentError, PostLocation};
+use crate::grant_authority::{GrantActor, WriteActor};
+use crate::post_documents::{DocumentError, PostLocation};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
     frontmatter::Frontmatter,
@@ -53,7 +54,7 @@ fn decode(json: &str) -> Result<PublishedPostInput, DocumentError> {
 }
 pub(crate) async fn authorize(
     tx: &mut Tx<'_>,
-    actor: &DocumentActor,
+    actor: &WriteActor,
     post: &str,
 ) -> Result<(), DocumentError> {
     #[cfg(feature = "postgres")]
@@ -66,8 +67,8 @@ pub(crate) async fn authorize(
         .fetch_optional(&mut **tx)
         .await?;
     let (space, owner) = row.ok_or(DocumentError::Missing)?;
-    let grant = crate::grant_authority::space_grant(tx, actor.user_id, &space).await?;
-    if !grant.may_write_post(actor.user_id, owner) {
+    let grant = crate::grant_authority::space_grant(tx, actor.user_id(), &space).await?;
+    if !grant.may_write_post(actor.user_id(), owner) {
         return Err(DocumentError::Denied);
     }
     Ok(())
@@ -101,20 +102,28 @@ async fn withdraw_public_source(tx: &mut Tx<'_>, post: &str) -> Result<(), Docum
 /// A request explicitly selects a retained revision, independently of the current draft.
 pub async fn enqueue_post(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
     request: &str,
 ) -> Result<Operation, DocumentError> {
     let mut tx = begin_write(pool).await?;
-    let (operation, _) = enqueue_in(&mut tx, actor, post, expected, request).await?;
+    id(post)?;
+    id(request)?;
+    let expected = revision(expected)?;
+    let now = crate::sidebars::lock_queue(&mut tx).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let (operation, _) = admit_in(&mut tx, &actor, now, post, expected, request).await?;
     tx.commit().await?;
     Ok(operation)
 }
-/// Admit inside the caller's write transaction; `true` means a new queue row.
-pub(crate) async fn enqueue_in(
+/// Admit a schedule inside the caller's write transaction, for the requester it
+/// stored. Dispatch presents no credential: the requester's session may be long
+/// gone, and the current grant and owner checks still apply. `true` means a new
+/// queue row.
+pub(crate) async fn enqueue_scheduled_in(
     tx: &mut Tx<'_>,
-    actor: &DocumentActor,
+    requested_by: i64,
     post: &str,
     expected: &str,
     request: &str,
@@ -123,7 +132,17 @@ pub(crate) async fn enqueue_in(
     id(request)?;
     let expected = revision(expected)?;
     let now = crate::sidebars::lock_queue(tx).await?;
-    crate::post_documents::hold_credential(tx, actor).await?;
+    let actor = WriteActor::stored_requester(requested_by);
+    admit_in(tx, &actor, now, post, expected, request).await
+}
+async fn admit_in(
+    tx: &mut Tx<'_>,
+    actor: &WriteActor,
+    now: i64,
+    post: &str,
+    expected: i64,
+    request: &str,
+) -> Result<(Operation, bool), DocumentError> {
     authorize(tx, actor, post).await?;
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
     let resource: i64 = sqlx::query_scalar(sq(
@@ -143,7 +162,7 @@ pub(crate) async fn enqueue_in(
         if op.resource_kind != "post"
             || op.resource_id != resource
             || op.revision != expected
-            || creator != Some(actor.user_id)
+            || creator != Some(actor.user_id())
         {
             return Err(DocumentError::Conflict);
         }
@@ -197,7 +216,7 @@ pub(crate) async fn enqueue_in(
         details: None,
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
-    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
     if currently_public(tx, post).await? && !publicly_readable(&input.envelope.frontmatter()?) {
         crate::posts::index_published_in(tx, &input)
             .await

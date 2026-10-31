@@ -44,7 +44,7 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
         .draft();
         let state = sakka_db::post_documents::create_document(
             &pool,
-            &actor,
+            actor.grant(),
             sakka_db::post_documents::CreateDocumentRequest {
                 space: "news".into(),
                 category: "articles".into(),
@@ -58,7 +58,7 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
         .unwrap();
         sakka_db::publications::posts::enqueue_post(
             &pool,
-            &actor,
+            actor.grant(),
             &state.post_id,
             "1",
             &uuid::Uuid::new_v4().to_string(),

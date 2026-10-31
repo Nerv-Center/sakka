@@ -28,7 +28,7 @@ async fn fixture(
         .draft();
     let doc = sakka_db::post_documents::create_document(
         &state.pool,
-        &actor,
+        actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
             space: "news".into(),
             category: "general".into(),
@@ -40,7 +40,7 @@ async fn fixture(
     )
     .await
     .unwrap();
-    sakka_db::post_documents::tombstone_document(&state.pool, &actor, &doc.post_id, "1")
+    sakka_db::post_documents::tombstone_document(&state.pool, actor.grant(), &doc.post_id, "1")
         .await
         .unwrap();
     (tmp, state, token, doc)
@@ -214,7 +214,7 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
         .draft();
     let doc = sakka_db::post_documents::create_document(
         &state.pool,
-        &actor,
+        actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
             space: "news".into(),
             category: "general".into(),

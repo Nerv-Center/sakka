@@ -85,3 +85,82 @@ async fn space_grant_reads_site_and_space_roles() {
     tx.rollback().await.unwrap();
     cleanup(p).await;
 }
+
+async fn held(p: &crate::Pool, actor: GrantActor<'_>) -> Result<i64, GrantError> {
+    let mut tx = crate::begin_write(p).await.unwrap();
+    let result = WriteActor::hold(&mut tx, actor)
+        .await
+        .map(|actor| actor.user_id());
+    drop(tx);
+    result
+}
+
+fn presenting(user_id: i64, hash: &str) -> GrantActor<'_> {
+    GrantActor::Personal {
+        user_id,
+        presenting_hash: hash,
+    }
+}
+
+#[tokio::test]
+async fn hold_refuses_expired_session() {
+    let (p, user) = fixture().await;
+    crate::sessions::create(&p, "live", user, 3600)
+        .await
+        .unwrap();
+    crate::sessions::create(&p, "expired", user, -60)
+        .await
+        .unwrap();
+    let live = sakka_auth::sha256_hex("live");
+    let expired = sakka_auth::sha256_hex("expired");
+    assert!(matches!(held(&p, presenting(user, &live)).await, Ok(id) if id == user));
+    assert!(matches!(
+        held(&p, presenting(user, &expired)).await,
+        Err(GrantError::CredentialRevoked)
+    ));
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn hold_refuses_another_users_hash() {
+    let (p, user) = fixture().await;
+    let other = crate::users::create(&p, "other", "test", Role::User)
+        .await
+        .unwrap();
+    crate::sessions::create(&p, "theirs", other, 3600)
+        .await
+        .unwrap();
+    let theirs = sakka_auth::sha256_hex("theirs");
+    assert!(matches!(held(&p, presenting(other, &theirs)).await, Ok(id) if id == other));
+    assert!(matches!(
+        held(&p, presenting(user, &theirs)).await,
+        Err(GrantError::CredentialRevoked)
+    ));
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn hold_refuses_deleted_user() {
+    let (p, user) = fixture().await;
+    crate::sessions::create(&p, "gone", user, 3600)
+        .await
+        .unwrap();
+    let gone = sakka_auth::sha256_hex("gone");
+    sqlx::query(sq("DELETE FROM users WHERE id=$1"))
+        .bind(user)
+        .execute(&p)
+        .await
+        .unwrap();
+    assert!(matches!(
+        held(&p, presenting(user, &gone)).await,
+        Err(GrantError::CredentialRevoked)
+    ));
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn hold_gives_global_token_user_zero() {
+    let (p, _) = fixture().await;
+    assert!(matches!(held(&p, GrantActor::GlobalToken).await, Ok(0)));
+    cleanup(p).await;
+}

@@ -34,9 +34,14 @@ pub(crate) async fn schedule_post(
     Json(body): Json<ScheduleRequest>,
 ) -> Result<PrivateJson<PostSchedule>, AuthoringError> {
     Ok(PrivateJson(
-        post_schedules::schedule_post(&state.pool, &writer(&state, &user, &headers)?, &post, body)
-            .await
-            .map_err(error)?,
+        post_schedules::schedule_post(
+            &state.pool,
+            writer(&state, &user, &headers)?.actor(),
+            &post,
+            body,
+        )
+        .await
+        .map_err(error)?,
     ))
 }
 pub(crate) async fn cancel_schedule(
@@ -49,7 +54,7 @@ pub(crate) async fn cancel_schedule(
     Ok(PrivateJson(
         post_schedules::cancel_schedule(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &post,
             &body.expected_schedule_version,
         )

@@ -24,7 +24,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
     };
     let adopted = sakka_db::post_documents::adopt_legacy_post(
         &state.pool,
-        &a,
+        a.grant(),
         &location,
         &raw,
         chrono::Utc::now(),
@@ -34,7 +34,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
     let mut draft = adopted.document.clone();
     draft.metadata.title = "PRIVATE DRAFT".into();
     draft.body = "PRIVATE CSV".into();
-    sakka_db::post_documents::save_document(&state.pool, &a, &adopted.post_id, "1", draft)
+    sakka_db::post_documents::save_document(&state.pool, a.grant(), &adopted.post_id, "1", draft)
         .await
         .unwrap();
     std::fs::write(

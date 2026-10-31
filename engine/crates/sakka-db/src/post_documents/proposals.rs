@@ -103,13 +103,13 @@ fn valid_hash(value: &str) -> Result<(), DocumentError> {
 }
 pub async fn list_external_proposals(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
 ) -> Result<Vec<ExternalProposalSummary>, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
     let h = load_head(&mut tx, post, false).await?;
-    authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
+    authorize(&mut tx, actor.user_id, &h.location(), Some(h.owner_id)).await?;
     let rows:Vec<(String,String,String,String,i64)>=sqlx::query_as(sq("SELECT source_hash,space,category,slug,observed_at FROM post_document_external_proposals WHERE post_id=$1 ORDER BY observed_at,source_hash LIMIT 8")).bind(post).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(rows
@@ -153,14 +153,14 @@ async fn read_in(
 }
 pub async fn get_external_proposal(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
     source_hash: &str,
 ) -> Result<ExternalProposal, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
     let h = load_head(&mut tx, post, false).await?;
-    authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
+    authorize(&mut tx, actor.user_id, &h.location(), Some(h.owner_id)).await?;
     let proposal = read_in(&mut tx, post, source_hash).await?;
     tx.commit().await?;
     Ok(proposal)
@@ -168,7 +168,7 @@ pub async fn get_external_proposal(
 /// Accept external bytes as a new private revision; imported IDs confer no live proof.
 pub async fn accept_external_proposal(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     source_hash: &str,
     expected: &str,
@@ -176,9 +176,9 @@ pub async fn accept_external_proposal(
     valid_id(post)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
-    hold_credential(&mut tx, actor).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
     let mut h = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
+    authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
@@ -191,7 +191,7 @@ pub async fn accept_external_proposal(
     let next = source.apply(&draft)?;
     let current = envelope_at(&mut tx, post, expected).await?;
     if current.raw() != next.raw() {
-        mutations::advance(&mut tx, &mut h, expected, &next, actor).await?;
+        mutations::advance(&mut tx, &mut h, expected, &next, &actor).await?;
     }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;

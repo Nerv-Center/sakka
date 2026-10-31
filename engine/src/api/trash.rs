@@ -42,7 +42,7 @@ pub async fn list(
     let trash_dir = state.project_dir.join(".trash");
     let retained = sakka_db::post_documents::list_retained_documents(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
+        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable("Retained Trash is unavailable"))?;
@@ -331,8 +331,8 @@ pub async fn destroy_route(
     }
     let presented = super::presented_credential_hash(&headers, state.is_https)
         .ok_or_else(|| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-    let actor = sakka_db::post_documents::DocumentActor::with_credential(auth_user.id, presented);
-    let current = sakka_db::post_documents::get_retained_document(&state.pool, &actor, &post)
+    let reader = sakka_db::post_documents::DocumentReader::new(auth_user.id);
+    let current = sakka_db::post_documents::get_retained_document(&state.pool, &reader, &post)
         .await
         .map_err(managed_trash_error)?;
     if current.location.space != space
@@ -343,9 +343,10 @@ pub async fn destroy_route(
             "Trash row no longer matches this document",
         ));
     }
-    let locations = sakka_db::post_documents::retained_source_locations(&state.pool, &actor, &post)
-        .await
-        .map_err(managed_trash_error)?;
+    let locations =
+        sakka_db::post_documents::retained_source_locations(&state.pool, &reader, &post)
+            .await
+            .map_err(managed_trash_error)?;
     for location in locations {
         validate_slug(&location.space)?;
         validate_slug(&location.category)?;
@@ -373,9 +374,17 @@ pub async fn destroy_route(
             }
         }
     }
-    sakka_db::post_documents::purge_retained_document(&state.pool, &actor, &post, &revision)
-        .await
-        .map_err(managed_trash_error)?;
+    sakka_db::post_documents::purge_retained_document(
+        &state.pool,
+        sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: &presented,
+        },
+        &post,
+        &revision,
+    )
+    .await
+    .map_err(managed_trash_error)?;
     Ok(Json(DeletedName { deleted: slug }))
 }
 

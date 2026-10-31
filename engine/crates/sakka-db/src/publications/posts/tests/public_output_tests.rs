@@ -3,10 +3,22 @@
 use super::*;
 use crate::build_revision::{guard, mark_published_in, public_pages_ready, read};
 
-async fn publish(p: &Pool, a: &DocumentActor, post: &str, revision: &str, generation: &str) {
-    let op = enqueue_post(p, a, post, revision, &uuid::Uuid::new_v4().to_string())
-        .await
-        .unwrap();
+async fn publish(
+    p: &Pool,
+    a: &crate::test_support::TestWriter,
+    post: &str,
+    revision: &str,
+    generation: &str,
+) {
+    let op = enqueue_post(
+        p,
+        a.grant(),
+        post,
+        revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
     let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
     crate::publications::start(p, &op.id, generation)
         .await
@@ -49,7 +61,7 @@ async fn removing_a_published_post_closes_public_output_on_admission() {
     assert_eq!(readers_see(&p).await, 1);
 
     let key = uuid::Uuid::new_v4().to_string();
-    let remove = enqueue_post_removal(&p, &a, &first.post_id, "1", &key)
+    let remove = enqueue_post_removal(&p, a.grant(), &first.post_id, "1", &key)
         .await
         .unwrap();
 
@@ -90,7 +102,7 @@ async fn publishing_private_over_a_public_post_closes_public_output_on_admission
 
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &b.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -143,14 +155,15 @@ async fn removing_a_legacy_baseline_closes_public_output_on_admission() {
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted = post_documents::adopt_legacy_post(&p, &a, &location, &raw, chrono::Utc::now())
-        .await
-        .unwrap();
+    let adopted =
+        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
+            .await
+            .unwrap();
     activate_generation(&p).await;
 
     enqueue_post_removal(
         &p,
-        &a,
+        a.grant(),
         &adopted.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -183,7 +196,7 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted = post_documents::adopt_legacy_post(&p, &a, &old, &raw, chrono::Utc::now())
+    let adopted = post_documents::adopt_legacy_post(&p, a.grant(), &old, &raw, chrono::Utc::now())
         .await
         .unwrap();
     sqlx::query(crate::sq(
@@ -194,7 +207,7 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     .unwrap();
     let moved = post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &adopted.post_id,
         &adopted.draft_revision,
         PostLocation {
@@ -206,14 +219,19 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     .unwrap();
     let mut private = moved.document.clone();
     private.metadata.visibility = "private".into();
-    let saved =
-        post_documents::save_document(&p, &a, &adopted.post_id, &moved.draft_revision, private)
-            .await
-            .unwrap();
+    let saved = post_documents::save_document(
+        &p,
+        a.grant(),
+        &adopted.post_id,
+        &moved.draft_revision,
+        private,
+    )
+    .await
+    .unwrap();
 
     enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &adopted.post_id,
         &saved.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -265,7 +283,7 @@ async fn publishing_private_is_refused_while_published_links_use_the_post() {
 
     let refused = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &b.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -291,12 +309,13 @@ async fn requests_that_change_no_public_reach_leave_public_output_open() {
     activate_generation(&p).await;
 
     // Never published: nothing public to withdraw.
-    let second = post_documents::create_document(&p, &a, request(first.document.clone(), "second"))
-        .await
-        .unwrap();
+    let second =
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "second"))
+            .await
+            .unwrap();
     enqueue_post_removal(
         &p,
-        &a,
+        a.grant(),
         &second.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -310,12 +329,13 @@ async fn requests_that_change_no_public_reach_leave_public_output_open() {
     activate_generation(&p).await;
     let mut edit = first.document.clone();
     edit.metadata.title = "A edited".into();
-    let edited = post_documents::save_document(&p, &a, &first.post_id, &first.draft_revision, edit)
-        .await
-        .unwrap();
+    let edited =
+        post_documents::save_document(&p, a.grant(), &first.post_id, &first.draft_revision, edit)
+            .await
+            .unwrap();
     enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &edited.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -336,7 +356,7 @@ async fn a_private_published_post_can_be_removed_without_closing_public_output()
 
     enqueue_post_removal(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &b.draft_revision,
         &uuid::Uuid::new_v4().to_string(),

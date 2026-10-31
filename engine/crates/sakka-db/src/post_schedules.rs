@@ -1,7 +1,6 @@
 //! Captured publication intent, independent of ready queue work and later drafts.
-use crate::post_documents::{
-    DocumentActor, DocumentError, PostLocation, PostSchedule, PostScheduleState,
-};
+use crate::grant_authority::{GrantActor, WriteActor};
+use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
 use crate::{Db, Pool, begin_write, sq};
 use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
@@ -147,7 +146,7 @@ pub(crate) async fn normalize_legacy_due_times(pool: &Pool) -> Result<(), Docume
 /// Capture a chosen retained revision without admitting publication work.
 pub async fn schedule_post(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     request: ScheduleRequest,
 ) -> Result<PostSchedule, DocumentError> {
@@ -162,13 +161,13 @@ pub async fn schedule_post(
     let due = canonical_due_at(&request.due_at)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    crate::post_documents::hold_credential(&mut tx, actor).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
     normalize_in(&mut tx).await?;
-    crate::publications::posts::authorize(&mut tx, actor, post).await?;
+    crate::publications::posts::authorize(&mut tx, &actor, post).await?;
     let receipt:Option<(String,i64,i64,Option<i64>,String,String)>=sqlx::query_as(sq("SELECT post_id,actor_id,saved_revision,expected_version,due_at,result_json FROM post_schedule_requests WHERE request_id=$1")).bind(&request.request_id).fetch_optional(&mut **tx).await?;
     if let Some((original, owner, revision, old_expected, old_due, json)) = receipt {
         if original != post
-            || owner != actor.user_id
+            || owner != actor.user_id()
             || revision != saved
             || old_expected != expected
             || old_due != due
@@ -219,16 +218,16 @@ pub async fn schedule_post(
         state: PostScheduleState::Waiting,
         operation_id: None,
     };
-    sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state,operation_id) VALUES($1,$2,$3,$4,$5,$6,$7,'waiting',NULL) ON CONFLICT(post_id) DO UPDATE SET version=excluded.version,saved_revision=excluded.saved_revision,due_at=excluded.due_at,requested_by=excluded.requested_by,requested_at=excluded.requested_at,request_id=excluded.request_id,state='waiting',operation_id=NULL")).bind(post).bind(next).bind(saved).bind(&due).bind(actor.user_id).bind(Utc::now().timestamp()).bind(&request.request_id).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state,operation_id) VALUES($1,$2,$3,$4,$5,$6,$7,'waiting',NULL) ON CONFLICT(post_id) DO UPDATE SET version=excluded.version,saved_revision=excluded.saved_revision,due_at=excluded.due_at,requested_by=excluded.requested_by,requested_at=excluded.requested_at,request_id=excluded.request_id,state='waiting',operation_id=NULL")).bind(post).bind(next).bind(saved).bind(&due).bind(actor.user_id()).bind(Utc::now().timestamp()).bind(&request.request_id).execute(&mut **tx).await?;
     let json = serde_json::to_string(&result).map_err(|e| DocumentError::Storage(e.into()))?;
-    sqlx::query(sq("INSERT INTO post_schedule_requests(request_id,post_id,actor_id,saved_revision,expected_version,due_at,result_json) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&request.request_id).bind(post).bind(actor.user_id).bind(saved).bind(expected).bind(due).bind(json).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_schedule_requests(request_id,post_id,actor_id,saved_revision,expected_version,due_at,result_json) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&request.request_id).bind(post).bind(actor.user_id()).bind(saved).bind(expected).bind(due).bind(json).execute(&mut **tx).await?;
     tx.commit().await?;
     Ok(result)
 }
 /// Cancel only waiting or blocked intent; an admitted operation owns its own lifecycle.
 pub async fn cancel_schedule(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
 ) -> Result<PostSchedule, DocumentError> {
@@ -236,9 +235,9 @@ pub async fn cancel_schedule(
     let expected = version(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    crate::post_documents::hold_credential(&mut tx, actor).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
     normalize_in(&mut tx).await?;
-    crate::publications::posts::authorize(&mut tx, actor, post).await?;
+    crate::publications::posts::authorize(&mut tx, &actor, post).await?;
     let mut current = row(&mut tx, post).await?.ok_or(DocumentError::Missing)?;
     if current.state == "cancelled" && expected.checked_add(1) == Some(current.version) {
         let result = current.response()?;
@@ -285,10 +284,9 @@ pub async fn dispatch_due_posts(pool: &Pool, now: DateTime<Utc>) -> Result<usize
         if count >= 64 {
             break;
         }
-        let actor = DocumentActor::without_credential(schedule.requested_by);
-        let result = crate::publications::posts::enqueue_in(
+        let result = crate::publications::posts::enqueue_scheduled_in(
             &mut tx,
-            &actor,
+            schedule.requested_by,
             &schedule.post_id,
             &schedule.saved_revision.to_string(),
             &schedule.request_id,

@@ -4,7 +4,7 @@ use sakka_content::content::source_envelope::SourceEnvelope;
 
 const RAW: &str = "---\ntitle = \"Original\"\ndate = \"2026-10-27\"\n---\nBody\n";
 
-async fn fixture() -> (Pool, DocumentActor, PostLocation) {
+async fn fixture() -> (Pool, crate::test_support::TestWriter, PostLocation) {
     let pool = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(&pool)
@@ -25,7 +25,7 @@ async fn fixture() -> (Pool, DocumentActor, PostLocation) {
     (pool, actor, location)
 }
 
-async fn seed_legacy(pool: &Pool, actor: &DocumentActor) {
+async fn seed_legacy(pool: &Pool, actor: &crate::test_support::TestWriter) {
     let frontmatter = sakka_content::content::frontmatter::parse_frontmatter(RAW)
         .unwrap()
         .0;
@@ -55,10 +55,13 @@ async fn legacy_owner_is_fresh_and_unknown_owner_requires_admin() {
         .await
         .unwrap();
     assert!(matches!(
-        select_source(&pool, &DocumentActor::without_credential(other), &location).await,
+        select_source(&pool, &DocumentReader::new(other), &location).await,
         Err(DocumentError::Denied)
     ));
-    match select_source(&pool, &owner, &location).await.unwrap() {
+    match select_source(&pool, &owner.reader(), &location)
+        .await
+        .unwrap()
+    {
         SourceSelection::Legacy(guard) => guard.finish().await.unwrap(),
         SourceSelection::Saved(_) => panic!("legacy address resolved to saved source"),
     }
@@ -69,14 +72,14 @@ async fn legacy_owner_is_fresh_and_unknown_owner_requires_admin() {
     .await
     .unwrap();
     assert!(matches!(
-        select_source(&pool, &owner, &location).await,
+        select_source(&pool, &owner.reader(), &location).await,
         Err(DocumentError::Denied)
     ));
     crate::posts::delete(&pool, "news", "general", "raw")
         .await
         .unwrap();
     assert!(matches!(
-        select_source(&pool, &owner, &location).await,
+        select_source(&pool, &owner.reader(), &location).await,
         Err(DocumentError::Denied)
     ));
     let admin = crate::users::create(&pool, "source-admin", "test", crate::users::Role::Admin)
@@ -85,7 +88,7 @@ async fn legacy_owner_is_fresh_and_unknown_owner_requires_admin() {
     crate::permissions::set(&pool, admin, "news", "author")
         .await
         .unwrap();
-    match select_source(&pool, &DocumentActor::without_credential(admin), &location)
+    match select_source(&pool, &DocumentReader::new(admin), &location)
         .await
         .unwrap()
     {
@@ -99,7 +102,10 @@ async fn legacy_owner_is_fresh_and_unknown_owner_requires_admin() {
 async fn legacy_read_guard_blocks_address_deletion_until_bytes_are_read() {
     let (pool, owner, location) = fixture().await;
     seed_legacy(&pool, &owner).await;
-    let guard = match select_source(&pool, &owner, &location).await.unwrap() {
+    let guard = match select_source(&pool, &owner.reader(), &location)
+        .await
+        .unwrap()
+    {
         SourceSelection::Legacy(guard) => guard,
         SourceSelection::Saved(_) => panic!("expected legacy guard"),
     };
@@ -130,7 +136,7 @@ async fn managed_address_returns_canonical_saved_source() {
     let envelope = SourceEnvelope::parse(RAW.into()).unwrap();
     let state = create_document(
         &pool,
-        &owner,
+        owner.grant(),
         CreateDocumentRequest {
             space: location.space.clone(),
             category: location.category.clone(),
@@ -143,7 +149,10 @@ async fn managed_address_returns_canonical_saved_source() {
     .await
     .unwrap();
     assert_eq!(state.draft_revision, "1");
-    match select_source(&pool, &owner, &location).await.unwrap() {
+    match select_source(&pool, &owner.reader(), &location)
+        .await
+        .unwrap()
+    {
         SourceSelection::Saved(bytes) => assert_eq!(bytes, RAW.as_bytes()),
         SourceSelection::Legacy(_) => panic!("managed address read mutable source"),
     }
@@ -157,7 +166,7 @@ async fn portable_alias_of_managed_address_reads_saved_bytes() {
     location.slug = "Raw".into();
     create_document(
         &pool,
-        &owner,
+        owner.grant(),
         CreateDocumentRequest {
             space: location.space.clone(),
             category: location.category.clone(),
@@ -170,7 +179,10 @@ async fn portable_alias_of_managed_address_reads_saved_bytes() {
     .await
     .unwrap();
     location.slug = "raw".into();
-    match select_source(&pool, &owner, &location).await.unwrap() {
+    match select_source(&pool, &owner.reader(), &location)
+        .await
+        .unwrap()
+    {
         SourceSelection::Saved(bytes) => assert_eq!(bytes, RAW.as_bytes()),
         SourceSelection::Legacy(_) => panic!("portable alias read mutable mirror"),
     }

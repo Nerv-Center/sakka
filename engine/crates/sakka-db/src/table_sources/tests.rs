@@ -3,7 +3,7 @@ use crate::test_support::{cleanup, pool, reject_write};
 use crate::users::Role;
 use sakka_content::content::table_sources::{CsvDelimiter, JsonColumn, MissingCell};
 
-async fn acting(pool: &crate::Pool, id: i64) -> crate::post_documents::DocumentActor {
+async fn acting(pool: &crate::Pool, id: i64) -> crate::test_support::TestWriter {
     crate::test_support::writer(pool, id).await
 }
 const ID: &str = "12345678-1234-4abc-8abc-123456789abc";
@@ -68,7 +68,7 @@ async fn fixture() -> (crate::Pool, Actors) {
 async fn seed(pool: &crate::Pool, actor: i64) -> ConnectionConfig {
     create(
         pool,
-        &acting(&pool, actor).await,
+        acting(&pool, actor).await.grant(),
         "news",
         ID,
         "Original",
@@ -100,7 +100,7 @@ async fn table_sources_create_list_get_and_immutable_revision_freeze() {
     };
     let next = update(
         &pool,
-        &acting(&pool, a.admin).await,
+        acting(&pool, a.admin).await.grant(),
         "news",
         ID,
         1,
@@ -139,8 +139,8 @@ async fn table_sources_cas_conflict_and_concurrent_writes_have_no_partial_revisi
     let two = mapping();
     let admin = acting(&pool, a.admin).await;
     let (left, right) = tokio::join!(
-        update(&pool, &admin, "news", ID, 1, "Left", ENDPOINT, &one),
-        update(&pool, &admin, "news", ID, 1, "Right", ENDPOINT, &two)
+        update(&pool, admin.grant(), "news", ID, 1, "Left", ENDPOINT, &one),
+        update(&pool, admin.grant(), "news", ID, 1, "Right", ENDPOINT, &two)
     );
     assert_ne!(left.is_ok(), right.is_ok());
     assert!(
@@ -151,7 +151,7 @@ async fn table_sources_cas_conflict_and_concurrent_writes_have_no_partial_revisi
     assert!(matches!(
         update(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             1,
@@ -165,7 +165,7 @@ async fn table_sources_cas_conflict_and_concurrent_writes_have_no_partial_revisi
     assert!(matches!(
         create(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             "Duplicate",
@@ -200,7 +200,7 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
         assert!(matches!(
             create(
                 &pool,
-                &acting(&pool, actor).await,
+                acting(&pool, actor).await.grant(),
                 "news",
                 "00000000-0000-0000-0000-000000000000",
                 "Denied",
@@ -213,7 +213,7 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
         assert!(matches!(
             update(
                 &pool,
-                &acting(&pool, actor).await,
+                acting(&pool, actor).await.grant(),
                 "news",
                 ID,
                 1,
@@ -225,7 +225,7 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
             Err(ConnectionError::Denied)
         ));
         assert!(matches!(
-            disable(&pool, &acting(&pool, actor).await, "news", ID, 1).await,
+            disable(&pool, acting(&pool, actor).await.grant(), "news", ID, 1).await,
             Err(ConnectionError::Denied)
         ));
     }
@@ -236,7 +236,7 @@ async fn table_sources_current_roles_scope_every_read_and_write() {
     assert!(matches!(
         update(
             &pool,
-            &acting(&pool, a.outsider).await,
+            acting(&pool, a.outsider).await.grant(),
             "other",
             ID,
             1,
@@ -265,7 +265,7 @@ async fn table_sources_revoked_or_deleted_actor_is_denied_using_fresh_membership
     assert!(matches!(
         update(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             1,
@@ -289,7 +289,7 @@ async fn table_sources_revoked_or_deleted_actor_is_denied_using_fresh_membership
     assert!(
         update(
             &pool,
-            &acting(&pool, a.author).await,
+            acting(&pool, a.author).await.grant(),
             "news",
             ID,
             1,
@@ -324,24 +324,24 @@ async fn table_sources_revoked_or_deleted_actor_is_denied_using_fresh_membership
 async fn table_sources_disabled_state_retains_frozen_configs_and_never_auto_enables() {
     let (pool, a) = fixture().await;
     seed(&pool, a.admin).await;
-    let disabled = disable(&pool, &acting(&pool, a.admin).await, "news", ID, 1)
+    let disabled = disable(&pool, acting(&pool, a.admin).await.grant(), "news", ID, 1)
         .await
         .unwrap();
     assert_eq!(disabled.revision, 2);
     assert!(disabled.connection.disabled);
     assert!(matches!(
-        disable(&pool, &acting(&pool, a.admin).await, "news", ID, 1).await,
+        disable(&pool, acting(&pool, a.admin).await.grant(), "news", ID, 1).await,
         Err(ConnectionError::Conflict)
     ));
     assert_eq!(
-        disable(&pool, &acting(&pool, a.admin).await, "news", ID, 2)
+        disable(&pool, acting(&pool, a.admin).await.grant(), "news", ID, 2)
             .await
             .unwrap(),
         disabled
     );
     let next = update(
         &pool,
-        &acting(&pool, a.admin).await,
+        acting(&pool, a.admin).await.grant(),
         "news",
         ID,
         2,
@@ -370,7 +370,7 @@ async fn table_sources_revision_insert_failure_rolls_back_initial_connection() {
     assert!(matches!(
         create(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             "Failed",
@@ -396,7 +396,7 @@ async fn table_sources_pointer_write_failure_rolls_back_appended_revision() {
     assert!(matches!(
         update(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             1,
@@ -422,7 +422,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
         assert!(matches!(
             create(
                 &pool,
-                &acting(&pool, a.admin).await,
+                acting(&pool, a.admin).await.grant(),
                 "news",
                 id,
                 "Label",
@@ -436,7 +436,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
     assert!(matches!(
         create(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             &"x".repeat(257),
@@ -449,7 +449,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
     assert!(matches!(
         create(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             "Label",
@@ -471,7 +471,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
     assert!(matches!(
         create(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             "Label",
@@ -498,7 +498,7 @@ async fn table_sources_invalid_inputs_and_counter_overflow_fail_without_writes()
     assert!(matches!(
         update(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             i64::MAX,
@@ -569,7 +569,7 @@ async fn table_sources_exact_text_limits_and_ghost_membership_are_explicit() {
     assert!(matches!(
         create(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "ghost",
             ID,
             "Label",
@@ -583,7 +583,7 @@ async fn table_sources_exact_text_limits_and_ghost_membership_are_explicit() {
     let endpoint = format!("{prefix}{}", "x".repeat(4096 - prefix.len()));
     let created = create(
         &pool,
-        &acting(&pool, a.admin).await,
+        acting(&pool, a.admin).await.grant(),
         "news",
         ID,
         &"x".repeat(256),
@@ -609,7 +609,7 @@ async fn table_sources_exact_text_limits_and_ghost_membership_are_explicit() {
     assert!(matches!(
         update(
             &pool,
-            &acting(&pool, a.admin).await,
+            acting(&pool, a.admin).await.grant(),
             "news",
             ID,
             1,

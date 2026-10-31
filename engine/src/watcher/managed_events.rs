@@ -125,7 +125,7 @@ mod tests {
         let old = location(tmp.path(), &from).unwrap();
         let document = sakka_db::post_documents::adopt_legacy_post(
             &pool,
-            &actor,
+            actor.grant(),
             &old,
             &raw,
             chrono::Utc::now(),
@@ -187,15 +187,18 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            sakka_db::post_documents::get_document(&pool, &actor, &document.post_id)
+            sakka_db::post_documents::get_document(&pool, &actor.reader(), &document.post_id)
                 .await
                 .unwrap(),
             document
         );
-        let proposals =
-            sakka_db::post_documents::list_external_proposals(&pool, &actor, &document.post_id)
-                .await
-                .unwrap();
+        let proposals = sakka_db::post_documents::list_external_proposals(
+            &pool,
+            &actor.reader(),
+            &document.post_id,
+        )
+        .await
+        .unwrap();
         assert_eq!(proposals.len(), 1);
         assert_eq!(proposals[0].location, target);
         assert_eq!(std::fs::read_to_string(to).unwrap(), private);

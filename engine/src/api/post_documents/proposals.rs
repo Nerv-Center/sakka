@@ -12,7 +12,7 @@ pub(crate) async fn proposals(
     Path(post): Path<String>,
 ) -> Result<PrivateJson<Vec<store::ExternalProposalSummary>>, AuthoringError> {
     Ok(PrivateJson(
-        store::list_external_proposals(&state.pool, &actor(&user), &post).await?,
+        store::list_external_proposals(&state.pool, &reader(&user), &post).await?,
     ))
 }
 pub(crate) async fn proposal(
@@ -21,7 +21,7 @@ pub(crate) async fn proposal(
     Path((post, hash)): Path<(String, String)>,
 ) -> Result<PrivateJson<store::ExternalProposal>, AuthoringError> {
     Ok(PrivateJson(
-        store::get_external_proposal(&state.pool, &actor(&user), &post, &hash).await?,
+        store::get_external_proposal(&state.pool, &reader(&user), &post, &hash).await?,
     ))
 }
 pub(crate) async fn accept_proposal(
@@ -34,7 +34,7 @@ pub(crate) async fn accept_proposal(
     Ok(PrivateJson(
         store::accept_external_proposal(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &post,
             &hash,
             &body.expected_revision,

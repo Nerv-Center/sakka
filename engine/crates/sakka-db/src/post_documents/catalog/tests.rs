@@ -1,11 +1,11 @@
 //! Metadata cache integrity, atomicity and fresh-authority regressions.
 use super::*;
-use crate::post_documents::{CreateDocumentRequest, DocumentActor, ManagementPost};
+use crate::post_documents::{CreateDocumentRequest, ManagementPost};
 use crate::test_support::{cleanup, pool, reject_write};
 mod lifecycle;
 mod upgrade;
 
-async fn fixture() -> (Pool, DocumentActor) {
+async fn fixture() -> (Pool, crate::test_support::TestWriter) {
     let p = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name,visibility) VALUES('news','News','public'),('other','Other','private')").execute(&p).await.unwrap();
     let user = crate::users::create(&p, "catalog-owner", "test", crate::users::Role::User)
@@ -34,10 +34,10 @@ fn request(title: &str, slug: &str) -> CreateDocumentRequest {
 }
 async fn rows(
     p: &Pool,
-    a: &DocumentActor,
+    a: &crate::test_support::TestWriter,
     space: Option<&str>,
 ) -> Result<Vec<ManagementPost>, DocumentError> {
-    list_management_posts(p, a, space, 100, 0).await
+    list_management_posts(p, &a.reader(), space, 100, 0).await
 }
 fn titles(rows: Vec<ManagementPost>) -> Vec<String> {
     rows.into_iter()
@@ -68,7 +68,7 @@ async fn private_catalog_contains_only_metadata_and_is_atomic_with_source() {
             fetched_at: "2026-10-27T00:00:00Z".into(),
         },
     }];
-    let first = create_document(&p, &a, request).await.unwrap();
+    let first = create_document(&p, a.grant(), request).await.unwrap();
     let json: String = sqlx::query_scalar("SELECT metadata_json FROM post_document_catalog")
         .fetch_one(&p)
         .await
@@ -84,11 +84,14 @@ async fn private_catalog_contains_only_metadata_and_is_atomic_with_source() {
     let mut changed = first.document.clone();
     changed.metadata.title = "B".into();
     assert!(
-        save_document(&p, &a, &first.post_id, "1", changed)
+        save_document(&p, a.grant(), &first.post_id, "1", changed)
             .await
             .is_err()
     );
-    assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), first);
+    assert_eq!(
+        get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
+        first
+    );
     assert_eq!(titles(rows(&p, &a, Some("news")).await.unwrap()), ["A"]);
     let revisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_revisions")
         .fetch_one(&p)
@@ -101,12 +104,12 @@ async fn private_catalog_contains_only_metadata_and_is_atomic_with_source() {
 #[tokio::test]
 async fn private_catalog_corruption_and_stale_revision_fail_closed_then_backfill_repairs() {
     let (p, a) = fixture().await;
-    let first = create_document(&p, &a, request("A", "article"))
+    let first = create_document(&p, a.grant(), request("A", "article"))
         .await
         .unwrap();
     let mut changed = first.document.clone();
     changed.metadata.title = "B".into();
-    save_document(&p, &a, &first.post_id, "1", changed)
+    save_document(&p, a.grant(), &first.post_id, "1", changed)
         .await
         .unwrap();
     let mut bad = first.document.metadata.clone();
@@ -121,7 +124,7 @@ async fn private_catalog_corruption_and_stale_revision_fail_closed_then_backfill
     .unwrap();
     assert!(rows(&p, &a, Some("news")).await.is_err());
     assert_eq!(
-        get_document(&p, &a, &first.post_id)
+        get_document(&p, &a.reader(), &first.post_id)
             .await
             .unwrap()
             .document
@@ -166,12 +169,12 @@ async fn private_catalog_corruption_and_stale_revision_fail_closed_then_backfill
 #[tokio::test]
 async fn private_catalog_requires_current_writer_owner_or_member_admin_and_scope() {
     let (p, a) = fixture().await;
-    create_document(&p, &a, request("Private news", "news-draft"))
+    create_document(&p, a.grant(), request("Private news", "news-draft"))
         .await
         .unwrap();
     let mut other = request("Private other", "other-draft");
     other.space = "other".into();
-    create_document(&p, &a, other).await.unwrap();
+    create_document(&p, a.grant(), other).await.unwrap();
     let editor = crate::users::create(&p, "catalog-editor", "test", crate::users::Role::User)
         .await
         .unwrap();
@@ -179,7 +182,7 @@ async fn private_catalog_requires_current_writer_owner_or_member_admin_and_scope
         .await
         .unwrap();
     assert!(
-        rows(&p, &DocumentActor::without_credential(editor), None)
+        rows(&p, &crate::test_support::writer(&p, editor).await, None)
             .await
             .unwrap()
             .is_empty()
@@ -221,10 +224,10 @@ async fn private_catalog_preserves_authored_content_type_and_default_without_sou
     let mut typed_request = request("Typed title", "typed");
     let raw = "---\ntitle = \"Typed title\"\ndate = \"2026-10-27\"\ndraft = true\ntype = \"field-notes\" # retained\n---\nBody";
     typed_request.document = SourceEnvelope::parse(raw.into()).unwrap().draft();
-    let first = create_document(&p, &a, typed_request).await.unwrap();
+    let first = create_document(&p, a.grant(), typed_request).await.unwrap();
     let mut changed = first.document.clone();
     changed.body.push_str(" updated");
-    let saved = save_document(&p, &a, &first.post_id, "1", changed)
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", changed)
         .await
         .unwrap();
     assert!(
@@ -244,8 +247,11 @@ async fn private_catalog_preserves_authored_content_type_and_default_without_sou
         panic!("expected private typed row")
     };
     assert_eq!(summary.content_type, "field-notes");
-    assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), saved);
-    let default = create_document(&p, &a, request("Default title", "default"))
+    assert_eq!(
+        get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
+        saved
+    );
+    let default = create_document(&p, a.grant(), request("Default title", "default"))
         .await
         .unwrap();
     let value: String = sqlx::query_scalar(sq(

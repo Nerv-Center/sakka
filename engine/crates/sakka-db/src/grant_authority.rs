@@ -4,6 +4,39 @@
 //! A grant checks the presenting credential and current role inside its write
 //! transaction. Space grants serialize with space-permission mutations so a
 //! completed revocation cannot be followed by an already admitted grant.
+//!
+//! Managed writes take a [`GrantActor`], so a request handler cannot reach one
+//! without saying what it presented. A read's actor does not fit:
+//!
+//! ```compile_fail
+//! # async fn check(pool: &sakka_db::Pool) {
+//! let reader = sakka_db::post_documents::DocumentReader::new(1);
+//! let _ = sakka_db::post_documents::tombstone_document(pool, &reader, "post", "1").await;
+//! # }
+//! ```
+//!
+//! The same call with a presented credential compiles:
+//!
+//! ```no_run
+//! # async fn check(pool: &sakka_db::Pool) {
+//! let actor = sakka_db::grant_authority::GrantActor::Personal {
+//!     user_id: 1,
+//!     presenting_hash: "hash",
+//! };
+//! let _ = sakka_db::post_documents::tombstone_document(pool, actor, "post", "1").await;
+//! # }
+//! ```
+//!
+//! Only this crate can write on behalf of a stored requester. The engine can name
+//! neither the type nor the entry point:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::grant_authority::WriteActor::stored_requester(1);
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::posts::enqueue_scheduled_in;
+//! ```
 
 use crate::{Db, sq};
 use anyhow::Result;
@@ -71,8 +104,49 @@ async fn hidden_without_grant(
     Ok(!visibility.is_some_and(|v| matches!(v.as_str(), "public" | "unlisted")))
 }
 
+/// The user a managed write acts for, established inside its transaction.
+/// Store helpers take this instead of a bare id, so a write helper runs only after
+/// its caller has held a presented credential or named a stored requester.
+pub(crate) struct WriteActor {
+    user_id: i64,
+}
+
+impl WriteActor {
+    /// Lock the user row and recheck the presented credential. Run this first in
+    /// a write: lock order is publication queue, user, space, post. The global
+    /// token has no credential to recheck and acts as user 0, which holds no grant.
+    pub(crate) async fn hold(
+        tx: &mut sqlx::Transaction<'_, Db>,
+        actor: GrantActor<'_>,
+    ) -> Result<Self, GrantError> {
+        match actor {
+            GrantActor::GlobalToken => Ok(Self { user_id: 0 }),
+            GrantActor::Personal {
+                user_id,
+                presenting_hash,
+            } => match crate::users::lock_active_credential(tx, user_id, presenting_hash).await {
+                Ok(true) => Ok(Self { user_id }),
+                Ok(false) => Err(GrantError::CredentialRevoked),
+                Err(error) => Err(GrantError::Storage(error)),
+            },
+        }
+    }
+
+    /// Background work for a requester recorded earlier. No credential was
+    /// presented, so only the current grant and ownership are checked.
+    pub(crate) fn stored_requester(user_id: i64) -> Self {
+        Self { user_id }
+    }
+
+    pub(crate) fn user_id(&self) -> i64 {
+        self.user_id
+    }
+}
+
 /// Why a managed store call stops at its authority check.
 pub(crate) enum GrantError {
+    /// The credential this request presented is no longer active.
+    CredentialRevoked,
     /// No grant, and the space is missing or private. Answer as not found.
     Hidden,
     /// No grant in a readable space, or the caller's own check refused the grant.

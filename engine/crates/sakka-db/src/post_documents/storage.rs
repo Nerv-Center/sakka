@@ -98,28 +98,14 @@ pub(super) fn write_error(e: sqlx::Error) -> DocumentError {
         DocumentError::from(e)
     }
 }
-pub(crate) async fn hold_credential(
-    tx: &mut sqlx::Transaction<'_, Db>,
-    actor: &DocumentActor,
-) -> Result<(), DocumentError> {
-    if actor
-        .holds_credential(tx)
-        .await
-        .map_err(DocumentError::Storage)?
-    {
-        Ok(())
-    } else {
-        Err(DocumentError::CredentialRevoked)
-    }
-}
 pub(super) async fn authorize(
     tx: &mut Tx,
-    actor: &DocumentActor,
+    user_id: i64,
     location: &PostLocation,
     owner: Option<Option<i64>>,
 ) -> Result<(), DocumentError> {
-    let grant = crate::grant_authority::space_grant(tx, actor.user_id, &location.space).await?;
-    if !grant.can_write() || owner.is_some_and(|id| !grant.owns_or_admin(actor.user_id, id)) {
+    let grant = crate::grant_authority::space_grant(tx, user_id, &location.space).await?;
+    if !grant.can_write() || owner.is_some_and(|id| !grant.owns_or_admin(user_id, id)) {
         return Err(DocumentError::Denied);
     }
     if !grant.is_blog() {
@@ -216,11 +202,11 @@ pub(super) async fn insert_revision(
     h: &Head,
     rev: i64,
     envelope: &SourceEnvelope,
-    actor: &DocumentActor,
+    actor: &WriteActor,
     now: i64,
 ) -> Result<(), DocumentError> {
     let source_hash = hash(envelope.raw().as_bytes());
-    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id).bind(now).execute(&mut **tx).await.map_err(write_error)?;
+    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id()).bind(now).execute(&mut **tx).await.map_err(write_error)?;
     catalog::capture_in(
         tx,
         &h.post_id,

@@ -164,7 +164,9 @@ async fn table_source_http_snapshot_rejects_disabled_stale_and_forged_scope() {
     grant_space_role(&state.pool, actor, "other", "space-admin").await;
     let config = sakka_db::table_sources::create(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(actor),
+        sakka_db::test_support::writer(&state.pool, actor)
+            .await
+            .grant(),
         "news",
         &uuid::Uuid::new_v4().to_string(),
         "Sample",
@@ -189,7 +191,9 @@ async fn table_source_http_snapshot_rejects_disabled_stale_and_forged_scope() {
     assert_eq!(body(stale).await["code"], "source_changed");
     sakka_db::table_sources::disable(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(actor),
+        sakka_db::test_support::writer(&state.pool, actor)
+            .await
+            .grant(),
         "news",
         id,
         1,

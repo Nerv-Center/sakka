@@ -5,7 +5,7 @@ async fn post_removal_tombstones_and_withdraws_public_a_atomically_on_admission(
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -23,11 +23,11 @@ async fn post_removal_tombstones_and_withdraws_public_a_atomically_on_admission(
         .unwrap();
     crate::publications::succeed(&p, &op.id).await.unwrap();
     let key = uuid::Uuid::new_v4().to_string();
-    let remove = enqueue_post_removal(&p, &a, &first.post_id, "1", &key)
+    let remove = enqueue_post_removal(&p, a.grant(), &first.post_id, "1", &key)
         .await
         .unwrap();
     assert!(matches!(
-        post_documents::get_document(&p, &a, &first.post_id).await,
+        post_documents::get_document(&p, &a.reader(), &first.post_id).await,
         Err(DocumentError::Missing)
     ));
     assert!(
@@ -38,14 +38,14 @@ async fn post_removal_tombstones_and_withdraws_public_a_atomically_on_admission(
             .is_empty()
     );
     assert_eq!(
-        enqueue_post_removal(&p, &a, &first.post_id, "1", &key)
+        enqueue_post_removal(&p, a.grant(), &first.post_id, "1", &key)
             .await
             .unwrap()
             .id,
         remove.id
     );
     assert!(
-        enqueue_post(&p, &a, &first.post_id, "1", &key)
+        enqueue_post(&p, a.grant(), &first.post_id, "1", &key)
             .await
             .is_err()
     );
@@ -87,7 +87,7 @@ async fn post_publication_status_rechecks_owner_and_survives_removal_tombstone()
     let (p, a, first) = fixture().await;
     let op = enqueue_post_removal(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -95,7 +95,7 @@ async fn post_publication_status_rechecks_owner_and_survives_removal_tombstone()
     .await
     .unwrap();
     assert_eq!(
-        operation_for_actor(&p, &a, &first.post_id, &op.id)
+        operation_for_actor(&p, &a.reader(), &first.post_id, &op.id)
             .await
             .unwrap()
             .id,
@@ -110,7 +110,7 @@ async fn post_publication_status_rechecks_owner_and_survives_removal_tombstone()
     assert!(matches!(
         operation_for_actor(
             &p,
-            &DocumentActor::without_credential(other),
+            &crate::post_documents::DocumentReader::new(other),
             &first.post_id,
             &op.id
         )
@@ -118,14 +118,20 @@ async fn post_publication_status_rechecks_owner_and_survives_removal_tombstone()
         Err(DocumentError::Denied)
     ));
     assert!(matches!(
-        operation_for_actor(&p, &a, &first.post_id, &uuid::Uuid::new_v4().to_string()).await,
+        operation_for_actor(
+            &p,
+            &a.reader(),
+            &first.post_id,
+            &uuid::Uuid::new_v4().to_string()
+        )
+        .await,
         Err(DocumentError::Missing)
     ));
     crate::permissions::set(&p, a.user_id, "news", "reader")
         .await
         .unwrap();
     assert!(matches!(
-        operation_for_actor(&p, &a, &first.post_id, &op.id).await,
+        operation_for_actor(&p, &a.reader(), &first.post_id, &op.id).await,
         Err(DocumentError::Denied)
     ));
     cleanup(p).await;
@@ -141,7 +147,7 @@ async fn non_blog_space_answers_denied_from_removal() {
     assert!(matches!(
         enqueue_post_removal(
             &p,
-            &a,
+            a.grant(),
             &first.post_id,
             "1",
             &uuid::Uuid::new_v4().to_string()

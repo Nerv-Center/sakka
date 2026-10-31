@@ -50,7 +50,7 @@ async fn check_alias(
     };
     sakka_db::post_documents::adopt_legacy_post(
         &state.pool,
-        &actor,
+        actor.grant(),
         &location,
         &raw,
         chrono::Utc::now(),

@@ -146,7 +146,9 @@ async fn managed_address_download_uses_saved_revision_not_mutable_mirror() {
     };
     sakka_db::post_documents::adopt_legacy_post(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(owner),
+        sakka_db::test_support::writer(&state.pool, owner)
+            .await
+            .grant(),
         &location,
         std::str::from_utf8(&original).unwrap(),
         chrono::Utc::now(),

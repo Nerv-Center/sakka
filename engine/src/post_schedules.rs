@@ -171,7 +171,7 @@ mod tests {
             .unwrap();
         post_documents::create_document(
             &p,
-            &actor,
+            actor.grant(),
             CreateDocumentRequest {
                 space: "news".into(),
                 category: "articles".into(),

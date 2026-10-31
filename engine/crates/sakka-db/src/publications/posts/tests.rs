@@ -4,7 +4,11 @@ use crate::test_support::{cleanup, pool};
 use sakka_content::content::{source_envelope::SourceEnvelope, table_sources::*};
 use std::collections::BTreeSet;
 const RAW: &str = "---\r\ntitle = \"A\" # keep\r\ndate = \"2026-10-27\"\r\ndraft = true\r\npublish_at = \"2030-01-01T12:00:00Z\"\r\nvisibility = \"unlisted\"\r\ncustom = 7\r\n---\r\nBody A\r\n";
-async fn fixture() -> (Pool, DocumentActor, post_documents::PostDocumentState) {
+async fn fixture() -> (
+    Pool,
+    crate::test_support::TestWriter,
+    post_documents::PostDocumentState,
+) {
     let p = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(&p)
@@ -35,7 +39,7 @@ async fn fixture() -> (Pool, DocumentActor, post_documents::PostDocumentState) {
             fetched_at: "2026-10-27T00:00:00Z".into(),
         },
     }];
-    let first = post_documents::create_document(&p, &a, request(d, "article"))
+    let first = post_documents::create_document(&p, a.grant(), request(d, "article"))
         .await
         .unwrap();
     (p, a, first)
@@ -55,7 +59,7 @@ fn request(
 }
 async fn save_b(
     p: &Pool,
-    a: &DocumentActor,
+    a: &crate::test_support::TestWriter,
     first: &post_documents::PostDocumentState,
 ) -> post_documents::PostDocumentState {
     let mut d = first.document.clone();
@@ -69,7 +73,7 @@ async fn save_b(
         sha256: csv.sha256,
         fetched_at: "2026-10-27T01:00:00Z".into(),
     };
-    post_documents::save_document(p, a, &first.post_id, &first.draft_revision, d)
+    post_documents::save_document(p, a.grant(), &first.post_id, &first.draft_revision, d)
         .await
         .unwrap()
 }
@@ -97,7 +101,7 @@ async fn post_publications_capture_a_ignores_b_before_and_after_admission() {
             save_b(&p, &a, &first).await;
         }
         let id = uuid::Uuid::new_v4().to_string();
-        let op = enqueue_post(&p, &a, &first.post_id, "1", &id)
+        let op = enqueue_post(&p, a.grant(), &first.post_id, "1", &id)
             .await
             .unwrap();
         if !before {
@@ -117,7 +121,7 @@ async fn post_publications_capture_a_ignores_b_before_and_after_admission() {
         assert!(input.envelope.raw().contains("# keep"));
         assert!(!op.snapshot_json.contains("SECRET"));
         assert_eq!(
-            enqueue_post(&p, &a, &first.post_id, "1", &id)
+            enqueue_post(&p, a.grant(), &first.post_id, "1", &id)
                 .await
                 .unwrap()
                 .snapshot_json,
@@ -155,7 +159,7 @@ async fn post_publications_promote_only_after_export_finalization_and_replay_exa
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -169,7 +173,7 @@ async fn post_publications_promote_only_after_export_finalization_and_replay_exa
         .unwrap();
     assert!(crate::publications::succeed(&p, &op.id).await.is_err());
     assert_eq!(
-        post_documents::get_document(&p, &a, &first.post_id)
+        post_documents::get_document(&p, &a.reader(), &first.post_id)
             .await
             .unwrap()
             .published_revision,
@@ -190,7 +194,7 @@ async fn post_publications_promote_only_after_export_finalization_and_replay_exa
             .as_deref(),
         Some("A")
     );
-    let current = post_documents::get_document(&p, &a, &first.post_id)
+    let current = post_documents::get_document(&p, &a.reader(), &first.post_id)
         .await
         .unwrap();
     assert_eq!(current.draft_revision, second.draft_revision);
@@ -213,7 +217,7 @@ async fn post_publications_pending_route_survives_private_move_and_failed_work_r
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -222,7 +226,7 @@ async fn post_publications_pending_route_survives_private_move_and_failed_work_r
     .unwrap();
     post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         PostLocation {
@@ -233,13 +237,14 @@ async fn post_publications_pending_route_survives_private_move_and_failed_work_r
     .await
     .unwrap();
     assert!(matches!(
-        post_documents::create_document(&p, &a, request(first.document.clone(), "article")).await,
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
+            .await,
         Err(DocumentError::Conflict)
     ));
     crate::publications::terminal(&p, &op.id, "failed", "Build failed")
         .await
         .unwrap();
-    post_documents::create_document(&p, &a, request(first.document, "article"))
+    post_documents::create_document(&p, a.grant(), request(first.document, "article"))
         .await
         .unwrap();
     cleanup(p).await;
@@ -260,7 +265,7 @@ async fn post_publications_fresh_roles_owner_and_request_scope_are_required() {
     assert!(matches!(
         enqueue_post(
             &p,
-            &other,
+            other.grant(),
             &first.post_id,
             "1",
             &uuid::Uuid::new_v4().to_string()
@@ -269,18 +274,18 @@ async fn post_publications_fresh_roles_owner_and_request_scope_are_required() {
         Err(DocumentError::Denied)
     ));
     let req = uuid::Uuid::new_v4().to_string();
-    enqueue_post(&p, &a, &first.post_id, "1", &req)
+    enqueue_post(&p, a.grant(), &first.post_id, "1", &req)
         .await
         .unwrap();
     assert!(matches!(
-        enqueue_post(&p, &a, &first.post_id, "2", &req).await,
+        enqueue_post(&p, a.grant(), &first.post_id, "2", &req).await,
         Err(DocumentError::Conflict)
     ));
     crate::permissions::delete(&p, a.user_id, "news")
         .await
         .unwrap();
     assert!(matches!(
-        enqueue_post(&p, &a, &first.post_id, "1", &req).await,
+        enqueue_post(&p, a.grant(), &first.post_id, "1", &req).await,
         Err(DocumentError::Denied)
     ));
     cleanup(p).await;
@@ -299,18 +304,19 @@ async fn post_publications_legacy_baseline_and_retirement_never_reopen_mutable_s
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted = post_documents::adopt_legacy_post(&p, &a, &location, &raw, chrono::Utc::now())
-        .await
-        .unwrap();
+    let adopted =
+        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
+            .await
+            .unwrap();
     let changed = raw.replace("Body A", "External B");
     assert_ne!(changed, raw);
     let overlay = list_published_inputs(&p, None).await.unwrap();
     assert_eq!(overlay.posts[0].envelope.raw(), raw);
-    post_documents::tombstone_document(&p, &a, &adopted.post_id, "1")
+    post_documents::tombstone_document(&p, a.grant(), &adopted.post_id, "1")
         .await
         .unwrap();
     assert!(
-        post_documents::create_document(&p, &a, request(first.document.clone(), "legacy"))
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "legacy"))
             .await
             .is_err()
     );
@@ -322,7 +328,7 @@ async fn post_publications_legacy_baseline_and_retirement_never_reopen_mutable_s
             .posts
             .is_empty()
     );
-    post_documents::create_document(&p, &a, request(first.document, "legacy"))
+    post_documents::create_document(&p, a.grant(), request(first.document, "legacy"))
         .await
         .unwrap();
     cleanup(p).await;
@@ -333,7 +339,7 @@ async fn post_publications_old_route_requires_both_export_cleanup_and_exact_prom
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -352,7 +358,7 @@ async fn post_publications_old_route_requires_both_export_cleanup_and_exact_prom
     crate::publications::succeed(&p, &op.id).await.unwrap();
     let moved = post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         PostLocation {
@@ -364,7 +370,7 @@ async fn post_publications_old_route_requires_both_export_cleanup_and_exact_prom
     .unwrap();
     let op2 = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &moved.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -380,18 +386,18 @@ async fn post_publications_old_route_requires_both_export_cleanup_and_exact_prom
     )
     .await;
     assert!(
-        post_documents::create_document(&p, &a, request(first.document.clone(), "article"))
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
             .await
             .is_err()
     );
     crate::post_exports::finish(&p, "g2").await.unwrap();
     assert!(
-        post_documents::create_document(&p, &a, request(first.document.clone(), "article"))
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
             .await
             .is_err()
     );
     crate::publications::succeed(&p, &op2.id).await.unwrap();
-    post_documents::create_document(&p, &a, request(first.document, "article"))
+    post_documents::create_document(&p, a.grant(), request(first.document, "article"))
         .await
         .unwrap();
     // Operation retention never owns the sole copy of the published source.
@@ -408,7 +414,7 @@ async fn post_publications_unfinished_export_claim_requires_explicit_inactive_ab
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -418,7 +424,7 @@ async fn post_publications_unfinished_export_claim_requires_explicit_inactive_ab
     let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
     post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         PostLocation {
@@ -441,14 +447,14 @@ async fn post_publications_unfinished_export_claim_requires_explicit_inactive_ab
         .await
         .unwrap();
     assert!(
-        post_documents::create_document(&p, &a, request(first.document.clone(), "article"))
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
             .await
             .is_err()
     );
     crate::post_exports::abandon(&p, "failed-generation")
         .await
         .unwrap();
-    post_documents::create_document(&p, &a, request(first.document, "article"))
+    post_documents::create_document(&p, a.grant(), request(first.document, "article"))
         .await
         .unwrap();
     assert!(
@@ -465,7 +471,7 @@ async fn post_publications_route_creation_and_retained_publish_cannot_race() {
     let (p, a, first) = fixture().await;
     post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         PostLocation {
@@ -477,8 +483,8 @@ async fn post_publications_route_creation_and_retained_publish_cannot_race() {
     .unwrap();
     let req = uuid::Uuid::new_v4().to_string();
     let (other, publish) = tokio::join!(
-        post_documents::create_document(&p, &a, request(first.document.clone(), "article")),
-        enqueue_post(&p, &a, &first.post_id, "1", &req)
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article")),
+        enqueue_post(&p, a.grant(), &first.post_id, "1", &req)
     );
     assert_ne!(other.is_ok(), publish.is_ok());
     cleanup(p).await;
@@ -489,7 +495,7 @@ async fn post_publications_operation_input_is_immutable_and_private_visibility_i
     let second = save_b(&p, &a, &first).await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &second.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -519,7 +525,7 @@ async fn post_publications_after_activation_storage_failure_stays_reconcilable()
     let (p, a, first) = fixture().await;
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -540,7 +546,7 @@ async fn post_publications_after_activation_storage_failure_stays_reconcilable()
     crate::test_support::reject_write(&p, "post_document_heads", "UPDATE").await;
     assert!(crate::publications::succeed(&p, &op.id).await.is_err());
     assert_eq!(
-        post_documents::get_document(&p, &a, &first.post_id)
+        post_documents::get_document(&p, &a.reader(), &first.post_id)
             .await
             .unwrap()
             .published_revision,
@@ -593,7 +599,7 @@ async fn post_publications_global_queue_capacity_rolls_back_new_resource_and_rou
     assert!(matches!(
         enqueue_post(
             &p,
-            &a,
+            a.grant(),
             &first.post_id,
             "1",
             &uuid::Uuid::new_v4().to_string()
@@ -631,7 +637,7 @@ async fn non_blog_space_answers_denied_from_publication() {
     assert!(matches!(
         enqueue_post(
             &p,
-            &a,
+            a.grant(),
             &first.post_id,
             "1",
             &uuid::Uuid::new_v4().to_string()

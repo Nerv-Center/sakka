@@ -107,7 +107,7 @@ async fn promote(pool: &sakka_db::Pool, uid: i64, post: &str) {
     let actor = sakka_db::test_support::writer(pool, uid).await;
     let operation = sakka_db::publications::posts::enqueue_post(
         pool,
-        &actor,
+        actor.grant(),
         post,
         "1",
         &uuid::Uuid::new_v4().to_string(),

@@ -55,6 +55,7 @@ impl From<crate::grant_authority::GrantError> for ConnectionError {
     fn from(error: crate::grant_authority::GrantError) -> Self {
         use crate::grant_authority::GrantError;
         match error {
+            GrantError::CredentialRevoked => Self::CredentialRevoked,
             GrantError::Hidden => Self::Missing,
             GrantError::Denied => Self::Denied,
             GrantError::Storage(error) => Self::Storage(error),

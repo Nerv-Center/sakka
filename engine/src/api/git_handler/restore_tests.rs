@@ -271,7 +271,7 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
     };
     let doc = sakka_db::post_documents::adopt_legacy_post(
         &state.pool,
-        &actor,
+        actor.grant(),
         &location,
         &raw,
         chrono::Utc::now(),
@@ -306,7 +306,7 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
         raw
     );
     assert_eq!(
-        sakka_db::post_documents::get_document(&state.pool, &actor, &doc.post_id)
+        sakka_db::post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
             .await
             .unwrap(),
         doc

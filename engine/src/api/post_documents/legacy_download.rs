@@ -22,7 +22,7 @@ pub(crate) async fn download_source(
         slug,
     };
     validate_file_address(&location)?;
-    let selected = store::select_source(&state.pool, &actor(&user), &location).await?;
+    let selected = store::select_source(&state.pool, &reader(&user), &location).await?;
     let bytes = match selected {
         SourceSelection::Saved(bytes) => bytes,
         SourceSelection::Legacy(guard) => {

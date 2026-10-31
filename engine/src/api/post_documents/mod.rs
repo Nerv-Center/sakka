@@ -6,29 +6,50 @@ use axum::{
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
-use sakka_db::post_documents::{self as store, DocumentActor, PostDocumentState};
+use sakka_db::grant_authority::GrantActor;
+use sakka_db::post_documents::{self as store, DocumentReader, PostDocumentState};
 use std::sync::Arc;
 mod contracts;
 pub(crate) mod errors;
 pub(crate) use contracts::DocumentPreview;
 use contracts::*;
 use errors::AuthoringError;
-fn actor(user: &AuthUser) -> DocumentActor {
-    DocumentActor::without_credential(user.id)
+fn reader(user: &AuthUser) -> DocumentReader {
+    DocumentReader::new(user.id)
+}
+/// What a request presented for a write. Holds the credential hash, so it has no `Debug`.
+pub(crate) enum PresentedCredential {
+    GlobalToken,
+    Personal { user_id: i64, hash: String },
+}
+impl PresentedCredential {
+    pub(crate) fn actor(&self) -> GrantActor<'_> {
+        match self {
+            Self::GlobalToken => GrantActor::GlobalToken,
+            Self::Personal { user_id, hash } => GrantActor::Personal {
+                user_id: *user_id,
+                presenting_hash: hash,
+            },
+        }
+    }
 }
 /// Writes recheck the credential this request presented inside their transaction,
-/// so a request held past a revocation cannot commit. The global token has no
-/// credential of its own to recheck and holds no space grant.
+/// so a request held past a revocation cannot commit. User 0 is the global token or
+/// the development fallback: it has no credential of its own to recheck and holds
+/// no space grant.
 pub(crate) fn writer(
     state: &AppState,
     user: &AuthUser,
     headers: &HeaderMap,
-) -> Result<DocumentActor, AuthoringError> {
+) -> Result<PresentedCredential, AuthoringError> {
     if user.id == 0 {
-        return Ok(DocumentActor::without_credential(user.id));
+        return Ok(PresentedCredential::GlobalToken);
     }
     crate::api::presented_credential_hash(headers, state.is_https)
-        .map(|hash| DocumentActor::with_credential(user.id, hash))
+        .map(|hash| PresentedCredential::Personal {
+            user_id: user.id,
+            hash,
+        })
         .ok_or_else(AuthoringError::credential_revoked)
 }
 /// Authoring responses must not be retained in shared or browser HTTP caches.
@@ -52,7 +73,7 @@ pub(crate) async fn create(
     Ok(PrivateJson(
         store::create_document(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             store::CreateDocumentRequest {
                 space,
                 request_id: body.request_id,
@@ -71,7 +92,7 @@ pub(crate) async fn get(
     Path(post): Path<String>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
-        store::get_document(&state.pool, &actor(&user), &post).await?,
+        store::get_document(&state.pool, &reader(&user), &post).await?,
     ))
 }
 pub(crate) async fn save(
@@ -84,7 +105,7 @@ pub(crate) async fn save(
     Ok(PrivateJson(
         store::save_document_once(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &post,
             &body.expected_revision,
             &body.request_id,
@@ -102,7 +123,7 @@ pub(crate) async fn list(
     Ok(PrivateJson(
         store::list_documents(
             &state.pool,
-            &actor(&user),
+            &reader(&user),
             &space,
             query.after.as_deref(),
             query.limit.unwrap_or(50),
@@ -122,7 +143,7 @@ pub(crate) async fn history(
     let rows = if query.after.is_some() {
         store::revision_metadata(
             &state.pool,
-            &actor(&user),
+            &reader(&user),
             &post,
             query.after.as_deref(),
             query.limit.unwrap_or(50),
@@ -131,7 +152,7 @@ pub(crate) async fn history(
     } else {
         store::revision_metadata_newest(
             &state.pool,
-            &actor(&user),
+            &reader(&user),
             &post,
             query.before.as_deref(),
             query.limit.unwrap_or(50),
@@ -146,7 +167,7 @@ pub(crate) async fn revision(
     Path((post, revision)): Path<(String, String)>,
 ) -> Result<PrivateJson<store::RevisionRecord>, AuthoringError> {
     Ok(PrivateJson(
-        store::get_revision(&state.pool, &actor(&user), &post, &revision).await?,
+        store::get_revision(&state.pool, &reader(&user), &post, &revision).await?,
     ))
 }
 pub(crate) async fn restore(
@@ -159,7 +180,7 @@ pub(crate) async fn restore(
     Ok(PrivateJson(
         store::restore_revision(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &post,
             &body.expected_revision,
             &body.revision,

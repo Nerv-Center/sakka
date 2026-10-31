@@ -27,7 +27,7 @@ pub(crate) async fn resolve(
         slug,
     };
     Ok(PrivateJson(
-        store::find_by_location(&state.pool, &actor(&user), &location).await?,
+        store::find_by_location(&state.pool, &reader(&user), &location).await?,
     ))
 }
 /// Only an explicit authenticated action freezes a legacy source and its ownership.
@@ -43,10 +43,10 @@ pub(crate) async fn adopt(
         slug,
     };
     location.validate().map_err(DocumentError::from)?;
-    if let Some(found) = store::find_by_location(&state.pool, &actor(&user), &location).await? {
+    if let Some(found) = store::find_by_location(&state.pool, &reader(&user), &location).await? {
         return Ok(PrivateJson(found));
     }
-    store::check_legacy_access(&state.pool, &actor(&user), &location).await?;
+    store::check_legacy_access(&state.pool, &reader(&user), &location).await?;
     let mut path = state.project_dir.join("content");
     for segment in [&location.space, &location.category] {
         path.push(segment);
@@ -82,7 +82,7 @@ pub(crate) async fn adopt(
     Ok(PrivateJson(
         store::adopt_legacy_post(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &location,
             &raw,
             chrono::Utc::now(),
@@ -97,7 +97,7 @@ pub(crate) async fn move_document(
     headers: HeaderMap,
     Json(body): Json<MoveDocumentRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    let current = store::get_document(&state.pool, &actor(&user), &post).await?;
+    let current = store::get_document(&state.pool, &reader(&user), &post).await?;
     let location = PostLocation {
         space: current.location.space,
         category: body.category,
@@ -106,7 +106,7 @@ pub(crate) async fn move_document(
     Ok(PrivateJson(
         store::move_document(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &post,
             &body.expected_revision,
             location,
@@ -127,11 +127,11 @@ pub(crate) async fn tombstone(
     ),
     AuthoringError,
 > {
-    let actor = writer(&state, &user, &headers)?;
+    let credential = writer(&state, &user, &headers)?;
     tokio::spawn(async move {
         let operation = sakka_db::publications::posts::enqueue_post_removal(
             &state.pool,
-            &actor,
+            credential.actor(),
             &post,
             &body.expected_revision,
             &body.request_id,

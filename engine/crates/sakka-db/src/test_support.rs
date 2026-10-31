@@ -141,14 +141,37 @@ pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
         .unwrap();
 }
 
-/// Give `user_id` a live session and return an actor presenting it, so a test's
-/// writes pass the same credential check as a request's.
-pub async fn writer(pool: &crate::Pool, user_id: i64) -> crate::post_documents::DocumentActor {
+/// A user with a live session. `grant` presents it to a write, so a test's writes
+/// pass the same credential check as a request's.
+#[derive(Clone)]
+pub struct TestWriter {
+    pub user_id: i64,
+    presenting_hash: String,
+}
+
+impl TestWriter {
+    pub fn grant(&self) -> crate::grant_authority::GrantActor<'_> {
+        crate::grant_authority::GrantActor::Personal {
+            user_id: self.user_id,
+            presenting_hash: &self.presenting_hash,
+        }
+    }
+
+    pub fn reader(&self) -> crate::post_documents::DocumentReader {
+        crate::post_documents::DocumentReader::new(self.user_id)
+    }
+}
+
+/// Give `user_id` a live session and return a writer presenting it.
+pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
     let token = uuid::Uuid::new_v4().to_string();
     crate::sessions::create(pool, &token, user_id, 3600)
         .await
         .unwrap();
-    crate::post_documents::DocumentActor::with_credential(user_id, sakka_auth::sha256_hex(&token))
+    TestWriter {
+        user_id,
+        presenting_hash: sakka_auth::sha256_hex(&token),
+    }
 }
 
 pub async fn cleanup(pool: crate::Pool) {

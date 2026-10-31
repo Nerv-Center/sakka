@@ -3,7 +3,7 @@ use super::*;
 use storage::Tx;
 pub(super) async fn validate_bindings(
     tx: &mut Tx,
-    actor: &DocumentActor,
+    actor: &WriteActor,
     space: &str,
     post: &str,
     session: Option<&str>,
@@ -11,7 +11,7 @@ pub(super) async fn validate_bindings(
 ) -> Result<(), DocumentError> {
     crate::table_sources::candidates::validate_bindings(
         tx,
-        actor.user_id,
+        actor.user_id(),
         space,
         post,
         session,
