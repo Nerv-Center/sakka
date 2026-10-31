@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{cleanup, pool, seed};
+use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::navigation::{Destination, NavigationDraft, NavigationItem, SpaceSelector};
 fn draft(label: &str) -> NavigationDraft {
     NavigationDraft {
@@ -85,27 +85,27 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
     };
     save_state(&pool, "game", &nav, 0).await.unwrap().unwrap();
     assert!(
-        crate::publications::enqueue_space_navigation(&pool, "game", 1, "draft-target")
+        space_write(&pool, "game")
+            .await
+            .enqueue_navigation_publication(1, "draft-target")
             .await
             .is_err()
     );
-    let page_op = crate::publications::enqueue_space_page(
-        &pool,
-        "game",
-        page.key.as_str(),
-        1,
-        "publish-page",
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let page_op = space_write(&pool, "game")
+        .await
+        .enqueue_space_page_publication(page.key.as_str(), 1, "publish-page")
+        .await
+        .unwrap()
+        .unwrap();
     crate::publications::start(&pool, &page_op.id, "page-generation")
         .await
         .unwrap();
     crate::publications::succeed(&pool, &page_op.id)
         .await
         .unwrap();
-    let op = crate::publications::enqueue_space_navigation(&pool, "game", 1, "menu-request")
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_navigation_publication(1, "menu-request")
         .await
         .unwrap()
         .unwrap();
@@ -115,7 +115,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
             .is_err()
     );
     assert!(
-        crate::publications::enqueue_space_navigation(&pool, "other", 1, "menu-request")
+        space_write(&pool, "other")
+            .await
+            .enqueue_navigation_publication(1, "menu-request")
             .await
             .unwrap()
             .is_none()
@@ -137,7 +139,9 @@ async fn queued_and_published_menu_protect_target_deletion_without_exposing_draf
             .await
             .is_err()
     );
-    let clear = crate::publications::enqueue_space_navigation(&pool, "game", 2, "clear-menu")
+    let clear = space_write(&pool, "game")
+        .await
+        .enqueue_navigation_publication(2, "clear-menu")
         .await
         .unwrap()
         .unwrap();
@@ -163,7 +167,9 @@ async fn failed_menu_publication_releases_pending_dependencies() {
         .await
         .unwrap()
         .unwrap();
-    let op = crate::publications::enqueue_space_navigation(&pool, "game", 1, "fail")
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_navigation_publication(1, "fail")
         .await
         .unwrap()
         .unwrap();

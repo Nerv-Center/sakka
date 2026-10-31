@@ -17,7 +17,9 @@ async fn prepare(project: &std::path::Path, pool: &sakka_db::Pool) -> (Operation
     )
     .await
     .unwrap();
-    let op = publications::enqueue_space_page(pool, "game", page.key.as_str(), 1, "first")
+    let op = sakka_db::test_support::space_write(pool, "game")
+        .await
+        .enqueue_space_page_publication(page.key.as_str(), 1, "first")
         .await
         .unwrap()
         .unwrap();

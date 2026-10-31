@@ -100,7 +100,9 @@ async fn portal_request(
         .await
         .unwrap()
         .unwrap();
-    publications::enqueue_portal(pool, "news", saved.revision, request)
+    sakka_db::test_support::space_write(pool, "news")
+        .await
+        .enqueue_portal_publication(saved.revision, request)
         .await
         .unwrap()
         .unwrap()

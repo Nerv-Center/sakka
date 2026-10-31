@@ -292,7 +292,9 @@ async fn portal_rejects_foreign_identity_and_does_not_disclose_other_publication
     sakka_db::space_portals::save_state(&state.pool, "other", &value, 0)
         .await
         .unwrap();
-    let op = sakka_db::publications::enqueue_portal(&state.pool, "other", 1, "other-request")
+    let op = sakka_db::test_support::space_write(&state.pool, "other")
+        .await
+        .enqueue_portal_publication(1, "other-request")
         .await
         .unwrap()
         .unwrap();
@@ -317,7 +319,9 @@ async fn published_portal_rejects_legacy_layout_writes_but_allows_unrelated_sett
     sakka_db::space_portals::save_state(&state.pool, "news", &value, 0)
         .await
         .unwrap();
-    let op = sakka_db::publications::enqueue_portal(&state.pool, "news", 1, "publish-news")
+    let op = sakka_db::test_support::space_write(&state.pool, "news")
+        .await
+        .enqueue_portal_publication(1, "publish-news")
         .await
         .unwrap()
         .unwrap();

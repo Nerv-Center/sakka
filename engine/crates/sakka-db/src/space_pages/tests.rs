@@ -28,7 +28,7 @@ async fn page_routes_reject_case_aliases_and_host_reserved_names_before_saving()
     );
     cleanup(pool).await;
 }
-use crate::test_support::{cleanup, pool, seed};
+use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::space_page::SpacePageDraft;
 
 #[tokio::test]
@@ -208,16 +208,12 @@ async fn publication_captures_saved_page_and_keeps_later_draft_private() {
     seed(&pool).await;
     let mut draft = SpacePageDraft::blank("Characters", "characters");
     let first = create(&pool, "game", &draft).await.unwrap();
-    let op = crate::publications::enqueue_space_page(
-        &pool,
-        "game",
-        first.key.as_str(),
-        1,
-        "page-request",
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_space_page_publication(first.key.as_str(), 1, "page-request")
+        .await
+        .unwrap()
+        .unwrap();
     draft.slug = "cast".into();
     save_state(&pool, "game", first.key.as_str(), &draft, 1)
         .await
@@ -233,30 +229,22 @@ async fn publication_captures_saved_page_and_keeps_later_draft_private() {
         .is_err()
     );
     assert_eq!(
-        crate::publications::enqueue_space_page(
-            &pool,
-            "game",
-            first.key.as_str(),
-            1,
-            "page-request"
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .id,
+        space_write(&pool, "game")
+            .await
+            .enqueue_space_page_publication(first.key.as_str(), 1, "page-request")
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
         op.id
     );
     assert!(
-        crate::publications::enqueue_space_page(
-            &pool,
-            "other",
-            first.key.as_str(),
-            1,
-            "page-request"
-        )
-        .await
-        .unwrap()
-        .is_none()
+        space_write(&pool, "other")
+            .await
+            .enqueue_space_page_publication(first.key.as_str(), 1, "page-request")
+            .await
+            .unwrap()
+            .is_none()
     );
     assert!(delete(&pool, "game", first.key.as_str()).await.is_err());
     assert!(

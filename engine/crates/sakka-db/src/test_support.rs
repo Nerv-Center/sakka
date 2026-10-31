@@ -174,6 +174,21 @@ pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
     }
 }
 
+/// Open the authority transaction a request holds for a space write, presenting
+/// the global API token. Panics if the space is missing or hidden from that token.
+pub async fn space_write(
+    pool: &crate::Pool,
+    space: &str,
+) -> crate::spaces::authorized_write::SpaceWrite {
+    use crate::spaces::authorized_write::{BeginSpaceWrite, begin_authorized_write};
+    let actor = crate::grant_authority::GrantActor::GlobalToken;
+    let BeginSpaceWrite::Granted(write) = begin_authorized_write(pool, actor, space).await.unwrap()
+    else {
+        panic!("the global token cannot write to space {space}");
+    };
+    write
+}
+
 pub async fn cleanup(pool: crate::Pool) {
     #[cfg(feature = "postgres")]
     {

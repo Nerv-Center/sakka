@@ -1,7 +1,7 @@
 use super::*;
 use sakka_content::{page_document::PageDocument, space_portal::SpacePortalDraft};
 
-use crate::test_support::{cleanup, pool};
+use crate::test_support::{cleanup, pool, space_write};
 
 fn draft(css: &str) -> SpacePortalDraft {
     SpacePortalDraft {
@@ -93,7 +93,9 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
         .await
         .unwrap()
         .unwrap();
-    let op = crate::publications::enqueue_portal(&pool, "news", 1, "request-a")
+    let op = space_write(&pool, "news")
+        .await
+        .enqueue_portal_publication(1, "request-a")
         .await
         .unwrap()
         .unwrap();
@@ -102,7 +104,9 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
         .unwrap()
         .unwrap();
     assert_eq!(
-        crate::publications::enqueue_portal(&pool, "news", 1, "request-a")
+        space_write(&pool, "news")
+            .await
+            .enqueue_portal_publication(1, "request-a")
             .await
             .unwrap()
             .unwrap()
@@ -110,13 +114,17 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
         op.id
     );
     assert!(
-        crate::publications::enqueue_portal(&pool, "news", 2, "request-a")
+        space_write(&pool, "news")
+            .await
+            .enqueue_portal_publication(2, "request-a")
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        crate::publications::enqueue_portal(&pool, "other", 1, "request-a")
+        space_write(&pool, "other")
+            .await
+            .enqueue_portal_publication(1, "request-a")
             .await
             .unwrap()
             .is_none()
@@ -134,7 +142,9 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
         list_published(&pool).await.unwrap()[0].draft.document.css,
         "& {color:red}"
     );
-    let retry = crate::publications::enqueue_portal(&pool, "news", 2, "request-b")
+    let retry = space_write(&pool, "news")
+        .await
+        .enqueue_portal_publication(2, "request-b")
         .await
         .unwrap()
         .unwrap();
@@ -152,7 +162,9 @@ async fn accepted_publication_keeps_owner_stable_until_terminal() {
     let mut value = draft("");
     value.document.space = Some("news".into());
     save_state(&pool, "news", &value, 0).await.unwrap().unwrap();
-    let op = crate::publications::enqueue_portal(&pool, "news", 1, "owner-job")
+    let op = space_write(&pool, "news")
+        .await
+        .enqueue_portal_publication(1, "owner-job")
         .await
         .unwrap()
         .unwrap();

@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{cleanup, pool, seed};
+use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_content::{
     navigation::{NavigationDraft, NavigationItem},
@@ -13,7 +13,9 @@ async fn deleting_a_global_page_releases_only_its_published_destinations() {
     let page = crate::space_pages::create(&pool, "game", &SpacePageDraft::blank("Cast", "cast"))
         .await
         .unwrap();
-    let op = crate::publications::enqueue_space_page(&pool, "game", page.key.as_str(), 1, "cast")
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_space_page_publication(page.key.as_str(), 1, "cast")
         .await
         .unwrap()
         .unwrap();
@@ -78,7 +80,9 @@ async fn portal_and_global_publishers_reject_draft_targets_and_protect_live_link
         .await
         .unwrap();
     assert!(
-        crate::publications::enqueue_portal(&pool, "game", 1, "portal-draft")
+        space_write(&pool, "game")
+            .await
+            .enqueue_portal_publication(1, "portal-draft")
             .await
             .is_err()
     );
@@ -96,21 +100,19 @@ async fn portal_and_global_publishers_reject_draft_targets_and_protect_live_link
             .await
             .is_err()
     );
-    let op = crate::publications::enqueue_space_page(
-        &pool,
-        "game",
-        page.key.as_str(),
-        1,
-        "publish-cast",
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_space_page_publication(page.key.as_str(), 1, "publish-cast")
+        .await
+        .unwrap()
+        .unwrap();
     crate::publications::start(&pool, &op.id, "cast")
         .await
         .unwrap();
     crate::publications::succeed(&pool, &op.id).await.unwrap();
-    let op = crate::publications::enqueue_portal(&pool, "game", 1, "portal-live")
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_portal_publication(1, "portal-live")
         .await
         .unwrap()
         .unwrap();
@@ -215,7 +217,9 @@ async fn referenced_articles_cannot_be_hidden_or_moved_to_another_owner() {
     crate::space_navigation::save_state(&pool, "game", &nav, 0)
         .await
         .unwrap();
-    let op = crate::publications::enqueue_space_navigation(&pool, "game", 1, "menu")
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_navigation_publication(1, "menu")
         .await
         .unwrap()
         .unwrap();
