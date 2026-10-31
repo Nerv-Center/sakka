@@ -358,6 +358,9 @@ impl Standard {
             if classes.contains(old) {
                 problems.push(format!("renamed class {old} is a standard class"));
             }
+            if self.legacy.iter().any(|l| l.class == *old) {
+                problems.push(format!("renamed class {old} is also a [[legacy]] entry"));
+            }
             if !classes.contains(new) {
                 problems.push(format!("renamed class {old}: {new} is not a standard class"));
             }

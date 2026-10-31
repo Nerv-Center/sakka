@@ -603,6 +603,19 @@ fn a_valid_renamed_entry_is_not_a_problem() {
 }
 
 #[test]
+fn a_class_may_not_be_both_renamed_and_legacy() {
+    let mut standard = with_renamed("old-gadget", "sakka-card");
+    standard.legacy.push(Legacy {
+        class: "old-gadget".to_string(),
+        reason: "A reason.".to_string(),
+    });
+    assert_eq!(
+        standard.validate(),
+        vec!["renamed class old-gadget is also a [[legacy]] entry".to_string()]
+    );
+}
+
+#[test]
 fn legacy_entries_in_either_file_are_kept() {
     let s = load(
         r#"
@@ -668,7 +681,7 @@ fn selector_classes(css: &str, file: &str) -> BTreeSet<String> {
     let mut sheet = StyleSheet::parse(css, ParserOptions::default())
         .unwrap_or_else(|e| panic!("{file} does not parse: {e}"));
     let mut classes = SelectorClasses::default();
-    let _ = sheet.visit(&mut classes);
+    let Ok(()) = sheet.visit(&mut classes);
     classes.0
 }
 
