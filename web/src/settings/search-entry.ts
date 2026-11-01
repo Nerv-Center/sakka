@@ -14,3 +14,11 @@ export interface SettingsSearchEntry {
   /** When set, the page's jump handler navigates here instead of scrolling — for settings whose control lives outside the shell. */
   route?: string
 }
+
+/** True when `query` (already trimmed and lower-cased) appears in the entry's label, description, keywords or section name. */
+export function entryMatches(entry: SettingsSearchEntry, query: string): boolean {
+  const haystack = [entry.label, entry.description ?? '', ...(entry.keywords ?? []), entry.sectionLabel ?? entry.sectionId]
+    .join(' ')
+    .toLowerCase()
+  return haystack.includes(query)
+}

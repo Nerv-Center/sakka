@@ -20,7 +20,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.goto(url)
     await selectExampleSpace(page)
     await expect(page.getByTestId('space-role-guide').locator('dt')).toHaveText(['Reader', 'Author', 'Editor', 'Space admin'])
-    await expect(page.getByTestId('space-role-guide')).toContainText('Same writing permissions as Author today.')
+    await expect(page.getByTestId('space-role-guide')).toContainText('Manage members and space settings.')
     await expect(page.getByTestId('assignable-roles')).toHaveText('Can assign: Reader, Author, Editor.')
     const picker = page.getByRole('button', { name: 'Highest assignable role', exact: true })
 

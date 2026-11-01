@@ -21,7 +21,6 @@ const options = computed(() => spaces.value.map(space => ({ name: space.name, sl
 
 <template>
   <div class="space-permissions-settings max-w-3xl" data-testid="space-permissions-settings">
-    <p class="permissions-intro">{{ t('settings.spacePermissions.intro') }}</p>
     <LoadingPlaceholder v-if="loading" />
     <ErrorBanner v-if="error" role="alert" :message="error" :dismissible="false" />
     <template v-if="!loading && spaces.length">
@@ -37,7 +36,6 @@ const options = computed(() => spaces.value.map(space => ({ name: space.name, sl
 
 <style scoped>
 .space-permissions-settings { min-width: 0; }
-.permissions-intro { margin: 0 0 24px; max-width: 60ch; font-size: 0.8125rem; line-height: 1.6; color: var(--admin-muted); }
 .space-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 24px; }
 .space-picker-label { font-size: 0.8125rem; font-weight: 600; color: var(--admin-fg); }
 .space-selector { max-width: 22rem; }

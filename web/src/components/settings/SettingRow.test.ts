@@ -141,7 +141,7 @@ describe('strict numbers', () => {
     await input.setValue('168'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
     expect(patchInstanceSettings).toHaveBeenCalledWith({ invite_ttl_hours: 168 })
-    expect(w.get('[data-description]').text()).toBe(tr('settings.fields.invite_ttl_hours.description'))
+    expect(w.get('[data-description]').text()).toBe('')
     expect(input.attributes('aria-invalid')).toBeUndefined()
     expect((input.element as HTMLInputElement).value).toBe('168')
   })
@@ -178,7 +178,7 @@ describe('badges', () => {
 })
 
 describe('text commit', () => {
-  it('Enter commits, shows the tick and Saved · Undo in the description, then restores', async () => {
+  it('Enter commits, shows the tick and Saved. Undo in the description, then restores', async () => {
     ok()
     const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
     const input = w.get('input')
@@ -186,10 +186,10 @@ describe('text commit', () => {
     expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.title': 'New' })
     expect(w.attributes('data-state')).toBe('saved')
     expect(w.get('[data-slot-icon]').attributes('data-icon')).toBe('tick')
-    expect(w.get('[data-description]').text()).toContain(tr('settings.row.saved'))
+    expect(w.get('[data-description]').text()).toBe(`${tr('settings.row.saved')}. ${tr('settings.row.undo')}`)
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS); await flushPromises()
     expect(w.attributes('data-state')).toBe('idle')
-    expect(w.get('[data-description]').text()).toBe(tr('settings.fields.site.title.description'))
+    expect(w.get('[data-description]').text()).toBe('')
   })
   it('blur commits; an unchanged value does not', async () => {
     const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
@@ -291,7 +291,7 @@ describe('a11y and states', () => {
   it('disabled disables a control without replacing its description', () => {
     const w = mountRow({ keyName: 'site.title', initialValue: 'x', disabled: true })
     expect(w.get('input').attributes('disabled')).toBeDefined()
-    expect(w.get('[data-description]').text()).toBe(tr('settings.fields.site.title.description'))
+    expect(w.get('[data-description]').text()).toBe('')
   })
   it('busy sets aria-busy on the control and ignores a second click', async () => {
     let resolve!: (v: PatchSettingsResponse) => void

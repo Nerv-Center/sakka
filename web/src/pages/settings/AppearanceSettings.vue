@@ -74,7 +74,7 @@ const homepageThemeOptions = computed(() => [
       <button class="btn-secondary" data-testid="appearance-load-retry" @click="_handleReload">{{ t('settings.row.retry') }}</button>
     </div>
     <template v-if="values">
-      <SectionCard :title="t('settings.contentSettings.themes.title')" :subtitle="t('settings.appearanceSettings.themeScope')">
+      <SectionCard :title="t('settings.contentSettings.themes.title')">
         <div class="theme-fields">
           <SettingRow key-name="site.default_theme" :scope="INSTANCE_SCOPE" :initial-value="values['site.default_theme']" layout="stacked" commit-mode="atomic" undoable>
             <template #default="{ value, commit, disabled, controlAttrs }">

@@ -107,22 +107,22 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'space-role-ceiling', sectionId: 'space-permissions', label: t('settings.spacePermissions.ceilingLabel'), keywords: ['delegation', 'invitations', 'ceiling', 'members', 'reader', 'author', 'editor', 'space admin'], covers: [] },
     // ── General (pages/settings/GeneralSettings.vue) ──────────────────
     { id: 'site.title', sectionId: 'identity', label: t('settings.fields.site.title.label'), covers: ['site.title'] },
-    { id: 'base_url', sectionId: 'general', label: t('settings.fields.base_url.label'), description: t('settings.fields.base_url.description'), covers: ['base_url'] },
-    { id: 'site.description', sectionId: 'identity', label: t('settings.fields.site.description.label'), description: t('settings.fields.site.description.description'), covers: ['site.description'] },
-    { id: 'site.locale', sectionId: 'identity', label: t('settings.fields.site.locale.label'), description: t('settings.fields.site.locale.description'), covers: ['site.locale'] },
-    { id: 'site.date_format', sectionId: 'identity', label: t('settings.fields.site.date_format.label'), description: t('settings.fields.site.date_format.description'), covers: ['site.date_format'] },
+    { id: 'base_url', sectionId: 'general', label: t('settings.fields.base_url.label'), keywords: ['absolute links', 'feeds', 'sitemaps', 'social cards'], covers: ['base_url'] },
+    { id: 'site.description', sectionId: 'identity', label: t('settings.fields.site.description.label'), keywords: ['feeds', 'search previews', 'tagline'], covers: ['site.description'] },
+    { id: 'site.locale', sectionId: 'identity', label: t('settings.fields.site.locale.label'), keywords: ['dates', 'language'], covers: ['site.locale'] },
+    { id: 'site.date_format', sectionId: 'identity', label: t('settings.fields.site.date_format.label'), keywords: ['dates', 'format'], covers: ['site.date_format'] },
     { id: 'registration_open', sectionId: 'general', label: t('settings.fields.registration_open.label'), description: t('settings.fields.registration_open.description'), typeChip: chipFor('registration_open'), covers: ['registration_open'] },
-    { id: 'invite_ttl_hours', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), description: t('settings.fields.invite_ttl_hours.description'), typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
+    { id: 'invite_ttl_hours', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), keywords: ['invitation links', 'expire', 'valid'], typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
     { id: 'export-import', sectionId: 'general', label: t('settings.generalSettings.exportImport.title'), description: t('settings.generalSettings.exportImport.hint'), keywords: ['backup', 'restore', 'json'], covers: [] },
 
     // ── Content (pages/settings/ContentSettings.vue) ──────────────────
-    { id: 'site.default_theme', sectionId: 'appearance', label: t('settings.fields.site.default_theme.label'), description: t('settings.fields.site.default_theme.description'), covers: ['site.default_theme'] },
-    { id: 'site.homepage_theme', sectionId: 'appearance', label: t('settings.fields.site.homepage_theme.label'), description: t('settings.fields.site.homepage_theme.description'), covers: ['site.homepage_theme'] },
+    { id: 'site.default_theme', sectionId: 'appearance', label: t('settings.fields.site.default_theme.label'), keywords: ['posts', 'wikis', 'spaces'], covers: ['site.default_theme'] },
+    { id: 'site.homepage_theme', sectionId: 'appearance', label: t('settings.fields.site.homepage_theme.label'), keywords: ['site theme', 'separate'], covers: ['site.homepage_theme'] },
     { id: 'site.posts_per_page', sectionId: 'appearance', label: t('settings.fields.site.posts_per_page.label'), description: t('settings.fields.site.posts_per_page.description'), typeChip: chipFor('site.posts_per_page', { min: 1, max: 100, unit: 'posts' }), covers: ['site.posts_per_page'] },
-    { id: 'site.default_license', sectionId: 'content', label: t('settings.fields.site.default_license.label'), description: t('settings.fields.site.default_license.description'), covers: ['site.default_license'] },
-    { id: 'site.default_visibility', sectionId: 'content', label: t('settings.fields.site.default_visibility.label'), description: t('settings.fields.site.default_visibility.description'), typeChip: chipFor('site.default_visibility'), covers: ['site.default_visibility'] },
-    { id: 'site.show_license_footer', sectionId: 'appearance', label: t('settings.fields.site.show_license_footer.label'), description: t('settings.fields.site.show_license_footer.description'), typeChip: chipFor('site.show_license_footer'), covers: ['site.show_license_footer'] },
-    { id: 'site.show_license_badge', sectionId: 'appearance', label: t('settings.fields.site.show_license_badge.label'), description: t('settings.fields.site.show_license_badge.description'), typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
+    { id: 'site.default_license', sectionId: 'content', label: t('settings.fields.site.default_license.label'), keywords: ['copyright', 'posts'], covers: ['site.default_license'] },
+    { id: 'site.default_visibility', sectionId: 'content', label: t('settings.fields.site.default_visibility.label'), keywords: ['new posts', 'space', 'author'], typeChip: chipFor('site.default_visibility'), covers: ['site.default_visibility'] },
+    { id: 'site.show_license_footer', sectionId: 'appearance', label: t('settings.fields.site.show_license_footer.label'), keywords: ['below', 'post'], typeChip: chipFor('site.show_license_footer'), covers: ['site.show_license_footer'] },
+    { id: 'site.show_license_badge', sectionId: 'appearance', label: t('settings.fields.site.show_license_badge.label'), keywords: ['icon', 'post'], typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
     { id: 'editor.tinymist_lsp', sectionId: 'content', label: t('settings.fields.editor.tinymist_lsp.label'), description: t('settings.fields.editor.tinymist_lsp.description'), keywords: ['lsp', 'diagnostics', 'autocomplete'], typeChip: chipFor('editor.tinymist_lsp'), covers: ['editor.tinymist_lsp'] },
 
     // ── Branding (site.*/header.* manifest keys; pages/settings/BrandingSettings.vue).
@@ -131,25 +131,25 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     //    their dedicated editor in SnippetsPage.vue. ────
     { id: 'header.logo_url', sectionId: 'branding', label: t('settings.fields.header.logo_url.label'), description: t('settings.fields.header.logo_url.description'), keywords: ['position', 'size', 'left', 'right', 'small', 'medium', 'large'], covers: ['header.logo_url', 'header.logo_position', 'header.logo_size'] },
     { id: 'header.show_title', sectionId: 'branding', label: t('settings.fields.header.show_title.label'), typeChip: chipFor('header.show_title'), covers: ['header.show_title'] },
-    { id: 'nav-links', sectionId: 'branding', label: t('settings.brandingSettings.navigation.title'), description: t('settings.brandingSettings.navigation.hint'), covers: ['site.nav_links'] },
+    { id: 'nav-links', sectionId: 'branding', label: t('settings.brandingSettings.navigation.title'), keywords: ['header', 'links', 'space links'], covers: ['site.nav_links'] },
     { id: 'site.footer_text', sectionId: 'branding', label: t('settings.fields.site.footer_text.label'), description: t('settings.fields.site.footer_text.description'), covers: ['site.footer_text'] },
     { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), description: t('pages.snippetsPage.emptyHint'), keywords: ['css', 'javascript', 'js', 'code injection'], covers: ['site.custom_snippets'] },
-    { id: 'site.admin_bar_style', sectionId: 'branding', label: t('settings.fields.site.admin_bar_style.label'), description: t('settings.fields.site.admin_bar_style.description'), typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
+    { id: 'site.admin_bar_style', sectionId: 'branding', label: t('settings.fields.site.admin_bar_style.label'), keywords: ['toolbar', 'browse'], typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
 
     // ── Versions (pages/settings/GitSettings.vue; not manifest-backed —
     //    git config lives outside the generic settings KV store) ──────
-    { id: 'git.enabled', sectionId: 'git', label: t('settings.gitSettings.versionHistory.autoSaveLabel'), description: t('settings.gitSettings.versionHistory.autoSaveHint'), typeChip: 'on / off', covers: [] },
-    { id: 'git-remotes', sectionId: 'git', label: t('settings.gitSettings.remotes.title'), description: t('settings.gitSettings.remotes.description'), covers: [] },
+    { id: 'git.enabled', sectionId: 'git', label: t('settings.gitSettings.versionHistory.autoSaveLabel'), keywords: ['snapshot', 'create', 'edit', 'delete', 'content'], typeChip: 'on / off', covers: [] },
+    { id: 'git-remotes', sectionId: 'git', label: t('settings.gitSettings.remotes.title'), keywords: ['git', 'repos', 'push', 'spaces'], covers: [] },
     { id: 'git-backup', sectionId: 'git', label: t('settings.gitSettings.backup.title'), keywords: ['remote', 'push', 'sync'], covers: [] },
 
     // ── Media (pages/settings/MediaSettings.vue) ───────────────────────
-    { id: 'media.convert.webp', sectionId: 'media', label: 'WebP', description: t('settings.fields.media.convert.webp.description'), typeChip: chipFor('media.convert.webp'), covers: ['media.convert.webp'] },
+    { id: 'media.convert.webp', sectionId: 'media', label: 'WebP', keywords: ['uploaded images'], typeChip: chipFor('media.convert.webp'), covers: ['media.convert.webp'] },
     { id: 'media.convert.avif', sectionId: 'media', label: 'AVIF', description: t('settings.fields.media.convert.avif.description'), typeChip: chipFor('media.convert.avif'), covers: ['media.convert.avif'] },
-    { id: 'media.convert.jxl', sectionId: 'media', label: 'JPEG XL', description: t('settings.fields.media.convert.jxl.description'), typeChip: chipFor('media.convert.jxl'), covers: ['media.convert.jxl'] },
+    { id: 'media.convert.jxl', sectionId: 'media', label: 'JPEG XL', keywords: ['uploaded images'], typeChip: chipFor('media.convert.jxl'), covers: ['media.convert.jxl'] },
     { id: 'media.convert.quality', sectionId: 'media', label: t('settings.fields.media.convert.quality.label'), description: t('settings.fields.media.convert.quality.description'), typeChip: chipFor('media.convert.quality', { min: 50, max: 100, unit: '%' }), covers: ['media.convert.quality'] },
-    { id: 'media.convert.video_thumbnails', sectionId: 'media', label: t('settings.fields.media.convert.video_thumbnails.label'), description: t('settings.fields.media.convert.video_thumbnails.description'), typeChip: chipFor('media.convert.video_thumbnails'), covers: ['media.convert.video_thumbnails'] },
-    { id: 'media.convert.video.normalize', sectionId: 'media', label: t('settings.fields.media.convert.video.normalize.label'), description: t('settings.fields.media.convert.video.normalize.description'), typeChip: chipFor('media.convert.video.normalize'), covers: ['media.convert.video.normalize'] },
-    { id: 'media.convert.video.optimize', sectionId: 'media', label: t('settings.fields.media.convert.video.optimize.label'), description: t('settings.fields.media.convert.video.optimize.description'), typeChip: chipFor('media.convert.video.optimize'), covers: ['media.convert.video.optimize'] },
+    { id: 'media.convert.video_thumbnails', sectionId: 'media', label: t('settings.fields.media.convert.video_thumbnails.label'), keywords: ['poster', 'frame', 'jpeg'], typeChip: chipFor('media.convert.video_thumbnails'), covers: ['media.convert.video_thumbnails'] },
+    { id: 'media.convert.video.normalize', sectionId: 'media', label: t('settings.fields.media.convert.video.normalize.label'), keywords: ['loudness', 'ebu r128'], typeChip: chipFor('media.convert.video.normalize'), covers: ['media.convert.video.normalize'] },
+    { id: 'media.convert.video.optimize', sectionId: 'media', label: t('settings.fields.media.convert.video.optimize.label'), keywords: ['playback', 'download'], typeChip: chipFor('media.convert.video.optimize'), covers: ['media.convert.video.optimize'] },
     { id: 'media.convert.video.av1', sectionId: 'media', label: t('settings.fields.media.convert.video.av1.label'), description: t('settings.fields.media.convert.video.av1.description'), typeChip: chipFor('media.convert.video.av1'), covers: ['media.convert.video.av1'] },
     { id: 'media.convert.video.crf', sectionId: 'media', label: t('settings.fields.media.convert.video.crf.label'), description: t('settings.fields.media.convert.video.crf.description'), keywords: ['compression'], typeChip: chipFor('media.convert.video.crf'), covers: ['media.convert.video.crf'] },
     { id: 'media.convert.video.max_height', sectionId: 'media', label: t('settings.fields.media.convert.video.max_height.label'), description: t('settings.fields.media.convert.video.max_height.description'), typeChip: chipFor('media.convert.video.max_height', { min: 0, max: 4320, unit: 'px' }), covers: ['media.convert.video.max_height'] },
@@ -166,18 +166,18 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     //    routes to '/admin/firewall'; the level/Tor/VPN controls
     //    (ip-reputation-threshold, block-tor, block-vpn) live on the
     //    Automated tab, so they route to '/admin/firewall/automated'.) ──
-    { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', description: t('settings.integrationsSettings.abuseipdb.subtitle'), keywords: ['api key', 'ip abuse', 'confidence score'], covers: ['security.abuseipdb_key'] },
-    { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', description: t('settings.integrationsSettings.crowdsec.subtitle'), keywords: ['api url', 'bouncer key'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
-    { id: 'geoip.mmdb_path', sectionId: 'integrations', label: t('settings.fields.geoip.mmdb_path.label'), description: t('settings.integrationsSettings.geoip.subtitle'), keywords: ['mmdb', 'maxmind', 'geoip database'], covers: ['geoip.mmdb_path'] },
-    { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', description: t('settings.integrationsSettings.getipintel.subtitle'), keywords: ['proxy', 'vpn detection', 'email'], covers: ['security.getipintel_email'] },
+    { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', keywords: ['api key', 'ip abuse', 'confidence score', 'reputation', 'firewall', 'blocking'], covers: ['security.abuseipdb_key'] },
+    { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', keywords: ['api url', 'bouncer key', 'threat intelligence', 'reputation', 'firewall', 'blocking'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
+    { id: 'geoip.mmdb_path', sectionId: 'integrations', label: t('settings.fields.geoip.mmdb_path.label'), keywords: ['mmdb', 'maxmind', 'geoip database', 'geolocation', 'country', 'firewall'], covers: ['geoip.mmdb_path'] },
+    { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', keywords: ['proxy', 'vpn detection', 'email', 'free', 'no api key', 'probability'], covers: ['security.getipintel_email'] },
     { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.masterSwitchAriaLabel'), description: t('pages.firewallPage.masterSwitchHint'), typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
     { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.levelGroupLabel'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), route: '/admin/firewall/automated', covers: ['security.ip_reputation_threshold'] },
     { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), description: t('pages.firewallPage.torHint'), typeChip: chipFor('security.block_tor'), route: '/admin/firewall/automated', covers: ['security.block_tor'] },
     { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), description: t('pages.firewallPage.vpnHint'), typeChip: chipFor('security.block_vpn'), route: '/admin/firewall/automated', covers: ['security.block_vpn'] },
-    { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), description: t('settings.searchIndex.countryFiltering.description'), keywords: ['iso code', 'allowlist', 'blocklist'], route: '/admin/firewall/automated', covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
+    { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), keywords: ['iso code', 'allowlist', 'blocklist', 'allow', 'block', 'visitors', 'country codes'], route: '/admin/firewall/automated', covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
 
-    { id: 'security.abuseipdb_daily_quota', sectionId: 'integrations', label: t('settings.fields.security.abuseipdb_daily_quota.label'), description: t('settings.fields.security.abuseipdb_daily_quota.description'), covers: ['security.abuseipdb_daily_quota'] },
-    { id: 'security.getipintel_minute_quota', sectionId: 'integrations', label: t('settings.fields.security.getipintel_minute_quota.label'), description: t('settings.fields.security.getipintel_minute_quota.description'), covers: ['security.getipintel_minute_quota'] },
+    { id: 'security.abuseipdb_daily_quota', sectionId: 'integrations', label: t('settings.fields.security.abuseipdb_daily_quota.label'), keywords: ['abuseipdb', 'checks per day', 'limit'], covers: ['security.abuseipdb_daily_quota'] },
+    { id: 'security.getipintel_minute_quota', sectionId: 'integrations', label: t('settings.fields.security.getipintel_minute_quota.label'), keywords: ['getipintel', 'checks per minute', 'limit'], covers: ['security.getipintel_minute_quota'] },
 
     // ── Security (pages/settings/SecuritySettings.vue) ─────────────────
     { id: 'mac-config', sectionId: 'security', label: t('settings.securitySettings.acp.title'), description: t('settings.securitySettings.acp.hint'), keywords: ['zones', 'wan', 'lan', 'local', 'mfa', 'role policy'], covers: ['security.mac_config'] },
@@ -188,12 +188,15 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
       id: 'bot-protection-flags',
       sectionId: 'bot-protection',
       label: t('settings.searchIndex.customProtectionFlags.label'),
-      description: t('settings.searchIndex.customProtectionFlags.description'),
       keywords: [
         t('settings.fields.crawler.seo_index.label'),
         t('settings.fields.crawler.ai_robots.label'),
         t('settings.fields.crawler.ai_403.label'),
         t('settings.fields.crawler.ai_xrobots.label'),
+        'ai scraper',
+        'search engine',
+        'indexing',
+        'custom policy',
       ],
       covers: ['crawler.seo_index', 'crawler.ai_robots', 'crawler.ai_403', 'crawler.ai_xrobots'],
     },
@@ -201,11 +204,15 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
       id: 'bot-protection-honeypot',
       sectionId: 'bot-protection',
       label: t('settings.searchIndex.honeypotTarpitCanary.label'),
-      description: t('settings.searchIndex.honeypotTarpitCanary.description'),
       keywords: [
         t('settings.fields.crawler.honeypot.label'),
         t('settings.fields.crawler.tarpit.label'),
         t('settings.botProtectionSettings.canary.title'),
+        'bots',
+        'robots.txt',
+        'watermark',
+        'fingerprint',
+        'scraped content',
       ],
       covers: ['crawler.honeypot', 'crawler.tarpit', 'crawler.canary_secret'],
     },
@@ -273,7 +280,7 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     // since it's a display/UI preference like its neighbors. Carries
     // `route: '/profile'` since its control isn't in this shell's DOM at
     // all, so the jump handler navigates there instead of scrolling.
-    { id: 'editor_fab_visible', sectionId: 'appearance', label: t('settings.fields.editor_fab_visible.label'), description: t('settings.searchIndex.editorFabVisible.description'), keywords: ['floating action button', 'new post', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
+    { id: 'editor_fab_visible', sectionId: 'appearance', label: t('settings.fields.editor_fab_visible.label'), keywords: ['floating action button', 'floating button', 'new post', 'quick post', 'public page', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
 
     // ── Accessibility ───────────────────────────────────────────────────
     { id: 'admin-contrast', sectionId: 'accessibility', label: t('settings.fields.admin-contrast.label'), description: t('editor.editorSettingsDialog.si.contrast.desc'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast'], covers: ['admin-contrast'] },

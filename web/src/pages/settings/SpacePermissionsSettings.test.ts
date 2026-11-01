@@ -29,11 +29,16 @@ describe('instance space policy targets', () => {
   })
 })
 
-it('explains space scope and separates it from account-wide roles', async () => {
+it('labels the space picker', async () => {
   const w = mount(SpacePermissionsSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { SpacePermissionPolicy: true } } })
   await flushPromises()
-  expect(w.text()).toContain('Admin and User')
-  expect(w.text()).toContain('separate')
   expect(w.get('[data-testid=policy-space-label]').text()).toBe('Space')
   expect(w.get('.select-trigger').attributes('aria-label')).toBe('Space')
+})
+
+it('says there are no spaces when none exist', async () => {
+  vi.mocked(listAdminSpaces).mockResolvedValueOnce([])
+  const w = mount(SpacePermissionsSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { SpacePermissionPolicy: true } } })
+  await flushPromises()
+  expect(w.text()).toBe('No spaces yet.')
 })

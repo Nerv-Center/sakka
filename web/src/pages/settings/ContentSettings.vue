@@ -38,7 +38,7 @@ const { loading } = usePageLoad(loadSettings, error)
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
 
-      <SectionCard :title="t('settings.contentSettings.defaults.title')" :description="t('settings.contentSettings.defaults.hint')" class="mt-5">
+      <SectionCard :title="t('settings.contentSettings.defaults.title')" class="mt-5">
         <SettingRow key-name="site.default_license" :scope="INSTANCE_SCOPE" :initial-value="values['site.default_license']" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <LicensePicker :model-value="String(value ?? '')" size="small" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit($event)" />

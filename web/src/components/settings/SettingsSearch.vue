@@ -14,7 +14,7 @@
  */
 import { computed, ref, watch } from 'vue'
 
-import type { SettingsSearchEntry } from '@/settings/search-entry'
+import { entryMatches, type SettingsSearchEntry } from '@/settings/search-entry'
 
 const props = defineProps<{
   index: SettingsSearchEntry[]
@@ -50,12 +50,7 @@ const results = computed<SettingsSearchEntry[]>(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return []
   return props.index
-    .filter((entry) => {
-      const haystack = [entry.label, entry.description ?? '', ...(entry.keywords ?? []), entry.sectionLabel ?? entry.sectionId]
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(q)
-    })
+    .filter(entry => entryMatches(entry, q))
     .slice(0, MAX_RESULTS)
 })
 
