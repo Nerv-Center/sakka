@@ -1,6 +1,7 @@
 //! Loading a theme's structural skin: `identity.css`, then `identity/*.css`.
 
 use super::*;
+use crate::builder::tests::stylesheet_order::outermost_block;
 
 /// `inject_theme_identity` over a theme holding `files`, relative to its
 /// folder, returning what it added after the stylesheet's own `:root{}`.

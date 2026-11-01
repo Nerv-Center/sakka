@@ -231,7 +231,7 @@ fn an_unlayered_local_import_loses_to_the_tokens() {
     assert!(!css.contains("@import"), "inlined:\n{css}");
     for rule in ["--accent: #010203", ".nested-rule"] {
         assert_eq!(
-            super::themes::outermost_block(&css, rule).as_deref(),
+            super::stylesheet_order::outermost_block(&css, rule).as_deref(),
             Some("@layer theme"),
             "{rule}"
         );
@@ -241,7 +241,7 @@ fn an_unlayered_local_import_loses_to_the_tokens() {
         "a nested import joins its parent's layer:\n{css}"
     );
     assert_eq!(
-        super::themes::outermost_block(&css, "--accent: #c0ffee").as_deref(),
+        super::stylesheet_order::outermost_block(&css, "--accent: #c0ffee").as_deref(),
         Some("@layer sakka-tokens")
     );
 }
@@ -327,7 +327,7 @@ fn a_child_with_its_own_stylesheet_keeps_the_sheets_its_templates_linked() {
     }
     for rule in [".contact-icon {", "@keyframes fx-drift", ".hljs{"] {
         assert_eq!(
-            super::themes::outermost_block(&css, rule).as_deref(),
+            super::stylesheet_order::outermost_block(&css, rule).as_deref(),
             Some("@layer theme"),
             "{rule}"
         );
@@ -393,7 +393,7 @@ fn an_equally_specific_rule_of_the_child_loses_to_the_sheet() {
     let own = css.find(".hljs { color: rgb(1, 2, 3); }").unwrap();
     assert!(own < css.find(&base_sheet(&tmp, HIGHLIGHT)).unwrap());
     assert_eq!(
-        super::themes::outermost_block(&css, ".hljs { color: rgb(1, 2, 3); }").as_deref(),
+        super::stylesheet_order::outermost_block(&css, ".hljs { color: rgb(1, 2, 3); }").as_deref(),
         Some("@layer theme")
     );
 }
