@@ -64,8 +64,8 @@ pub(crate) async fn assert_reads_off_runtime<T: Send + 'static>(
     let deadline = tokio::time::Instant::now() + WATCHDOG * 2;
     while !opened.load(Ordering::SeqCst) {
         assert!(
-            tokio::time::Instant::now() < deadline,
-            "the request never opened {}",
+            !request.is_finished() && tokio::time::Instant::now() < deadline,
+            "the request finished or timed out without opening {}",
             path.display()
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
