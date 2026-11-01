@@ -83,7 +83,7 @@ pub(super) fn copy_theme_static_assets(
                 Err(error) => return Err(error),
             };
         let sources: Vec<_> = directories
-            .into_iter()
+            .iter()
             .map(|directory| directory.join("static"))
             .filter(|directory| directory.is_dir())
             .collect();
@@ -116,7 +116,7 @@ pub(super) fn copy_theme_static_assets(
         }
         // One stylesheet request per page: inline the local imports before
         // fonts and tokens are appended after the theme's rules.
-        let bundled = bundle_theme_style(&sources, theme_name, !font_css.is_empty())?;
+        let bundled = bundle_theme_style(&directories, &sources, theme_name, !font_css.is_empty())?;
         for out in &outputs {
             match &bundled {
                 Some(css) if font_css.is_empty() => std::fs::write(out.join("style.css"), css)?,
@@ -135,15 +135,29 @@ pub(super) fn copy_theme_static_assets(
     Ok(())
 }
 
+/// The stylesheets vanilla-base's templates used to link, with those templates.
+/// Its entry stylesheet imports them now, so a theme with its own entry that
+/// still uses one of those templates would lose the sheet: the build adds it.
+const SHEETS_ONCE_LINKED: &[(&str, &[&str])] = &[
+    ("contact-icons.css", &["base.html"]),
+    ("card-animations.css", &["base.html"]),
+    ("highlight.min.css", &["post.html", "wiki_page.html"]),
+];
+
 /// The theme's `style.css` with its local imports inlined, read from the last
 /// of `sources` (its `static/` folders, root first) that has one. With
 /// `strip_faces`, the file's own `@font-face` rules are dropped first, as
 /// generated ones replace them; faces in the files it imports stay. Rules the
-/// file keeps outside any layer are put in the `theme` layer. When an import
-/// is missing, circular or too large, the file is returned with its imports
-/// as written, and the browser resolves them as before bundling existed.
-/// None when no folder has a `style.css`.
+/// file keeps outside any layer are put in the `theme` layer, and so are the
+/// [`SHEETS_ONCE_LINKED`] it did not read, after its rules, where their links
+/// came. When an import is missing, circular or too large, the file is returned
+/// with its imports as written, and the browser resolves them as before bundling
+/// existed. None when no folder has a `style.css`.
+///
+/// `directories` are the theme's folders, root first, and `sources` the `static/`
+/// folders among them.
 fn bundle_theme_style(
+    directories: &[std::path::PathBuf],
     sources: &[std::path::PathBuf],
     theme_name: &str,
     strip_faces: bool,
@@ -155,6 +169,7 @@ fn bundle_theme_style(
         return Ok(None);
     };
     use sakka_content::render::theme_css;
+    use sakka_css::layering::THEME_LAYER;
     let mut css = theme_css::read_inside(entry_dir, "style.css")?;
     if strip_faces {
         css = strip_font_face_blocks(&css);
@@ -163,17 +178,44 @@ fn bundle_theme_style(
     // them, newer ones the overrides appended after the layered rules. Outside
     // a layer they would beat the theme's tokens, the site's settings and the
     // saved theme edits, so they go into the theme layer.
-    let css = sakka_css::layering::wrap_loose_rules(&css, sakka_css::layering::THEME_LAYER);
-    match theme_css::inline_theme_imports(&css, sources) {
-        Ok(css) => Ok(Some(css)),
+    let css = sakka_css::layering::wrap_loose_rules(&css, THEME_LAYER);
+
+    let read = std::cell::RefCell::new(std::collections::HashSet::new());
+    let load = |path: &str| {
+        read.borrow_mut().insert(path.to_owned());
+        theme_css::read_from_chain(sources, path)
+    };
+    let mut published = match sakka_css::imports::inline_local_imports(&css, THEME_LAYER, &load) {
+        Ok(bundled) => bundled,
         Err(error) => {
             eprintln!("WARNING: theme '{theme_name}': style.css published unbundled: {error}");
-            Ok(Some(sakka_css::imports::layer_unlayered_imports(
-                &css,
-                sakka_css::layering::THEME_LAYER,
-            )))
+            // The browser still loads what the entry imports itself.
+            read.borrow_mut()
+                .extend(sakka_css::imports::local_import_paths(&css, "style.css"));
+            sakka_css::imports::layer_unlayered_imports(&css, THEME_LAYER)
+        }
+    };
+    for (sheet, templates) in SHEETS_ONCE_LINKED {
+        if !read.borrow().contains(*sheet)
+            && templates
+                .iter()
+                .any(|template| template_comes_from_base_theme(directories, template))
+            && let Some(rules) = theme_css::read_from_chain(sources, sheet)
+        {
+            published.push_str(&format!("\n@layer {THEME_LAYER} {{\n{rules}\n}}\n"));
         }
     }
+    Ok(Some(published))
+}
+
+/// Whether `template` resolves to vanilla-base's copy in the theme chain
+/// `directories`, root first: no theme after it overrides the template.
+fn template_comes_from_base_theme(directories: &[std::path::PathBuf], template: &str) -> bool {
+    directories
+        .iter()
+        .rev()
+        .find(|directory| directory.join(template).is_file())
+        .is_some_and(|directory| directory.file_name().is_some_and(|name| name == "vanilla-base"))
 }
 
 pub(super) fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {

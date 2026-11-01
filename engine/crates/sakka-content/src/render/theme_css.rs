@@ -40,13 +40,16 @@ pub fn inline_theme_imports(
     css: &str,
     chain: &[PathBuf],
 ) -> Result<String, sakka_css::imports::ImportError> {
-    let load = |path: &str| {
-        chain
-            .iter()
-            .rev()
-            .find_map(|folder| read_inside(folder, path).ok())
-    };
+    let load = |path: &str| read_from_chain(chain, path);
     sakka_css::imports::inline_local_imports(css, sakka_css::layering::THEME_LAYER, &load)
+}
+
+/// The text of `path` from the last of `chain` that has it.
+pub fn read_from_chain(chain: &[PathBuf], path: &str) -> Option<String> {
+    chain
+        .iter()
+        .rev()
+        .find_map(|folder| read_inside(folder, path).ok())
 }
 
 /// The text of `folder/path`, which must resolve to a file inside `folder`.

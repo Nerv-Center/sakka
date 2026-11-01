@@ -255,3 +255,152 @@ fn an_unlayered_import_keeps_the_theme_layer_when_published_unbundled() {
         "{css}"
     );
 }
+
+/// The text of a sheet of the base theme, as the build inlines it.
+fn base_sheet(tmp: &TempDir, name: &str) -> String {
+    let path = tmp.path().join("themes/vanilla-base/static").join(name);
+    fs::read_to_string(path).unwrap()
+}
+
+const CONTACT_ICONS: &str = "contact-icons.css";
+const CARD_ANIMATIONS: &str = "card-animations.css";
+const HIGHLIGHT: &str = "highlight.min.css";
+
+fn write_template(theme_dir: &Path, name: &str) {
+    fs::write(theme_dir.join(name), "<!-- the theme's own template -->").unwrap();
+}
+
+/// These sheets were linked by the base theme's templates. A child with its own
+/// stylesheet that inherits those templates must still get them.
+#[test]
+fn a_child_with_its_own_stylesheet_keeps_the_sheets_its_templates_linked() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(&tmp, ".mine-rule { color: red; }\n");
+
+    let css = publish_child(&tmp);
+    for sheet in [CONTACT_ICONS, CARD_ANIMATIONS, HIGHLIGHT] {
+        let text = base_sheet(&tmp, sheet);
+        assert_eq!(css.matches(&text).count(), 1, "{sheet} once");
+        assert!(
+            css.find(".mine-rule").unwrap() < css.find(&text).unwrap(),
+            "{sheet} after the theme's own rules, as its link came after style.css"
+        );
+    }
+    for rule in [".contact-icon {", "@keyframes fx-drift", ".hljs{"] {
+        assert_eq!(
+            super::themes::outermost_block(&css, rule).as_deref(),
+            Some("@layer theme"),
+            "{rule}"
+        );
+    }
+}
+
+/// A theme that overrides the template decided about the link itself, and
+/// forcing the sheet could override its own rules.
+#[test]
+fn a_child_with_its_own_template_gets_no_sheet_that_template_linked() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, ".mine-rule { color: red; }\n");
+    write_template(&child, "base.html");
+
+    let css = publish_child(&tmp);
+    assert!(!css.contains(&base_sheet(&tmp, CONTACT_ICONS)));
+    assert!(!css.contains(&base_sheet(&tmp, CARD_ANIMATIONS)));
+    assert!(css.contains(&base_sheet(&tmp, HIGHLIGHT)));
+
+    // Either of the two templates that linked the highlight sheet keeps it.
+    write_template(&child, "post.html");
+    assert!(publish_child(&tmp).contains(&base_sheet(&tmp, HIGHLIGHT)));
+    write_template(&child, "wiki_page.html");
+    assert!(!publish_child(&tmp).contains(&base_sheet(&tmp, HIGHLIGHT)));
+}
+
+/// An override in a parent between the theme and the base counts as well.
+#[test]
+fn a_template_from_a_parent_between_counts_as_an_override() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, ".mine-rule { color: red; }\n");
+    fs::write(child.join("theme.toml"), "inherits = \"middle\"\n").unwrap();
+    let middle = tmp.path().join("themes/middle");
+    fs::create_dir_all(&middle).unwrap();
+    fs::write(middle.join("theme.toml"), "inherits = \"vanilla-base\"\n").unwrap();
+    write_template(&middle, "base.html");
+
+    let css = publish_child(&tmp);
+    assert!(!css.contains(&base_sheet(&tmp, CONTACT_ICONS)));
+    assert!(css.contains(&base_sheet(&tmp, HIGHLIGHT)));
+}
+
+#[test]
+fn a_sheet_the_entry_already_imports_is_not_added_twice() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(
+        &tmp,
+        "@import url(\"./highlight.min.css\") layer(theme);\n.mine-rule { color: red; }\n",
+    );
+
+    let css = publish_child(&tmp);
+    assert_eq!(css.matches(&base_sheet(&tmp, HIGHLIGHT)).count(), 1);
+    assert_eq!(css.matches(&base_sheet(&tmp, CONTACT_ICONS)).count(), 1);
+}
+
+/// The sheet's link came after `style.css`, so at equal specificity it won.
+#[test]
+fn an_equally_specific_rule_of_the_child_loses_to_the_sheet() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(&tmp, ".hljs { color: rgb(1, 2, 3); }\n");
+
+    let css = publish_child(&tmp);
+    let own = css.find(".hljs { color: rgb(1, 2, 3); }").unwrap();
+    assert!(own < css.find(&base_sheet(&tmp, HIGHLIGHT)).unwrap());
+    assert_eq!(
+        super::themes::outermost_block(&css, ".hljs { color: rgb(1, 2, 3); }").as_deref(),
+        Some("@layer theme")
+    );
+}
+
+/// The child's copy of a sheet wins, as any child file does, and its relative
+/// URLs name the same files: the sheet and the stylesheet share a folder.
+#[test]
+fn a_sheet_the_child_overrides_is_added_as_the_child_wrote_it() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, ".mine-rule { color: red; }\n");
+    let own = ".hljs { background: url(images/code.png); }\n";
+    fs::write(child.join("static").join(HIGHLIGHT), own).unwrap();
+
+    let css = publish_child(&tmp);
+    assert!(css.contains(own), "{css}");
+    assert!(!css.contains(&base_sheet(&tmp, HIGHLIGHT)));
+}
+
+#[test]
+fn a_stylesheet_published_unbundled_still_gets_the_sheets() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(
+        &tmp,
+        "@import url(\"highlight.min.css\") layer(theme);\n@import url(\"gone.css\") layer(theme);\n",
+    );
+
+    let css = publish_child(&tmp);
+    assert!(css.contains("@import url(\"gone.css\") layer(theme);"));
+    assert!(css.contains(&base_sheet(&tmp, CONTACT_ICONS)));
+    assert!(
+        !css.contains(&base_sheet(&tmp, HIGHLIGHT)),
+        "the browser still loads the one the entry imports"
+    );
+}
+
+/// A theme with no parent has none of these sheets to add.
+#[test]
+fn a_theme_without_the_base_theme_gets_nothing_added() {
+    let tmp = TempDir::new().unwrap();
+    let theme = tmp.path().join("themes/alone");
+    fs::create_dir_all(theme.join("static")).unwrap();
+    fs::write(theme.join("static/style.css"), ".alone { color: red; }\n").unwrap();
+    let out = tmp.path().join("out");
+
+    copy_theme_static_assets(&tmp.path().join("themes"), &out, "alone", &["alone"]).unwrap();
+
+    let css = fs::read_to_string(out.join("static/style.css")).unwrap();
+    assert!(!css.contains(".contact-icon"), "{css}");
+}
