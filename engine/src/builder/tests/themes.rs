@@ -739,3 +739,24 @@ async fn component_vars_read_manifests_off_the_runtime_thread() {
     assert!(css.starts_with("body {}\n"), "{css}");
     assert!(css.contains("--shadow: none;"), "{css}");
 }
+
+/// The component styles step returns only once its appends have reached the
+/// stylesheets, so the steps after it read and append to finished files.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn component_vars_finish_their_appends_before_returning() {
+    let tmp = TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("flat")).unwrap();
+    let output = tmp.path().join("out");
+    let style = output.join("static/themes/flat/style.css");
+    fs::create_dir_all(style.parent().unwrap()).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = async move {
+        crate::builder::enrichment::append_component_vars(&output, &themes_dir, &pool, "flat").await
+    };
+    let (appended, written) = crate::test_fifo::assert_write_finishes(&style, request).await;
+    appended.unwrap();
+    let written = String::from_utf8(written).unwrap();
+    assert!(written.contains("/* component vars"), "{written}");
+}

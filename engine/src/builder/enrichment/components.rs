@@ -167,6 +167,8 @@ pub(in crate::builder) async fn append_component_vars(
         css
     };
 
+    // tokio's write_all only hands the bytes to a background write; flush
+    // waits for it, so the next step finds each append in the file.
     use tokio::io::AsyncWriteExt;
 
     for theme in &themes {
@@ -224,6 +226,7 @@ pub(in crate::builder) async fn append_component_vars(
                     .open(&style_path)
                     .await?;
                 file.write_all(full_css.as_bytes()).await?;
+                file.flush().await?;
             }
         }
         // All themes (including default) → /static/themes/{name}/style.css
@@ -238,6 +241,7 @@ pub(in crate::builder) async fn append_component_vars(
                 .open(&theme_style)
                 .await?;
             file.write_all(full_css.as_bytes()).await?;
+            file.flush().await?;
         }
     }
 

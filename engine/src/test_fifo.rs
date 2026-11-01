@@ -113,6 +113,74 @@ pub(crate) async fn assert_writes_off_runtime<T: Send + 'static>(
     (output, written)
 }
 
+/// How long a request whose write cannot finish yet must stay unfinished.
+#[cfg(target_os = "linux")]
+const PENDING_WRITE: Duration = Duration::from_secs(1);
+
+/// Replace `path` with a FIFO whose pipe is already full and drive `request`,
+/// which writes to it. Its write cannot finish until the pipe drains, and the
+/// pipe drains only after the request has stayed unfinished for a second, so
+/// a request that returns while its write is still pending panics. Returns
+/// the output and the bytes the request wrote.
+#[cfg(target_os = "linux")]
+pub(crate) async fn assert_write_finishes<T: Send + 'static>(
+    path: &Path,
+    request: impl Future<Output = T> + Send + 'static,
+) -> (T, Vec<u8>) {
+    use std::os::unix::fs::OpenOptionsExt;
+    replace_with_fifo(path);
+    // One descriptor holds both ends: opening never waits, the request's own
+    // open finds a reader, and dropping it on a failure ends a pending write.
+    let mut fifo = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .unwrap();
+    let mut filled = 0;
+    loop {
+        match fifo.write(&[0; 4096]) {
+            Ok(written) => filled += written,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+            Err(e) => panic!("filling {}: {e}", path.display()),
+        }
+    }
+    let request = tokio::spawn(request);
+    let deadline = tokio::time::Instant::now() + PENDING_WRITE;
+    while tokio::time::Instant::now() < deadline {
+        assert!(
+            !request.is_finished(),
+            "the request finished before its write to {} did",
+            path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let done = Arc::new(AtomicBool::new(false));
+    let drain = std::thread::spawn({
+        let mut fifo = fifo.try_clone().unwrap();
+        let done = done.clone();
+        move || {
+            let (mut read, mut buf) = (Vec::new(), [0; 4096]);
+            loop {
+                match fifo.read(&mut buf) {
+                    Ok(n) => read.extend_from_slice(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if done.load(Ordering::SeqCst) {
+                            return read;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("draining: {e}"),
+                }
+            }
+        }
+    });
+    let output = request.await.unwrap();
+    done.store(true, Ordering::SeqCst);
+    let mut read = drain.join().unwrap();
+    (output, read.split_off(filled))
+}
+
 fn replace_with_fifo(path: &Path) {
     assert_eq!(
         tokio::runtime::Handle::current().runtime_flavor(),
