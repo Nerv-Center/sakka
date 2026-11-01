@@ -80,8 +80,8 @@ test.describe.serial('Categories in Space Editor', () => {
     // Without selecting anything, all posts go to General
     await expect(page.getByText(/will be moved to General/)).toBeVisible()
 
-    // Click Move & Delete
-    await page.getByRole('button', { name: 'Move & Delete' }).click()
+    // Click Move & delete
+    await page.getByRole('button', { name: 'Move & delete' }).click()
 
     // Wait for modal to close, then category should be gone from the list
     await expect(page.getByRole('button', { name: 'Has Posts' })).not.toBeVisible({ timeout: 5000 })

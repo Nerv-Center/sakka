@@ -124,7 +124,7 @@ async function invite() {
   <div v-else class="members">
     <div class="members-head">
       <h2 class="members-title" data-testid="members-title">{{ t('kanri.panels.membersSurface.title') }}</h2>
-      <p class="members-sub">{{ scope.name }} · {{ members.length }} {{ members.length === 1 ? t('kanri.panels.membersSurface.member') : t('kanri.panels.membersSurface.members') }}</p>
+      <p class="members-sub">{{ scope.name }}, {{ members.length }} {{ members.length === 1 ? t('kanri.panels.membersSurface.member') : t('kanri.panels.membersSurface.members') }}</p>
     </div>
 
     <div class="invite-row">
@@ -146,8 +146,6 @@ async function invite() {
         @click="invite"
       ><span class="i-carbon-add"></span> {{ t('kanri.panels.membersSurface.addButton') }}</button>
     </div>
-
-    <p class="invite-note">{{ t('kanri.panels.membersSurface.inviteNote') }}</p>
 
     <div v-if="error" data-testid="members-error">
       <ErrorBanner :message="error" :dismissible="false" />
@@ -247,7 +245,6 @@ async function invite() {
   cursor: pointer; font-size: 13px; font-weight: 500;
 }
 .invite-btn:disabled { opacity: .5; cursor: not-allowed; }
-.invite-note { font-size: 12px; color: var(--admin-muted); margin: 0 0 14px; line-height: 1.6; }
 /* Phone: the username field on its own row, the role select and Add below it. */
 @media (max-width: 600px) {
   .invite-input { flex-basis: 100%; }

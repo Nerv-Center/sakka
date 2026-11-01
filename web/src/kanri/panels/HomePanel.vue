@@ -2,7 +2,7 @@
 /**
  * House (global) home — the cross-space landing. A merge: the rich existing
  * dashboard surface (DashboardBody: stats + recent + admin storage) wrapped
- * with the hybrid pointers — a greeting and the "your spaces" server-list.
+ * with the hybrid pointers — a heading and the "your spaces" server-list.
  * Storage is gated to admins (it reads admin-only /admin/stats); the rest
  * derives from readable-scoped lists, so this works for any contributor.
  */
@@ -43,13 +43,6 @@ const postsBySpace = computed(() => {
   return m
 })
 
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  const part = h < 12 ? t('kanri.panels.homePanel.goodMorning') : h < 18 ? t('kanri.panels.homePanel.goodAfternoon') : t('kanri.panels.homePanel.goodEvening')
-  const name = user.value?.display_name || user.value?.username || ''
-  return name ? `${part}, ${name}.` : `${part}.`
-})
-
 const showNewPost = ref(false)
 function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }
 function handleNewPostConfirm(space: string, category: string) {
@@ -61,7 +54,7 @@ function handleNewPostConfirm(space: string, category: string) {
 <template>
   <div class="home">
     <div class="home-head">
-      <h2 class="greeting">{{ greeting }}</h2>
+      <h2 class="greeting">{{ t('kanri.panels.homePanel.title') }}</h2>
       <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> {{ t('kanri.panels.homePanel.newPost') }}</button>
     </div>
 

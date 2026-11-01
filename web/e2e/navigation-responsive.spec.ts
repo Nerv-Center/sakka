@@ -10,7 +10,7 @@ test('all workspace areas use the same narrow navigation layout', async ({ page 
   for (const route of routes) {
     await page.setViewportSize({ width: 900, height: 900 })
     await page.goto(`/_kanri${route}`)
-    const nav = page.getByRole('navigation', { name: 'Views', exact: true })
+    const nav = page.getByRole('navigation', { name: 'Section navigation', exact: true })
     const main = page.getByRole('main')
     await expect(nav).toBeVisible()
     for (const width of [900, 1280, 390, 320]) {
@@ -61,7 +61,7 @@ test('responsive navigation keeps focused drafts and keyboard destinations intac
 test('Layout keeps its full-width canvas while Portal shares the responsive navigation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/_kanri/admin/layout')
-  const nav = page.getByRole('navigation', { name: 'Views', exact: true })
+  const nav = page.getByRole('navigation', { name: 'Section navigation', exact: true })
   const main = page.getByRole('main')
   const n = (await nav.boundingBox())!, m = (await main.boundingBox())!
   expect(m.y).toBeGreaterThanOrEqual(n.y + n.height - 1)
