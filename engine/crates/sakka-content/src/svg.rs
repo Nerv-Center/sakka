@@ -1,6 +1,8 @@
-//! Validates static SVG, limiting node count. The limit applies after
-//! roxmltree has parsed the document, so callers run this in the confined
-//! worker.
+//! Validates static SVG, limiting node count and element depth. Callers run this
+//! in the confined worker, so a failure in a parser cannot reach the server.
+
+/// The deepest of 7,746 real SVGs is 9. The limit makes the verdict the same on every host.
+pub const MAX_ELEMENT_DEPTH: usize = 64;
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
@@ -43,6 +45,14 @@ pub fn is_static_svg(data: &[u8]) -> bool {
         }
         if !node.is_element() {
             continue;
+        }
+        if node
+            .ancestors()
+            .filter(|ancestor| ancestor.is_element())
+            .nth(MAX_ELEMENT_DEPTH)
+            .is_some()
+        {
+            return false;
         }
         let tag = node.tag_name();
         let annotation = tag

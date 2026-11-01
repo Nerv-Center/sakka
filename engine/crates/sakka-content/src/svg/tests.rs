@@ -273,3 +273,49 @@ mod proptests {
         }
     }
 }
+
+/// An `svg` root with `<g>` elements nested so that `elements` elements are
+/// open at the deepest point, with `between` written between each pair.
+fn nested_elements(elements: usize, between: &str) -> String {
+    let groups = elements - 1;
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg'>{between}{}{}{between}</svg>",
+        format!("<g>{between}").repeat(groups),
+        format!("</g>{between}").repeat(groups),
+    )
+}
+
+#[test]
+fn elements_nested_to_the_limit_are_allowed() {
+    let svg = nested_elements(super::MAX_ELEMENT_DEPTH, "");
+    assert!(on_a_small_thread(move || is_static_svg(svg.as_bytes())));
+}
+
+#[test]
+fn elements_nested_past_the_limit_are_refused() {
+    let svg = nested_elements(super::MAX_ELEMENT_DEPTH + 1, "");
+    assert!(!on_a_small_thread(move || is_static_svg(svg.as_bytes())));
+}
+
+#[test]
+fn the_limit_counts_elements_not_text_or_comments() {
+    let svg = nested_elements(super::MAX_ELEMENT_DEPTH, "text<!-- note -->");
+    assert!(on_a_small_thread(move || is_static_svg(svg.as_bytes())));
+}
+
+#[test]
+fn the_limit_counts_annotation_elements() {
+    let nested = |annotations: usize| {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'              xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>{}{}</svg>",
+            "<rdf:RDF>".repeat(annotations),
+            "</rdf:RDF>".repeat(annotations),
+        )
+    };
+    let allowed = nested(super::MAX_ELEMENT_DEPTH - 1);
+    assert!(on_a_small_thread(move || is_static_svg(allowed.as_bytes())));
+    let refused = nested(super::MAX_ELEMENT_DEPTH);
+    assert!(!on_a_small_thread(move || is_static_svg(
+        refused.as_bytes()
+    )));
+}
