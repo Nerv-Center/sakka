@@ -28,7 +28,7 @@ async fn fixture() -> (tempfile::TempDir, Arc<AppState>, i64, String) {
     )
     .unwrap();
     crate::commands::restore_default_theme(tmp.path()).unwrap();
-    let pool = sakka_db::init(tmp.path()).await.unwrap();
+    let pool = sakka_db::test_support::concurrent_pool(tmp.path()).await;
     let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
     let actor = sakka_db::users::create(
         &state.pool,

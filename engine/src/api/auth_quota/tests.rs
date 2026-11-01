@@ -33,8 +33,8 @@ fn request(method: Method, path: &str, ip: IpAddr) -> Request<Body> {
 
 async fn routers() -> (tempfile::TempDir, sakka_db::Pool, Router, Router) {
     let dir = tempfile::tempdir().unwrap();
-    let first = sakka_db::init(dir.path()).await.unwrap();
-    let second = sakka_db::init(dir.path()).await.unwrap();
+    let first = sakka_db::test_support::concurrent_pool(dir.path()).await;
+    let second = sakka_db::test_support::reopen(&first, dir.path()).await;
     let state_a = Arc::new(crate::serve::test_app_state(dir.path(), first.clone()).await);
     let state_b = Arc::new(crate::serve::test_app_state(dir.path(), second).await);
     (

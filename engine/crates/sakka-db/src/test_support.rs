@@ -72,6 +72,49 @@ pub async fn firewall_pool() -> crate::Pool {
     }
 }
 
+/// A migrated database that admits concurrent connections, for tests where one
+/// connection waits on another. The SQLite fixture is a single in-memory
+/// connection, so SQLite opens the project's database file as the server does;
+/// a PostgreSQL fixture already pools several connections.
+pub async fn concurrent_pool(project_dir: &std::path::Path) -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        crate::init(project_dir).await.unwrap()
+    }
+    #[cfg(feature = "postgres")]
+    {
+        let _ = project_dir;
+        pool().await
+    }
+}
+
+/// Open the database behind `pool` again, as a second or restarted server
+/// process does: the migrations and startup data upgrades run over the rows
+/// already stored.
+pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        let _ = pool;
+        crate::init(project_dir).await.unwrap()
+    }
+    #[cfg(feature = "postgres")]
+    {
+        let _ = project_dir;
+        let reopened = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations-pg")
+            .set_locking(false)
+            .run(&reopened)
+            .await
+            .unwrap();
+        crate::upgrade_data(&reopened).await.unwrap();
+        reopened
+    }
+}
+
 #[cfg(feature = "postgres")]
 pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> crate::Pool {
     use std::str::FromStr;
