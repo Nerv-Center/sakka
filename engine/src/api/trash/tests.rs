@@ -59,6 +59,51 @@ async fn trashed_post() -> (TempDir, Arc<AppState>, AuthUser, String) {
     (tmp, state, user, session)
 }
 
+/// Trash reads wait for the trashed source without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn trash_reads_sources_off_the_runtime_thread() {
+    use crate::test_fifo::assert_reads_off_runtime;
+    const SOURCE: &[u8] = b"---\ntitle = \"Held\"\ndate = \"2026-01-01\"\n---\n= Held\n";
+    let path = || Path(("trash-auth".into(), "general".into(), "synthetic".into()));
+
+    let (tmp, state, user, _) = trashed_post().await;
+    let trashed = tmp.path().join(".trash/trash-auth/general/synthetic.typ");
+    let listed = assert_reads_off_runtime(&trashed, SOURCE, list(State(state), Extension(user)))
+        .await
+        .unwrap();
+    assert!(listed.0.iter().any(|entry| entry.title == "Held"));
+
+    let (tmp, state, user, session) = trashed_post().await;
+    let restore = restore(
+        State(state),
+        Extension(user),
+        path(),
+        session_headers(&session),
+    );
+    let restored = assert_reads_off_runtime(&trashed_in(&tmp), SOURCE, restore)
+        .await
+        .unwrap();
+    assert_eq!(restored.title, "Held");
+
+    let (tmp, state, user, session) = trashed_post().await;
+    let destroy = destroy(
+        State(state),
+        Extension(user),
+        path(),
+        session_headers(&session),
+    );
+    let destroyed = assert_reads_off_runtime(&trashed_in(&tmp), SOURCE, destroy)
+        .await
+        .unwrap();
+    assert_eq!(destroyed.deleted, "synthetic");
+    assert!(!trashed_in(&tmp).exists());
+}
+
+fn trashed_in(tmp: &TempDir) -> std::path::PathBuf {
+    tmp.path().join(".trash/trash-auth/general/synthetic.typ")
+}
+
 #[tokio::test]
 async fn revoked_administrator_cannot_restore_trashed_post() {
     let (tmp, state, user, session) = trashed_post().await;
