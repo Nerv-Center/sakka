@@ -66,7 +66,7 @@ notify             = { version = "8", optional = true }
 tower              = { workspace = true, optional = true }
 tower-http         = { version = "0.7", features = ["fs", "cors", "compression-gzip", "compression-br", "trace", "timeout"], optional = true }
 tracing            = { workspace = true }
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 rust-embed         = { version = "8", optional = true }
 mime_guess         = { workspace = true, optional = true }
 roxmltree          = { version = "0.21.1", optional = true }
@@ -128,7 +128,6 @@ serve = [
     "dep:rust-embed",
     "dep:mime_guess",
     "dep:roxmltree",
-    "dep:tracing-subscriber",
     "dep:webauthn-rs",
     "dep:uuid",
     "dep:bs58",
