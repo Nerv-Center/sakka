@@ -157,6 +157,11 @@ describe('English count messages', () => {
     expect(missing).toEqual([])
   })
 
+  it('print each placeholder once per form', () => {
+    const repeated = localeLeaves().filter(([, text]) => text.split('|').some(form => /\{(\w+)\}.*\{\1\}/.test(form)))
+    expect(repeated).toEqual([])
+  })
+
   it('do not write a plural as (s)', () => {
     expect(localeLeaves().filter(([, text]) => text.includes('(s)'))).toEqual([])
   })

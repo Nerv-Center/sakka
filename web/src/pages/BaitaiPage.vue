@@ -630,7 +630,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                 <!-- Attempt timeline -->
                 <div v-if="selectedJob.error_log && selectedJob.error_log.length > 0">
                   <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">
-                    {{ t('pages.baitaiPage.attemptsOf', { n: selectedJob.attempts }) }}
+                    {{ t('pages.baitaiPage.attemptsCount', { n: selectedJob.attempts }) }}
                     <span v-if="selectedJob.status === 'failed'">{{ t('pages.baitaiPage.exhausted') }}</span>
                   </div>
                   <div class="flex flex-col">

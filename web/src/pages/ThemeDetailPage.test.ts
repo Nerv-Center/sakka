@@ -27,7 +27,7 @@ vi.mock('@/api/client', () => ({
   getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base', default_theme: 'harbour' } })),
 }))
 
-import { createTheme, getThemeManifest, getThemeOverrides, waitForBuild } from '@/api/client'
+import { createTheme, getComponentConfig, getThemeManifest, getThemeOverrides, listComponents, waitForBuild } from '@/api/client'
 import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -50,6 +50,13 @@ async function duplicate(wrapper: Awaited<ReturnType<typeof render>>) {
   await wrapper.get('button[title="Duplicate"]').trigger('click')
   await flushPromises()
 }
+
+it('prints the header and footer override count once', async () => {
+  vi.mocked(listComponents).mockResolvedValueOnce([{ name: 'header', label: 'Header' }] as never)
+  vi.mocked(getComponentConfig).mockResolvedValueOnce({ sources: { sticky: 'instance' } } as never)
+  const wrapper = await render()
+  expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 header and footer override')
+})
 
 describe('theme page Duplicate', () => {
   it('opens the copy even when its rebuild fails, and shows the failure there', async () => {
