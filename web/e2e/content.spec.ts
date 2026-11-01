@@ -87,7 +87,7 @@ test.describe('Content', () => {
 
     // Open modal
     await page.getByRole('button', { name: /Tags/ }).click()
-    await expect(page.getByText('Filter by Tags')).toBeVisible()
+    await expect(page.getByText('Filter by tags')).toBeVisible()
 
     // Click a tag — should become included (teal bg)
     const tagRow = page.locator('.fixed button:has-text("intro")').first()
@@ -118,7 +118,7 @@ test.describe('Content', () => {
 
     // Close modal with Escape
     await page.keyboard.press('Escape')
-    await expect(page.getByText('Filter by Tags')).not.toBeVisible()
+    await expect(page.getByText('Filter by tags')).not.toBeVisible()
 
     // Hello World has the "intro" tag, so it should be hidden
     await expect(page.getByText('Hello World')).not.toBeVisible()

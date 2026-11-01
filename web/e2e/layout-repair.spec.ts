@@ -32,7 +32,7 @@ test('manual widths below 30rem save, invalid drafts cannot save stale values', 
 test('desktop preview keeps actual text size until overview is requested', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 })
   await page.goto('/_kanri/admin/layout')
-  await page.getByRole('button', { name: 'Desktop · 1280px', exact: true }).click()
+  await page.getByRole('button', { name: 'Desktop (1280px)', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Actual size', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('preview-scale')).toHaveCount(0)
   const stage = page.locator('.viewport-stage')
@@ -54,7 +54,7 @@ test('large card minimums fit mobile instead of overflowing the real theme grid'
   await input.fill('28')
   await input.press('Tab')
   await page.getByRole('button', { name: 'Homepage', exact: true }).click()
-  await page.getByRole('button', { name: 'Mobile · 375px', exact: true }).click()
+  await page.getByRole('button', { name: 'Mobile (375px)', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(375)
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => {
@@ -88,7 +88,7 @@ test('space-card sample is distinct, regions are preview-only and guides stay ou
   await page.getByRole('button', { name: 'Cards', exact: true }).click()
   await page.getByRole('group', { name: 'Editor view', exact: true }).getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(page.getByTestId('editor-controls')).toBeHidden()
-  await page.getByRole('button', { name: 'Mobile · 375px', exact: true }).click()
+  await page.getByRole('button', { name: 'Mobile (375px)', exact: true }).click()
   await page.screenshot({ path: testInfo.outputPath('layout-cards-phone.png') })
 })
 

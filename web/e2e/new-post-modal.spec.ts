@@ -20,11 +20,11 @@ async function ensureExampleSpace(page: Page, modal: Locator) {
 test.describe('New Post Modal', () => {
   test('dashboard: select space + category then navigate to editor', async ({ page }) => {
     await page.goto('/_kanri/')
-    await page.getByRole('button', { name: 'New Post' }).click()
+    await page.getByRole('button', { name: 'New post' }).click()
 
     // Modal is visible
     const modal = page.locator('.fixed.inset-0')
-    await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
+    await expect(modal.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Create button disabled initially (no category yet)
     const createBtn = modal.getByRole('button', { name: 'Create' })
@@ -66,7 +66,7 @@ test.describe('New Post Modal', () => {
     // Open the New Post modal from the panel's launcher.
     await page.getByTestId('kanri-posts-new').click()
     const modal = page.locator('.fixed.inset-0')
-    await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
+    await expect(modal.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Space should be pre-selected — trigger shows "Example" not "Select space..."
     await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
@@ -74,40 +74,40 @@ test.describe('New Post Modal', () => {
 
   test('escape closes modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
-    await page.getByRole('button', { name: 'New Post' }).click()
-    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
+    await page.getByRole('button', { name: 'New post' }).click()
+    await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
+    await expect(page.getByRole('heading', { name: 'New post' })).not.toBeVisible()
   })
 
   test('backdrop click closes modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
-    await page.getByRole('button', { name: 'New Post' }).click()
-    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
+    await page.getByRole('button', { name: 'New post' }).click()
+    await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Click the backdrop (the bg-black/40 overlay)
     const backdrop = page.locator('.fixed.inset-0 > .absolute.inset-0.bg-black\\/40')
     await backdrop.click({ position: { x: 10, y: 10 } })
-    await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
+    await expect(page.getByRole('heading', { name: 'New post' })).not.toBeVisible()
   })
 
   test('cancel button closes modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
-    await page.getByRole('button', { name: 'New Post' }).click()
-    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
+    await page.getByRole('button', { name: 'New post' }).click()
+    await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     await page.getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
+    await expect(page.getByRole('heading', { name: 'New post' })).not.toBeVisible()
   })
 
   test('inline category creation', async ({ page }) => {
     // Create a test category via the modal's inline creation
     await page.goto('/_kanri/')
-    await page.getByRole('button', { name: 'New Post' }).click()
+    await page.getByRole('button', { name: 'New post' }).click()
 
     const modal = page.locator('.fixed.inset-0')
-    await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
+    await expect(modal.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Ensure the Example space is selected (auto-selected when it is the only
     // writable space; otherwise pick it from the modal's space picker).

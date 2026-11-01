@@ -30,20 +30,13 @@ const options = computed(() => [
   {
     name: props.placeholder,
     slug: '',
-    desc: props.placeholder === 'None'
-      ? t('ui.licensePicker.noLicenseDesc')
-      : t('ui.licensePicker.inheritDesc', {
-          scope: props.placeholder === 'Site default'
-            ? t('ui.licensePicker.siteSettings')
-            : t('ui.licensePicker.parentScope'),
-        }),
   },
   ...LICENSE_OPTIONS.filter(o => o.slug !== ''),
 ])
 
 const description = computed(() => {
-  if (!props.modelValue) return options.value[0]!.desc
-  const opt = options.value.find(o => o.slug === props.modelValue)
+  if (!props.modelValue) return ''
+  const opt = LICENSE_OPTIONS.find(o => o.slug === props.modelValue)
   return opt?.desc ?? t('ui.licensePicker.customLicense')
 })
 
@@ -72,7 +65,7 @@ function handleSelect(val: string) {
     />
 
     <template v-if="size === 'medium'">
-      <p class="text-xs text-admin-muted mt-1.5 leading-relaxed">
+      <p v-if="description" class="text-xs text-admin-muted mt-1.5 leading-relaxed">
         {{ description }}
       </p>
 

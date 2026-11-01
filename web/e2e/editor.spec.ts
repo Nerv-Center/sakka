@@ -89,7 +89,7 @@ test.describe('Editor', () => {
       // are chosen there, then the editor opens at /write/<space>/<cat>).
       await page.goto('/_kanri/s/example/write')
       await page.getByTestId('kanri-write-new').click()
-      await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible({ timeout: 5_000 })
+      await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible({ timeout: 5_000 })
       // example is pre-selected (single writable space for the scope); pick the
       // General category from its SearchSelect, then Create.
       await page.getByRole('button', { name: /Select category/ }).click()

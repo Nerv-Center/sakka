@@ -7,21 +7,21 @@ test.describe('New-post modal SearchSelect', () => {
   async function openModal(page: Page) {
     await page.goto('/_kanri/s/example/write')
     await page.getByTestId('kanri-write-new').click()
-    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible({ timeout: 5_000 })
   }
 
   test('opens dropdown and shows options', async ({ page }) => {
     await openModal(page)
     // The space trigger button shows the pre-selected "Example"; open it.
-    await page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
+    await page.getByRole('dialog', { name: 'New post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
     const searchInput = page.getByPlaceholder('Search...')
     await expect(searchInput).toBeVisible({ timeout: 3_000 })
-    await expect(page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('option').first()).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'New post', exact: true }).getByRole('option').first()).toBeVisible()
   })
 
   test('filters options by typing (No results)', async ({ page }) => {
     await openModal(page)
-    await page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
+    await page.getByRole('dialog', { name: 'New post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
     await page.getByPlaceholder('Search...').fill('zzz_nonexistent')
     await expect(page.getByText('No results')).toBeVisible()
   })
@@ -34,7 +34,7 @@ test.describe('New-post modal SearchSelect', () => {
 
   test('Escape closes the dropdown without selecting', async ({ page }) => {
     await openModal(page)
-    await page.getByRole('dialog', { name: 'New Post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
+    await page.getByRole('dialog', { name: 'New post', exact: true }).getByRole('button', { name: 'Example', exact: true }).click()
     const searchInput = page.getByPlaceholder('Search...')
     await expect(searchInput).toBeVisible({ timeout: 3_000 })
     await searchInput.press('Escape')

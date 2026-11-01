@@ -163,7 +163,7 @@ test.describe('New-post space selection', () => {
     await page.goto('/_kanri/s/example/write')
     await page.getByTestId('kanri-write-new').click()
     // BaseModal has no dialog role; key off its heading + standard footer button.
-    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible({ timeout: 5_000 })
     await expect(page.getByText('Space', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Create' })).toBeVisible()
   })

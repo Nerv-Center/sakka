@@ -523,13 +523,13 @@
       "commands": "Commands",
       "commandsCount": "Commands ({n})",
       "posts": "Posts",
-      "wiki": "Wiki Pages",
+      "wiki": "Wiki pages",
       "spaces": "Spaces"
     },
     "kindBadge": {
-      "notes": "NOTE",
-      "blog": "POST",
-      "wiki": "PAGE"
+      "notes": "Note",
+      "blog": "Post",
+      "wiki": "Page"
     },
     "scopeLock": {
       "all": "All",
@@ -546,7 +546,7 @@
       "trash": "Trash",
       "themes": "Themes",
       "settings": "Settings",
-      "viewSite": "View Site"
+      "viewSite": "View site"
     },
     "newNoteIn": "New note in {name}",
     "createNoteIn": "Create \"{query}\" in {name}",
@@ -3314,7 +3314,7 @@
       "empty": "No section styles in this theme's catalog."
     },
     "tagFilterModal": {
-      "title": "Filter by Tags",
+      "title": "Filter by tags",
       "clearAll": "Clear all",
       "searchPlaceholder": "Search tags...",
       "noTagsFound": "No tags found.",
@@ -3366,12 +3366,8 @@
       "done": "Done"
     },
     "licensePicker": {
-      "noLicenseDesc": "No license displayed on posts",
-      "inheritDesc": "Uses the license set in {scope}",
-      "siteSettings": "site settings",
-      "parentScope": "a parent scope",
       "customLicense": "Custom license",
-      "customLicenseLabel": "Custom License",
+      "customLicenseLabel": "Custom license",
       "customLicensePlaceholder": "e.g. MIT, Apache-2.0",
       "useCustom": "Use a custom license instead"
     },
@@ -3394,7 +3390,7 @@
       "move": "Move"
     },
     "newPostModal": {
-      "title": "New Post",
+      "title": "New post",
       "noSpaces": "No spaces yet.",
       "createSpace": "Create a space",
       "first": "first.",
@@ -3490,7 +3486,7 @@
       "confirm": "Confirm"
     },
     "errorBanner": {
-      "dismiss": "dismiss"
+      "dismiss": "Dismiss"
     },
     "filterBar": {
       "searchPlaceholder": "Search...",
@@ -3523,9 +3519,9 @@
     "previewViewport": {
       "presets": "Preview viewport",
       "fit": "Fit available space",
-      "mobile": "Mobile · 375px",
-      "tablet": "Tablet · 768px",
-      "desktop": "Desktop · 1280px",
+      "mobile": "Mobile (375px)",
+      "tablet": "Tablet (768px)",
+      "desktop": "Desktop (1280px)",
       "width": "Preview width",
       "scaled": "Scaled to {percent}% to fit",
       "actualSize": "Actual size",

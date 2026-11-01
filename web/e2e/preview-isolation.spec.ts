@@ -29,7 +29,7 @@ test('layout controls and measurements work while the preview stays opaque', asy
   await expect(frame.contentFrame().locator('[data-sakka-hl]')).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('group', { name: 'Editor view', exact: true }).getByRole('button', { name: 'Preview', exact: true }).click()
-  await page.getByRole('button', { name: 'Mobile · 375px', exact: true }).click()
+  await page.getByRole('button', { name: 'Mobile (375px)', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(375)
   expect(errors).toEqual([])
 })
