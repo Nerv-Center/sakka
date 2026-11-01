@@ -9,8 +9,7 @@ pub async fn pool() -> crate::Pool {
     #[cfg(feature = "postgres")]
     {
         let pool = postgres_pool(sqlx::migrate!("./migrations-pg")).await;
-        crate::content_references::backfill(&pool).await.unwrap();
-        crate::posts::backfill_date_order(&pool).await.unwrap();
+        crate::upgrade_data(&pool).await.unwrap();
         pool
     }
 }

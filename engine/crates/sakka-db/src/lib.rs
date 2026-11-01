@@ -163,11 +163,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
             .await?;
 
         sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
-        content_references::backfill(&pool).await?;
-        posts::backfill_date_order(&pool).await?;
-        posts::backfill_portable_keys(&pool).await?;
-        post_documents::backfill_catalog(&pool).await?;
-        post_schedules::normalize_legacy_due_times(&pool).await?;
+        upgrade_data(&pool).await?;
 
         Ok(pool)
     }
@@ -193,14 +189,21 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
             .await?;
 
         sqlx::migrate!("./migrations-pg").run(&pool).await?;
-        content_references::backfill(&pool).await?;
-        posts::backfill_date_order(&pool).await?;
-        posts::backfill_portable_keys(&pool).await?;
-        post_documents::backfill_catalog(&pool).await?;
-        post_schedules::normalize_legacy_due_times(&pool).await?;
+        upgrade_data(&pool).await?;
 
         Ok(pool)
     }
+}
+
+/// Bring stored rows up to date after the schema migrations. Every database
+/// open runs these steps, and each one leaves already-upgraded rows alone.
+pub(crate) async fn upgrade_data(pool: &Pool) -> Result<()> {
+    content_references::backfill(pool).await?;
+    posts::backfill_date_order(pool).await?;
+    posts::backfill_portable_keys(pool).await?;
+    post_documents::backfill_catalog(pool).await?;
+    post_schedules::normalize_legacy_due_times(pool).await?;
+    Ok(())
 }
 
 /// Bytes the content database occupies on disk: the SQLite file plus its
@@ -243,11 +246,7 @@ pub async fn init_in_memory() -> Result<Pool> {
         .await?;
 
     sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
-    content_references::backfill(&pool).await?;
-    posts::backfill_date_order(&pool).await?;
-    posts::backfill_portable_keys(&pool).await?;
-    post_documents::backfill_catalog(&pool).await?;
-    post_schedules::normalize_legacy_due_times(&pool).await?;
+    upgrade_data(&pool).await?;
 
     Ok(pool)
 }
