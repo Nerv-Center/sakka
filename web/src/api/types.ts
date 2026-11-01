@@ -677,7 +677,6 @@ export interface ComponentInfo {
   name: string
   label: string
   icon: string
-  description: string
 }
 
 // --- Error ---

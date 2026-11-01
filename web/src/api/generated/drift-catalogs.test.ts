@@ -207,7 +207,7 @@ describe('CardStyleInfo (getCardStyles)', () => {
 })
 
 describe('ComponentInfo (listComponents)', () => {
-  const valid = { name: 'cards', label: 'Cards', icon: 'i-carbon-tile', description: 'Depth, border, and image treatment.' }
+  const valid = { name: 'cards', label: 'Cards', icon: 'i-carbon-tile' }
   it('accepts a complete payload', () => {
     expect(Value.Check(ComponentInfo, valid)).toBe(true)
   })
