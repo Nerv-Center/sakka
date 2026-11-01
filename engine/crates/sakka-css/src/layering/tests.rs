@@ -116,3 +116,33 @@ fn a_layer_named_by_an_import_with_a_comment_is_listed() {
         format!("@layer mine, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
     );
 }
+
+/// Layers rank in the order first named, so a name a comment hides from the list
+/// would rank below the names after it.
+#[test]
+fn a_comment_in_a_layer_statement_keeps_the_names_in_order() {
+    for statement in [
+        "@layer a /* x */, b;",
+        "@layer /* x */ a, /* y */ b /* z */;",
+        "@layer a /* x, y */, b;",
+        "@layer a /* { */, b;",
+    ] {
+        let css = format!("{statement}\n@layer b {{ .b {{}} }}\n@layer a {{ .a {{}} }}\n");
+        assert_eq!(
+            declare_layer_order(&css),
+            format!("@layer a, b, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}"),
+            "{statement}"
+        );
+        assert_eq!(wrap_loose_rules(&css, "theme"), css, "{statement}");
+    }
+}
+
+/// `a b` is not a layer list a browser accepts, and a comment must not make it one.
+#[test]
+fn a_part_of_a_layer_statement_that_is_no_name_is_not_listed() {
+    let css = "@layer a b, /* x */ c d /* y */, e;\n";
+    assert_eq!(
+        declare_layer_order(css),
+        format!("@layer e, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
+    );
+}

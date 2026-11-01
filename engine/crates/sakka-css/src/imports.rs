@@ -442,7 +442,7 @@ fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
 }
 
 /// `text` from its first byte that is no whitespace or comment.
-fn after_trivia(text: &str) -> &str {
+pub(crate) fn after_trivia(text: &str) -> &str {
     &text[skip_trivia(text.as_bytes(), 0)..]
 }
 
@@ -546,7 +546,7 @@ fn is_whitespace(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0c')
 }
 
-fn is_whitespace_char(c: char) -> bool {
+pub(crate) fn is_whitespace_char(c: char) -> bool {
     u8::try_from(c).is_ok_and(is_whitespace)
 }
 

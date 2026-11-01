@@ -15,7 +15,7 @@
 //! early, as browsers end it), escapes and nested brackets are skipped, so
 //! no `{`, `}` or `;` inside them splits a statement.
 
-use crate::imports::{at_keyword, comment_end, skip_trivia};
+use crate::imports::{after_trivia, at_keyword, comment_end, is_whitespace_char, skip_trivia};
 
 /// The layer a theme's rules rank in.
 pub const THEME_LAYER: &str = "theme";
@@ -113,7 +113,10 @@ pub fn declare_layer_order(css: &str) -> String {
 
     let first_names = statements
         .get(after_charset)
-        .filter(|first| at_keyword(text(first), "layer").is_some_and(|rest| !rest.contains('{')))
+        .filter(|first| {
+            at_keyword(text(first), "layer")
+                .is_some_and(|rest| layer_prelude(rest).len() == rest.len())
+        })
         .map(|first| layer_names(at_keyword(text(first), "layer").unwrap_or_default()));
     if first_names.is_some_and(|names| names == order) {
         return css.to_owned();
@@ -130,7 +133,7 @@ pub fn declare_layer_order(css: &str) -> String {
 /// The top-level layers a statement names, `a` for `a.b`.
 fn top_level_layers(statement: &str) -> Vec<&str> {
     let names = if let Some(rest) = at_keyword(statement, "layer") {
-        layer_names(rest.split('{').next().unwrap_or_default())
+        layer_names(layer_prelude(rest))
     } else if let Some(rest) = at_keyword(statement, "import") {
         crate::imports::import_layer(rest).into_iter().collect()
     } else {
@@ -142,14 +145,50 @@ fn top_level_layers(statement: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The text of an `@layer` rule after the keyword, up to any block.
+fn layer_prelude(rule: &str) -> &str {
+    let bytes = rule.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'*') => i = comment_end(bytes, i + 2),
+            b'{' => return &rule[..i],
+            _ => i += 1,
+        }
+    }
+    rule
+}
+
 /// The names in the prelude of an `@layer` rule, without an anonymous layer's
 /// empty one or anything else that is no name.
 fn layer_names(prelude: &str) -> Vec<&str> {
-    prelude
-        .split(',')
-        .map(str::trim)
-        .filter(|name| crate::imports::is_layer_name(name))
-        .collect()
+    let bytes = prelude.as_bytes();
+    let mut names = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'*') => i = comment_end(bytes, i + 2),
+            b',' => {
+                names.extend(layer_name(&prelude[start..i]));
+                i += 1;
+                start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    names.extend(layer_name(&prelude[start..]));
+    names
+}
+
+/// The name in one comma-separated part of an `@layer` prelude, comments aside.
+fn layer_name(part: &str) -> Option<&str> {
+    let part = after_trivia(part);
+    let end = part
+        .find(|c: char| is_whitespace_char(c) || c == '/')
+        .unwrap_or(part.len());
+    let (name, rest) = part.split_at(end);
+    (after_trivia(rest).is_empty() && crate::imports::is_layer_name(name)).then_some(name)
 }
 
 /// The span and kind of each top-level statement of `css`, without the
@@ -167,9 +206,8 @@ fn top_level_statements(css: &str) -> Vec<(std::ops::Range<usize>, Kind)> {
             i = statement_end(bytes, i);
             let text = &css[start..i];
             if let Some(rest) = at_keyword(text, "layer") {
-                let anonymous = rest
-                    .split_once('{')
-                    .is_some_and(|(prelude, _)| layer_names(prelude).is_empty());
+                let prelude = layer_prelude(rest);
+                let anonymous = prelude.len() < rest.len() && layer_names(prelude).is_empty();
                 if anonymous { Kind::Loose } else { Kind::Layer }
             } else if ["charset", "import", "namespace"]
                 .iter()
