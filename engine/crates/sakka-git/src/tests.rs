@@ -76,8 +76,7 @@ fn concurrent_commits_no_corruption() {
                 let file_path = dir
                     .join("themes/default")
                     .join(format!("partial-{}.html", i));
-                std::fs::write(&file_path, format!("<div>Thread {} content</div>\n", i))
-                    .unwrap();
+                std::fs::write(&file_path, format!("<div>Thread {} content</div>\n", i)).unwrap();
 
                 // Synchronize all threads to commit at the same time
                 barrier.wait();
@@ -183,8 +182,7 @@ fn concurrent_updates_same_file() {
     );
 
     // The file on disk should have content from one of the threads
-    let content =
-        std::fs::read_to_string(project_dir.join("themes/default/layout.html")).unwrap();
+    let content = std::fs::read_to_string(project_dir.join("themes/default/layout.html")).unwrap();
     assert!(
         content.contains("Version from thread"),
         "File content corrupted: {}",
@@ -432,13 +430,9 @@ fn owner_history_stops_at_reused_path_and_requires_matching_working_copy() {
 
     let full = codename_file_history(root, "public", "blog/general/reused.typ", 10).unwrap();
     assert!(full.iter().any(|entry| entry.full_id == old.to_string()));
-    let active = codename_file_history_current_incarnation(
-        root,
-        "public",
-        "blog/general/reused.typ",
-        10,
-    )
-    .unwrap();
+    let active =
+        codename_file_history_current_incarnation(root, "public", "blog/general/reused.typ", 10)
+            .unwrap();
     assert_eq!(active.len(), 2);
     assert_eq!(active[0].full_id, edit.to_string());
     assert_eq!(active[1].full_id, new.to_string());
@@ -677,8 +671,8 @@ fn log_for_path_returns_per_commit_metadata() {
         idx.write().unwrap();
         let tree_oid = idx.write_tree().unwrap();
         let tree = repo.find_tree(tree_oid).unwrap();
-        let sig = git2::Signature::new("Alice", "alice@example.com", &git2::Time::new(1000, 0))
-            .unwrap();
+        let sig =
+            git2::Signature::new("Alice", "alice@example.com", &git2::Time::new(1000, 0)).unwrap();
         repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
             .unwrap();
     }

@@ -82,6 +82,17 @@ steps:
       - test -z "$(git status --porcelain -- engine/schema)"
     depends_on: []
 
+  build-editor-syntax:
+    image: rust:1.94-bookworm
+    when:
+      - event: [push, tag]
+    commands:
+      - apt-get update -qq && apt-get install -yqq python3
+      - rustup target add wasm32-unknown-unknown
+      - cargo install wasm-bindgen-cli --version 0.2.126 --locked --root target/tools/wasm-bindgen
+      - SAKKA_WASM_BINDGEN=target/tools/wasm-bindgen/bin/wasm-bindgen python3 scripts/_editor_syntax.py
+    depends_on: []
+
   test-web:
     image: node:22
     when:
@@ -105,7 +116,7 @@ steps:
       # Build web/dist for downstream cargo build steps (RustEmbed picks it up).
       # Building on every push catches frontend-side breakage before tag time.
       - pnpm run build
-    depends_on: []
+    depends_on: [build-editor-syntax]
 
   build-amd64:
     image: rust:1.94-bookworm

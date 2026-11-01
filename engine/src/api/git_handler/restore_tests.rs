@@ -232,3 +232,83 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
         "restoring private source must close the old public generation"
     );
 }
+
+#[tokio::test]
+async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (uid, session) =
+        create_test_user(&state.pool, "managed-restorer", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "news", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "original",
+        uid,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/news/general/original.typ");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let oid = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/news/general/original.typ"],
+        "Original fixture",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+    let location = sakka_db::post_documents::PostLocation {
+        space: "news".into(),
+        category: "general".into(),
+        slug: "original".into(),
+    };
+    let doc = sakka_db::post_documents::adopt_legacy_post(
+        &state.pool,
+        &actor,
+        &location,
+        &raw,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let unique = format!("{raw}\nUNIQUE external source");
+    std::fs::write(&path, &unique).unwrap();
+    let result = restore_source::restore_snapshot(
+        state.clone(),
+        AuthUser {
+            id: uid,
+            username: "managed-restorer".into(),
+            role: "user".into(),
+        },
+        session_headers(&session),
+        RestoreRequest {
+            space: "news".into(),
+            category: "general".into(),
+            slug: "original".into(),
+            version_id: oid,
+        },
+        Some("fixture".into()),
+        "content/news/general/original.typ".into(),
+    )
+    .await;
+    assert_eq!(result.unwrap_err().0, axum::http::StatusCode::CONFLICT);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), unique);
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join(".repos/fixture/news/general/original.typ"))
+            .unwrap(),
+        raw
+    );
+    assert_eq!(
+        sakka_db::post_documents::get_document(&state.pool, &actor, &doc.post_id)
+            .await
+            .unwrap(),
+        doc
+    );
+}

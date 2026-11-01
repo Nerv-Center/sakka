@@ -49,6 +49,7 @@ fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
             spaces,
             categories: HashMap::new(),
             structure_by_theme: HashMap::new(),
+            post_inputs: None,
         },
     )
 }
@@ -268,6 +269,7 @@ fn load_cached_reuses_a_database_backed_graph_until_its_metadata_changes() {
         spaces: HashMap::from([("space".into(), toml::from_str("name = \"Space\"").unwrap())]),
         categories: HashMap::new(),
         structure_by_theme: HashMap::new(),
+        post_inputs: None,
     };
 
     let g1 = ContentGraph::load_cached(&tmp, config.clone(), false, Some(&preloaded)).unwrap();
@@ -492,6 +494,8 @@ pub(crate) fn build_test_graph() -> ContentGraph {
     graph.add_edge(ep1, goku, EdgeKind::References);
 
     let mut cg = ContentGraph {
+        post_inputs: None,
+        captured_sources: HashMap::new(),
         graph,
         site,
         owned: Default::default(),
@@ -622,6 +626,8 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
     graph.add_edge(pcat, pp, EdgeKind::Contains);
 
     let mut cg = ContentGraph {
+        post_inputs: None,
+        captured_sources: HashMap::new(),
         graph,
         site,
         owned: Default::default(),

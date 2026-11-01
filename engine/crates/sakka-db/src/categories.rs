@@ -134,6 +134,7 @@ pub async fn delete_in(
     space: &str,
     slug: &str,
 ) -> Result<(), sqlx::Error> {
+    crate::posts::guard_category_in(conn, space, slug).await?;
     if let Some(record) = crate::content_references::owned(
         &mut *conn,
         "category",

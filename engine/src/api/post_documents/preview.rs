@@ -1,0 +1,161 @@
+//! Transient whole-document previews use validated captured bytes and the confined compiler.
+use super::*;
+use crate::compiler_process::{
+    CompileError,
+    supervisor::{CancelOnDrop, CancelSignal},
+};
+use axum::http::StatusCode;
+use sakka_content::content::source_envelope::{SourceEnvelope, compile_inputs};
+use sakka_db::table_sources::candidates::{self, SourceTarget};
+
+pub(crate) async fn preview_new(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<DraftPreviewRequest>,
+) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
+    let actor = writer(&state, &user, &headers)?;
+    render(
+        state,
+        user,
+        actor,
+        space,
+        SourceTarget::Draft {
+            draft_session_id: body.draft_session_id,
+        },
+        body.document,
+        body.local_revision,
+        body.dependency_key,
+    )
+    .await
+}
+pub(crate) async fn preview(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Path(post): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<PreviewRequest>,
+) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
+    let previewer = writer(&state, &user, &headers)?;
+    let saved = store::get_document(&state.pool, &actor(&user), &post).await?;
+    render(
+        state,
+        user,
+        previewer,
+        saved.location.space,
+        SourceTarget::Post { post_id: post },
+        body.document,
+        body.local_revision,
+        body.dependency_key,
+    )
+    .await
+}
+async fn render(
+    state: Arc<AppState>,
+    user: AuthUser,
+    actor: DocumentActor,
+    space: String,
+    target: SourceTarget,
+    document: sakka_content::content::source_envelope::DocumentDraft,
+    local_revision: u64,
+    dependency_key: String,
+) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
+    if local_revision > 9_007_199_254_740_991 || dependency_key.len() > 1024 {
+        return Err(AuthoringError::invalid(
+            "Invalid preview revision or dependency key",
+        ));
+    }
+    candidates::validate_preview(
+        &state.pool,
+        &actor,
+        &space,
+        &target,
+        &document.table_sources,
+        chrono::Utc::now().timestamp(),
+    )
+    .await
+    .map_err(store::DocumentError::from)?;
+    if !state.preview_rate_limiter.check(user.id) {
+        return Err(AuthoringError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "unavailable",
+            "Preview rate limit exceeded. Try again.",
+        ));
+    }
+    let input = tokio::task::spawn_blocking(move || {
+        SourceEnvelope::from_draft(&document).and_then(|source| compile_inputs(&source))
+    })
+    .await
+    .map_err(|_| {
+        AuthoringError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Preview preparation failed. Try again.",
+        )
+    })?
+    .map_err(store::DocumentError::from)?;
+    let context = super::preview_context::inputs(&state, input.body.len()).await?;
+    let dependency_fingerprint = context.fingerprint.clone();
+    let permit = state.compiler.try_reserve().map_err(compiler_error)?;
+    let cancel = CancelSignal::default();
+    let _on_disconnect = CancelOnDrop(cancel.clone());
+    let service = state.compiler.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let mut input = input;
+        input.modules = context.modules;
+        input.spoiler_labels_json = context.labels;
+        input.media_base = context.media;
+        service.compile_reserved(permit, input, cancel)
+    })
+    .await
+    .map_err(|_| {
+        AuthoringError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Preview compilation failed. Try again.",
+        )
+    })?;
+    let (html, diagnostics) = match result {
+        Ok(html) => (Some(html), vec![]),
+        Err(CompileError::Source(message)) => (None, vec![PreviewDiagnostic { message }]),
+        Err(error) => return Err(compiler_error(error)),
+    };
+    Ok(PrivateJson(DocumentPreview {
+        local_revision,
+        dependency_key,
+        dependency_fingerprint,
+        html,
+        diagnostics,
+    }))
+}
+pub(super) fn compiler_error(error: CompileError) -> AuthoringError {
+    match error {
+        CompileError::InputLimit | CompileError::OutputLimit => AuthoringError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "limit",
+            "Preview limit exceeded",
+        ),
+        CompileError::InvalidInput(_) => AuthoringError::invalid("Invalid preview input"),
+        CompileError::Deadline => AuthoringError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "unavailable",
+            "Preview compilation timed out. Try again.",
+        ),
+        CompileError::Busy => AuthoringError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Compiler is busy. Try again.",
+        ),
+        CompileError::IsolationUnavailable(_) => AuthoringError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Compiler isolation is unavailable.",
+        ),
+        _ => AuthoringError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Preview compilation failed. Try again.",
+        ),
+    }
+}

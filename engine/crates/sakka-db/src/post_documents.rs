@@ -1,0 +1,151 @@
+//! Immutable private post sources and durable identities, independent of public indexes.
+//! Writes check current membership and ownership, and never perform filesystem I/O.
+use crate::{Db, Pool, begin_write, sq};
+use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
+mod catalog;
+mod contracts;
+pub(crate) use catalog::backfill as backfill_catalog;
+mod management;
+pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
+mod mutations;
+mod proofs;
+mod queries;
+mod retained;
+pub use queries::revision_metadata_newest;
+pub use queries::{
+    PostDocumentSummary, RevisionSummary, get_revision, list_documents, revision_metadata,
+};
+pub use queries::{RetainedDocumentSummary, list_retained_documents};
+pub use retained::{purge_retained_document, retained_source_locations};
+pub(crate) mod proposals;
+pub use proposals::{
+    ExternalProposal, ExternalProposalSummary, accept_external_proposal, get_external_proposal,
+    list_external_proposals, observe_external_rename,
+};
+mod source_access;
+mod storage;
+pub use contracts::*;
+pub use mutations::{
+    adopt_legacy_post, create_document, move_document, restore_revision, save_document,
+    tombstone_document,
+};
+pub use source_access::{SourceSelection, select_source};
+
+use storage::*;
+pub(crate) use storage::{hold_credential, no_grant};
+
+/// Recheck legacy ownership before inspecting source bytes or source-specific errors.
+/// Adoption rechecks the same policy again in its write transaction.
+pub async fn check_legacy_access(
+    pool: &Pool,
+    actor: &DocumentActor,
+    location: &PostLocation,
+) -> Result<(), DocumentError> {
+    valid_location(location)?;
+    let mut tx = pool.begin().await?;
+    authorize(&mut tx, actor, location, None).await?;
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 FOR SHARE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3";
+    let row: Option<(Option<i64>,)> = sqlx::query_as(sq(sql))
+        .bind(&location.space)
+        .bind(&location.category)
+        .bind(&location.slug)
+        .fetch_optional(&mut *tx)
+        .await?;
+    authorize(&mut tx, actor, location, Some(row.and_then(|r| r.0))).await?;
+    tx.commit().await?;
+    Ok(())
+}
+/// Read the current private draft after checking fresh space and owner policy.
+pub async fn get_document(
+    pool: &Pool,
+    actor: &DocumentActor,
+    post: &str,
+) -> Result<PostDocumentState, DocumentError> {
+    valid_id(post)?;
+    let mut tx = pool.begin().await?;
+    let head = load_head(&mut tx, post, false).await?;
+    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let state = state_at(&mut tx, &head, head.draft_revision).await?;
+    tx.commit().await?;
+    Ok(state)
+}
+/// Read a retained private source after fresh authorization. Active document reads stay active-only.
+pub async fn get_retained_document(
+    pool: &Pool,
+    actor: &DocumentActor,
+    post: &str,
+) -> Result<PostDocumentState, DocumentError> {
+    valid_id(post)?;
+    let mut tx = pool.begin().await?;
+    let head = load_retained_head(&mut tx, post, false).await?;
+    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let result = state_at(&mut tx, &head, head.draft_revision).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+/// Find only the active durable identity at this current location.
+pub async fn find_by_location(
+    pool: &Pool,
+    actor: &DocumentActor,
+    location: &PostLocation,
+) -> Result<Option<PostDocumentState>, DocumentError> {
+    valid_location(location)?;
+    let mut tx = pool.begin().await?;
+    authorize(&mut tx, actor, location, None).await?;
+    let id = find_id(&mut tx, location).await?;
+    let result = if let Some(id) = id {
+        let head = load_head(&mut tx, &id, false).await?;
+        authorize(&mut tx, actor, location, Some(head.owner_id)).await?;
+        Some(state_at(&mut tx, &head, head.draft_revision).await?)
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok(result)
+}
+/// Read the first ten immutable sources; use [`history_page`] to continue.
+pub async fn history(
+    pool: &Pool,
+    actor: &DocumentActor,
+    post: &str,
+) -> Result<Vec<RevisionRecord>, DocumentError> {
+    history_page(pool, actor, post, None, 10).await
+}
+/// Load at most ten complete-source revisions after an exclusive revision cursor.
+/// Bounding each page prevents retained multi-megabyte sources growing one read forever.
+pub async fn history_page(
+    pool: &Pool,
+    actor: &DocumentActor,
+    post: &str,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<Vec<RevisionRecord>, DocumentError> {
+    valid_id(post)?;
+    if !(1..=10).contains(&limit) {
+        return Err(DocumentError::Invalid("Invalid history page size".into()));
+    }
+    let after = after.map(revision).transpose()?.unwrap_or(0);
+    let mut tx = pool.begin().await?;
+    let head = load_retained_head(&mut tx, post, false).await?;
+    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let rows = sqlx::query_as::<_, StoredRevision>(sq(
+        "SELECT revision,space,category,slug,raw_post,source_hash,created_by,created_at
+         FROM post_document_revisions WHERE post_id=$1 AND revision>$2
+         ORDER BY revision LIMIT $3",
+    ))
+    .bind(post)
+    .bind(after)
+    .bind(i64::from(limit))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows.into_iter().map(StoredRevision::into_record).collect())
+}
+#[cfg(test)]
+mod tests;
+
+mod save_receipts;
+pub use save_receipts::save_document_once;

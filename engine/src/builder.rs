@@ -1,6 +1,8 @@
 //! Builds public site output through synchronous CLI and queued server entrypoints.
 
 mod assets;
+mod cli_build;
+pub(crate) use cli_build::build as build_cli;
 #[cfg(feature = "serve")]
 mod enrichment;
 #[cfg(feature = "serve")]

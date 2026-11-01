@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RevisionRecord",
+  "description": "One immutable source revision, safe only behind document authorization.",
+  "type": "object",
+  "properties": {
+    "createdAt": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "createdBy": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "location": {
+      "$ref": "#/$defs/PostLocation"
+    },
+    "rawPost": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "sourceHash": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "revision",
+    "location",
+    "rawPost",
+    "sourceHash",
+    "createdBy",
+    "createdAt"
+  ],
+  "$defs": {
+    "PostLocation": {
+      "description": "Captured content location; a document UUID is independent of this route.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "space",
+        "category",
+        "slug"
+      ]
+    }
+  }
+}

@@ -25,6 +25,13 @@ pub(super) async fn restore_snapshot(
             Some((&request.category, &request.slug)),
         )
         .await?;
+        crate::api::posts::managed::reject_managed_in(
+            &mut tx,
+            &request.space,
+            &request.category,
+            &request.slug,
+        )
+        .await?;
         let inner = relative.strip_prefix("content/").unwrap_or(&relative);
         let raw = match &codename {
             Some(name) => sakka_git::codename_file_at_version(

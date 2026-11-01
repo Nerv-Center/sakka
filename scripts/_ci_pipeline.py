@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shlex
 
-CHECKS = ('audit-deps', 'test-engine', 'test-web', 'build-amd64',
+CHECKS = ('audit-deps', 'test-engine', 'build-editor-syntax', 'test-web', 'build-amd64',
           'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-image'}
 REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}

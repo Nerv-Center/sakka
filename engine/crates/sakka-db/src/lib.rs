@@ -9,6 +9,7 @@ use {
 };
 
 pub mod dialect;
+pub mod existing;
 pub use dialect::{WriteTransaction, begin_write, q, sq};
 
 pub mod encoding_presets;
@@ -82,6 +83,9 @@ pub mod passkeys;
 pub mod permissions;
 pub mod post_access;
 pub mod post_contributors;
+pub mod post_documents;
+pub mod post_exports;
+pub mod post_schedules;
 pub mod post_shares;
 #[cfg(all(test, feature = "postgres"))]
 mod postgres_tests;
@@ -95,6 +99,7 @@ pub mod space_navigation;
 pub mod space_pages;
 pub mod space_portals;
 pub mod spaces;
+pub mod table_sources;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod theme_assignments;
@@ -160,6 +165,9 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
         sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
         content_references::backfill(&pool).await?;
         posts::backfill_date_order(&pool).await?;
+        posts::backfill_portable_keys(&pool).await?;
+        post_documents::backfill_catalog(&pool).await?;
+        post_schedules::normalize_legacy_due_times(&pool).await?;
 
         Ok(pool)
     }
@@ -187,6 +195,9 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
         sqlx::migrate!("./migrations-pg").run(&pool).await?;
         content_references::backfill(&pool).await?;
         posts::backfill_date_order(&pool).await?;
+        posts::backfill_portable_keys(&pool).await?;
+        post_documents::backfill_catalog(&pool).await?;
+        post_schedules::normalize_legacy_due_times(&pool).await?;
 
         Ok(pool)
     }
@@ -234,6 +245,9 @@ pub async fn init_in_memory() -> Result<Pool> {
     sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
     content_references::backfill(&pool).await?;
     posts::backfill_date_order(&pool).await?;
+    posts::backfill_portable_keys(&pool).await?;
+    post_documents::backfill_catalog(&pool).await?;
+    post_schedules::normalize_legacy_due_times(&pool).await?;
 
     Ok(pool)
 }

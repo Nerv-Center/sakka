@@ -9,6 +9,7 @@ pub mod publication_date;
 pub mod publication_operation;
 pub mod render;
 pub mod sidebar_document;
+pub mod source_error;
 pub mod space_page;
 pub mod space_portal;
 pub mod video_paths;

@@ -1,0 +1,192 @@
+//! Filesystem indexing of legacy post sources.
+use super::*;
+
+/// Walk `content_dir`, upsert changed posts, delete removed posts.
+///
+/// Files unchanged since the last sync (same `file_mtime`) are skipped.
+pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
+    if !content_dir.exists() {
+        return Ok(());
+    }
+
+    // Hold the same writer as address changes before observing filesystem paths.
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    let mut contributor_updates = Vec::new();
+
+    // Collect (space, category, slug, path) for all .typ files on disk.
+    let mut on_disk: Vec<(String, String, String, std::path::PathBuf)> = Vec::new();
+
+    for sp_entry in std::fs::read_dir(content_dir)? {
+        let sp_entry = sp_entry?;
+        let sp_path = sp_entry.path();
+        if !sp_path.is_dir() {
+            continue;
+        }
+        let space = match sp_path.file_name().and_then(|n| n.to_str()) {
+            Some(s) if !s.starts_with('.') => s.to_string(),
+            _ => continue,
+        };
+
+        for cat_entry in std::fs::read_dir(&sp_path)? {
+            let cat_entry = cat_entry?;
+            let cat_path = cat_entry.path();
+            if !cat_path.is_dir() {
+                continue;
+            }
+            let category = match cat_path.file_name().and_then(|n| n.to_str()) {
+                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
+                _ => continue,
+            };
+
+            for file_entry in std::fs::read_dir(&cat_path)? {
+                let file_entry = file_entry?;
+                let path = file_entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                    continue;
+                }
+                let slug = match path.file_stem().and_then(|n| n.to_str()) {
+                    Some(s) => s.to_string(),
+                    None => continue,
+                };
+                on_disk.push((space.clone(), category.clone(), slug, path));
+            }
+        }
+    }
+
+    // Fetch all current DB mtimes in a single query.
+    let db_mtimes: HashMap<(String, String, String), i64> = {
+        let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(crate::sq(
+            "SELECT space, category, slug, file_mtime, date FROM posts",
+        ))
+        .fetch_all(&mut *tx)
+        .await?;
+
+        rows.into_iter()
+            // Reindex old raw timestamps once, even when source files are unchanged.
+            .filter(|(_, _, _, _, date)| {
+                sakka_content::publication_date::index_value(date) == *date
+            })
+            .map(|(sp, cat, sl, mt, _)| ((sp, cat, sl), mt))
+            .collect()
+    };
+
+    // Precompute space → codename lookup so we can find each post's git mirror
+    // without an N+1 query inside the loop.
+    let space_codenames: HashMap<String, Option<String>> = {
+        let rows: Vec<(String, Option<String>)> =
+            sqlx::query_as(crate::sq("SELECT slug, git_remote FROM spaces"))
+                .fetch_all(&mut *tx)
+                .await?;
+        rows.into_iter().collect()
+    };
+
+    // Upsert any file whose mtime differs from the DB.
+    for (space, category, slug, path) in &on_disk {
+        if let Some(post) = super::managed::managed_at_in(&mut tx, space, category, slug).await? {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)?
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() > 8 * 1024 * 1024 {
+                anyhow::bail!("External managed source exceeds 8 MiB; source file retained");
+            }
+            let raw = String::from_utf8(bytes)?;
+            crate::post_documents::proposals::observe_in(
+                &mut tx,
+                &post,
+                &crate::post_documents::PostLocation {
+                    space: space.clone(),
+                    category: category.clone(),
+                    slug: slug.clone(),
+                },
+                &raw,
+            )
+            .await?;
+            continue;
+        }
+        let mtime = file_mtime_ms(path)?;
+        let key = (space.clone(), category.clone(), slug.clone());
+
+        if db_mtimes.get(&key) == Some(&mtime) {
+            continue; // unchanged, skip
+        }
+
+        let raw = match std::fs::read_to_string(path) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let (fm, _) = match parse_frontmatter_file(&raw, path) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        let row = PostRow {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+            title: fm.title,
+            date: fm.date,
+            summary: fm.summary,
+            draft: fm.draft,
+            sticky: fm.sticky,
+            visibility: fm.visibility,
+            publish_at: fm.publish_at,
+            content_type: fm.content_type,
+            parent_category: fm.parent_category,
+            parent_slug: fm.parent_slug,
+            tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
+            license: fm.license,
+            cover: fm.cover,
+            file_mtime: mtime,
+            author_id: None, // filesystem sync has no user context
+        };
+
+        mutations::upsert_in(&mut tx, &row).await?;
+
+        // Reconcile wiki contributors from git history.  Local-only spaces
+        // (no codename) have no git mirror, so they skip this step — web
+        // edits write rows directly via the API handler.
+        if let Some(project_dir) = content_dir.parent()
+            && let Some(Some(codename)) = space_codenames.get(space)
+        {
+            contributor_updates.push((
+                project_dir.to_owned(),
+                codename.clone(),
+                space.clone(),
+                category.clone(),
+                slug.clone(),
+            ));
+        }
+    }
+
+    // Delete DB rows for slugs no longer on disk.
+    let on_disk_keys: HashSet<(String, String, String)> = on_disk
+        .iter()
+        .map(|(sp, cat, sl, _)| (sp.clone(), cat.clone(), sl.clone()))
+        .collect();
+
+    for key in db_mtimes.keys() {
+        if !on_disk_keys.contains(key)
+            && super::managed::managed_at_in(&mut tx, &key.0, &key.1, &key.2)
+                .await?
+                .is_none()
+        {
+            mutations::remove_in(
+                &mut tx,
+                &key.0,
+                &key.1,
+                &key.2,
+                crate::content_references::ReferenceState::Deleted,
+            )
+            .await?;
+        }
+    }
+
+    tx.commit().await?;
+    for (project_dir, codename, space, category, slug) in contributor_updates {
+        reconcile_contributors_from_git(pool, &project_dir, &codename, &space, &category, &slug)
+            .await;
+    }
+    Ok(())
+}

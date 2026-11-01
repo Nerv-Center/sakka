@@ -15,6 +15,9 @@ import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighl
 import { startHoverTabs } from '@/editor/hoverTabs'
 import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
 import { listLibModules } from '@/api/client'
+import { createSourceEditorBridge, type SourceEditorBridge } from '@/editor/visual/codemirror-adapter'
+import { sourceVimHistory } from '@/editor/visual/source-vim'
+import type { EditRejected, SourceSession } from '@/editor/visual/document-types'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useAdminTheme } from './useAdminTheme'
 import { useEditorTheme } from './useEditorTheme'
@@ -75,6 +78,9 @@ function buildAccentOverlay() {
 
 interface UseCodemirrorOptions {
   body: Ref<string>
+  /** Captured when initialized. Remount the editor when switching managed documents. */
+  sourceSession?: Ref<SourceSession | null>
+  onSourceRejected?: (error: EditRejected) => void
   /** Called when doc changes */
   onDocChanged: () => void
   /** Mod-S keymap handler */
@@ -200,6 +206,9 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     return false
   }
 
+  let sourceBridge: SourceEditorBridge | undefined
+  let managedSession: SourceSession | null = null
+  let stopSourceSync: (() => void) | undefined
   let disposed = false
   async function init(lsp: LspConfig) {
     if (disposed || !editorRef.value || editorView.value) return
@@ -219,21 +228,33 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     }
 
     let vimExtension: Extension = []
+    let initialVim: Awaited<ReturnType<typeof loadVim>> | undefined
     if (vimMode.value) {
       try {
-        vimExtension = (await loadVim()).vim()
+        initialVim = await loadVim()
+        vimExtension = initialVim.vim()
       } catch (error) {
         console.error('Failed to load Vim mode:', error)
       }
     }
     if (disposed || !editorRef.value || editorView.value) return
 
+    managedSession = opts.sourceSession?.value ?? null
+    if (managedSession) {
+      sourceBridge = createSourceEditorBridge(managedSession, opts.onSourceRejected)
+      opts.body.value = managedSession.snapshot().document.body
+      stopSourceSync = managedSession.subscribe(change => {
+        if (!managedSession || opts.sourceSession?.value !== managedSession) return
+        opts.body.value = managedSession.snapshot().document.body
+        if (change.edits.length > 0) opts.onDocChanged()
+      })
+    }
     const state = EditorState.create({
-      doc: opts.body.value,
+      doc: sourceBridge?.doc ?? opts.body.value,
       extensions: [
         // Vim mode (when enabled) must come BEFORE the rest of the
         // keymap stack so its modal bindings win over defaultKeymap.
-        vimCompartment.of(vimMode.value ? vimExtension : []),
+        vimCompartment.of(vimMode.value ? [vimExtension, sourceBridge && initialVim ? sourceVimHistory(sourceBridge, initialVim) : []] : []),
         lineNumbersCompartment.of(lineNumbersOn.value ? lineNumbers() : []),
         tabSizeCompartment.of([
           EditorState.tabSize.of(tabSize.value),
@@ -242,11 +263,11 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         whitespaceCompartment.of(showWhitespace.value ? highlightWhitespace() : []),
         spellCheckCompartment.of(EditorView.contentAttributes.of({ spellcheck: spellCheck.value ? 'true' : 'false' })),
         foldGutter(),
-        history(),
+        sourceBridge ? sourceBridge.extensions : history(),
         keymap.of([
           { key: 'Mod-s', run: () => opts.onSave(), preventDefault: true },
           ...defaultKeymap,
-          ...historyKeymap,
+          ...(sourceBridge ? [] : historyKeymap),
           ...foldKeymap,
         ]),
         // Tab keymap as its own compartment so the user's a11y preference
@@ -262,8 +283,12 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         accentCompartment.of(buildAccentOverlay()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            opts.body.value = update.state.doc.toString()
-            opts.onDocChanged()
+            if (managedSession) {
+              if (opts.sourceSession?.value === managedSession) opts.body.value = managedSession.snapshot().document.body
+            } else {
+              opts.body.value = update.state.doc.toString()
+              opts.onDocChanged()
+            }
           }
           if (update.selectionSet || update.docChanged) {
             const sel = update.state.selection.main
@@ -303,7 +328,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
       ],
     })
 
-    editorView.value = new EditorView({ state, parent: editorRef.value })
+    editorView.value = new EditorView({ state, parent: editorRef.value, dispatchTransactions: sourceBridge?.dispatchTransactions })
+    sourceBridge?.attach(editorView.value)
 
     // Start hover tooltip tab restructuring (observes .cm-tooltip mutations)
     if (lsp.enabled) {
@@ -442,9 +468,9 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
       return
     }
     try {
-      const { vim } = await loadVim()
+      const api = await loadVim()
       if (disposed || request !== vimRequest || !vimMode.value || editorView.value !== view) return
-      view.dispatch({ effects: vimCompartment.reconfigure(vim()) })
+      view.dispatch({ effects: vimCompartment.reconfigure([api.vim(), sourceBridge ? sourceVimHistory(sourceBridge, api) : []]) })
     } catch (error) {
       console.error('Failed to load Vim mode:', error)
     }
@@ -488,6 +514,13 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   function setBody(content: string) {
     const view = editorView.value
     if (!view) return
+    if (managedSession) {
+      const snapshot = managedSession.snapshot()
+      if (content !== snapshot.document.body) {
+        opts.onSourceRejected?.({ kind: 'rejected', revision: snapshot.revision, code: 'unsupported_edit' })
+      } else sourceBridge?.attach(view)
+      return
+    }
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: content },
     })
@@ -495,6 +528,10 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
   function destroy() {
     disposed = true
+    stopSourceSync?.()
+    stopSourceSync = undefined
+    sourceBridge?.destroy()
+    sourceBridge = undefined
     stopHoverHighlighter()
     stopHoverTabsFn?.()
     stopHoverTabsFn = null
@@ -506,5 +543,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     editorRef, editorView, cursorPos,
     wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck,
     init, resetBaseline, setBody, destroy,
+    settled: () => sourceBridge?.settled() ?? Promise.resolve(),
+    composing: () => sourceBridge?.composing ?? editorView.value?.composing ?? false,
   }
 }

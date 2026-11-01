@@ -63,6 +63,8 @@ pub async fn remove_in(
     slug: &str,
     state: ReferenceState,
 ) -> Result<()> {
+    super::managed::guard_legacy_in(conn, space, category, slug).await?;
+
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -125,6 +127,8 @@ pub async fn forget_trashed_in(
     category: &str,
     slug: &str,
 ) -> Result<()> {
+    super::managed::guard_legacy_in(conn, space, category, slug).await?;
+
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -175,6 +179,9 @@ pub async fn relocate_in(
     slug: &str,
     row: &PostRow,
 ) -> Result<()> {
+    super::managed::guard_legacy_in(conn, space, category, slug).await?;
+    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+
     references::ensure_owned(&mut *conn, "post", space, category, slug).await?;
     let record = references::owned(
         &mut *conn,
@@ -234,6 +241,8 @@ pub(crate) async fn rename_category_in(
     old: &str,
     new: &str,
 ) -> Result<u64, sqlx::Error> {
+    super::managed::guard_category_in(conn, space, old).await?;
+    super::managed::guard_category_in(conn, space, new).await?;
     let result = sqlx::query(sq(
         "UPDATE posts SET category=$1,history_start_oid=NULL WHERE space=$2 AND category=$3",
     ))
@@ -274,6 +283,8 @@ pub async fn move_category_posts(
 ) -> Result<u64> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    super::managed::guard_category_in(&mut tx, from_space, from_cat).await?;
+    super::managed::guard_category_in(&mut tx, to_space, to_cat).await?;
     if from_space != to_space
         && references::at_address(&mut *tx, "space", "", "", from_space)
             .await?
@@ -316,6 +327,11 @@ pub async fn move_category_posts(
 }
 
 pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+    upsert_index_in(conn, row).await
+}
+
+pub(super) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     let tags: Vec<String> = serde_json::from_str(&row.tags).context("Invalid post tags")?;
     #[cfg(feature = "sqlite")]
     let tags = serde_json::to_string(&tags)?;

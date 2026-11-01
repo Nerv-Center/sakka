@@ -175,12 +175,20 @@ pub(super) fn render_with_portals(
             let media_base = space_media_base.get(&sid).unwrap_or(&default_media_base);
             // Include spoiler_labels_json and media_base in the hash so
             // config changes invalidate cached posts and force recompilation.
+            let mut captured_parts: Vec<&str> = Vec::new();
+            if let Some(input) = graph.captured_input(cid) {
+                captured_parts.push(&input.envelope_hash);
+                for (path, hash) in &input.virtual_data_hashes {
+                    captured_parts.extend([path.as_str(), hash.as_str()]);
+                }
+            }
             let hash = crate::cache::compile_hash(
                 env!("CARGO_PKG_VERSION"),
                 &helper_hash,
                 spoiler_labels_json,
                 media_base,
                 &graph.content(cid).typst_body,
+                &captured_parts,
             );
             (cid, sid, cache_key, hash)
         })
@@ -211,8 +219,14 @@ pub(super) fn render_with_portals(
             graph.set_compiled_html(*cid, html.to_string());
             cached_hits += 1;
         } else {
-            let body = graph.content(*cid).typst_body.clone();
-            to_compile.push((*cid, *sid, cache_key.clone(), *hash, body));
+            let (body, data) = if let Some(input) = graph.captured_input(*cid) {
+                let request =
+                    sakka_content::content::source_envelope::compile_inputs(&input.envelope)?;
+                (request.body, request.data)
+            } else {
+                (graph.content(*cid).typst_body.clone(), vec![])
+            };
+            to_compile.push((*cid, *sid, cache_key.clone(), *hash, body, data));
         }
     }
 
@@ -233,7 +247,7 @@ pub(super) fn render_with_portals(
     for batch in to_compile.chunks(2) {
         let batch_results = std::thread::scope(|scope| -> Result<Vec<_>> {
             let mut jobs = Vec::new();
-            for (cid, sid, cache_key, _hash, body) in batch {
+            for (cid, sid, cache_key, _hash, body, data) in batch {
                 let media_base = space_media_base.get(sid).unwrap_or(&default_media_base);
                 let modules = &lib_sources;
                 jobs.push(
@@ -241,6 +255,7 @@ pub(super) fn render_with_portals(
                         .name("build-compiler".into())
                         .spawn_scoped(scope, move || {
                             let request = CompileRequest {
+                                data: data.clone(),
                                 body: body.clone(),
                                 modules: modules.clone(),
                                 spoiler_labels_json: spoiler_labels_json.to_owned(),

@@ -103,6 +103,7 @@ pub async fn create(
         _ => slug::slugify(&payload.title),
     };
     validate_slug(&slug)?;
+    managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
 
     let cat_dir = state
         .project_dir
@@ -319,6 +320,7 @@ pub async fn update(
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+    managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_admin(&auth_user, author_id)?;

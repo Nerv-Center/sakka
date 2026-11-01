@@ -21,6 +21,12 @@ fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
         }
         ("POST", "/themes/{name}/fonts") => 15 * 1024 * 1024,
         ("POST", "/themes/import") => 10 * 1024 * 1024,
+        ("POST", "/spaces/{space}/post-documents")
+        | ("POST", "/spaces/{space}/post-documents/preview")
+        | ("POST", "/post-documents/{postId}/preview")
+        | ("PUT", "/post-documents/{postId}") => 64 * 1024 * 1024,
+        ("POST", "/spaces/{space}/post-documents/import") => 16 * 1024 * 1024,
+        ("POST", "/spaces/{space}/table-sources/{id}/snapshot") => 64 * 1024,
         _ => 2 * 1024 * 1024,
     };
     RouteSpec {
@@ -109,4 +115,48 @@ pub(crate) fn general_limit(state: &ApiState) -> RateLimit {
         None,
     )
     .expect("nonzero general quota")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body_limit(method: Method, path: &str) -> usize {
+        route_specs()
+            .into_iter()
+            .find(|route| route.method == method && route.pattern == path)
+            .unwrap_or_else(|| panic!("{method} {path} has no route spec"))
+            .body_limit
+    }
+
+    // A path in `spec` that matches no route falls through to the 2 MB default
+    // and rejects larger documents, so each one is checked against the inventory.
+    #[test]
+    fn document_routes_keep_their_own_body_limits() {
+        const MIB: usize = 1024 * 1024;
+        for (method, path, limit) in [
+            (Method::POST, "/spaces/{space}/post-documents", 64 * MIB),
+            (
+                Method::POST,
+                "/spaces/{space}/post-documents/preview",
+                64 * MIB,
+            ),
+            (Method::POST, "/post-documents/{postId}/preview", 64 * MIB),
+            (Method::PUT, "/post-documents/{postId}", 64 * MIB),
+            (
+                Method::POST,
+                "/spaces/{space}/post-documents/import",
+                16 * MIB,
+            ),
+            (
+                Method::POST,
+                "/spaces/{space}/table-sources/{id}/snapshot",
+                64 * 1024,
+            ),
+            (Method::POST, "/spaces/{space}/table-sources", 2 * MIB),
+            (Method::PUT, "/spaces/{space}/table-sources/{id}", 2 * MIB),
+        ] {
+            assert_eq!(body_limit(method.clone(), path), limit, "{method} {path}");
+        }
+    }
 }

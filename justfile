@@ -58,7 +58,7 @@ check subject="release":
 # `just bench -- --save-baseline before`, then `just bench -- --baseline before`.
 # For HTTP capacity against an already-running server, use `loadtest` instead.
 bench *args:
-    cargo bench -p sakka -p sakka-content -p sakka-media {{args}}
+    cargo bench -p sakka -p sakka-content -p sakka-media -p sakka-editor-syntax {{args}}
 
 # Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
 
@@ -76,6 +76,10 @@ clean:
 # Build or verify the pinned offline Tinymist used by the confined LSP.
 tinymist *args:
     {{python}} scripts/_tinymist.py {{args}}
+
+# Build the pinned parser-only editor worker (requires matching wasm-bindgen-cli).
+editor-syntax:
+    {{python}} scripts/_editor_syntax.py
 
 # Regenerate API contracts (Rust structs -> JSON Schema -> TypeBox).
 # `just gen-api-schema --check` = CI staleness gate (fails if outputs are stale).

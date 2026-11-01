@@ -381,6 +381,23 @@ fn copy_legacy(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Reads the exact output store after a worker consumes its generation.
+/// The caller retains that generation's writer throughout recovery decisions.
+#[cfg(feature = "serve")]
+pub(crate) struct ActivationProbe {
+    root: PathBuf,
+}
+#[cfg(feature = "serve")]
+impl ActivationProbe {
+    pub(crate) fn active_id(&self) -> Result<Option<String>> {
+        Ok(Store {
+            root: self.root.clone(),
+        }
+        .manifest()?
+        .map(|manifest| manifest.current))
+    }
+}
+
 /// An unpublished build and its cross-process writer lock.
 /// Dropping it never publishes. Abandoned stages are reclaimed by the next build.
 pub struct BuildGeneration {
@@ -436,6 +453,14 @@ impl BuildGeneration {
     #[cfg(feature = "serve")]
     pub(crate) fn active_id(&self) -> Result<Option<String>> {
         Ok(self.store.manifest()?.map(|m| m.current))
+    }
+
+    /// Keep an exact store reader for post-worker activation checks.
+    #[cfg(feature = "serve")]
+    pub(crate) fn activation_probe(&self) -> ActivationProbe {
+        ActivationProbe {
+            root: self.store.root.clone(),
+        }
     }
 
     /// Retain this exact file-lock owner while a consumed generation finishes.

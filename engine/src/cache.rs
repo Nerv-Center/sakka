@@ -62,22 +62,26 @@ pub fn multi_hash(parts: &[&str]) -> u64 {
 
 /// The input hash of one compiled post. The engine version stands for the
 /// built-in helper, the sanitizer and Typst, none of which are read from the
-/// project, so an upgrade compiles every post again.
+/// project, so an upgrade compiles every post again. `captured_parts` holds a
+/// managed post's envelope hash and its virtual data paths and hashes.
 pub fn compile_hash(
     engine_version: &str,
     helper_hash: &str,
     spoiler_labels_json: &str,
     media_base: &str,
     body: &str,
+    captured_parts: &[&str],
 ) -> u64 {
-    multi_hash(&[
-        "isolated-compiler-v1",
+    let mut parts = vec![
+        "isolated-compiler-v2",
         engine_version,
         helper_hash,
         spoiler_labels_json,
         media_base,
         body,
-    ])
+    ];
+    parts.extend_from_slice(captured_parts);
+    multi_hash(&parts)
 }
 
 #[cfg(test)]
@@ -128,8 +132,20 @@ mod tests {
     }
 
     #[test]
+    fn compile_hash_changes_with_captured_inputs() {
+        let hash = |captured: &[&str]| {
+            compile_hash("1.0.0", "helpers", "[]", "/media", "= Body", captured)
+        };
+        assert_ne!(hash(&[]), hash(&["envelope"]));
+        assert_ne!(
+            hash(&["envelope", "data.csv", "a"]),
+            hash(&["envelope", "data.csv", "b"])
+        );
+    }
+
+    #[test]
     fn compile_hash_changes_with_the_engine_version() {
-        let hash = |version| compile_hash(version, "helpers", "[]", "/media", "= Body");
+        let hash = |version| compile_hash(version, "helpers", "[]", "/media", "= Body", &[]);
         assert_eq!(hash("1.0.0"), hash("1.0.0"));
         assert_ne!(hash("1.0.0"), hash("1.0.1"));
     }

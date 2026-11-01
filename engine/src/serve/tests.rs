@@ -287,3 +287,50 @@ fn rebuilt_theme_scripts_revalidate() {
         "public, max-age=31536000, immutable"
     );
 }
+
+#[test]
+fn cms_parser_worker_can_compile_wasm_without_relaxing_document_or_javascript_eval() {
+    for name in [
+        "assets/syntax-worker-Ab_c-12.js",
+        "assets/app-Ab_c-12.js",
+        "assets/syntax-worker-../app.js",
+        "assets/syntax-worker-.js",
+    ] {
+        let mut response =
+            ([(header::CONTENT_TYPE, "text/javascript")], "// worker").into_response();
+        crate::serve::policy::apply_parser_worker_headers(name, &mut response);
+        apply_security_headers(&mut response, &site_default_headers());
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let scripts = csp
+            .split(';')
+            .map(str::trim)
+            .find(|line| line.starts_with("script-src "))
+            .unwrap();
+        assert_eq!(
+            scripts
+                .split_whitespace()
+                .any(|token| token == "'wasm-unsafe-eval'"),
+            name == "assets/syntax-worker-Ab_c-12.js"
+        );
+        assert!(
+            !scripts
+                .split_whitespace()
+                .any(|token| token == "'unsafe-eval'")
+        );
+    }
+    let mut fallback = axum::response::Html("<main>Admin</main>").into_response();
+    crate::serve::policy::apply_cms_headers(&mut fallback);
+    crate::serve::policy::apply_parser_worker_headers(
+        "assets/syntax-worker-missing.js",
+        &mut fallback,
+    );
+    apply_security_headers(&mut fallback, &site_default_headers());
+    assert!(
+        !fallback.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("wasm-unsafe-eval")
+    );
+}

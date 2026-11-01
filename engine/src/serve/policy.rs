@@ -16,6 +16,36 @@ pub(super) fn apply_cms_headers(res: &mut axum::response::Response) {
     }
 }
 
+const PARSER_WORKER_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'";
+
+/// Only the embedded parser worker can compile WebAssembly. The admin document
+/// and other assets retain their existing script policy and JavaScript eval ban.
+pub(super) fn apply_parser_worker_headers(path: &str, res: &mut axum::response::Response) {
+    let hash = path
+        .strip_prefix("assets/syntax-worker-")
+        .and_then(|name| name.strip_suffix(".js"));
+    let worker = hash.is_some_and(|hash| {
+        !hash.is_empty()
+            && hash.len() <= 64
+            && hash
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    });
+    let javascript = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| {
+            value.as_bytes().starts_with(b"text/javascript")
+                || value.as_bytes().starts_with(b"application/javascript")
+        });
+    if worker && javascript && res.status() == StatusCode::OK {
+        res.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(PARSER_WORKER_CSP),
+        );
+    }
+}
+
 /// Mutable theme assets and media revalidate before reuse. Only hashed build
 /// assets and fonts keep the immutable cache policy.
 pub(super) fn static_cache_control(path: &str) -> &'static str {

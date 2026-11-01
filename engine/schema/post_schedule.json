@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostSchedule",
+  "type": "object",
+  "properties": {
+    "dueAt": {
+      "type": "string"
+    },
+    "operationId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "savedRevision": {
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/PostScheduleState"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "savedRevision",
+    "dueAt",
+    "state",
+    "operationId"
+  ],
+  "$defs": {
+    "PostScheduleState": {
+      "type": "string",
+      "enum": [
+        "waiting",
+        "blocked",
+        "cancelled",
+        "admitted"
+      ]
+    }
+  }
+}

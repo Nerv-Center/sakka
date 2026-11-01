@@ -1,0 +1,330 @@
+use super::*;
+fn input(visibility: &str) -> PublishedPostInput {
+    PublishedPostInput::new(
+        uuid::Uuid::new_v4().to_string(),
+        "1".into(),
+        PostLocation {
+            space: "news".into(),
+            category: "articles".into(),
+            slug: "entry".into(),
+        },
+        sakka_content::content::source_envelope::SourceEnvelope::parse(format!(
+            "---\ntitle='A'\ndate='2026-10-27'\nvisibility='{visibility}'\n---\nA"
+        ))
+        .unwrap(),
+    )
+    .unwrap()
+}
+fn overlay(input: PublishedPostInput) -> PublishedInputOverlay {
+    PublishedInputOverlay {
+        suppressed: BTreeSet::from([input.location.clone()]),
+        posts: vec![input],
+    }
+}
+#[test]
+fn mirror_private_input_is_never_written_even_if_receipt_is_wrong() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = overlay(input("private"));
+    let ids = BTreeSet::from([source.posts[0].post_id.clone()]);
+    assert!(
+        prepare(
+            tmp.path(),
+            Arc::new(source.clone()),
+            &ids,
+            None,
+            &Default::default()
+        )
+        .is_err()
+    );
+    assert!(!tmp.path().join("content").exists());
+}
+#[test]
+fn mirror_unknown_bytes_survive_and_exact_old_export_can_be_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = overlay(input("public"));
+    let path = checked_path(tmp.path(), &source.posts[0].location, true).unwrap();
+    fs::write(&path, "unknown external data").unwrap();
+    let previous = PostExportReceipt {
+        overlay: source.clone(),
+        exported_post_ids: BTreeSet::from([source.posts[0].post_id.clone()]),
+        finalized: true,
+    };
+    assert!(
+        prepare(
+            tmp.path(),
+            Arc::default(),
+            &Default::default(),
+            Some(&previous),
+            &source
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "unknown external data");
+    fs::write(&path, source.posts[0].envelope.raw()).unwrap();
+    let prepared = prepare(
+        tmp.path(),
+        Arc::default(),
+        &Default::default(),
+        Some(&previous),
+        &source,
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), prepared).unwrap();
+    assert!(!path.exists());
+}
+#[test]
+fn mirror_detects_external_change_after_preflight() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = overlay(input("public"));
+    let ids = BTreeSet::from([source.posts[0].post_id.clone()]);
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(source.clone()),
+        &ids,
+        None,
+        &Default::default(),
+    )
+    .unwrap();
+    let path = checked_path(tmp.path(), &source.posts[0].location, true).unwrap();
+    fs::write(&path, "external data").unwrap();
+    assert!(finalize_plan(tmp.path(), prepared).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "external data");
+}
+#[test]
+fn mirror_rejects_windows_path_aliases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut location = input("public").location;
+    for slug in ["CON", "entry.", "entry ", "entry:secret", "LPT1.foo"] {
+        location.slug = slug.into();
+        assert!(checked_path(tmp.path(), &location, true).is_err());
+    }
+}
+#[cfg(unix)]
+#[test]
+fn mirror_rejects_symlink_parent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::create_dir(tmp.path().join("content")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), tmp.path().join("content/news")).unwrap();
+    assert!(checked_path(tmp.path(), &input("public").location, true).is_err());
+    assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn mirror_eligibility_requires_explicit_publication_and_readable_space() {
+    let pool = sakka_db::test_support::pool().await;
+    let source = overlay(input("public"));
+    let post = &source.posts[0].post_id;
+    let spaces = BTreeSet::from(["news".into()]);
+    assert!(
+        exported_ids(&pool, &source, None, &spaces)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        exported_ids(&pool, &source, Some(post), &BTreeSet::new())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        exported_ids(&pool, &source, Some(post), &spaces)
+            .await
+            .unwrap(),
+        BTreeSet::from([post.clone()])
+    );
+    let private = overlay(input("private"));
+    let post = &private.posts[0].post_id;
+    assert!(
+        exported_ids(&pool, &private, Some(post), &spaces)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[test]
+fn mirror_case_only_move_keeps_identity_and_exact_new_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut old = input("public");
+    old.location.slug = "Entry".into();
+    let old = overlay(old);
+    let id = old.posts[0].post_id.clone();
+    let old_path = checked_path(tmp.path(), &old.posts[0].location, true).unwrap();
+    fs::write(&old_path, old.posts[0].envelope.raw()).unwrap();
+    let mut location = old.posts[0].location.clone();
+    location.slug = "entry".into();
+    let new = overlay(
+        PublishedPostInput::new(
+            id.clone(),
+            "2".into(),
+            location,
+            sakka_content::content::source_envelope::SourceEnvelope::parse(
+                old.posts[0]
+                    .envelope
+                    .raw()
+                    .replace("title='A'", "title='Published B'"),
+            )
+            .unwrap(),
+        )
+        .unwrap(),
+    );
+    let exported = BTreeSet::from([id]);
+    let previous = PostExportReceipt {
+        overlay: old.clone(),
+        exported_post_ids: exported.clone(),
+        finalized: true,
+    };
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(new.clone()),
+        &exported,
+        Some(&previous),
+        &old,
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), prepared).unwrap();
+    let parent = old_path.parent().unwrap();
+    let names: Vec<_> = fs::read_dir(parent)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["entry.typ"]);
+    assert_eq!(
+        fs::read_to_string(parent.join("entry.typ")).unwrap(),
+        new.posts[0].envelope.raw()
+    );
+}
+
+#[test]
+fn mirror_accepts_valid_envelope_with_mixed_delimiter_endings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut source = input("public");
+    let raw = "---\rtitle='Mixed'\ndate='2026-10-27'\n---\r\n\rBody\n";
+    source = PublishedPostInput::new(
+        source.post_id,
+        "1".into(),
+        source.location,
+        sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into()).unwrap(),
+    )
+    .unwrap();
+    let source = overlay(source);
+    let ids = BTreeSet::from([source.posts[0].post_id.clone()]);
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(source.clone()),
+        &ids,
+        None,
+        &Default::default(),
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), prepared).unwrap();
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("content/news/articles/entry.typ")).unwrap(),
+        raw
+    );
+}
+#[test]
+fn captured_case_alias_routes_fail_before_output_activation() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(
+        tmp.path().join("sakka.toml"),
+        "title='Case guard'\nbase_url='https://example.test'\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let first = input("public");
+    let mut location = first.location.clone();
+    location.slug = "ENTRY".into();
+    let second = PublishedPostInput::new(
+        uuid::Uuid::new_v4().to_string(),
+        "1".into(),
+        location,
+        first.envelope.clone(),
+    )
+    .unwrap();
+    let source = PublishedInputOverlay {
+        suppressed: BTreeSet::from([first.location.clone(), second.location.clone()]),
+        posts: vec![first, second],
+    };
+    let pre = sakka_content::content::graph::PreloadedConfig {
+        spaces: Default::default(),
+        categories: Default::default(),
+        structure_by_theme: Default::default(),
+        post_inputs: Some(std::sync::Arc::new(source)),
+    };
+    let output = tmp.path().join("public");
+    let error = crate::builder::build(
+        tmp.path(),
+        &output,
+        false,
+        &Default::default(),
+        "",
+        "[]",
+        &[],
+        None,
+        false,
+        Some(&pre),
+        &Default::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("conflict"), "{error:#}");
+    assert!(crate::publication::Snapshot::open(&output).is_err());
+}
+
+#[test]
+fn mirror_site_above_64_mib_prepares_without_copying_all_mirrors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut source = PublishedInputOverlay::default();
+    for index in 0..17 {
+        let mut item = input("public");
+        item.location.slug = format!("large-{index}");
+        item = PublishedPostInput::new(
+            item.post_id,
+            "1".into(),
+            item.location,
+            sakka_content::content::source_envelope::SourceEnvelope::parse(format!(
+                "---\ntitle='Large'\ndate='2026-10-27'\n---\n{}",
+                "x".repeat(4 * 1024 * 1024)
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let path = checked_path(tmp.path(), &item.location, true).unwrap();
+        fs::write(path, item.envelope.raw()).unwrap();
+        source.suppressed.insert(item.location.clone());
+        source.posts.push(item);
+    }
+    let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
+    let source = Arc::new(source);
+    // Existing exact mirrors total 68 MiB, below the 128 MiB scratch allowance.
+    let prepared = prepare(tmp.path(), Arc::clone(&source), &ids, None, &source).unwrap();
+    assert!(Arc::ptr_eq(&source, &prepared.overlay));
+    assert!(prepared.mutations.is_empty());
+    finalize_plan(tmp.path(), prepared).unwrap();
+}
+
+#[test]
+fn mirror_rejects_one_file_over_document_limit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = overlay(input("public"));
+    let path = checked_path(tmp.path(), &source.posts[0].location, true).unwrap();
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(8 * 1024 * 1024 + 1)
+        .unwrap();
+    let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
+    let error = prepare(
+        tmp.path(),
+        Arc::new(source),
+        &ids,
+        None,
+        &Default::default(),
+    )
+    .err()
+    .unwrap();
+    assert!(error.to_string().contains("document limits"), "{error:#}");
+    assert_eq!(fs::metadata(path).unwrap().len(), 8 * 1024 * 1024 + 1);
+}
