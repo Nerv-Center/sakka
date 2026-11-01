@@ -38,6 +38,7 @@ use cli::{Cli, Command};
 fn print_warnings_to_stderr() {
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
+        .with_target(false)
         .with_writer(std::io::stderr)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .without_time()
