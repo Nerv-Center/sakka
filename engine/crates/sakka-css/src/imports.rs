@@ -56,9 +56,8 @@ impl std::error::Error for ImportError {}
 pub const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 
 /// How many files deep imports may nest. Theme stylesheets split one or two
-/// levels; each level is another stack frame while bundling and a block around
-/// the imported rules, so the limit stays well inside the nesting the CSS parser
-/// is allowed of the CSS parser.
+/// levels. Each level is a block around the imported rules, so this stays well
+/// inside the nesting the parser is given, which leaves room for the rules.
 pub const MAX_IMPORT_DEPTH: usize = 16;
 
 /// Replace each leading local layered `@import` of `css` with the imported

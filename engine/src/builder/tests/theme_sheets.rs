@@ -73,3 +73,79 @@ fn an_import_chain_too_deep_publishes_unbundled_and_the_site_builds() {
     assert!(css.contains("@import"), "the imports stay for the browser");
     assert!(css.contains(".mine-rule"));
 }
+
+fn nested_media(depth: usize) -> String {
+    format!(
+        "{}.deep {{ color: red; }}{}",
+        "@media screen {".repeat(depth),
+        "}".repeat(depth)
+    )
+}
+
+#[test]
+fn a_theme_nested_too_deep_builds_and_stays_unminified() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(
+        &tmp,
+        &format!("{}\n.mine-rule {{ color: red; }}\n", nested_media(1000)),
+    );
+
+    let css = build_on_small_stack(tmp.path());
+    assert!(
+        css.contains(".mine-rule { color: red; }"),
+        "left unminified"
+    );
+    assert!(css.contains(&nested_media(1000)), "left as written");
+}
+
+/// The deepest stylesheet still parsed, and the deepest import chain still
+/// bundled, fit the stack of the command-line build in a debug build too.
+#[test]
+fn the_deepest_stylesheet_allowed_builds_minified() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, "@import \"f0.css\" layer(a);\n");
+    let last = sakka_css::imports::MAX_IMPORT_DEPTH - 1;
+    for i in 0..last {
+        fs::write(
+            child.join(format!("static/f{i}.css")),
+            format!("@import \"f{}.css\" layer(a);\n", i + 1),
+        )
+        .unwrap();
+    }
+    fs::write(child.join(format!("static/f{last}.css")), nested_media(15)).unwrap();
+
+    let css = build_on_small_stack(tmp.path());
+    assert!(css.contains(".deep{color:red}"), "minified");
+    assert!(!css.contains("@import"), "bundled");
+}
+
+#[tokio::test]
+async fn custom_css_nested_too_deep_builds() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(&tmp, ".mine-rule { color: red; }\n");
+    let pool = sakka_db::test_support::pool().await;
+    let snippets = serde_json::json!([{
+        "id": "deep", "name": "Deep", "type": "css", "enabled": true, "sort_order": 0,
+        "code": nested_media(1000),
+    }]);
+    sakka_db::settings::set(
+        &pool,
+        sakka_db::settings::SITE_CUSTOM_SNIPPETS,
+        &snippets.to_string(),
+    )
+    .await
+    .unwrap();
+
+    let out = tmp.path().join("public");
+    crate::builder::BuildQueue::new(tmp.path().to_path_buf(), out.clone(), pool)
+        .build()
+        .await
+        .unwrap();
+
+    let snapshot = crate::publication::Snapshot::open(&out).unwrap();
+    let css = fs::read_to_string(snapshot.path().join("static/style.css")).unwrap();
+    assert!(
+        css.contains(&nested_media(1000)),
+        "the snippet is published"
+    );
+}
