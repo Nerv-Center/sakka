@@ -111,7 +111,8 @@ pub async fn get_settings(
         }
     }
     let themes = if can_select_theme {
-        list_themes(&state.project_dir)
+        let project_dir = state.project_dir.clone();
+        tokio::task::spawn_blocking(move || list_themes(&project_dir)).await?
     } else {
         Vec::new()
     };
