@@ -680,10 +680,10 @@ mod tests {
         // Attempt to bypass the Role enum and INSERT a legacy role string directly.
         let now = chrono::Utc::now().timestamp();
         for legacy_role in &["author", "editor", "moderator", "viewer"] {
-            let result = sqlx::query(
+            let result = sqlx::query(crate::sq(
                 "INSERT INTO users (username, password_hash, role, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?)",
-            )
+                 VALUES ($1, $2, $3, $4, $5)",
+            ))
             .bind(format!("legacy-{legacy_role}"))
             .bind("$2b$hash")
             .bind(legacy_role)
@@ -692,9 +692,11 @@ mod tests {
             .execute(&pool)
             .await;
 
-            assert!(
-                result.is_err(),
-                "legacy role '{legacy_role}' must be rejected by the CHECK constraint"
+            let error = result.expect_err("legacy role must be rejected");
+            assert_eq!(
+                error.as_database_error().map(|error| error.kind()),
+                Some(sqlx::error::ErrorKind::CheckViolation),
+                "legacy role '{legacy_role}' must be rejected by the CHECK constraint: {error}"
             );
         }
     }
