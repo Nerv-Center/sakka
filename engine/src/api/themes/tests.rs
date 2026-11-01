@@ -391,3 +391,90 @@ async fn theme_file_reads_leave_the_runtime_thread_free() {
     let manifest = std::fs::read_to_string(&manifest).unwrap();
     assert!(manifest.contains("sakka-card:held-card"));
 }
+
+/// Card, section and hero catalog reads and previews wait for the theme
+/// manifest without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_catalog_reads_leave_the_runtime_thread_free() {
+    use crate::api::themes::catalog::tests::project_state;
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let manifest = tmp.path().join("themes/vanilla-base/theme.toml");
+    let source = std::fs::read(&manifest).unwrap();
+    let name = || Path("vanilla-base".to_string());
+    let pair = |key: &str| Path(("vanilla-base".to_string(), key.to_string()));
+    let ok = |response: Response| assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let request = get_card_styles(State(state.clone()), name());
+    let styles = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(styles.0.iter().any(|style| style.key == "glass"));
+    let request = card_style_preview(State(state.clone()), pair("glass"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = get_card(State(state.clone()), pair("glass"));
+    let card = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(!card.0.spec.slots.is_empty());
+    let body = Json(CardPreviewRequest {
+        key: "glass".into(),
+        spec: card.0.spec,
+        css: String::new(),
+    });
+    let request = card_preview(State(state.clone()), name(), body);
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = home_spaces_preview(State(state.clone()), name());
+    let spaces = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(spaces.0.html.contains("home-spaces"));
+
+    let request = get_section_styles(State(state.clone()), name());
+    let sections = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(sections.0.iter().any(|style| style == "grid"));
+    let request = section_style_preview(State(state.clone()), pair("grid"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = get_section(State(state.clone()), pair("grid"));
+    let section = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    let body = Json(SectionPreviewRequest {
+        key: "grid".into(),
+        spec: section.0.spec,
+        css: String::new(),
+    });
+    let request = section_preview(State(state.clone()), name(), body);
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+
+    let request = get_hero_styles(State(state.clone()), name());
+    let heroes = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(heroes.0.iter().any(|(key, _)| key == "focus"));
+    let request = get_hero_decorators(State(state.clone()), name());
+    let decorators = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(decorators.0.iter().any(|(key, _)| key == "rune"));
+    let request = hero_style_preview(State(state.clone()), pair("focus"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = hero_decorator_preview(State(state.clone()), pair("rune"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let body = Json(HeroPreviewBody {
+        props: serde_json::json!({ "hero_style": "focus" }),
+    });
+    let request = hero_preview(State(state), name(), body);
+    let hero = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(!hero.0.html.is_empty());
+}

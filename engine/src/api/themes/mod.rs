@@ -56,11 +56,13 @@ pub async fn get_card_styles(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<CardStyleInfo>> {
-    let themes_dir = state.project_dir.join("themes");
-    let styles = sakka_content::render::pages::theme_card_styles(&themes_dir, &name)
-        .into_iter()
-        .map(|(key, has_body)| CardStyleInfo { key, has_body })
-        .collect();
+    let styles = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_card_styles(themes, &name)
+    })
+    .await
+    .into_iter()
+    .map(|(key, has_body)| CardStyleInfo { key, has_body })
+    .collect();
     Json(styles)
 }
 
@@ -73,10 +75,11 @@ pub async fn card_style_preview(
     Path((name, style)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_card_style_preview(&themes_dir, &name, &style)
-        .map_err(|e| ApiError::not_found(format!("card style preview unavailable: {e}")))?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_card_style_preview(themes, &name, &style)
+            .map_err(|e| ApiError::not_found(format!("card style preview unavailable: {e}")))
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 #[derive(Serialize)]
@@ -96,10 +99,11 @@ pub async fn home_spaces_preview(
     Path(name): Path<String>,
 ) -> Result<Json<HomeSpacesPreview>, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_home_spaces_preview(&themes_dir, &name)
-        .map_err(|e| ApiError::not_found(format!("home-spaces preview unavailable: {e}")))?;
-    Ok(Json(HomeSpacesPreview { html }))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_home_spaces_preview(themes, &name)
+            .map_err(|e| ApiError::not_found(format!("home-spaces preview unavailable: {e}")))
+    });
+    Ok(Json(HomeSpacesPreview { html: html.await? }))
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -118,11 +122,13 @@ pub async fn get_card(
 ) -> Result<Json<CardPayload>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let spec = sakka_content::render::pages::theme_card_spec(&themes_dir, &name, &key)
-        .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
-    let css = sakka_content::render::pages::read_card_css(&themes_dir, &name, &key);
-    Ok(Json(CardPayload { spec, css }))
+    let card = crate::blocking::themes(&state.project_dir, move |themes| {
+        let spec = sakka_content::render::pages::theme_card_spec(themes, &name, &key)
+            .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
+        let css = sakka_content::render::pages::read_card_css(themes, &name, &key);
+        Ok::<_, ApiError>(CardPayload { spec, css })
+    });
+    Ok(Json(card.await?))
 }
 
 #[derive(Deserialize)]
@@ -332,14 +338,11 @@ pub async fn card_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_card_preview_adhoc(
-        &themes_dir,
-        &name,
-        &body.key,
-        &body.spec,
-        &body.css,
-    )
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let (key, spec, css) = (&body.key, &body.spec, &body.css);
+        sakka_content::render::pages::render_card_preview_adhoc(themes, &name, key, spec, css)
+    })
+    .await
     .map_err(|e| ApiError::not_found(format!("card preview unavailable: {e}")))?;
     Ok(inert_preview_response(html, false))
 }
@@ -355,11 +358,10 @@ pub async fn get_section_styles(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<String>> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_section_styles(
-        &themes_dir,
-        &name,
-    ))
+    let listed = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_section_styles(themes, &name)
+    });
+    Json(listed.await)
 }
 
 /// `GET /api/themes/{name}/section-styles/{style}/preview` — a self-contained HTML
@@ -372,11 +374,11 @@ pub async fn section_style_preview(
     Path((name, style)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html =
-        sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
-            .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_section_style_preview(themes, &name, &style)
+            .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 // ── Hero catalog API (the section-catalog analogue for hero sections) ──────────
@@ -387,11 +389,10 @@ pub async fn get_hero_styles(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<(String, String)>> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_hero_styles(
-        &themes_dir,
-        &name,
-    ))
+    let listed = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_hero_styles(themes, &name)
+    });
+    Json(listed.await)
 }
 
 /// `GET /api/themes/{name}/hero-decorators` — `(key, accepts_image)` pairs
@@ -400,11 +401,10 @@ pub async fn get_hero_decorators(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<(String, bool)>> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_hero_decorators(
-        &themes_dir,
-        &name,
-    ))
+    let listed = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_hero_decorators(themes, &name)
+    });
+    Json(listed.await)
 }
 
 /// `GET /api/themes/{name}/hero-styles/{style}/preview` — a self-contained HTML
@@ -415,10 +415,11 @@ pub async fn hero_style_preview(
     Path((name, style)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_hero_style_preview(&themes_dir, &name, &style)
-        .map_err(|e| ApiError::not_found(format!("hero style preview unavailable: {e}")))?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_hero_style_preview(themes, &name, &style)
+            .map_err(|e| ApiError::not_found(format!("hero style preview unavailable: {e}")))
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 /// `GET /api/themes/{name}/hero-decorators/{key}/preview` — a self-contained HTML
@@ -428,11 +429,11 @@ pub async fn hero_decorator_preview(
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html =
-        sakka_content::render::pages::render_hero_decorator_preview(&themes_dir, &name, &key)
-            .map_err(|e| ApiError::not_found(format!("hero decorator preview unavailable: {e}")))?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_hero_decorator_preview(themes, &name, &key)
+            .map_err(|e| ApiError::not_found(format!("hero decorator preview unavailable: {e}")))
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 #[derive(serde::Deserialize)]
@@ -457,10 +458,11 @@ pub async fn hero_preview(
     Json(body): Json<HeroPreviewBody>,
 ) -> Result<Json<HtmlFragment>, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_hero_fragment(&themes_dir, &name, &body.props)
-        .map_err(|e| ApiError::not_found(format!("hero preview unavailable: {e}")))?;
-    Ok(Json(HtmlFragment { html }))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_hero_fragment(themes, &name, &body.props)
+            .map_err(|e| ApiError::not_found(format!("hero preview unavailable: {e}")))
+    });
+    Ok(Json(HtmlFragment { html: html.await? }))
 }
 
 /// Shared response builder for the self-contained preview pages the admin app
@@ -507,11 +509,13 @@ pub async fn get_section(
 ) -> Result<Json<SectionPayload>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let spec = sakka_content::render::pages::theme_section_spec(&themes_dir, &name, &key)
-        .ok_or_else(|| ApiError::not_found(format!("no section style '{key}'")))?;
-    let css = sakka_content::render::pages::read_section_css(&themes_dir, &name, &key);
-    Ok(Json(SectionPayload { spec, css }))
+    let section = crate::blocking::themes(&state.project_dir, move |themes| {
+        let spec = sakka_content::render::pages::theme_section_spec(themes, &name, &key)
+            .ok_or_else(|| ApiError::not_found(format!("no section style '{key}'")))?;
+        let css = sakka_content::render::pages::read_section_css(themes, &name, &key);
+        Ok::<_, ApiError>(SectionPayload { spec, css })
+    });
+    Ok(Json(section.await?))
 }
 
 #[derive(Deserialize)]
@@ -662,14 +666,11 @@ pub async fn section_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_section_preview_adhoc(
-        &themes_dir,
-        &name,
-        &body.key,
-        &body.spec,
-        &body.css,
-    )
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let (key, spec, css) = (&body.key, &body.spec, &body.css);
+        sakka_content::render::pages::render_section_preview_adhoc(themes, &name, key, spec, css)
+    })
+    .await
     .map_err(|e| ApiError::not_found(format!("section preview unavailable: {e}")))?;
     Ok(inert_preview_response(html, false))
 }

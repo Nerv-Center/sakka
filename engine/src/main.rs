@@ -1,3 +1,5 @@
+#[cfg(feature = "serve")]
+mod blocking;
 mod builder;
 mod cache;
 mod cli;
