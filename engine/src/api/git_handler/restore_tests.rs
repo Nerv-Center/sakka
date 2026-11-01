@@ -85,7 +85,7 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
     )
     .await
     .unwrap();
-    sqlx::query("CREATE TRIGGER reject_event BEFORE INSERT ON investigation_events BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END").execute(&state.pool).await.unwrap();
+    sakka_db::test_support::reject_write(&state.pool, "investigation_events", "INSERT").await;
     let auth = AuthUser {
         id: actor,
         username: "restorer".into(),
@@ -122,10 +122,7 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
             .ended_at
             .is_none()
     );
-    sqlx::query("DROP TRIGGER reject_event")
-        .execute(&state.pool)
-        .await
-        .unwrap();
+    sakka_db::test_support::allow_write(&state.pool, "investigation_events", "INSERT").await;
     let result = restore(
         State(state.clone()),
         Extension(auth),

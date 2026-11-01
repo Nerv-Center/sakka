@@ -726,13 +726,7 @@ async fn an_import_whose_settings_cannot_be_stored_removes_the_theme() {
     ]);
     let upload = upload("unstored.zip", &package).await;
     let headers = crate::api::themes::catalog::tests::operator_headers(&state).await;
-    sqlx::query(
-        "CREATE TRIGGER fail_import_setting BEFORE INSERT ON theme_configs \
-         BEGIN SELECT RAISE(FAIL, 'synthetic import setting failure'); END",
-    )
-    .execute(&state.pool)
-    .await
-    .unwrap();
+    sakka_db::test_support::reject_write(&state.pool, "theme_configs", "INSERT").await;
 
     let result = import(
         State(state.clone()),

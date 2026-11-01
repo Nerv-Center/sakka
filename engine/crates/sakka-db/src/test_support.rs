@@ -156,8 +156,38 @@ pub async fn seed(pool: &crate::Pool) {
 
 /// Reject a write inside the database so callers must exercise rollback paths.
 pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
+    create_rejection(pool, table, event, None).await;
+}
+
+/// Reject only the rows matching `condition`, a trigger condition over `NEW`
+/// or `OLD` that both databases accept, such as `NEW.space = 'occupied'`.
+pub async fn reject_write_when(pool: &crate::Pool, table: &str, event: &str, condition: &str) {
+    create_rejection(pool, table, event, Some(condition)).await;
+}
+
+/// Remove a rejection added by [`reject_write`] or [`reject_write_when`].
+pub async fn allow_write(pool: &crate::Pool, table: &str, event: &str) {
+    check_rejection_target(table, event);
+    #[cfg(feature = "postgres")]
+    let statement = format!("DROP TRIGGER reject_{table}_{event} ON {table}");
+    #[cfg(feature = "sqlite")]
+    let statement = format!("DROP TRIGGER reject_{table}_{event}");
+    sqlx::query(sqlx::AssertSqlSafe(statement))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+fn check_rejection_target(table: &str, event: &str) {
     assert!(!table.is_empty() && table.bytes().all(|c| c.is_ascii_lowercase() || c == b'_'));
     assert!(matches!(event, "INSERT" | "UPDATE" | "DELETE"));
+}
+
+async fn create_rejection(pool: &crate::Pool, table: &str, event: &str, condition: Option<&str>) {
+    check_rejection_target(table, event);
+    let when = condition
+        .map(|condition| format!("WHEN ({condition})"))
+        .unwrap_or_default();
     #[cfg(feature = "postgres")]
     sqlx::query(
         "CREATE OR REPLACE FUNCTION reject_test_write() RETURNS trigger AS $$
@@ -170,12 +200,12 @@ pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
     #[cfg(feature = "postgres")]
     let statement = format!(
         "CREATE TRIGGER reject_{table}_{event} BEFORE {event} ON {table}
-         FOR EACH ROW EXECUTE FUNCTION reject_test_write()"
+         FOR EACH ROW {when} EXECUTE FUNCTION reject_test_write()"
     );
     #[cfg(feature = "sqlite")]
     let statement = format!(
         "CREATE TRIGGER reject_{table}_{event} BEFORE {event} ON {table}
-         BEGIN SELECT RAISE(ABORT, 'injected write failure'); END"
+         {when} BEGIN SELECT RAISE(ABORT, 'injected write failure'); END"
     );
     sqlx::query(sqlx::AssertSqlSafe(statement))
         .execute(pool)
