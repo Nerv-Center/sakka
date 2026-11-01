@@ -249,20 +249,26 @@ pub async fn delete_card(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
-        remove_block(
-            &source,
-            &format!("# >>> sakka-card:{key}"),
-            &format!("# <<< sakka-card:{key}"),
-        )
-    });
-    let css = std::fs::read_to_string(&css_path).ok().map(|source| {
-        remove_block(
-            &source,
-            &format!("/* >>> sakka-card:{key} */"),
-            &format!("/* <<< sakka-card:{key} */"),
-        )
-    });
+    let toml = tokio::fs::read_to_string(&toml_path)
+        .await
+        .ok()
+        .map(|source| {
+            remove_block(
+                &source,
+                &format!("# >>> sakka-card:{key}"),
+                &format!("# <<< sakka-card:{key}"),
+            )
+        });
+    let css = tokio::fs::read_to_string(&css_path)
+        .await
+        .ok()
+        .map(|source| {
+            remove_block(
+                &source,
+                &format!("/* >>> sakka-card:{key} */"),
+                &format!("/* <<< sakka-card:{key} */"),
+            )
+        });
     let writer =
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
@@ -576,20 +582,26 @@ pub async fn delete_section(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
-        remove_block(
-            &source,
-            &format!("# >>> sakka-section:{key}"),
-            &format!("# <<< sakka-section:{key}"),
-        )
-    });
-    let css = std::fs::read_to_string(&css_path).ok().map(|source| {
-        remove_block(
-            &source,
-            &format!("/* >>> sakka-section:{key} */"),
-            &format!("/* <<< sakka-section:{key} */"),
-        )
-    });
+    let toml = tokio::fs::read_to_string(&toml_path)
+        .await
+        .ok()
+        .map(|source| {
+            remove_block(
+                &source,
+                &format!("# >>> sakka-section:{key}"),
+                &format!("# <<< sakka-section:{key}"),
+            )
+        });
+    let css = tokio::fs::read_to_string(&css_path)
+        .await
+        .ok()
+        .map(|source| {
+            remove_block(
+                &source,
+                &format!("/* >>> sakka-section:{key} */"),
+                &format!("/* <<< sakka-section:{key} */"),
+            )
+        });
     let writer =
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;

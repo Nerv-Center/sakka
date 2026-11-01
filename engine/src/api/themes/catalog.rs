@@ -196,7 +196,7 @@ pub async fn delete(
             let entry = entry?;
             let config_path = entry.path().join("_space.toml");
             if config_path.exists() {
-                let content = std::fs::read_to_string(&config_path)?;
+                let content = tokio::fs::read_to_string(&config_path).await?;
                 let space_config: sakka_content::content::space::SpaceConfig =
                     toml::from_str(&content)?;
                 if space_config.theme.as_deref() == Some(&name) {
