@@ -1,5 +1,5 @@
 import { expect, type Page, type APIRequestContext } from './fixtures'
-import { purgePost, seedPost } from './_helpers'
+import { apiFetch, purgePost, seedPost } from './_helpers'
 import type { SpacePortalEditorState } from '../src/api/generated'
 
 export async function portalState(request: APIRequestContext, space = 'example'): Promise<SpacePortalEditorState> {
@@ -77,8 +77,17 @@ export async function seedPortalSpace(request: APIRequestContext, name: string, 
   return slug
 }
 
-/** Delete the posts seedPortalSpace made in a space. The space itself stays. */
+/**
+ * Delete the posts seedPortalSpace made in a space. The space itself stays. With
+ * no slug, or a space that does not exist, there is nothing to delete: an
+ * afterAll runs this after a beforeAll that failed before seeding.
+ */
 export async function removePortalPosts(slug: string, posts: string[]) {
+  if (!slug) return
+  const listed = await apiFetch('/spaces')
+  if (!listed.ok) throw new Error(`removePortalPosts(${slug}): GET /spaces answered ${listed.status} ${await listed.text()}`)
+  const spaces = await listed.json() as { slug: string }[]
+  if (!spaces.some(space => space.slug === slug)) return
   for (const post of posts) await purgePost(post, { space: slug })
 }
 
