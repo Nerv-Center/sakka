@@ -2538,7 +2538,7 @@
       "actionDuplicate": "Duplicate",
       "actionExport": "Export",
       "actionDelete": "Delete",
-      "chromeOverrides": "header and footer override | header and footer overrides",
+      "chromeOverrides": "component override | component overrides",
       "reset": "Reset",
       "appliedToSection": "Applied to",
       "assignBtn": "Assign theme",

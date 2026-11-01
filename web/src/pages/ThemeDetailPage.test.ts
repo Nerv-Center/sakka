@@ -51,11 +51,11 @@ async function duplicate(wrapper: Awaited<ReturnType<typeof render>>) {
   await flushPromises()
 }
 
-it('prints the header and footer override count once', async () => {
+it('prints the component override count once', async () => {
   vi.mocked(listComponents).mockResolvedValueOnce([{ name: 'header', label: 'Header' }] as never)
   vi.mocked(getComponentConfig).mockResolvedValueOnce({ sources: { sticky: 'instance' } } as never)
   const wrapper = await render()
-  expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 header and footer override')
+  expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 component override')
 })
 
 describe('theme page Duplicate', () => {
