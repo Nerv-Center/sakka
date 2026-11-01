@@ -545,3 +545,45 @@ async fn theme_token_reads_leave_the_runtime_thread_free() {
         .await
         .unwrap();
 }
+
+/// The structure editor's manifest reads wait for the file without holding
+/// the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_structure_reads_leave_the_runtime_thread_free() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    use crate::api::themes::structure;
+    use crate::api::themes::tokens::ScopeQuery;
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let manifest = tmp.path().join("themes/vanilla-base/theme.toml");
+    let source = std::fs::read(&manifest).unwrap();
+    let name = || Path("vanilla-base".to_string());
+    let scope = || {
+        axum::extract::Query(ScopeQuery {
+            scope: "default".into(),
+        })
+    };
+
+    let request = structure::get_structure(State(state.clone()), name(), scope());
+    let read = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(read.0.overrides.is_empty());
+    let headers = operator_headers(&state).await;
+    let body = Json(std::collections::BTreeMap::new());
+    let request = structure::put_structure(
+        State(state.clone()),
+        Extension(admin_auth()),
+        headers,
+        name(),
+        scope(),
+        body,
+    );
+    let saved = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert_eq!(saved.0.saved, 0);
+}
