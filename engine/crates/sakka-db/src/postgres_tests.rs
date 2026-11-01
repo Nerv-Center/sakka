@@ -85,13 +85,9 @@ async fn upgrade_preserves_post_flags_native_tags_and_contributor_privacy() {
             .unwrap(),
         Some(17)
     );
-    assert!(
-        crate::users::find_by_id(&pool, 1)
-            .await
-            .unwrap()
-            .unwrap()
-            .public_contributions
-    );
+    let writer = crate::users::find_by_id(&pool, 1).await.unwrap().unwrap();
+    assert!(writer.public_contributions);
+    assert_eq!((writer.created_at, writer.updated_at), (1, 1));
     assert!(
         !crate::users::find_by_id(&pool, 2)
             .await
@@ -112,6 +108,10 @@ async fn upgrade_preserves_post_flags_native_tags_and_contributor_privacy() {
         .await
         .unwrap();
     assert_eq!(contributors[0].edit_count, 7);
+    assert_eq!(
+        (contributors[0].first_seen, contributors[0].last_seen),
+        (10, 20)
+    );
     crate::post_contributors::record_edit(
         &pool,
         "legacy",
@@ -124,12 +124,12 @@ async fn upgrade_preserves_post_flags_native_tags_and_contributor_privacy() {
     )
     .await
     .unwrap();
+    let edited = &crate::post_contributors::list_for_post(&pool, "legacy", "news", "public")
+        .await
+        .unwrap()[0];
     assert_eq!(
-        crate::post_contributors::list_for_post(&pool, "legacy", "news", "public")
-            .await
-            .unwrap()[0]
-            .edit_count,
-        8
+        (edited.edit_count, edited.first_seen, edited.last_seen),
+        (8, 10, 30)
     );
 
     let mut changed = published.clone();
@@ -181,7 +181,7 @@ async fn upgrade_preserves_media_invitation_and_job_values() {
         .unwrap()
         .unwrap();
     assert!(media.is_private);
-    assert_eq!(media.size, 123);
+    assert_eq!((media.size, media.uploaded_at), (123, 1));
     assert!(
         !crate::media::find(&pool, "public.png")
             .await
@@ -225,6 +225,10 @@ async fn upgrade_preserves_media_invitation_and_job_values() {
         .unwrap()
         .unwrap();
     assert_eq!((invitation.max_uses, invitation.use_count), (9, 3));
+    assert_eq!(
+        (invitation.created_at, invitation.expires_at),
+        (1, 4102444800)
+    );
     let claimed = crate::invitations::claim(&pool, "legacy-invite")
         .await
         .unwrap()
@@ -232,6 +236,7 @@ async fn upgrade_preserves_media_invitation_and_job_values() {
     assert_eq!((claimed.max_uses, claimed.use_count), (9, 4));
     let job = crate::baitai_jobs::get(&pool, 1).await.unwrap().unwrap();
     assert_eq!((job.quality, job.progress, job.attempts), (82, 37, 2));
+    assert_eq!(job.created_at, 1);
     crate::baitai_jobs::set_progress(&pool, 1, 66)
         .await
         .unwrap();
