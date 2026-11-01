@@ -248,6 +248,60 @@ test.describe('Spoiler Editor', () => {
   })
 })
 
+test.describe('Preview messages', () => {
+  test('the editor updates its sandboxed preview before saving', async ({ page }) => {
+    await page.goto(`${COMPONENTS}/compare`)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+    await page.locator('input[type="range"]').fill('5')
+    await expect.poll(() => page.frameLocator('iframe').locator('html').evaluate(
+      el => (el as HTMLElement).style.getPropertyValue('--compare-handle-width'),
+    )).toBe('5px')
+
+    await page.goto(`${COMPONENTS}/spoiler`)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+    const preview = page.frameLocator('iframe')
+    await page.getByRole('button', { name: 'Label' }).click()
+    await page.getByRole('button', { name: 'NSFW', exact: true }).click()
+    await expect(preview.locator('.sp-btn-label').first()).toContainText('NSFW')
+    await page.getByRole('button', { name: 'Box' }).click()
+    await expect(preview.locator('.preview-section[data-mode="blur"]').first()).toBeHidden()
+    await expect(preview.locator('.preview-section[data-mode="box"]').first()).toBeVisible()
+  })
+
+  test('a window opened by another site cannot change a public page', async ({ context, page, baseURL }) => {
+    // Browsers ignore Cross-Origin-Opener-Policy on plain HTTP sites, and
+    // `[headers] cross_origin_opener_policy = ""` removes it. Without it the
+    // opener keeps a reference to the page and can post to it.
+    const home = `${baseURL}/`
+    await context.route(home, async route => {
+      const response = await route.fetch()
+      const headers = response.headers()
+      delete headers['cross-origin-opener-policy']
+      await route.fulfill({ response, headers })
+    })
+    await context.route('http://attacker.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Other site</title>' }))
+    await page.goto('http://attacker.test/')
+
+    const opened = context.waitForEvent('page')
+    await page.evaluate(url => { (window as unknown as { opened: Window | null }).opened = window.open(url) }, home)
+    const popup = await opened
+    await popup.waitForLoadState('load')
+    await expect.poll(() => popup.evaluate(() => [...document.scripts].some(s => s.src.includes('/components.js')))).toBe(true)
+
+    // Messages from one window arrive in order, so the page has handled the
+    // first one once the second reaches this listener.
+    const handled = popup.evaluate(() => new Promise<void>(resolve => {
+      window.addEventListener('message', e => { if (e.data === 'sent') resolve() })
+    }))
+    await page.evaluate(() => {
+      const target = (window as unknown as { opened: Window }).opened
+      target.postMessage({ type: 'set-css-var', name: '--from-other-site', value: 'changed' }, '*')
+      target.postMessage('sent', '*')
+    })
+    await handled
+    expect(await popup.evaluate(() => document.documentElement.style.getPropertyValue('--from-other-site'))).toBe('')
+  })
+})
 
 test.describe('Shape editor', () => {
   test.afterEach(async ({ request }) => {

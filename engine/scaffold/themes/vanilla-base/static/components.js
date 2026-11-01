@@ -395,6 +395,10 @@ document.querySelectorAll('.sakka-compare:not([data-enhanced])').forEach(functio
 // ── Fixture preview messages (sent by the admin component editor) ──────────
 
 window.addEventListener('message', function(e) {
+    // Public pages load this script too, so only a parent frame on this origin
+    // may send these. The editor's iframe is sandboxed: its own origin is opaque,
+    // but location.origin still names the origin of its URL, the editor's origin.
+    if (window.parent === window || e.source !== window.parent || e.origin !== window.location.origin) return;
     if (!e.data) return;
 
     // Filter visible sections by spoiler mode when the editor tab changes.
