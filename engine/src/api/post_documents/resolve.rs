@@ -47,38 +47,13 @@ pub(crate) async fn adopt(
         return Ok(PrivateJson(found));
     }
     store::check_legacy_access(&state.pool, &reader(&user), &location).await?;
-    let mut path = state.project_dir.join("content");
-    for segment in [&location.space, &location.category] {
-        path.push(segment);
-        if std::fs::symlink_metadata(&path)
-            .map_err(|_| DocumentError::Missing)?
-            .file_type()
-            .is_symlink()
-        {
-            return Err(
-                DocumentError::Invalid("Linked source paths cannot be adopted".into()).into(),
-            );
-        }
-    }
-    path.push(format!("{}.typ", location.slug));
-    if std::fs::symlink_metadata(&path)
-        .map_err(|_| DocumentError::Missing)?
-        .file_type()
-        .is_symlink()
-    {
-        return Err(DocumentError::Invalid("Linked source paths cannot be adopted".into()).into());
-    }
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .map_err(|_| DocumentError::Missing)?
-        .take(8 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| DocumentError::Storage(e.into()))?;
-    if bytes.len() > 8 * 1024 * 1024 {
-        return Err(DocumentError::Limit.into());
-    }
-    let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
+    let content = state.project_dir.join("content");
+    let raw = tokio::task::spawn_blocking({
+        let location = location.clone();
+        move || read_legacy_source(content, &location)
+    })
+    .await
+    .map_err(|e| DocumentError::Storage(e.into()))??;
     Ok(PrivateJson(
         store::adopt_legacy_post(
             &state.pool,
@@ -90,6 +65,46 @@ pub(crate) async fn adopt(
         .await?,
     ))
 }
+/// The legacy source at `location`, refusing linked paths and oversized files.
+fn read_legacy_source(
+    mut path: std::path::PathBuf,
+    location: &PostLocation,
+) -> Result<String, DocumentError> {
+    for segment in [&location.space, &location.category] {
+        path.push(segment);
+        if std::fs::symlink_metadata(&path)
+            .map_err(|_| DocumentError::Missing)?
+            .file_type()
+            .is_symlink()
+        {
+            return Err(DocumentError::Invalid(
+                "Linked source paths cannot be adopted".into(),
+            ));
+        }
+    }
+    path.push(format!("{}.typ", location.slug));
+    if std::fs::symlink_metadata(&path)
+        .map_err(|_| DocumentError::Missing)?
+        .file_type()
+        .is_symlink()
+    {
+        return Err(DocumentError::Invalid(
+            "Linked source paths cannot be adopted".into(),
+        ));
+    }
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|_| DocumentError::Missing)?
+        .take(8 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| DocumentError::Storage(e.into()))?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err(DocumentError::Limit);
+    }
+    String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)
+}
+
 pub(crate) async fn move_document(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
