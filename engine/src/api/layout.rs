@@ -25,9 +25,11 @@ async fn layout_state(state: &AppState) -> Result<LayoutState, ApiError> {
     let default_theme = crate::site_themes::default_theme(&state.pool, &state.project_dir)
         .await
         .unwrap_or_else(|_| sakka_db::theme_assignments::BUILTIN_THEME.to_string());
-    let manifest_layout = sakka_content::render::manifest::ThemeManifest::load(
-        &state.project_dir.join("themes").join(&default_theme),
-    )
+    let theme_dir = state.project_dir.join("themes").join(&default_theme);
+    let manifest_layout = crate::blocking::run(move || {
+        sakka_content::render::manifest::ThemeManifest::load(&theme_dir)
+    })
+    .await
     .ok()
     .flatten()
     .and_then(|m| m.layout);
@@ -269,6 +271,35 @@ mod tests {
         assert_eq!(st.values.max_width, 60);
         assert_eq!(st.sources.max_width, Source::Theme);
         assert_eq!(st.values.post_width, 42, "undeclared fields stay builtin");
+    }
+
+    /// The layout read and write wait for the default theme's manifest
+    /// without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn layout_reads_the_theme_manifest_off_the_runtime_thread() {
+        use crate::test_fifo::assert_reads_off_runtime;
+        const MANIFEST: &[u8] = b"[layout]\nmax_width = 60\n";
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let theme_dir = state.project_dir.join("themes").join("vanilla-base");
+        std::fs::create_dir_all(&theme_dir).unwrap();
+        let manifest = theme_dir.join("theme.toml");
+
+        let request = get_layout(State(state.clone()));
+        let Json(st) = assert_reads_off_runtime(&manifest, MANIFEST, request)
+            .await
+            .unwrap();
+        assert_eq!(st.values.max_width, 60);
+        let patch = Json(LayoutPatch {
+            show_tags: Some(false),
+            ..empty_patch()
+        });
+        let request = update_layout(State(state), patch);
+        let Json(st) = assert_reads_off_runtime(&manifest, MANIFEST, request)
+            .await
+            .unwrap();
+        assert_eq!((st.values.max_width, st.values.show_tags), (60, false));
     }
 
     #[tokio::test]
