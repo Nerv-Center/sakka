@@ -171,12 +171,16 @@ pub async fn put_card(
     // Ensure static/ exists before resolving its child path (resolve_theme_file
     // canonicalizes the parent directory and fails if it is absent).
     let static_dir = state.project_dir.join("themes").join(&name).join("static");
-    std::fs::create_dir_all(&static_dir)?;
+    tokio::fs::create_dir_all(&static_dir).await?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
-    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
+    let toml_src = tokio::fs::read_to_string(&toml_path)
+        .await
+        .unwrap_or_default();
+    let css_src = tokio::fs::read_to_string(&css_path)
+        .await
+        .unwrap_or_default();
 
     let toml_out = card_blocks::upsert_block(
         &toml_src,
@@ -195,8 +199,7 @@ pub async fn put_card(
     // just this one, so a torn write would corrupt them all. CSS first: if the
     // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
     // than a broken reference.
-    atomic_write(&css_path, &css_out)?;
-    atomic_write(&toml_path, &toml_out)?;
+    write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
     writer.commit().await?;
 
     state
@@ -213,6 +216,7 @@ pub async fn put_card(
 /// the old or the new content. The temp name carries the pid + a per-call
 /// counter so concurrent writers (two cards, or admin-races-admin) can't collide.
 fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    // Blocks on file I/O; handlers go through write_atomically.
     use std::io::Write;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -231,6 +235,19 @@ fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
             Err(e)
         }
     }
+}
+
+/// Run [`atomic_write`] for each file in order as one step off the runtime
+/// worker, so a dropped request cannot stop between the files.
+async fn write_atomically(files: Vec<(std::path::PathBuf, String)>) -> std::io::Result<()> {
+    let write = move || {
+        files
+            .iter()
+            .try_for_each(|(path, text)| atomic_write(path, text))
+    };
+    tokio::task::spawn_blocking(write)
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 /// `DELETE /api/themes/{name}/cards/{key}` — remove a CMS-managed card style's
@@ -273,12 +290,11 @@ pub async fn delete_card(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
     // Unreference from the catalog first; an orphan CSS block is inert.
-    if let Some(toml) = toml {
-        atomic_write(&toml_path, &toml)?;
-    }
-    if let Some(css) = css {
-        atomic_write(&css_path, &css)?;
-    }
+    let writes = [(toml_path, toml), (css_path, css)];
+    let writes = writes
+        .into_iter()
+        .filter_map(|(path, text)| Some((path, text?)));
+    write_atomically(writes.collect()).await?;
     writer.commit().await?;
     state
         .commit_queue
@@ -534,12 +550,16 @@ pub async fn put_section(
             .await?;
 
     let static_dir = state.project_dir.join("themes").join(&name).join("static");
-    std::fs::create_dir_all(&static_dir)?;
+    tokio::fs::create_dir_all(&static_dir).await?;
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
-    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
+    let toml_src = tokio::fs::read_to_string(&toml_path)
+        .await
+        .unwrap_or_default();
+    let css_src = tokio::fs::read_to_string(&css_path)
+        .await
+        .unwrap_or_default();
 
     let toml_out = card_blocks::upsert_block(
         &toml_src,
@@ -554,8 +574,7 @@ pub async fn put_section(
         body.css.trim(),
     );
     // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
-    atomic_write(&css_path, &css_out)?;
-    atomic_write(&toml_path, &toml_out)?;
+    write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
     writer.commit().await?;
 
     state
@@ -606,12 +625,11 @@ pub async fn delete_section(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
     // Unreference from the catalog first; an orphan CSS block is inert.
-    if let Some(toml) = toml {
-        atomic_write(&toml_path, &toml)?;
-    }
-    if let Some(css) = css {
-        atomic_write(&css_path, &css)?;
-    }
+    let writes = [(toml_path, toml), (css_path, css)];
+    let writes = writes
+        .into_iter()
+        .filter_map(|(path, text)| Some((path, text?)));
+    write_atomically(writes.collect()).await?;
     writer.commit().await?;
     state
         .commit_queue
@@ -732,9 +750,13 @@ pub async fn list_files(
         return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
     }
 
-    let mut files = Vec::new();
-    collect_files_recursive(&theme_dir, &theme_dir, &mut files);
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let files = tokio::task::spawn_blocking(move || {
+        let mut files = Vec::new();
+        collect_files_recursive(&theme_dir, &theme_dir, &mut files);
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        files
+    })
+    .await?;
     Ok(Json(files))
 }
 
@@ -745,7 +767,8 @@ pub async fn get_file(
     validate_slug(&name)?;
     let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
 
-    let content = std::fs::read_to_string(&resolved)
+    let content = tokio::fs::read_to_string(&resolved)
+        .await
         .map_err(|_| ApiError::not_found(format!("File not found: {}", file_path)))?;
 
     Ok(Json(ThemeFileContent {
@@ -774,10 +797,10 @@ pub async fn update_file(
 
     // Create parent dirs if needed (e.g. static/)
     if let Some(parent) = resolved.parent() {
-        std::fs::create_dir_all(parent)?;
+        tokio::fs::create_dir_all(parent).await?;
     }
 
-    std::fs::write(&resolved, &payload.content)?;
+    tokio::fs::write(&resolved, &payload.content).await?;
     authority.commit().await?;
 
     state

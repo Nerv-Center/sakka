@@ -357,3 +357,37 @@ fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
         card_animation: None,
     }
 }
+
+/// Theme file and style reads wait for the file without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_file_reads_leave_the_runtime_thread_free() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    std::fs::create_dir_all(tmp.path().join("themes/held")).unwrap();
+    let manifest = tmp.path().join("themes/held/theme.toml");
+    let source = b"name = \"Held\"\n";
+
+    let path = Path(("held".to_string(), "theme.toml".to_string()));
+    let file = assert_reads_off_runtime(&manifest, source, get_file(State(state.clone()), path))
+        .await
+        .unwrap();
+    assert_eq!(file.content.as_bytes(), source);
+
+    let headers = operator_headers(&state).await;
+    let write = Json(CardWrite {
+        spec: Default::default(),
+        css: String::new(),
+    });
+    let path = Path(("held".to_string(), "held-card".to_string()));
+    let request = put_card(State(state), Extension(admin_auth()), headers, path, write);
+    let written = assert_reads_off_runtime(&manifest, source, request)
+        .await
+        .unwrap();
+    assert_eq!(written.key, "held-card");
+    let manifest = std::fs::read_to_string(&manifest).unwrap();
+    assert!(manifest.contains("sakka-card:held-card"));
+}
