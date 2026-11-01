@@ -1,5 +1,19 @@
-//! Filesystem indexing of legacy post sources.
+//! Filesystem indexing of legacy post sources. One unreadable or refused managed file
+//! is logged and skipped; only a database failure stops a sync.
 use super::*;
+
+fn read_managed_source(path: &Path) -> Result<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(8 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() <= 8 * 1024 * 1024,
+        "External managed source exceeds 8 MiB"
+    );
+    Ok(String::from_utf8(bytes)?)
+}
 
 /// Walk `content_dir`, upsert changed posts, delete removed posts.
 ///
@@ -83,16 +97,17 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     // Upsert any file whose mtime differs from the DB.
     for (space, category, slug, path) in &on_disk {
         if let Some(post) = super::managed::managed_at_in(&mut tx, space, category, slug).await? {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            std::fs::File::open(path)?
-                .take(8 * 1024 * 1024 + 1)
-                .read_to_end(&mut bytes)?;
-            if bytes.len() > 8 * 1024 * 1024 {
-                anyhow::bail!("External managed source exceeds 8 MiB; source file retained");
-            }
-            let raw = String::from_utf8(bytes)?;
-            crate::post_documents::proposals::observe_in(
+            let raw = match read_managed_source(path) {
+                Ok(raw) => raw,
+                Err(error) => {
+                    eprintln!(
+                        "WARNING: managed source skipped by sync: {}: {error:#}",
+                        path.display()
+                    );
+                    continue;
+                }
+            };
+            let observed = crate::post_documents::proposals::observe_in(
                 &mut tx,
                 &post,
                 &crate::post_documents::PostLocation {
@@ -102,7 +117,15 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
                 },
                 &raw,
             )
-            .await?;
+            .await;
+            match observed {
+                Err(error) if error.is_database_failure() => return Err(error.into()),
+                Err(error) => eprintln!(
+                    "WARNING: managed source skipped by sync: {}: {error}",
+                    path.display()
+                ),
+                Ok(()) => {}
+            }
             continue;
         }
         let mtime = file_mtime_ms(path)?;

@@ -108,6 +108,19 @@ pub enum DocumentError {
     Limit,
     Storage(anyhow::Error),
 }
+impl DocumentError {
+    /// True when the database itself failed. Every other error belongs to one post or
+    /// one file, so a batch may log it and carry on. `Protocol` is how guards in this
+    /// crate refuse one row, so it counts as a refusal.
+    pub fn is_database_failure(&self) -> bool {
+        match self {
+            Self::Storage(error) => error
+                .downcast_ref::<sqlx::Error>()
+                .is_some_and(|error| !matches!(error, sqlx::Error::Protocol(_))),
+            _ => false,
+        }
+    }
+}
 impl std::fmt::Display for DocumentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
