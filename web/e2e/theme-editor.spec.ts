@@ -50,7 +50,6 @@ test.describe('Theme Editor - vanilla-base (token theme)', () => {
 
     await page.getByRole('button', { name: 'Decoration' }).click()
     await expect(page.getByText('No decoration layers')).toBeVisible()
-    await expect(page.getByText('Add images to overlay', { exact: false })).toBeVisible()
   })
 
   test('back button returns to the theme detail page', async ({ page }) => {

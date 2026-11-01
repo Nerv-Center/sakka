@@ -320,8 +320,8 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await expect(page.getByText('Encode settings')).toBeVisible()
 
     // Each param key→value pair must render as a chip.
-    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /frame:/ })).toBeVisible()
-    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /format:/ })).toBeVisible()
+    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /Frame:/ })).toBeVisible()
+    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /Output format:/ })).toBeVisible()
 
     // The kind filter "Blender" pill must exist and filter to just the blender row.
     await page.getByRole('button', { name: 'Filter by kind' }).click()
