@@ -41,7 +41,7 @@ test('portal layout choices keep content-sized heights at every editor width', a
   const magazine = cards.filter({ hasText: 'Magazine' })
   await magazine.click()
   await expect(magazine).toHaveClass(/selected/)
-  const list = cards.filter({ hasText: 'Dense text list' })
+  const list = cards.filter({ hasText: 'List' })
   await list.focus()
   await page.keyboard.press('Enter')
   await expect(list).toHaveClass(/selected/)

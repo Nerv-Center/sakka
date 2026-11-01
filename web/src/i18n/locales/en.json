@@ -882,41 +882,31 @@
       "densityCompact": "Compact",
       "densityComfortable": "Comfortable",
       "densitySpacious": "Spacious",
-      "ariaDensity": "Density",
-      "hintCompact": "a min card width of ~14rem — more cards per row",
-      "hintComfortable": "a min card width of ~18rem; the grid auto-fills as the viewport changes",
-      "hintSpacious": "a min card width of ~24rem — fewer, larger cards",
-      "densityFloorPrefix": "The one numeric value here is a",
-      "densityFloorTerm": "responsive floor",
-      "densityFloorSuffix": ", not a fixed width."
+      "ariaDensity": "Density"
     },
     "cardEffects": {
       "none": "None",
-      "effectForZone": "Effect for the {zone} zone",
+      "effectForZone": "Effect for the {zone} area",
       "chipOn": "on",
       "applyTo": "Apply to:",
-      "ariaApplyEffect": "Apply effect to zone",
-      "previewNote": "Selecting an effect updates the preview immediately — the zone takes on the curated SVG filter.",
-      "emptyPrefix": "Add a zone in ",
-      "emptyStructureLink": "Structure",
-      "emptySuffix": " first, then apply an effect to it here."
+      "ariaApplyEffect": "Apply effect to area"
     },
     "cardStructureEditor": {
       "moveUp": "Move up",
       "moveDown": "Move down",
-      "removeZone": "Remove zone",
-      "zoneShows": "This zone shows",
-      "addZone": "Add a zone"
+      "removeZone": "Remove area",
+      "zoneShows": "This area shows",
+      "addZone": "Add an area"
     },
     "cardStyleLibrary": {
-      "loadError": "Could not load card styles.",
+      "loadError": "Could not load card styles. Reload the page to try again.",
       "previewTitle": "{key} card preview",
       "duplicate": "Duplicate",
       "newStyle": "New style",
       "empty": "No card styles yet."
     },
     "sectionStyleLibrary": {
-      "loadError": "Could not load section styles.",
+      "loadError": "Could not load section styles. Reload the page to try again.",
       "previewTitle": "{key} section preview",
       "duplicate": "Duplicate",
       "newStyle": "New style",
@@ -3311,32 +3301,27 @@
       "loading": "Loading...",
       "loadingSection": "Loading section...",
       "builtInReadOnly": "Built-in theme is read-only — duplicate it to a custom theme to edit.",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "builtInBadge": "Built-in",
       "breadcrumbSections": "Sections",
       "ariaLabelSectionKey": "Section key",
       "placeholderSectionKey": "my-section",
-      "structureAnno": "Each zone surfaces one post field — the source stays the safety gate (a section can only show fields Sakka ships), but you pick from plain-language options, not raw field names.",
       "iframeTitle": "Section preview",
       "renderingPreview": "Rendering preview…",
-      "prevNoteLive": "live preview",
-      "prevNoteVisitor": "live — the section as a visitor sees it"
+      "prevNoteLive": "Live preview"
     },
     "cardEditorPage": {
       "loading": "Loading...",
       "loadingCard": "Loading card...",
       "builtInReadOnly": "Built-in theme is read-only — duplicate it to a custom theme to edit.",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "builtInBadge": "Built-in",
       "breadcrumbCards": "Cards",
       "ariaLabelCardKey": "Card key",
       "placeholderCardKey": "my-card",
-      "structureAnno": "The source stays the safety gate — a card can only surface fields Sakka ships — but you pick from plain-language options, not raw field names.",
-      "sizeAnno": "Shape (ratio) + density (a min-width floor) keep the card responsive — a fixed width can't flex with the grid. These compose into a managed CSS block, separate from your Style CSS.",
       "iframeTitle": "Card preview",
       "renderingPreview": "Rendering preview…",
-      "prevNoteLive": "live preview",
-      "prevNoteConstrained": "live — constrained to a real card width"
+      "prevNoteLive": "Live preview"
     },
     "componentEditorPage": {
       "loading": "Loading...",

@@ -16,24 +16,13 @@ export type EditorSource = CardSource | PostSource
 
 /** Region → the short badge worn at the top-left of a zone card. */
 export const REGION_BADGE: Record<CardRegion, string> = {
-  eyebrow: 'Kicker',
+  eyebrow: 'Line above title',
   body: 'Cover',
   title: 'Title',
   desc: 'Description',
   footer: 'Footer',
-  meta: 'Meta',
-  chrome: 'Chrome',
-}
-
-/** Region → a one-line description of where in the card it renders. */
-export const REGION_DESC: Record<CardRegion, string> = {
-  eyebrow: 'A small label above the card',
-  body: "The space's face (image / video / nameplate)",
-  title: 'The headline — often on a plaque straddling the cover',
-  desc: 'A short tagline under the title',
-  footer: 'A strip along the bottom of the card',
-  meta: 'Secondary metadata (counts, dates, type)',
-  chrome: 'Decorative frame around the whole card',
+  meta: 'Details',
+  chrome: 'Frame',
 }
 
 /** Source → the plain-language name shown as a zone's "what it shows".
@@ -65,11 +54,6 @@ export const SOURCE_LABEL: Record<EditorSource, string> = {
 /** Friendly label for a region badge, with a safe fallback. */
 export function regionBadge(region: CardRegion): string {
   return REGION_BADGE[region] ?? region
-}
-
-/** Friendly description for a region, with a safe fallback. */
-export function regionDesc(region: CardRegion): string {
-  return REGION_DESC[region] ?? ''
 }
 
 /** Friendly label for a source (card or post), with a safe fallback. */

@@ -103,16 +103,7 @@ function applyEffect(value: CardEffectName | '') {
           @update:model-value="v => applyIndex = Number(v)"
         />
       </div>
-
-      <div class="fx-note">
-        <div class="i-carbon-view text-base text-admin-accent shrink-0 mt-px"></div>
-        <span>{{ t('cards.cardEffects.previewNote') }}</span>
-      </div>
     </template>
-
-    <div v-else class="text-xs text-admin-muted leading-relaxed">
-      {{ t('cards.cardEffects.emptyPrefix') }}<span class="font-medium text-admin-fg">{{ t('cards.cardEffects.emptyStructureLink') }}</span>{{ t('cards.cardEffects.emptySuffix') }}
-    </div>
   </div>
 </template>
 
@@ -185,17 +176,5 @@ function applyEffect(value: CardEffectName | '') {
 }
 .apply-lab {
   flex-shrink: 0;
-}
-.fx-note {
-  display: flex;
-  gap: 0.5rem;
-  align-items: flex-start;
-  padding: 0.6rem 0.7rem;
-  background: var(--admin-surface);
-  border: 1px solid var(--admin-border);
-  border-left: 3px solid var(--admin-accent);
-  border-radius: 8px;
-  font-size: 11.5px;
-  color: var(--admin-muted);
 }
 </style>

@@ -88,11 +88,6 @@ const DENSITY_OPTIONS = computed(() => [
   { value: 'spacious', label: t('cards.cardDimensions.densitySpacious') },
 ])
 
-const DENSITY_HINT = computed<Record<DensityKey, string>>(() => ({
-  compact: t('cards.cardDimensions.hintCompact'),
-  comfortable: t('cards.cardDimensions.hintComfortable'),
-  spacious: t('cards.cardDimensions.hintSpacious'),
-}))
 </script>
 
 <template>
@@ -161,11 +156,6 @@ const DENSITY_HINT = computed<Record<DensityKey, string>>(() => ({
         :aria-label="t('cards.cardDimensions.ariaDensity')"
         @update:model-value="setDensity"
       />
-      <p class="density-hint">
-        <b>{{ DENSITY_OPTIONS.find(o => o.value === modelValue.density)?.label }}</b>
-        = {{ DENSITY_HINT[modelValue.density] }}. {{ t('cards.cardDimensions.densityFloorPrefix') }}
-        <b>{{ t('cards.cardDimensions.densityFloorTerm') }}</b>{{ t('cards.cardDimensions.densityFloorSuffix') }}
-      </p>
     </div>
   </div>
 </template>
@@ -258,14 +248,5 @@ const DENSITY_HINT = computed<Record<DensityKey, string>>(() => ({
 .custom-colon {
   color: var(--admin-muted);
   font-weight: 600;
-}
-.density-hint {
-  font-size: 11px;
-  color: var(--admin-muted);
-  margin-top: 0.55rem;
-  line-height: 1.45;
-}
-.density-hint b {
-  color: var(--admin-fg);
 }
 </style>

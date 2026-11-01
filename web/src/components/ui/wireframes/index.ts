@@ -8,9 +8,9 @@ import WfBroadsheet from './WfBroadsheet.vue'
 
 /** Layout presets for blog-type post listings. */
 export const blogLayoutPresets: PresetDef[] = [
-  { slug: 'cards',      name: 'Cards',      description: 'Grid of post cards',    diagram: markRaw(WfCards) },
-  { slug: 'magazine',   name: 'Magazine',    description: 'Hero feature + grid',   diagram: markRaw(WfMagazine) },
-  { slug: 'masonry',    name: 'Masonry',     description: 'Visual gallery',        diagram: markRaw(WfMasonry) },
-  { slug: 'list',       name: 'List',        description: 'Dense text list',       diagram: markRaw(WfList) },
-  { slug: 'broadsheet', name: 'Broadsheet',  description: 'Newspaper layout',      diagram: markRaw(WfBroadsheet) },
+  { slug: 'cards',      name: 'Cards',        diagram: markRaw(WfCards) },
+  { slug: 'magazine',   name: 'Magazine',     diagram: markRaw(WfMagazine) },
+  { slug: 'masonry',    name: 'Masonry',      diagram: markRaw(WfMasonry) },
+  { slug: 'list',       name: 'List',         diagram: markRaw(WfList) },
+  { slug: 'broadsheet', name: 'Broadsheet',   diagram: markRaw(WfBroadsheet) },
 ]
