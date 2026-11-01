@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch, ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 import type { SpaceInfo } from '@/api/types'
 import { useInvitationCrud } from '@/composables/useInvitationCrud'
 import { useInvitationForm } from '@/composables/useInvitationForm'
@@ -34,6 +35,7 @@ const {
 } = form
 
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 const tabs = computed(() => [
   { key: 'all' as const, label: 'All', count: undefined },
   { key: 'active' as const, label: 'Active', count: counts.value.active },
@@ -214,7 +216,7 @@ function copyLink(url: string) {
               </div>
             </td>
             <td class="px-4 py-2.5">
-              <span class="text-xs text-admin-muted">{{ row.role }}</span>
+              <span class="text-xs text-admin-muted">{{ roleLabel(row.role) }}</span>
             </td>
             <td class="px-4 py-2.5">
               <span class="text-xs text-admin-muted">
@@ -268,7 +270,7 @@ function copyLink(url: string) {
               <span class="data-card-label">Type</span>
               <span class="data-card-value">{{ row.identity_type ?? 'URL' }}</span>
               <span class="data-card-label">Role</span>
-              <span class="data-card-value">{{ row.role }}</span>
+              <span class="data-card-value">{{ roleLabel(row.role) }}</span>
               <span class="data-card-label">Access</span>
               <span class="data-card-value">{{ row.scope_type }}{{ row.scope_value ? ': ' + row.scope_value : '' }}</span>
               <span class="data-card-label">Uses</span>
@@ -395,7 +397,7 @@ function copyLink(url: string) {
                 </template>
               </select>
             </template>
-            <span v-else class="text-sm text-admin-fg capitalize">{{ t(`roles.${selectedInvitation.role}`) || selectedInvitation.role }}</span>
+            <span v-else class="text-sm text-admin-fg">{{ roleLabel(selectedInvitation.role) }}</span>
           </FormField>
 
           <!-- Scope -->

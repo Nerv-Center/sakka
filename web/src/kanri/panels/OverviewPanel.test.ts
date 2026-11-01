@@ -38,6 +38,17 @@ async function render(posts: PostEntry[]) {
 
 beforeEach(() => { vi.clearAllMocks() })
 
+it('names the role instead of printing its id', async () => {
+  api.listSpacePosts.mockResolvedValue([])
+  const wrapper = mount(OverviewPanel, {
+    props: { space, role: 'space-admin', canWrite: true },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('Space admin')
+  expect(wrapper.text()).not.toContain('space-admin')
+})
+
 describe('space overview recent posts', () => {
   it('labels a draft, a scheduled post and a published post', async () => {
     const wrapper = await render([

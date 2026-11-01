@@ -9,6 +9,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 import { listSpaces } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { useOperator } from '@/composables/useOperator'
@@ -24,6 +25,7 @@ import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import type { ShellSearchItem } from './shell-search'
 
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 const { t: navText } = useNavigationI18n()
 
 const { user, logout } = useAuth()
@@ -69,11 +71,11 @@ const isAdmin = computed(() => user.value?.role === 'admin')
 const activeSpace = computed(() => spaces.value.find(s => s.slug === shell.value.space) || null)
 const roleChip = computed(() => {
   if (shell.value.level !== 'space') return null
-  if (spacePerm.value?.role) return spacePerm.value.role
+  if (spacePerm.value?.role) return roleLabel(spacePerm.value.role)
   // A system admin with no explicit per-space role: label it by what it is —
   // an instance-wide admin, not "site admin" (the convention is instance/system
   // = "instance admin", per-space = "space admin").
-  return isAdmin.value ? 'instance admin' : null
+  return isAdmin.value ? roleLabel('instance-admin') : null
 })
 
 function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/home') }

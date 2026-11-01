@@ -677,7 +677,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       </div>
     </Transition>
 
-    <PageHeader title="Media" :count="`${files.length} files, ${formatSize(files.reduce((s, f) => s + f.size, 0))}`">
+    <PageHeader title="Media" :count="`${t('media.fileCount', { n: files.length })}, ${formatSize(files.reduce((s, f) => s + f.size, 0))}`">
       <template #actions>
         <button
           class="btn-primary flex items-center gap-1.5"
@@ -702,7 +702,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             : 'text-admin-muted border-transparent hover:text-admin-fg hover:border-admin-border'"
           @click="activeSpace = tab.key"
         >
-          {{ tab.label }} <span class="text-[10px] opacity-50">{{ tab.count }} files, {{ formatSize(tab.size) }}</span>
+          {{ tab.label }} <span class="text-[10px] opacity-50">{{ t('media.fileCount', { n: tab.count }) }}, {{ formatSize(tab.size) }}</span>
         </button>
       </div>
 
@@ -714,7 +714,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             @click="spaceDropdownOpen = !spaceDropdownOpen"
           >
             <span class="font-medium text-admin-fg truncate">{{ activeSpaceLabel }}</span>
-            <span class="text-[10px] text-admin-muted ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} files, {{ formatSize(spaceTabs.find(t => t.key === activeSpace)?.size ?? 0) }}</span>
+            <span class="text-[10px] text-admin-muted ml-2">{{ t('media.fileCount', { n: spaceTabs.find(tab => tab.key === activeSpace)?.count ?? 0 }) }}, {{ formatSize(spaceTabs.find(t => t.key === activeSpace)?.size ?? 0) }}</span>
             <div class="i-carbon-chevron-down text-sm text-admin-muted ml-2 shrink-0 transition-transform" :class="spaceDropdownOpen ? 'rotate-180' : ''"></div>
           </button>
           <Transition name="fade">
@@ -740,7 +740,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   @click="selectSpace(tab.key)"
                 >
                   <span class="truncate">{{ tab.label }}</span>
-                  <span class="text-[10px] text-admin-muted ml-2 shrink-0">{{ tab.count }} files, {{ formatSize(tab.size) }}</span>
+                  <span class="text-[10px] text-admin-muted ml-2 shrink-0">{{ t('media.fileCount', { n: tab.count }) }}, {{ formatSize(tab.size) }}</span>
                 </button>
                 <div v-if="filteredSpaceTabs.length === 0" class="px-3 py-3 text-sm text-admin-muted text-center">
                   No matching spaces
@@ -1042,7 +1042,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                 @click="confirmBulkDelete = true"
               >
                 <div class="i-carbon-trash-can text-base"></div>
-                Delete {{ bulkSelected.size }} files
+                {{ t('media.deleteFiles', { n: bulkSelected.size }) }}
               </button>
               <button
                 class="w-full px-3 py-1.5 text-sm rounded-md border border-admin-border text-admin-muted hover:bg-admin-surface cursor-pointer transition-colors"
@@ -1389,7 +1389,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <!-- Usage modal -->
     <BaseModal
       v-if="showUsageModal && selected"
-      :title="`${selected.filename}: used in ${usage.length} posts`"
+      :title="t('media.usedInPosts', { file: selected.filename, n: usage.length })"
       width="480px"
       @close="showUsageModal = false"
     >

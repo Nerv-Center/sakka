@@ -114,8 +114,6 @@
         "renameBody": "Changing the slug from \"{from}\" to \"{to}\" will change this post's URL. Existing links will break. Continue?",
         "renameConfirm": "Yes, rename",
         "location": "Space / Category",
-        "move": "Move…",
-        "moveTitle": "Move post",
         "parentLabel": "Parent page",
         "noParent": "Top-level page (no parent)",
         "changeParent": "Change parent…",
@@ -165,13 +163,13 @@
     "notehead": {
       "editedRelative": "Edited {time}",
       "editedNever": "Never edited",
-      "words": "{n} words"
+      "words": "{n} word | {n} words"
     },
     "wikihead": {
       "editedRelative": "Edited {time}",
       "editedNever": "not saved yet",
       "editedBy": "by {author}",
-      "words": "{n} words",
+      "words": "{n} word | {n} words",
       "placeholderCrumbs": "Wiki page",
       "untitled": "Untitled wiki page",
       "contributorsLabel": "Contributors",
@@ -479,7 +477,7 @@
       "noMedia": "No media uploaded yet.",
       "upload": "Upload",
       "fit": "Fit",
-      "insertImages": "Insert {n} images"
+      "insertImages": "Insert {n} image | Insert {n} images"
     },
     "publishingBlock": {
       "byline": "Byline",
@@ -582,7 +580,7 @@
       "trash": "Trash",
       "expandAll": "Expand all",
       "collapseAll": "Collapse all",
-      "treeSummary": "{total} pages ({root} root, {children} children)",
+      "treeSummary": "Pages: {total}, root: {root}, children: {children}",
       "toggleColumnsTitle": "Toggle columns",
       "columnPage": "Page",
       "columnTitle": "Title",
@@ -644,9 +642,9 @@
   },
   "navigator": {
     "label": "Notes browser",
-    "noteCount": "{n} notes",
+    "noteCount": "{n} note | {n} notes",
     "searchPlaceholder": "Search notes…",
-    "results": "{n} results",
+    "results": "{n} result | {n} results",
     "noMatches": "No matches",
     "recent": "Recent",
     "categories": "Categories",
@@ -791,6 +789,9 @@
     }
   },
   "media": {
+    "fileCount": "{n} file | {n} files",
+    "deleteFiles": "Delete {n} file | Delete {n} files",
+    "usedInPosts": "{file}: used in {n} post | {file}: used in {n} posts",
     "private": {
       "lockTitle": "Private — only space members can see this",
       "makePrivate": "Make private",
@@ -806,7 +807,8 @@
     "reader": "Reader",
     "author": "Author",
     "editor": "Editor",
-    "space-admin": "Space admin"
+    "space-admin": "Space admin",
+    "instance-admin": "Instance admin"
   },
   "cards": {
     "cardDimensions": {
@@ -930,7 +932,7 @@
       "clearButton": "Clear",
       "presetLabel": "Preset",
       "buttonIconLabel": "Button icon",
-      "translationsLabel": "Translations ({count} languages)",
+      "translationsLabel": "Translations ({count} language) | Translations ({count} languages)",
       "blockSizeLabel": "Block size",
       "censorBlurLabel": "Censored blur",
       "blurStrengthLabel": "Blur strength"
@@ -1000,7 +1002,7 @@
         "newPost": "New post",
         "yourSpaces": "Your spaces",
         "noSpaces": "No spaces yet.",
-        "postCount": "{n} posts"
+        "postCount": "{n} post | {n} posts"
       },
       "mediaPanel": {
         "searchPlaceholder": "Search media…",
@@ -1051,6 +1053,8 @@
         "save": "Save"
       },
       "postsPanel": {
+        "count": "{n} post | {n} posts",
+        "filteredCount": "{shown} of {n} post | {shown} of {n} posts",
         "allSpaces": "All spaces",
         "allPosts": "All",
         "allStatus": "All status",
@@ -1356,8 +1360,8 @@
       "title": "Crawler observation",
       "loadingStatus": "Loading observation status…",
       "statusLoadFailed": "Could not load crawler observation status. Reload the page to try again.",
-      "statusSummary": "{responses} responses observed since server start, {buckets} tracking buckets, {queued} audit events queued",
-      "capacitySummary": "{dropped} audit events dropped, {untracked} buckets could not be tracked",
+      "statusSummary": "Responses observed since server start: {responses}. Tracking buckets: {buckets}. Audit events queued: {queued}.",
+      "capacitySummary": "Audit events dropped: {dropped}. Buckets that could not be tracked: {untracked}.",
       "identitySources": "Crawler identity sources",
       "addressCount": "{count} published ranges",
       "availability": {
@@ -1457,7 +1461,7 @@
         "exportBtn": "Export settings",
         "exporting": "Exporting...",
         "importBtn": "Import settings",
-        "reviewImport": "Review import — {count} settings will be overwritten",
+        "reviewImport": "Review import — {count} setting will be overwritten | Review import — {count} settings will be overwritten",
         "exportedOn": "Exported on",
         "tableKey": "Key",
         "tableValue": "Value",
@@ -1504,7 +1508,7 @@
         "addRemote": "Add remote",
         "deleteConfirmTitle": "Delete remote",
         "deleteConfirm": "Delete \"{codename}\"?",
-        "deleteConfirmSpaces": "Delete \"{codename}\"? {count} space(s) will become local-only."
+        "deleteConfirmSpaces": "Delete \"{codename}\"? {count} space will become local-only. | Delete \"{codename}\"? {count} spaces will become local-only."
       },
       "auth": {
         "none": "None",
@@ -1619,7 +1623,6 @@
         "failed": "failed"
       }
     },
-    "railFoot": "{n} sections",
     "row": {
       "saved": "Saved",
       "saving": "Saving…",
@@ -2457,9 +2460,12 @@
         "confirm": "Delete"
       }
     },
+    "usersPage": {
+      "count": "{n} user | {n} users"
+    },
     "spacesPage": {
       "title": "Spaces",
-      "count": "{n} spaces",
+      "count": "{n} space | {n} spaces",
       "cancel": "Cancel",
       "newSpace": "New space",
       "loading": "Loading spaces...",
@@ -2481,7 +2487,7 @@
       "building": "Building",
       "buildTimedOut": "The build for {slug} did not finish in time. Check the server logs.",
       "title": "Themes",
-      "count": "{n} themes",
+      "count": "{n} theme | {n} themes",
       "cancel": "Cancel",
       "newTheme": "New theme",
       "import": "Import",
@@ -2494,7 +2500,7 @@
       "previewLoading": "Loading preview…",
       "previewUnavailable": "Colors unavailable",
       "badgeBuiltin": "Built-in",
-      "templateCount": "{n} templates",
+      "templateCount": "{n} template | {n} templates",
       "spaceCount": "used by {n} spaces | used by {n} space | used by {n} spaces",
       "spacesByDefault": "{n} spaces, by default | {n} space, by default | {n} spaces, by default",
       "spacesPartlyByDefault": "{total} spaces, {n} by default",
@@ -2532,7 +2538,7 @@
       "actionDuplicate": "Duplicate",
       "actionExport": "Export",
       "actionDelete": "Delete",
-      "chromeOverrides": "{n} header and footer overrides | {n} header and footer override | {n} header and footer overrides",
+      "chromeOverrides": "component override | component overrides",
       "reset": "Reset",
       "appliedToSection": "Applied to",
       "assignBtn": "Assign theme",
@@ -2544,7 +2550,7 @@
     },
     "trashPage": {
       "title": "Trash",
-      "headerCount": "{n} items",
+      "headerCount": "{n} item | {n} items",
       "loading": "Loading trash...",
       "searchPlaceholder": "Search trash...",
       "filterSpace": "Space",
@@ -2595,7 +2601,7 @@
     },
     "libraryPage": {
       "title": "Library",
-      "moduleCount": "{n} modules",
+      "moduleCount": "{n} module | {n} modules",
       "cancel": "Cancel",
       "newModule": "New module",
       "loading": "Loading library...",
@@ -2614,7 +2620,7 @@
       "recommendedTitle": "Recommended for blogs",
       "curatedCount": "{n} curated packages",
       "universeTitle": "Typst Universe",
-      "packageCount": "{n} packages",
+      "packageCount": "{n} package | {n} packages",
       "searchPackages": "Search packages...",
       "loadingPackages": "Loading...",
       "allCategories": "All categories",
@@ -2810,10 +2816,10 @@
         "hits": "{n} hits"
       },
       "observation": {
-        "thresholdExceeded": "Threshold exceeded for {scope}: {count} (limit {limit} in {minutes} minutes; observation only)",
+        "thresholdExceeded": "Threshold exceeded for {scope}: {count} (limit {limit} in {minutes} min; observation only)",
         "unverifiedCrawler": "Unverified crawler claim (access unchanged)",
         "trackingCapacity": "Observation capacity reached",
-        "requests": "{count} requests",
+        "requests": "{count} request | {count} requests",
         "documents": "{count} distinct documents",
         "bytes": "{count} MiB delivered",
         "concurrent": "{count} concurrent responses",
@@ -2918,7 +2924,7 @@
       "details": "Details",
       "minimumSummary": "{width}rem minimum",
       "bodyFollowsPage": "Content follows page",
-      "previewColumns": "{count} columns in preview",
+      "previewColumns": "{count} column in preview | {count} columns in preview",
       "limitSummary": "Limit {count}",
       "autoShort": "Auto",
       "cardWidth": "Card width",
@@ -3248,13 +3254,13 @@
       "detailCompleted": "Completed",
       "detailElapsed": "Elapsed",
       "encodeSettings": "Encode settings",
-      "attemptsOf": "Attempts: {n} of {n}",
+      "attemptsCount": "Attempts: {n}",
       "exhausted": "(exhausted)",
       "attemptN": "Attempt {n}",
       "whyItFailed": "Why it failed",
       "exitCodeStage": "exit {code}, stage: {stage}",
       "fullLog": "Full log (latest attempt)",
-      "attemptsExhausted": "{n} attempt(s) exhausted",
+      "attemptsExhausted": "{n} attempt exhausted | {n} attempts exhausted",
       "retrying": "Retrying…",
       "retryJob": "↻ Retry job",
       "retryFailed": "Could not retry the job. Try again.",

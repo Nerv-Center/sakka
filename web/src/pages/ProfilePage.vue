@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 import { toErrorMessage } from '@/utils/error'
 import {
   listPasskeys,
@@ -26,6 +27,7 @@ import { USER_SCOPE } from '@/settings/scope'
 import { queueUserPreferencePatch } from '@/settings/userPreferenceWriter'
 
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 const { user } = useAuth()
 
 let committedDisplayName: string | null = user.value?.display_name ?? null
@@ -253,7 +255,7 @@ onMounted(() => {
         <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.usernameLabel') }}</dt>
         <dd class="font-mono text-admin-fg">{{ user?.username }}</dd>
         <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.roleLabel') }}</dt>
-        <dd class="text-admin-fg">{{ user?.role }}</dd>
+        <dd class="text-admin-fg">{{ user ? roleLabel(user.role) : '' }}</dd>
       </dl>
 
       <div class="mt-3.5">

@@ -45,6 +45,12 @@ async function mountOnPhone(phone = true) {
   return wrapper
 }
 
+it('counts one user in the singular', async () => {
+  const wrapper = await mountOnPhone(false)
+  expect(wrapper.text()).toContain('1 user')
+  expect(wrapper.text()).not.toContain('1 users')
+})
+
 describe('UsersPage on a phone', () => {
   it('has no password replacement action', async () => {
     const wrapper = await mountOnPhone()

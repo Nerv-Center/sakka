@@ -253,8 +253,8 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     )
 
     // Attempt timeline: all 3 entries visible.
-    // The timeline section header says "Attempts: 3 of 3 (exhausted)".
-    await expect(page.getByText(/Attempts: 3 of 3/)).toBeVisible()
+    // The timeline section header says "Attempts: 3 (exhausted)".
+    await expect(page.getByText(/Attempts: 3\b/)).toBeVisible()
     // Each entry has "Attempt N" as bold text inside the timeline.
     await expect(page.getByText('Attempt 1')).toBeVisible()
     await expect(page.getByText('Attempt 2')).toBeVisible()

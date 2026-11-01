@@ -275,7 +275,7 @@ async function doDelete() {
         </div>
       </div>
 
-      <!-- Chrome overrides hiding this theme's defaults -->
+      <!-- Instance-level component settings hiding this theme's defaults -->
       <div v-if="chromeOverrideCount > 0" class="panel chrome-panel" data-testid="chrome-overrides">
         <div class="chrome-head">
           <span class="chrome-count">{{ chromeOverrideCount }}</span>

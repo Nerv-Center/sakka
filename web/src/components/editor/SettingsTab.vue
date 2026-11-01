@@ -19,7 +19,6 @@ const { isBlogMode, isLiveMode } = useEditorKind()
 // reader cares about the affirmative blog case.
 const emit = defineEmits<{
   'rename-slug': [v: string]
-  'move-post': [opts: { space: string; category: string }]
   delete: []
 }>()
 
@@ -85,7 +84,6 @@ const navItems = computed<{ key: SettingsSection; label: string; danger?: boolea
       <PostIdentitySection
         v-else-if="activeSection === 'identity'"
         @rename-slug="emit('rename-slug', $event)"
-        @move-post="emit('move-post', $event)"
       />
       <SettingsSharingSection v-else-if="activeSection === 'sharing'" />
       <SettingsPresentationSection v-else-if="activeSection === 'presentation'" />

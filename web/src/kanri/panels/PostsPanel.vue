@@ -178,8 +178,8 @@ const hasActiveFilters = computed(() =>
     || filterType.value || includeTags.value.length || excludeTags.value.length))
 
 const countLabel = computed(() => hasActiveFilters.value
-  ? `${filteredPosts.value.length} of ${posts.value.length} posts`
-  : `${posts.value.length} ${posts.value.length === 1 ? 'post' : 'posts'}`)
+  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: posts.value.length })
+  : t('kanri.panels.postsPanel.count', { n: posts.value.length }))
 
 // --- Write affordance ---
 // Space scope → the role SpaceView already fetched (passed via canWrite). House

@@ -27,8 +27,10 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 const route = useRoute()
 const router = useRouter()
 const slug = route.params.slug as string
@@ -631,7 +633,7 @@ async function handleDeleteCategory(
               class="flex items-center gap-2 px-2 py-1 bg-admin-surface rounded text-sm group"
             >
               <span class="font-medium text-admin-fg">{{ usernameForId(perm.user_id) }}</span>
-              <span class="text-xs text-admin-muted capitalize">{{ perm.role }}</span>
+              <span class="text-xs text-admin-muted">{{ roleLabel(perm.role) }}</span>
               <button
                 class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
                 @click="handleRevokePermission(perm.user_id)"

@@ -157,6 +157,16 @@ describe('OverviewPanel data source', () => {
 
 
 describe('PostsPanel publication filtering', () => {
+  it('counts one post in the singular, with and without a filter', async () => {
+    vi.mocked(listSpacePosts).mockResolvedValue([post('published', false)] as never)
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    expect(w.get('[data-testid="kanri-posts-count"]').text()).toBe('1 post')
+    w.findComponent(ContentFilterBar).vm.$emit('update:filterStatus', 'published')
+    await flushPromises()
+    expect(w.get('[data-testid="kanri-posts-count"]').text()).toBe('1 of 1 post')
+  })
+
   it('keeps future scheduled posts out of Published and offers a Scheduled filter', async () => {
     const scheduled = { ...post('scheduled', false), publish_at: '2999-01-01T00:00:00Z' }
     vi.mocked(listSpacePosts).mockResolvedValue([post('published', false), post('draft', true), scheduled] as never)

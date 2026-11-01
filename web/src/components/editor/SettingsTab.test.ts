@@ -81,6 +81,16 @@ describe('SettingsTab — nav items', () => {
     expect(w.find('[data-testid="settings-nav-danger"]').exists()).toBe(true)
   })
 
+  it('shows the post location with no Move action', () => {
+    state.allSpaces.value = [space('n', 'notes')]
+    state.selectedSpace.value = 'n'
+    routeMock.query = {}
+    const w = mount(SettingsTab, { global: { plugins: [i18n] } })
+    const identity = w.findComponent({ name: 'PostIdentitySection' })
+    expect(identity.text()).toContain('Space / Category')
+    expect(identity.text()).not.toContain('Move')
+  })
+
   it('defaults active section to Identity in notes mode (not Publishing)', () => {
     state.allSpaces.value = [space('n', 'notes')]
     state.selectedSpace.value = 'n'

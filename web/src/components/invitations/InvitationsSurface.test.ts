@@ -49,6 +49,14 @@ function mountSurface(scope: SpaceInfo | null) {
 describe('InvitationsSurface', () => {
   afterEach(() => vi.clearAllMocks())
 
+  it('names the invitation role in the table', async () => {
+    const w = mountSurface(techScope)
+    await new Promise(r => setTimeout(r, 0))
+    await w.vm.$nextTick()
+    expect(w.text()).toContain('Author')
+    expect(w.text()).not.toContain('author')
+  })
+
   it('space scope renders the space name in the header', async () => {
     const w = mountSurface(techScope)
     await new Promise(r => setTimeout(r, 0))

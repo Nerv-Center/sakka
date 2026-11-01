@@ -12,6 +12,10 @@ export const TABLE_LIMITS: Readonly<TableLimits> = Object.freeze({
   maxInputBytes: 1048576, maxRows: 1000, maxColumns: 64, maxCells: 20000, maxCellBytes: 16384,
 })
 
+export function tableSizeLabel(rows: number, columns: number): string {
+  return `${rows} ${rows === 1 ? 'row' : 'rows'}, ${columns} ${columns === 1 ? 'column' : 'columns'}`
+}
+
 export type InlineRun =
   | { kind: 'text'; text: string }
   | { kind: 'break' }

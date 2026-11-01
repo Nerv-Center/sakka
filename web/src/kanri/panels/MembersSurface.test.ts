@@ -61,6 +61,21 @@ describe('MembersSurface — space scope', () => {
     expect(text).toContain('carol')
   })
 
+  it('names roles in the badge and the select, and keeps the role value on the select', async () => {
+    vi.mocked(listSpaceMembers).mockResolvedValue([
+      { user_id: 2, username: 'bob', role: 'space-admin' },
+    ])
+    const w = mountSpace()
+    await flushPromises()
+    const roster = w.find('[data-testid="members-roster"]')
+    expect(roster.text()).toContain('Space admin')
+    expect(roster.text()).not.toContain('space-admin')
+    const select = w.find('[data-testid="role-select-2"]')
+    expect(select.element).toHaveProperty('value', 'space-admin')
+    expect(select.findAll('option').map(o => o.text())).toEqual(['Reader', 'Author', 'Editor', 'Space admin'])
+    expect(w.find('[data-testid="invite-role"]').findAll('option').map(o => o.text())).toEqual(['Reader', 'Author', 'Editor', 'Space admin'])
+  })
+
   it('labels the surface "Members" in a space', async () => {
     const w = mountSpace()
     await flushPromises()

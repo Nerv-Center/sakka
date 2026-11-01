@@ -8,7 +8,6 @@ import { useEditorKind } from '@/composables/useEditorKind'
 
 const emit = defineEmits<{
   'rename-slug': [newSlug: string]
-  'move-post': [opts: { space: string; category: string }]
 }>()
 
 const { t } = useI18n()
@@ -25,7 +24,6 @@ function handleParentUpdate(v: { category: string | null; slug: string | null })
 
 const slugInputEl = ref<HTMLInputElement | null>(null)
 const renameModalOpen = ref(false)
-const moveModalOpen = ref(false)
 
 async function startRename() {
   customSlug.value = slug.value
@@ -79,7 +77,6 @@ function cancelRename() {
       <span class="row-label">{{ t('editor.settingsTab.identity.location') }}</span>
       <div class="row-body">
         <code class="row-value">{{ selectedSpace }} / {{ selectedCategory }}</code>
-        <button class="row-action" @click="moveModalOpen = true">{{ t('editor.settingsTab.identity.move') }}</button>
       </div>
     </div>
 
@@ -102,12 +99,6 @@ function cancelRename() {
       <template #footer>
         <button class="btn-secondary" @click="renameModalOpen = false">{{ t('common.cancel') }}</button>
         <button class="btn-primary" @click="doRename">{{ t('editor.settingsTab.identity.renameConfirm') }}</button>
-      </template>
-    </BaseModal>
-
-    <BaseModal v-if="moveModalOpen" :title="t('editor.settingsTab.identity.moveTitle')" @close="moveModalOpen = false">
-      <template #footer>
-        <button class="btn-secondary" @click="moveModalOpen = false">{{ t('common.close') }}</button>
       </template>
     </BaseModal>
   </section>

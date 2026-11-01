@@ -257,7 +257,7 @@ defineExpose({ canLeave, owner })
         </article>
         <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="owner.session" :active="mode === 'source'" :space="space" :category="category" :slug="owner.saved.value?.location.slug ?? ''" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="save()" />
       </div>
-      <footer class="editor-status"><span>{{ words }} words</span><span>Typst document</span><span v-if="owner?.recovered.value">Recovered from this device</span><button v-if="owner?.saved.value" @click="modal = 'versions'">Versions</button></footer>
+      <footer class="editor-status"><span>{{ words }} {{ words === 1 ? 'word' : 'words' }}</span><span>Typst document</span><span v-if="owner?.recovered.value">Recovered from this device</span><button v-if="owner?.saved.value" @click="modal = 'versions'">Versions</button></footer>
     </section>
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="slug" :category="category" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
