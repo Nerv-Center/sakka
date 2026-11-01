@@ -250,29 +250,29 @@ export function buildInstanceIndex(t: Translate): SettingsIndexEntry[] {
 function editorEntries(t: Translate): SettingsIndexEntry[] {
   return [
     // ── Layout ──────────────────────────────────────────────────────────
-    { id: 'sidebar-side', sectionId: 'layout', label: t('settings.fields.sidebar-side.label'), description: t('editor.editorSettingsDialog.si.outlinePosition.desc'), keywords: ['left', 'right', 'side'], covers: ['sidebar-side'] },
-    { id: 'sidebar-mode', sectionId: 'layout', label: t('settings.fields.sidebar-mode.label'), description: t('editor.editorSettingsDialog.si.outlinePlacement.desc'), keywords: ['inline', 'floating', 'pinned', 'overlay', 'docked'], covers: ['sidebar-mode'] },
-    { id: 'preview-layout', sectionId: 'layout', label: t('settings.fields.preview-layout.label'), description: t('editor.editorSettingsDialog.si.previewLayout.desc'), keywords: ['split', 'tab'], covers: ['preview-layout'] },
-    { id: 'split-locked', sectionId: 'layout', label: t('settings.fields.split-locked.label'), description: t('editor.editorSettingsDialog.si.splitLock.desc'), typeChip: chipFor('split-locked'), covers: ['split-locked'] },
-    { id: 'split-ratio', sectionId: 'layout', label: t('settings.fields.split-ratio.label'), description: t('editor.editorSettingsDialog.si.splitRatio.desc'), typeChip: chipFor('split-ratio', { min: 15, max: 85, unit: '%' }), covers: ['split-ratio'] },
+    { id: 'sidebar-side', sectionId: 'layout', label: t('settings.fields.sidebar-side.label'), keywords: ['left', 'right', 'side', 'outline panel', 'dock'], covers: ['sidebar-side'] },
+    { id: 'sidebar-mode', sectionId: 'layout', label: t('settings.fields.sidebar-mode.label'), keywords: ['inline', 'floating', 'pinned', 'overlay', 'docked', 'column', 'window'], covers: ['sidebar-mode'] },
+    { id: 'preview-layout', sectionId: 'layout', label: t('settings.fields.preview-layout.label'), keywords: ['split', 'tab', 'side by side', 'full-width'], covers: ['preview-layout'] },
+    { id: 'split-locked', sectionId: 'layout', label: t('settings.fields.split-locked.label'), keywords: ['resize', 'drag', 'lock'], typeChip: chipFor('split-locked'), covers: ['split-locked'] },
+    { id: 'split-ratio', sectionId: 'layout', label: t('settings.fields.split-ratio.label'), keywords: ['percentage', 'width', 'editor pane'], typeChip: chipFor('split-ratio', { min: 15, max: 85, unit: '%' }), covers: ['split-ratio'] },
 
     // ── Editor ──────────────────────────────────────────────────────────
-    { id: 'word-wrap', sectionId: 'editor', label: t('settings.fields.word-wrap.label'), description: t('editor.editorSettingsDialog.si.wordWrap.desc'), typeChip: chipFor('word-wrap'), covers: ['word-wrap'] },
-    { id: 'line-numbers', sectionId: 'editor', label: t('settings.fields.line-numbers.label'), description: t('editor.editorSettingsDialog.si.lineNumbers.desc'), keywords: ['gutter'], typeChip: chipFor('line-numbers'), covers: ['line-numbers'] },
-    { id: 'tab-size', sectionId: 'editor', label: t('settings.fields.tab-size.label'), description: t('editor.editorSettingsDialog.si.tabSize.desc'), keywords: ['indent', '2', '4', '8'], typeChip: chipFor('tab-size'), covers: ['tab-size'] },
-    { id: 'show-whitespace', sectionId: 'editor', label: t('settings.fields.show-whitespace.label'), description: t('editor.editorSettingsDialog.si.showWhitespace.desc'), keywords: ['invisible', 'characters', 'dots'], typeChip: chipFor('show-whitespace'), covers: ['show-whitespace'] },
-    { id: 'vim-mode', sectionId: 'editor', label: t('settings.fields.vim-mode.label'), description: t('editor.editorSettingsDialog.si.vimMode.desc'), keywords: ['modal', 'keymap'], typeChip: chipFor('vim-mode'), covers: ['vim-mode'] },
-    { id: 'spell-check', sectionId: 'editor', label: t('settings.fields.spell-check.label'), description: t('editor.editorSettingsDialog.si.spellCheck.desc'), keywords: ['spelling', 'typos'], typeChip: chipFor('spell-check'), covers: ['spell-check'] },
-    { id: 'autosave-interval', sectionId: 'editor', label: t('settings.fields.autosave-interval.label'), description: t('editor.editorSettingsDialog.si.autosaveInterval.desc'), keywords: ['save', 'debounce', 'timer'], typeChip: chipFor('autosave-interval', { min: 500, max: 5000, unit: 'ms' }), covers: ['autosave-interval'] },
-    { id: 'font-size', sectionId: 'editor', label: t('settings.fields.font-size.label'), description: t('editor.editorSettingsDialog.si.fontSize.desc'), typeChip: chipFor('font-size', { min: 10, max: 24, unit: 'px' }), covers: ['font-size'] },
+    { id: 'word-wrap', sectionId: 'editor', label: t('settings.fields.word-wrap.label'), keywords: ['wrap', 'long lines', 'horizontal scroll'], typeChip: chipFor('word-wrap'), covers: ['word-wrap'] },
+    { id: 'line-numbers', sectionId: 'editor', label: t('settings.fields.line-numbers.label'), keywords: ['gutter', 'line number'], typeChip: chipFor('line-numbers'), covers: ['line-numbers'] },
+    { id: 'tab-size', sectionId: 'editor', label: t('settings.fields.tab-size.label'), keywords: ['indent', '2', '4', '8', 'spaces', 'tab character'], typeChip: chipFor('tab-size'), covers: ['tab-size'] },
+    { id: 'show-whitespace', sectionId: 'editor', label: t('settings.fields.show-whitespace.label'), keywords: ['invisible', 'characters', 'dots', 'spaces', 'tabs', 'visible'], typeChip: chipFor('show-whitespace'), covers: ['show-whitespace'] },
+    { id: 'vim-mode', sectionId: 'editor', label: t('settings.fields.vim-mode.label'), keywords: ['modal', 'keymap', 'vim', 'keybindings', 'normal mode'], typeChip: chipFor('vim-mode'), covers: ['vim-mode'] },
+    { id: 'spell-check', sectionId: 'editor', label: t('settings.fields.spell-check.label'), keywords: ['spelling', 'typos', 'browser', 'underlines'], typeChip: chipFor('spell-check'), covers: ['spell-check'] },
+    { id: 'autosave-interval', sectionId: 'editor', label: t('settings.fields.autosave-interval.label'), keywords: ['save', 'debounce', 'timer', 'draft', 'drafts', 'keystroke'], typeChip: chipFor('autosave-interval', { min: 500, max: 5000, unit: 'ms' }), covers: ['autosave-interval'] },
+    { id: 'font-size', sectionId: 'editor', label: t('settings.fields.font-size.label'), keywords: ['pixels', 'code editor'], typeChip: chipFor('font-size', { min: 10, max: 24, unit: 'px' }), covers: ['font-size'] },
 
     // ── Appearance ──────────────────────────────────────────────────────
-    { id: 'admin-theme-mode', sectionId: 'appearance', label: t('settings.fields.admin-theme-mode.label'), description: t('editor.editorSettingsDialog.si.themeMode.desc'), keywords: ['dark', 'light', 'auto', 'color scheme'], covers: ['admin-theme-mode'] },
-    { id: 'admin-theme-seed', sectionId: 'appearance', label: t('settings.fields.admin-theme-seed.label'), description: t('editor.editorSettingsDialog.si.seed.desc'), keywords: ['color', 'picker', 'accent', 'palette'], covers: ['admin-theme-seed'] },
-    { id: 'admin-bg-preset', sectionId: 'appearance', label: t('settings.fields.admin-bg-preset.label'), description: t('editor.editorSettingsDialog.si.bgPreset.desc'), keywords: ['paper', 'slate', 'white', 'sepia', 'background'], covers: ['admin-bg-preset'] },
-    { id: 'admin-font-display', sectionId: 'appearance', label: t('settings.fields.admin-font-display.label'), description: t('editor.editorSettingsDialog.si.fontDisplay.desc'), keywords: ['serif', 'sans', 'typography', 'font'], covers: ['admin-font-display'] },
-    { id: 'admin-rail-style', sectionId: 'appearance', label: t('settings.fields.admin-rail-style.label'), description: t('editor.editorSettingsDialog.si.railStyle.desc'), keywords: ['sidebar', 'rail'], covers: ['admin-rail-style'] },
-    { id: 'editor-theme-override', sectionId: 'appearance', label: t('settings.fields.editor-theme-override.label'), description: t('editor.editorSettingsDialog.si.editorTheme.desc'), keywords: ['codemirror', 'cm6'], covers: ['editor-theme-override'] },
+    { id: 'admin-theme-mode', sectionId: 'appearance', label: t('settings.fields.admin-theme-mode.label'), keywords: ['dark', 'light', 'auto', 'color scheme', 'theme'], covers: ['admin-theme-mode'] },
+    { id: 'admin-theme-seed', sectionId: 'appearance', label: t('settings.fields.admin-theme-seed.label'), keywords: ['color', 'picker', 'accent', 'palette', 'seed', 'base color'], covers: ['admin-theme-seed'] },
+    { id: 'admin-bg-preset', sectionId: 'appearance', label: t('settings.fields.admin-bg-preset.label'), keywords: ['paper', 'slate', 'white', 'sepia', 'background', 'off-white', 'cream', 'gray'], covers: ['admin-bg-preset'] },
+    { id: 'admin-font-display', sectionId: 'appearance', label: t('settings.fields.admin-font-display.label'), keywords: ['serif', 'sans', 'typography', 'font', 'title'], covers: ['admin-font-display'] },
+    { id: 'admin-rail-style', sectionId: 'appearance', label: t('settings.fields.admin-rail-style.label'), keywords: ['sidebar', 'rail', 'dark'], covers: ['admin-rail-style'] },
+    { id: 'editor-theme-override', sectionId: 'appearance', label: t('settings.fields.editor-theme-override.label'), keywords: ['codemirror', 'cm6', 'match app', 'always light', 'always dark'], covers: ['editor-theme-override'] },
     // Lives on ProfilePage.vue today, not EditorSettingsDialog — the old
     // dialog's settingsIndex predates this manifest key and never covered
     // it. Grouped under Appearance (matches the manifest's own `section`)
@@ -282,10 +282,10 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'editor_fab_visible', sectionId: 'appearance', label: t('settings.fields.editor_fab_visible.label'), keywords: ['floating action button', 'floating button', 'new post', 'quick post', 'public page', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
 
     // ── Accessibility ───────────────────────────────────────────────────
-    { id: 'admin-contrast', sectionId: 'accessibility', label: t('settings.fields.admin-contrast.label'), description: t('editor.editorSettingsDialog.si.contrast.desc'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast'], covers: ['admin-contrast'] },
-    { id: 'admin-focus-ring', sectionId: 'accessibility', label: t('settings.fields.admin-focus-ring.label'), description: t('editor.editorSettingsDialog.si.focusRing.desc'), keywords: ['keyboard', 'outline', 'focus'], covers: ['admin-focus-ring'] },
-    { id: 'admin-reduce-motion', sectionId: 'accessibility', label: t('settings.fields.admin-reduce-motion.label'), description: t('editor.editorSettingsDialog.si.reduceMotion.desc'), keywords: ['animation', 'transition', 'motion'], covers: ['admin-reduce-motion'] },
-    { id: 'tab-moves-focus', sectionId: 'accessibility', label: t('settings.fields.tab-moves-focus.label'), description: t('editor.editorSettingsDialog.si.tabMovesFocus.desc'), keywords: ['keyboard', 'tab'], typeChip: chipFor('tab-moves-focus'), covers: ['tab-moves-focus'] },
+    { id: 'admin-contrast', sectionId: 'accessibility', label: t('settings.fields.admin-contrast.label'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast', 'high contrast', 'black', 'white'], covers: ['admin-contrast'] },
+    { id: 'admin-focus-ring', sectionId: 'accessibility', label: t('settings.fields.admin-focus-ring.label'), keywords: ['keyboard', 'outline', 'focus', 'thick', 'low vision', 'strong'], covers: ['admin-focus-ring'] },
+    { id: 'admin-reduce-motion', sectionId: 'accessibility', label: t('settings.fields.admin-reduce-motion.label'), keywords: ['animation', 'transition', 'motion', 'match os', 'always on', 'always off'], covers: ['admin-reduce-motion'] },
+    { id: 'tab-moves-focus', sectionId: 'accessibility', label: t('settings.fields.tab-moves-focus.label'), keywords: ['keyboard', 'tab', 'indent', 'tab key'], typeChip: chipFor('tab-moves-focus'), covers: ['tab-moves-focus'] },
   ]
 }
 

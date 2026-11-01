@@ -26,18 +26,17 @@
       "outline": "Toggle outline",
       "toggleNavigator": "Toggle navigator",
       "focus": "Focus mode",
-      "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
+      "focusUnavailable": "Switch to the Editor tab to use focus mode.",
       "prefs": "Editor preferences",
       "account": "Account",
       "theme": {
-        "auto": "Theme: Auto (currently {resolved}) — click for Light",
-        "light": "Theme: Light — click for Dark",
-        "dark": "Theme: Dark — click for Auto"
+        "auto": "Theme: Auto (currently {resolved})",
+        "light": "Theme: Light",
+        "dark": "Theme: Dark"
       }
     },
     "topBar": {
-      "searchPlaceholder": "Search posts, media, settings…",
-      "searchComingSoon": "Workspace search coming soon"
+      "searchPlaceholder": "Search posts, media, settings…"
     },
     "tabStrip": {
       "tabs": {
@@ -110,14 +109,13 @@
       "identity": {
         "label": "Identity",
         "slug": "Slug",
-        "rename": "rename",
+        "rename": "Rename",
         "renameTitle": "Rename slug?",
         "renameBody": "Changing the slug from \"{from}\" to \"{to}\" will change this post's URL. Existing links will break. Continue?",
         "renameConfirm": "Yes, rename",
         "location": "Space / Category",
-        "move": "move…",
+        "move": "Move…",
         "moveTitle": "Move post",
-        "movePlaceholder": "Move modal full implementation in follow-up task — pickers + confirm warning.",
         "parentLabel": "Parent page",
         "noParent": "Top-level page (no parent)",
         "changeParent": "Change parent…",
@@ -143,13 +141,13 @@
       "navLabel": "Settings sections"
     },
     "versionsTab": {
-      "emptyNew": "No versions yet — save some changes to start tracking.",
-      "emptySelect": "Select a version on the left to see the diff."
+      "emptyNew": "No versions yet.",
+      "emptySelect": "Select a version."
     },
     "head": {
       "untitled": "Untitled",
       "addSummary": "Add a summary…",
-      "words": "WORDS",
+      "words": "words",
       "status": {
         "draft": "Draft",
         "scheduled": "Scheduled",
@@ -165,16 +163,16 @@
       }
     },
     "notehead": {
-      "editedRelative": "edited {time}",
+      "editedRelative": "Edited {time}",
       "editedNever": "Never edited",
       "words": "{n} words"
     },
     "wikihead": {
-      "editedRelative": "edited {time}",
+      "editedRelative": "Edited {time}",
       "editedNever": "not saved yet",
       "editedBy": "by {author}",
       "words": "{n} words",
-      "placeholderCrumbs": "wiki page",
+      "placeholderCrumbs": "Wiki page",
       "untitled": "Untitled wiki page",
       "contributorsLabel": "Contributors",
       "moreContributors": "+{n}"
@@ -183,15 +181,11 @@
       "title": "Outline",
       "collapse": "Collapse",
       "expand": "Expand",
-      "empty": "Add a heading (= for H1) to see the outline.",
       "emptyTitle": "No headings yet",
-      "emptyHintBefore": "Start a line with",
-      "emptyHintExample": "Your heading",
-      "emptyHintAfter": "to add one.",
       "searchPlaceholder": "Filter headings…",
       "searchClear": "Clear filter",
       "noMatches": "No matches",
-      "noMatchesHint": "Nothing matches \"{query}\". Press Esc to clear."
+      "noMatchesHint": "No matches for \"{query}\""
     },
     "metaRail": {
       "backlinks": {
@@ -212,10 +206,10 @@
       "noteInfo": {
         "title": "Note info",
         "slug": "Slug",
-        "rename": "rename",
+        "rename": "Rename",
         "license": "License",
         "licenseNone": "(none)",
-        "change": "change",
+        "change": "Change",
         "deleteNote": "Delete this note"
       }
     },
@@ -231,7 +225,7 @@
       "license": "License",
       "licenseDefault": "Site default",
       "cover": "Cover",
-      "coverNone": "(none — social previews use default)",
+      "coverNone": "(none)",
       "scheduleAt": "Schedule",
       "notePublish": "This post will become visible to readers immediately.",
       "notePublishPrivate": "Only people with access will see this post.",
@@ -240,18 +234,17 @@
         "heading": "Heads up",
         "noCover": "No cover image — social previews will show a default placeholder.",
         "noTags": "No tags — post won't appear in topic indexes.",
-        "noSummary": "Summary is empty — feed and search renderers will use auto-generated text.",
-        "lowWordCount": "Word count is below {n} — is this really ready to publish?"
+        "noSummary": "No summary. Feeds and search results use generated text.",
+        "lowWordCount": "Word count is below {n}."
       }
     },
     "coverBlock": {
       "noCover": "No cover",
-      "coverImage": "Cover Image",
+      "coverImage": "Cover image",
       "remove": "Remove",
       "noCoverImageSet": "No cover image set",
       "changeCover": "Change cover",
-      "chooseFromMedia": "Choose from media",
-      "ogImageHint": "Used as the background for social card previews (og:image)."
+      "chooseFromMedia": "Choose from media"
     },
     "diffBanner": {
       "newerVersion": "Newer version",
@@ -264,7 +257,7 @@
       "oldVersion": "Old version"
     },
     "editorSettingsDialog": {
-      "title": "Editor Settings",
+      "title": "Editor settings",
       "searchPlaceholder": "Search settings…",
       "searchAriaLabel": "Search settings",
       "clearSearch": "Clear search",
@@ -276,7 +269,6 @@
       "sectionOutlineRail": "Outline rail",
       "outlinePosition": "Position",
       "outlinePlacement": "Placement",
-      "outlinePlacementDesc": "Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.",
       "left": "Left",
       "right": "Right",
       "inline": "Inline",
@@ -284,141 +276,105 @@
       "pinned": "Pinned",
       "sectionPreview": "Preview",
       "previewLayoutLabel": "Layout",
-      "previewLayoutDesc": "Split: side by side. Tab: full-width swap.",
       "split": "Split",
       "tab": "Tab",
-      "sectionSplit": "Editor / Preview Split",
+      "sectionSplit": "Editor / preview split",
       "lockRatio": "Lock ratio",
       "ratio": "Ratio",
       "sectionVision": "Vision",
       "sectionMotion": "Motion",
-      "motionHint": "Disables transitions, animations, and smooth scrolling. Helps with motion sensitivity and on lower-end hardware.",
       "sectionKeyboard": "Keyboard",
-      "tabMovesFocusDesc": "When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.",
-      "sectionCodeEditor": "Code Editor",
-      "vimModeDesc": "Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.",
-      "spellCheckDesc": "Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.",
-      "autosaveDesc": "How long after the last keystroke we persist the in-progress draft to localStorage.",
+      "sectionCodeEditor": "Code editor",
       "autosaveFast": "Fast",
       "autosaveNormal": "Normal",
       "autosaveRelaxed": "Relaxed",
       "sectionCache": "Cache",
       "previewCache": "Preview cache",
-      "previewCacheDesc": "Cached previews load instantly. Max 20 posts.",
+      "previewCacheDesc": "Up to 20 posts.",
       "clearAll": "Clear all",
       "cacheCleared": "Cleared",
       "reduceMotion": {
         "matchOs": "Match OS",
-        "matchOsDesc": "Follow the system \"reduce motion\" preference (recommended).",
         "alwaysOn": "Always on",
-        "alwaysOnDesc": "Force-disable transitions and animations.",
-        "alwaysOff": "Always off",
-        "alwaysOffDesc": "Keep full animations even if the OS asks to reduce them."
+        "alwaysOff": "Always off"
       },
       "contrast": {
         "normal": "Normal",
-        "normalDesc": "Seed-derived palette (your selected colors).",
-        "high": "High",
-        "highDesc": "WCAG-AAA palette: pure black/white surfaces, deepened accents. Overrides seed and background preset."
+        "high": "High"
       },
       "focusRing": {
         "default": "Default",
-        "defaultDesc": "Standard 2px accent focus outline on keyboard navigation.",
-        "strong": "Strong",
-        "strongDesc": "Thicker 3px outline plus a soft halo for low-vision keyboard users."
+        "strong": "Strong"
       },
       "si": {
         "outlinePosition": {
-          "label": "Outline rail position",
-          "desc": "Which side of the editor body the Outline panel docks to."
+          "label": "Outline rail position"
         },
         "outlinePlacement": {
-          "label": "Outline placement",
-          "desc": "Inline shares column space; Floating overlays; Pinned is permanent window chrome."
+          "label": "Outline placement"
         },
         "previewLayout": {
-          "label": "Preview layout",
-          "desc": "Split side by side or Tab full-width swap."
+          "label": "Preview layout"
         },
         "splitLock": {
-          "label": "Lock editor / preview split ratio",
-          "desc": "Prevents accidental drag resizing."
+          "label": "Lock editor / preview split ratio"
         },
         "splitRatio": {
-          "label": "Editor / preview split ratio",
-          "desc": "Percentage of width given to the editor pane."
+          "label": "Editor / preview split ratio"
         },
         "wordWrap": {
-          "label": "Word wrap",
-          "desc": "Wrap long lines instead of horizontal scroll."
+          "label": "Word wrap"
         },
         "lineNumbers": {
-          "label": "Line numbers",
-          "desc": "Show the line-number gutter on the left of the editor."
+          "label": "Line numbers"
         },
         "tabSize": {
-          "label": "Tab size",
-          "desc": "Number of spaces a tab character represents and inserts."
+          "label": "Tab size"
         },
         "showWhitespace": {
-          "label": "Show whitespace",
-          "desc": "Render spaces and tabs as faint visible characters."
+          "label": "Show whitespace"
         },
         "vimMode": {
-          "label": "Vim mode",
-          "desc": "Modal editing with Vim keybindings. Esc returns to Normal mode."
+          "label": "Vim mode"
         },
         "spellCheck": {
-          "label": "Spell check",
-          "desc": "Show browser spell-check underlines in the editor."
+          "label": "Spell check"
         },
         "autosaveInterval": {
-          "label": "Local draft autosave",
-          "desc": "Debounce after the last keystroke before persisting drafts to localStorage."
+          "label": "Local draft autosave"
         },
         "fontSize": {
-          "label": "Editor font size",
-          "desc": "Font size of the code editor in pixels."
+          "label": "Editor font size"
         },
         "themeMode": {
-          "label": "Theme mode",
-          "desc": "Auto, Light, or Dark."
+          "label": "Theme mode"
         },
         "seed": {
-          "label": "Seed color",
-          "desc": "All other admin colors are derived from this seed."
+          "label": "Base color"
         },
         "bgPreset": {
-          "label": "Background preset",
-          "desc": "Paper (warm cream), Slate (cool gray), Off-white, or Sepia."
+          "label": "Background preset"
         },
         "fontDisplay": {
-          "label": "Display font",
-          "desc": "Serif or Sans for title text."
+          "label": "Display font"
         },
         "railStyle": {
-          "label": "Rail style",
-          "desc": "Always dark, or follow the resolved theme."
+          "label": "Rail style"
         },
         "editorTheme": {
-          "label": "Code editor theme",
-          "desc": "Match app, Always light, or Always dark."
+          "label": "Code editor theme"
         },
         "contrast": {
-          "label": "Contrast",
-          "desc": "Normal seed-derived palette or WCAG-AAA high contrast."
+          "label": "Contrast"
         },
         "focusRing": {
-          "label": "Focus indicator",
-          "desc": "Default 2px or strong 3px keyboard focus outline."
+          "label": "Focus indicator"
         },
         "reduceMotion": {
-          "label": "Reduce motion",
-          "desc": "Match OS, Always on, Always off."
+          "label": "Reduce motion"
         },
         "tabMovesFocus": {
-          "label": "Tab moves focus",
-          "desc": "When on, Tab leaves the editor instead of inserting an indent."
+          "label": "Tab moves focus"
         }
       }
     },
@@ -435,28 +391,28 @@
       "language": "Typst"
     },
     "historyPanel": {
-      "title": "Version History",
+      "title": "Version history",
       "loading": "Loading...",
-      "empty": "No versions yet. Save some changes first.",
+      "empty": "No versions yet.",
       "untitledChange": "Untitled change"
     },
     "imageEditPanel": {
       "close": "Close",
       "align": "Align",
-      "alignLeft": "Image left, text wraps right",
-      "alignCenter": "Image centered between text",
-      "alignRight": "Image right, text wraps left",
+      "alignLeft": "Align left",
+      "alignCenter": "Align center",
+      "alignRight": "Align right",
       "fit": "Fit",
-      "fitCover": "Cover — fill and crop",
+      "fitCover": "Cover",
       "cover": "Cover",
-      "fitContain": "Contain — fit inside",
+      "fitContain": "Contain",
       "contain": "Contain",
-      "fitStretch": "Stretch — distort to fill",
+      "fitStretch": "Stretch",
       "stretch": "Stretch",
       "scale": "Scale",
       "smoothScaling": "Smooth scaling",
       "smooth": "Smooth",
-      "pixelatedScaling": "Pixelated — crisp pixels",
+      "pixelatedScaling": "Pixelated scaling",
       "pixel": "Pixel"
     },
     "imageEditPopover": {
@@ -470,14 +426,14 @@
       "noModules": "No library modules.",
       "createOne": "Create one",
       "noExports": "No exports",
-      "insertImport": "Insert import + usage",
+      "insertImport": "Insert import and usage",
       "manageModules": "Manage modules"
     },
     "licenseBlock": {
       "siteDefault": "(Site default)",
       "license": "License",
       "siteDefaultPlaceholder": "Site default",
-      "inheritedHint": "Currently using {name} (inherited from site default). Pick a license above to override for this post."
+      "inheritedHint": "Site default: {name}"
     },
     "quickSettings": {
       "heading": "Quick settings",
@@ -504,18 +460,18 @@
       "namePlaceholder": "Name...",
       "add": "Add",
       "newCategory": "New category",
-      "customizeSlug": "Click to customize slug",
+      "customizeSlug": "Edit slug",
       "untitled": "untitled",
       "resetSlug": "Reset to auto-generated",
       "renameSlug": "Rename slug",
       "cancelRename": "Cancel rename"
     },
     "mediaBrowser": {
-      "selectImages": "Select Images",
+      "selectImages": "Select images",
       "media": "Media",
       "loading": "Loading...",
       "selected": "{n} selected",
-      "allMedia": "All Media",
+      "allMedia": "All media",
       "searchPlaceholder": "Search media...",
       "loadingMedia": "Loading media...",
       "inThisPost": "In this post ({n})",
@@ -539,20 +495,20 @@
       "visibilityPublic": "Public",
       "visibilityUnlisted": "Unlisted",
       "visibilityPrivate": "Private",
-      "sticky": "Sticky (pin to top)",
-      "versionNote": "Version Note",
+      "sticky": "Pin to top",
+      "versionNote": "Version note",
       "versionNotePlaceholder": "Describe this change..."
     },
     "settingsSharingSection": {
       "title": "Share this draft",
-      "help": "Only you can see this draft. Add people to give them read-only access. Sharing is revoked automatically when you publish.",
+      "help": "Sharing ends when you publish.",
       "addPlaceholder": "Add a person by username…",
-      "addTag": "add",
+      "addTag": "Add",
       "notShared": "Not shared with anyone yet.",
       "canRead": "can read",
       "revoke": "Revoke {username}",
-      "saveDraftFirst": "Save the draft first — then you can share it with specific people.",
-      "publishedNote": "This post is published, so it’s visible per its visibility setting and per-person sharing doesn’t apply. Switch it back to a draft to share privately."
+      "saveDraftFirst": "Save the draft to share it.",
+      "publishedNote": "Sharing with people is available for drafts only."
     }
   },
   "palette": {
@@ -724,40 +680,32 @@
       }
     },
     "theme": {
-      "seedSwatchLabel": "Seed color swatch",
-      "seedHexLabel": "Seed color hex value",
+      "seedSwatchLabel": "Base color swatch",
+      "seedHexLabel": "Base color hex value",
       "colorPickerLabel": "{label} picker",
       "modeHeading": "Theme mode",
-      "modeAuto": "Auto (follows your OS preference)",
+      "modeAuto": "Auto",
       "modeLight": "Light",
       "modeDark": "Dark",
       "modeCurrentlyResolved": "Currently: {resolved}",
-      "seedHeading": "Seed color",
-      "seedHint": "All other admin colors are derived from this seed.",
+      "seedHeading": "Base color",
       "bgHeading": "Background",
       "bgAuto": "Auto",
       "bgPaper": "Paper",
       "bgSlate": "Slate",
       "bgWhite": "White",
       "bgSepia": "Sepia",
-      "bgHint": "Auto follows the seed. Presets override the background, surface, and border with curated neutrals.",
       "fontHeading": "Display font",
       "fontSerif": "Serif",
       "fontSans": "Sans",
-      "fontHint": "Sets the title and other editorial display text. Body text is unaffected.",
       "advanced": "Advanced",
       "railStyleHeading": "Rail style",
       "railDark": "Always dark",
-      "railDarkDesc": "Default — left rail stays dark in both modes (matches VS Code / Linear style).",
       "railFollow": "Follow theme",
-      "railFollowDesc": "Rail flips light/dark with the resolved theme mode.",
       "editorThemeHeading": "Code editor theme",
       "editorAuto": "Match app theme",
-      "editorAutoDesc": "Editor follows the app theme mode above (default).",
       "editorLight": "Always light",
-      "editorLightDesc": "Force light editor theme regardless of app theme.",
       "editorDark": "Always dark",
-      "editorDarkDesc": "Force dark editor theme regardless of app theme.",
       "reset": "Reset to defaults (Hokusai blue, Auto)"
     }
   },
@@ -1514,13 +1462,6 @@
     },
     "editorAutosaveChip": "Saved automatically",
     "editorEyebrow": "Your preferences",
-    "editorLedes": {
-      "layout": "Outline rail placement and how the editor splits from its preview.",
-      "editor": "How the writing surface behaves for you, on every device you sign into.",
-      "appearance": "Theme mode, accent color, background, and typography for the admin console.",
-      "accessibility": "Contrast, motion, and keyboard behavior tuned to how you work."
-    },
-    "editorRailFoot": "Personal — only affects your account",
     "generalSettings": {
       "loadingSettings": "Loading settings...",
       "identity": {
@@ -3067,7 +3008,7 @@
     "editorPage": {
       "loading": "Loading...",
       "loadingPost": "Loading post...",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "draftRecoveryMsg": "You have unsaved changes from {time}. The server version has changed since then.",
       "restoreDraft": "Restore my draft",
       "discard": "Discard",
@@ -3079,18 +3020,18 @@
       "compiling": "Compiling...",
       "previewError": "Error",
       "exitPanMode": "Exit pan mode",
-      "panMode": "Pan (grab to scroll)",
+      "panMode": "Pan",
       "exitBlockEditing": "Exit block editing",
-      "blockMode": "Block mode (edit elements)",
+      "blockMode": "Block mode",
       "unlockSplit": "Unlock split ratio",
       "lockSplit": "Lock split ratio",
       "focusPreview": "Focus preview",
       "splitLocked": "Split locked",
       "splitDragHint": "Drag to resize, double-click to reset",
       "dropToUpload": "Drop to upload & insert",
-      "publishSettingsTitle": "Publish Settings",
+      "publishSettingsTitle": "Publish settings",
       "licenseTitle": "License",
-      "coverImageTitle": "Cover Image",
+      "coverImageTitle": "Cover image",
       "renameSlugPrompt": "Rename slug:",
       "deleteConfirm": "Delete this post? It moves to trash."
     },

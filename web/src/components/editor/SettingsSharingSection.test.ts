@@ -71,7 +71,7 @@ describe('SettingsSharingSection', () => {
     state.slug.value = '' // unsaved → isEditing false
     const w = mount(SettingsSharingSection)
     await flushPromises()
-    expect(w.text()).toContain('Save the draft first')
+    expect(w.text()).toContain('Save the draft to share it.')
     expect(listShares).not.toHaveBeenCalled()
   })
 
@@ -79,7 +79,7 @@ describe('SettingsSharingSection', () => {
     state.draft.value = false // published
     const w = mount(SettingsSharingSection)
     await flushPromises()
-    expect(w.text()).toContain('published')
+    expect(w.text()).toContain('drafts only')
     expect(w.find('[data-testid="share-add-input"]').exists()).toBe(false)
     expect(listShares).not.toHaveBeenCalled()
   })

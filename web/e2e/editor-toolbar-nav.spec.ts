@@ -98,9 +98,9 @@ test.describe.serial('Slug editing', () => {
   test('rename button appears and opens inline input', { tag: '@smoke' }, async ({ page }) => {
     await openIdentity(page)
 
-    // Identity shows the slug as a code chip + a "rename" action.
+    // Identity shows the slug as a code chip + a "Rename" action.
     await expect(page.getByRole('code').filter({ hasText: SLUG })).toBeVisible()
-    await page.getByRole('button', { name: 'rename', exact: true }).click()
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
 
     // The slug input appears, pre-filled with the current slug.
     const slugInput = page.locator('.slug-input')
@@ -110,7 +110,7 @@ test.describe.serial('Slug editing', () => {
 
   test('cancel button reverts to display mode', { tag: '@smoke' }, async ({ page }) => {
     await openIdentity(page)
-    await page.getByRole('button', { name: 'rename', exact: true }).click()
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
     await expect(page.locator('.slug-input')).toBeVisible({ timeout: 3_000 })
 
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -121,7 +121,7 @@ test.describe.serial('Slug editing', () => {
 
   test('escape key cancels slug edit', { tag: '@smoke' }, async ({ page }) => {
     await openIdentity(page)
-    await page.getByRole('button', { name: 'rename', exact: true }).click()
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
 
     const slugInput = page.locator('.slug-input')
     await expect(slugInput).toBeVisible({ timeout: 3_000 })
@@ -133,7 +133,7 @@ test.describe.serial('Slug editing', () => {
   test('slug rename persists after confirming', async ({ page }) => {
     await openIdentity(page)
 
-    await page.getByRole('button', { name: 'rename', exact: true }).click()
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
     const input = page.locator('.slug-input')
     await expect(input).toBeVisible({ timeout: 3_000 })
     await input.fill('slug-edit-renamed')

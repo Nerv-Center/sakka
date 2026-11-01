@@ -73,10 +73,6 @@ function clear() {
       >
         {{ cover ? t('editor.coverBlock.changeCover') : t('editor.coverBlock.chooseFromMedia') }}
       </button>
-
-      <p class="text-xs text-admin-muted leading-relaxed">
-        {{ t('editor.coverBlock.ogImageHint') }}
-      </p>
     </div>
 
     <MediaPickerModal

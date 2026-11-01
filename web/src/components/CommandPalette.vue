@@ -522,7 +522,7 @@ onMounted(() => {
             :class="scopeLocked
               ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
               : 'bg-admin-surface border-admin-border text-admin-muted hover:text-admin-muted'"
-            :title="scopeLocked ? 'Unlock scope (Ctrl+L)' : 'Lock to current kind (Ctrl+L)'"
+            :title="scopeLocked ? 'Search all types (Ctrl+L)' : 'Search only this type (Ctrl+L)'"
             @mousedown.prevent="toggleScopeLock"
           >
             {{ scopeLockLabel }}

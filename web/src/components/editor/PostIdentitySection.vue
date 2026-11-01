@@ -106,7 +106,6 @@ function cancelRename() {
     </BaseModal>
 
     <BaseModal v-if="moveModalOpen" :title="t('editor.settingsTab.identity.moveTitle')" @close="moveModalOpen = false">
-      <p>{{ t('editor.settingsTab.identity.movePlaceholder') }}</p>
       <template #footer>
         <button class="btn-secondary" @click="moveModalOpen = false">{{ t('common.close') }}</button>
       </template>

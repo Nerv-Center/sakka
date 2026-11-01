@@ -193,7 +193,7 @@ test.describe('Publishing settings', () => {
     await expect(page.locator('input[type="date"]')).toBeVisible({ timeout: 5_000 })
     await expect(page.locator('input[type="datetime-local"]')).toBeVisible()
     await expect(page.getByText('Public').first()).toBeVisible()
-    await expect(page.getByText('Sticky (pin to top)')).toBeVisible()
+    await expect(page.getByText('Pin to top')).toBeVisible()
   })
 
   test('setting a schedule flips Publish to Schedule on a draft', async ({ page }) => {
@@ -939,9 +939,9 @@ test.describe('Editor metadata display', () => {
     await openEditor(page, HELLO)
     await expectEditorLoaded(page)
 
-    // ManuscriptHead renders a dateline (date · word count · status).
+    // ManuscriptHead renders a dateline (date, word count, status).
     await expect(page.getByTestId('head-dateline')).toBeVisible()
-    await expect(page.getByTestId('head-dateline')).toContainText('WORDS')
+    await expect(page.getByTestId('head-dateline')).toContainText('words')
   })
 
   test('status bar shows a relative save time after saving', async ({ page }) => {

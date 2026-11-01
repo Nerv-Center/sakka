@@ -216,11 +216,6 @@ watch(activeIdx, async () => {
     <div ref="listEl" class="items" role="tree" :aria-label="t('editor.outlinePanel.title')" @keydown="onTreeKeydown">
       <div v-if="items.length === 0" class="empty">
         <p class="empty-title">{{ t('editor.outlinePanel.emptyTitle') }}</p>
-        <p class="empty-hint">
-          {{ t('editor.outlinePanel.emptyHintBefore') }}
-          <code class="empty-code">= {{ t('editor.outlinePanel.emptyHintExample') }}</code>
-          {{ t('editor.outlinePanel.emptyHintAfter') }}
-        </p>
       </div>
       <div v-else-if="filteredItems.length === 0" class="empty">
         <p class="empty-title">{{ t('editor.outlinePanel.noMatches') }}</p>
@@ -368,16 +363,6 @@ watch(activeIdx, async () => {
   margin: 0;
   font-size: 11px;
   text-align: center;
-}
-.empty-code {
-  display: inline-block;
-  background: var(--admin-accent-soft);
-  color: var(--admin-accent);
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 10.5px;
-  white-space: nowrap;
 }
 
 /* Item — truncates on overflow so long headings don't wrap and bloat
