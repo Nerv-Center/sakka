@@ -178,5 +178,5 @@ pub async fn list_published(pool: &Pool) -> Result<Vec<PublishedPage>> {
         .collect()
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod tests;

@@ -190,5 +190,5 @@ pub async fn backfill(pool: &Pool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod tests;
