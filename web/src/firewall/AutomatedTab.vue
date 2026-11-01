@@ -133,12 +133,6 @@ function dismissActionError() {
 
 // ── Reputation level ─────────────────────────────────────────────────────
 
-const LEVEL_HINTS: Record<'relaxed' | 'standard' | 'strict' | 'custom', string> = {
-  relaxed: 'pages.firewallPage.levelRelaxedHint',
-  standard: 'pages.firewallPage.levelStandardHint',
-  strict: 'pages.firewallPage.levelStrictHint',
-  custom: 'pages.firewallPage.levelCustomHint',
-}
 
 /**
  * True only while the user has explicitly clicked the Custom radio without
@@ -224,7 +218,6 @@ function commitAllowedCountries(next: string[]) {
       <div class="row">
         <div class="r-main">
           <div class="r-title">{{ t('pages.firewallPage.masterTitle') }}</div>
-          <div class="r-hint">{{ t('pages.firewallPage.masterSwitchHint') }}</div>
         </div>
         <ToggleSwitch
           data-testid="fw-master-switch"
@@ -259,7 +252,7 @@ function commitAllowedCountries(next: string[]) {
               <span class="radio-dot" aria-hidden="true" />
               <div class="r-main">
                 <div class="r-title">{{ t(`pages.firewallPage.level.${preset.key}`) }}</div>
-                <div class="r-hint">{{ t(LEVEL_HINTS[preset.key]) }}</div>
+                <div v-if="preset.key === 'strict'" class="r-hint">{{ t('pages.firewallPage.levelStrictHint') }}</div>
               </div>
             </label>
             <span class="r-value mono">{{ t('pages.firewallPage.levelScoreValue', { n: preset.threshold }) }}</span>
@@ -279,7 +272,6 @@ function commitAllowedCountries(next: string[]) {
               <span class="radio-dot" aria-hidden="true" />
               <div class="r-main">
                 <div class="r-title">{{ t('pages.firewallPage.level.custom') }}</div>
-                <div class="r-hint">{{ t(LEVEL_HINTS.custom) }}</div>
               </div>
             </label>
             <NumberStepper
@@ -295,7 +287,6 @@ function commitAllowedCountries(next: string[]) {
             <span v-else class="r-value mono">{{ t('pages.firewallPage.levelScoreValuePlaceholder') }}</span>
           </div>
         </div>
-        <div class="group-foot">{{ t('pages.firewallPage.levelGroupFoot') }}</div>
       </template>
 
       <div v-else class="setup-hint" data-testid="fw-level-hint">
@@ -314,7 +305,6 @@ function commitAllowedCountries(next: string[]) {
         <div class="row">
           <div class="r-main">
             <div class="r-title">{{ t('pages.firewallPage.torTitle') }}</div>
-            <div class="r-hint">{{ t('pages.firewallPage.torHint') }}</div>
           </div>
           <ToggleSwitch
             data-testid="fw-tor-toggle"
@@ -327,7 +317,6 @@ function commitAllowedCountries(next: string[]) {
         <div class="row">
           <div class="r-main">
             <div class="r-title">{{ t('pages.firewallPage.vpnTitle') }}</div>
-            <div class="r-hint">{{ t('pages.firewallPage.vpnHint') }}</div>
           </div>
           <ToggleSwitch
             data-testid="fw-vpn-toggle"
@@ -364,7 +353,6 @@ function commitAllowedCountries(next: string[]) {
     </div>
 
     <p class="sources">
-      {{ t('pages.firewallPage.automatedFootnote') }}
       <RouterLink to="/admin/settings/integrations">{{ t('pages.firewallPage.settingsIntegrationsLink') }}</RouterLink>
     </p>
 
@@ -448,12 +436,6 @@ function commitAllowedCountries(next: string[]) {
   color: var(--admin-muted);
   font-size: 0.9rem;
   flex-shrink: 0;
-}
-.group-foot {
-  font-size: 0.68rem;
-  color: var(--admin-muted);
-  margin: 7px 2px 0;
-  line-height: 1.5;
 }
 .setup-hint {
   display: flex;

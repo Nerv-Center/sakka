@@ -215,14 +215,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               <span class="kanri-ctx-glyph">{{ accountInitial }}</span>
               <div class="kanri-ctx-text">
                 <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxAccountTitle') }}</h1>
-                <div class="kanri-ctx-sub">{{ t('kanri.shell.hybridShell.ctxAccountSub') }}</div>
               </div>
             </template>
             <template v-else>
               <span class="kanri-ctx-glyph kanri-ctx-mark">さ</span>
               <div class="kanri-ctx-text">
                 <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxInstanceTitle') }}</h1>
-                <div class="kanri-ctx-sub">{{ t('kanri.shell.hybridShell.ctxInstanceSub') }}</div>
               </div>
             </template>
           </div>

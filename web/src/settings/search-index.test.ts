@@ -4,6 +4,7 @@ import en from '@/i18n/locales/en.json'
 import { SETTINGS_MANIFEST } from '@/api/generated/settings-manifest'
 import { settingsSections } from '@/pages/settings/sections'
 import { buildInstanceIndex, buildEditorIndex, typeChipFor } from './search-index'
+import { entryMatches } from './search-entry'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
@@ -65,7 +66,7 @@ describe('buildInstanceIndex', () => {
 
   it('resolves human-readable labels, not raw i18n keys', () => {
     const siteTitle = index.find(e => e.covers.includes('site.title'))
-    expect(siteTitle?.label).toBe('Site Title')
+    expect(siteTitle?.label).toBe('Site title')
     expect(siteTitle?.label).not.toMatch(/^settings\./)
 
     const macConfig = index.find(e => e.covers.includes('security.mac_config'))
@@ -237,6 +238,61 @@ describe('cross-route jump entries', () => {
       } else {
         expect(entry.route, `entry "${entry.id}" has a route but its control lives inside this shell`).toBeUndefined()
       }
+    }
+  })
+})
+
+// Rows lost their description line, which search used to match against.
+// Each pair is a word from the removed text and the entry that must still
+// come up for it.
+describe('search terms from removed descriptions', () => {
+  const instance = buildInstanceIndex(t)
+  const editor = buildEditorIndex(t)
+
+  it.each([
+    ['sitemaps', 'base_url'],
+    ['search previews', 'site.description'],
+    ['dates', 'site.locale'],
+    ['dates', 'site.date_format'],
+    ['invitation links', 'invite_ttl_hours'],
+    ['wikis', 'site.default_theme'],
+    ['separate', 'site.homepage_theme'],
+    ['copyright', 'site.default_license'],
+    ['new posts', 'site.default_visibility'],
+    ['below', 'site.show_license_footer'],
+    ['icon', 'site.show_license_badge'],
+    ['toolbar', 'site.admin_bar_style'],
+    ['space links', 'nav-links'],
+    ['snapshot', 'git.enabled'],
+    ['repos', 'git-remotes'],
+    ['uploaded images', 'media.convert.webp'],
+    ['uploaded images', 'media.convert.jxl'],
+    ['poster', 'media.convert.video_thumbnails'],
+    ['loudness', 'media.convert.video.normalize'],
+    ['playback', 'media.convert.video.optimize'],
+    ['reputation', 'abuseipdb'],
+    ['threat intelligence', 'crowdsec'],
+    ['geolocation', 'geoip.mmdb_path'],
+    ['free', 'getipintel'],
+    ['checks per day', 'security.abuseipdb_daily_quota'],
+    ['checks per minute', 'security.getipintel_minute_quota'],
+    ['visitors', 'geoip-countries'],
+    ['scraper', 'bot-protection-flags'],
+    ['watermark', 'bot-protection-honeypot'],
+  ])('finds "%s" on %s', (query, id) => {
+    const entry = instance.find(e => e.id === id)
+    expect(entry, `no entry "${id}"`).toBeTruthy()
+    expect(entryMatches(entry!, query)).toBe(true)
+  })
+
+  it('finds the editor button setting by "floating button"', () => {
+    const entry = editor.find(e => e.id === 'editor_fab_visible')
+    expect(entryMatches(entry!, 'floating button')).toBe(true)
+  })
+
+  it('never shows a raw key as a description', () => {
+    for (const entry of [...instance, ...editor]) {
+      expect(entry.description ?? '', `entry "${entry.id}" description looks like a raw key`).not.toMatch(/^[\w-]+(\.[\w-]+){2,}$/)
     }
   })
 })

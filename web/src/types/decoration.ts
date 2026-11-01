@@ -205,7 +205,7 @@ export const BLEND_MODES: { value: BlendMode; label: string }[] = [
   { value: 'multiply', label: 'Multiply' },
   { value: 'screen', label: 'Screen' },
   { value: 'overlay', label: 'Overlay' },
-  { value: 'soft-light', label: 'Soft Light' },
+  { value: 'soft-light', label: 'Soft light' },
   { value: 'darken', label: 'Darken' },
   { value: 'lighten', label: 'Lighten' },
 ]

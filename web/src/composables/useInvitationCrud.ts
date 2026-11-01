@@ -55,7 +55,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
   const columns: ColumnDef[] = [
     { key: 'identity_value', label: 'Recipient', sortable: true },
     { key: 'role', label: 'Role', sortable: true },
-    { key: 'scope_type', label: 'Scope', sortable: true },
+    { key: 'scope_type', label: 'Access', sortable: true },
     { key: 'status', label: 'Status', sortable: false },
     { key: 'use_count', label: 'Uses', sortable: true },
     { key: 'expires_at', label: 'Expires', sortable: true },
@@ -98,7 +98,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
       allInvitations.value = allInvitations.value.filter(i => i.token_hash !== tokenHash)
       counts.value = { ...counts.value, active: Math.max(0, counts.value.active - 1) }
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to revoke invitation')
+      error.value = toErrorMessage(e, 'Could not revoke invitation. Try again.')
     }
   }
 
@@ -110,7 +110,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
       allInvitations.value = resp.invitations
       counts.value = resp.counts
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to purge')
+      error.value = toErrorMessage(e, 'Could not purge. Try again.')
     }
   }
 

@@ -4,6 +4,7 @@ import {
   parseCssVars,
   replaceVarInBlock,
   varLabel,
+  VAR_GROUPS,
   colorToHex,
   parseRangeValue,
   formatRangeValue,
@@ -174,18 +175,26 @@ describe('replaceVarInBlock', () => {
   })
 })
 
+describe('VAR_GROUPS', () => {
+  it('names the content column group Content', () => {
+    expect(VAR_GROUPS.find(g => g.key === 'body')?.label).toBe('Content')
+  })
+})
+
 describe('varLabel', () => {
   it('returns a known label for mapped names', () => {
     expect(varLabel('bg')).toBe('Background')
     expect(varLabel('fg')).toBe('Foreground')
     expect(varLabel('accent')).toBe('Accent')
     expect(varLabel('font-family')).toBe('Font')
-    expect(varLabel('deco-opacity')).toBe('Decoration Opacity')
+    expect(varLabel('deco-opacity')).toBe('Decoration opacity')
+    expect(varLabel('muted')).toBe('Muted text')
+    expect(varLabel('nav-bg')).toBe('Header background')
   })
 
-  it('auto-generates a title-cased label for unknown names', () => {
-    expect(varLabel('custom-var')).toBe('Custom Var')
-    expect(varLabel('header-height')).toBe('Header Height')
+  it('auto-generates a sentence-case label for unknown names', () => {
+    expect(varLabel('custom-var')).toBe('Custom var')
+    expect(varLabel('header-height')).toBe('Header height')
   })
 
   it('handles single-word names', () => {

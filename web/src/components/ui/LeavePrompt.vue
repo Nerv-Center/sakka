@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BaseModal from '@/components/ui/BaseModal.vue'
 
 defineProps<{
-  /** The editor's own save label, e.g. "Save" or "Save & Build". */
+  /** The editor's own save label, e.g. "Save" or "Save & build". */
   saveLabel: string
   saving?: boolean
 }>()

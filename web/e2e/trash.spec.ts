@@ -40,7 +40,7 @@ test.describe('Trash', () => {
       await expect(row).toBeVisible({ timeout: 10_000 })
 
       await row.getByRole('button', { name: `Actions for ${title}` }).click()
-      await page.getByRole('dialog', { name: `Actions for ${title}` }).getByRole('button', { name: 'Move to Trash', exact: true }).click()
+      await page.getByRole('dialog', { name: `Actions for ${title}` }).getByRole('button', { name: 'Move to trash', exact: true }).click()
       await expect(page.getByText(/to trash\? You can restore/)).toBeVisible()
 
       const trashResponse = page.waitForResponse(

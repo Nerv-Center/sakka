@@ -25,12 +25,12 @@ describe('fluid layout controls', () => {
   beforeEach(() => vi.clearAllMocks())
   it('keeps an existing independent body width when linking and unlinking', async () => {
     const w = await setup()
-    const linked = w.get('input[aria-label="Body follows page"]')
+    const linked = w.get('input[aria-label="Content follows page"]')
     await linked.setValue(true)
-    expect(w.get('input[aria-label="Body width"][type="number"]').isVisible()).toBe(false)
+    expect(w.get('input[aria-label="Content width"][type="number"]').isVisible()).toBe(false)
     await w.get('input[aria-label="Page width"][type="number"]').setValue('72')
     await linked.setValue(false)
-    expect((w.get('input[aria-label="Body width"][type="number"]').element as HTMLInputElement).value).toBe('30')
+    expect((w.get('input[aria-label="Content width"][type="number"]').element as HTMLInputElement).value).toBe('30')
     w.unmount()
   })
   it('offers a column cap first and keeps advanced width behind Card width', async () => {

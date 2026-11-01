@@ -241,11 +241,11 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     // Col 3: "Why it failed" section must be visible.
     await expect(page.getByText('Why it failed')).toBeVisible()
 
-    // Exit code + stage badge (last attempt: exit 1 · stage: transcode).
+    // Exit code + stage badge (last attempt: exit 1, stage: transcode).
     // Use text content directly — the badge is the only element containing "exit".
-    await expect(page.getByText(/exit \d+ · stage:/)).toBeVisible()
-    await expect(page.getByText(/exit \d+ · stage:/)).toContainText('exit 1')
-    await expect(page.getByText(/exit \d+ · stage:/)).toContainText('stage: transcode')
+    await expect(page.getByText(/exit \d+, stage:/)).toBeVisible()
+    await expect(page.getByText(/exit \d+, stage:/)).toContainText('exit 1')
+    await expect(page.getByText(/exit \d+, stage:/)).toContainText('stage: transcode')
 
     // Plain-language summary from the last attempt (the big <div> in "Why it failed").
     await expect(page.locator('div.text-sm.text-admin-fg.font-medium.mb-3')).toContainText(
@@ -253,8 +253,8 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     )
 
     // Attempt timeline: all 3 entries visible.
-    // The timeline section header says "Attempts · 3 of 3 (exhausted)".
-    await expect(page.getByText(/Attempts · 3 of 3/)).toBeVisible()
+    // The timeline section header says "Attempts: 3 of 3 (exhausted)".
+    await expect(page.getByText(/Attempts: 3 of 3/)).toBeVisible()
     // Each entry has "Attempt N" as bold text inside the timeline.
     await expect(page.getByText('Attempt 1')).toBeVisible()
     await expect(page.getByText('Attempt 2')).toBeVisible()
@@ -320,8 +320,8 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await expect(page.getByText('Encode settings')).toBeVisible()
 
     // Each param key→value pair must render as a chip.
-    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /frame:/ })).toBeVisible()
-    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /format:/ })).toBeVisible()
+    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /Frame:/ })).toBeVisible()
+    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /Output format:/ })).toBeVisible()
 
     // The kind filter "Blender" pill must exist and filter to just the blender row.
     await page.getByRole('button', { name: 'Filter by kind' }).click()

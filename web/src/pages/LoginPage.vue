@@ -204,7 +204,6 @@ const subtitle = computed(() => {
 
     <!-- ── First-time setup ── -->
     <template v-if="setupMode">
-      <p class="note" style="margin-bottom: 1rem">{{ t('pages.loginPage.setupNote') }}</p>
       <form @submit.prevent="onSetup">
         <div class="field">
           <label for="setup-username">{{ t('pages.loginPage.username') }}</label>

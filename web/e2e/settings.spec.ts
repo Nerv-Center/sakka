@@ -8,7 +8,7 @@ test.describe('Settings', () => {
     // Switch to Versions via the shell rail (buttons with stable testids)
     await page.getByTestId('kanri-view-git').click()
     await page.waitForURL('**/settings/git')
-    await expect(page.getByRole('heading', { name: 'Version History' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible()
 
     // Switch back to General
     await page.getByTestId('kanri-view-general').click()
@@ -23,7 +23,7 @@ test.describe('Settings', () => {
     // Switch to Media via the shell rail
     await page.getByTestId('kanri-view-media-settings').click()
     await page.waitForURL('**/settings/media')
-    await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image conversion' })).toBeVisible()
   })
 
   test('Customize includes branding', async ({ page }) => {

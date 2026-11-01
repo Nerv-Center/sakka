@@ -316,7 +316,7 @@ fn media_filename(v: &serde_json::Value) -> Result<(), String> {
 fn card_label(v: &serde_json::Value) -> Result<(), String> {
     let s = v.as_str().ok_or("expected a string")?;
     if s.chars().count() > 40 {
-        Err("card_label must be 40 characters or fewer".to_string())
+        Err("Line above title must be 40 characters or fewer".to_string())
     } else {
         Ok(())
     }
@@ -354,7 +354,7 @@ fn card_source(v: &serde_json::Value) -> Result<(), String> {
     if s.is_empty() || sakka_content::content::space::CARD_SOURCES.contains(&s) {
         Ok(())
     } else {
-        Err("card_source must be one of: auto, og, video, animation".to_string())
+        Err("Choose Auto, Identity card, Video or Animation as the card source.".to_string())
     }
 }
 
@@ -366,7 +366,7 @@ fn card_animation(v: &serde_json::Value) -> Result<(), String> {
     if s.is_empty() || sakka_content::content::space::CARD_ANIMATIONS.contains(&s) {
         Ok(())
     } else {
-        Err("card_animation is not a known animation".to_string())
+        Err("Choose one of the listed animations.".to_string())
     }
 }
 

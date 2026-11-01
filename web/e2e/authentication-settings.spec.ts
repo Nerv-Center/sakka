@@ -75,7 +75,7 @@ for (const theme of ['dark', 'light'] as const) {
 test('keyboard MFA changes persist, weaker changes confirm, and failed saves roll back and retry', async ({ page, request }) => {
   await page.goto(url)
   await page.locator('[data-role-panel="user"]').getByRole('button').first().click()
-  const picker = page.getByRole('button', { name: 'User — WAN MFA', exact: true })
+  const picker = page.getByRole('button', { name: 'User — Internet MFA', exact: true })
   await picker.focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('ArrowDown')

@@ -226,7 +226,7 @@ describe('request() schema validation', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     // tags drifted from string[] to a bare string — the PostLight.tags class.
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([{ ...lightItem, tags: 'x' }]) })
-    await expect(listPostsLight('space')).rejects.toThrow(/Unexpected response shape/)
+    await expect(listPostsLight('space')).rejects.toThrow(/The server sent a response this page could not read/)
     expect(errorSpy).toHaveBeenCalled()
   })
 

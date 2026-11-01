@@ -150,10 +150,9 @@ describe('FirewallPage — shell', () => {
     expect(router.currentRoute.value.path).toBe('/admin/firewall/automated')
   })
 
-  it('renders the page title and mockup-verbatim subtitle via PageHeader', async () => {
+  it('renders the page title via PageHeader', async () => {
     const { wrapper } = await mountPage('/admin/firewall')
     expect(wrapper.text()).toContain('Firewall')
-    expect(wrapper.text()).toContain('Decides which visitors reach your site.')
   })
 
   it('never renders SaveFooter — every control on this page commits instantly', async () => {

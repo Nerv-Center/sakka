@@ -5,8 +5,8 @@ import { blankIcons } from './_helpers'
 // icon before its label. Such an icon has no size unless the icon class sets a
 // display.
 const SCREENS: { name: string; path: string; control: (page: Page) => Locator }[] = [
-  { name: 'Pages', path: '/admin/pages', control: page => page.getByRole('button', { name: 'New Page', exact: true }) },
-  { name: 'Users', path: '/admin/users', control: page => page.getByRole('link', { name: 'Invite User', exact: true }) },
+  { name: 'Pages', path: '/admin/pages', control: page => page.getByRole('button', { name: 'New page', exact: true }) },
+  { name: 'Users', path: '/admin/users', control: page => page.getByRole('link', { name: 'Invite user', exact: true }) },
   { name: 'Authentication', path: '/admin/settings/security', control: page => page.getByRole('button', { name: 'Add override', exact: true }) },
   { name: 'Space pages', path: '/s/example/pages', control: page => page.getByTestId('new-space-page') },
   { name: 'Space navigation', path: '/s/example/navigation', control: page => page.locator('button.add-link') },

@@ -9,7 +9,7 @@ test('export downloads JSON and import refreshes an already edited row', async (
   await expect(toggle).toHaveAttribute('aria-checked', String(!original))
   await expect(row).toHaveAttribute('data-state', 'idle')
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Export settings', exact: true }).click()
   expect((await downloadPromise).suggestedFilename()).toMatch(/^sakka-settings-.*\.json$/)
   const response = await request.get('/api/admin/settings/export')
   expect(response.ok()).toBe(true)
@@ -17,7 +17,7 @@ test('export downloads JSON and import refreshes an already edited row', async (
   expect(exported.settings.registration_open).toBe(String(!original))
   exported.settings.registration_open = String(original)
   await page.locator('input[type="file"]').setInputFiles({ name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) })
-  await page.getByRole('button', { name: 'Confirm Import', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm import', exact: true }).click()
   await expect(toggle).toHaveAttribute('aria-checked', String(original))
   await page.reload()
   await expect(toggle).toHaveAttribute('aria-checked', String(original))
@@ -28,7 +28,7 @@ test('export downloads JSON and import refreshes an already edited row', async (
 test.describe('Git Settings', () => {
   test('save git config and verify persistence', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/git')
-    await expect(page.getByRole('heading', { name: 'Version History' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible()
 
     // Git autosave renders as a ToggleSwitch (role=switch), not a raw checkbox.
     const row = page.locator('[data-setting-id="git.enabled"]')
@@ -46,7 +46,7 @@ test.describe('Git Settings', () => {
 
     // Reload and verify it persisted
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Version History' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible()
     const newCheckbox = row.getByRole('switch')
     if (wasChecked) {
       await expect(newCheckbox).not.toBeChecked()

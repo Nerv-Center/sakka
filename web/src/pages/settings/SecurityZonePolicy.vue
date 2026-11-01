@@ -8,7 +8,6 @@ import type { ZonePolicy } from './security-policy'
 const props = defineProps<{
   policy: ZonePolicy
   label: string
-  description: string
   icon: string
   subject: string
   enforcedMfa?: boolean
@@ -41,7 +40,6 @@ function _handleMfa(value: string | string[]) {
           />
         </label>
       </div>
-      <p class="network-description">{{ description }}</p>
     </div>
     <div v-if="policy.allowed" class="network-mfa">
       <span class="mfa-label">{{ t('settings.securitySettings.mfa.label') }}</span>
@@ -58,10 +56,9 @@ function _handleMfa(value: string | string[]) {
         :disabled="disabled"
         :aria-busy="disabled ? 'true' : undefined"
         :aria-label="t('settings.securitySettings.mfaAriaLabel', { subject, zone: label })"
-        :aria-describedby="`${id}-hint`"
         @update:model-value="_handleMfa"
       />
-      <p :id="`${id}-hint`" class="network-description">{{ t(enforcedMfa ? 'settings.securitySettings.mfa.enforced' : `settings.securitySettings.mfaHelp.${policy.mfa}`) }}</p>
+      <p v-if="enforcedMfa" :id="`${id}-hint`" class="network-description">{{ t('settings.securitySettings.mfa.enforced') }}</p>
     </div>
     <p v-else class="network-description blocked-help">{{ t('settings.securitySettings.zones.blockedHelp') }}</p>
   </div>

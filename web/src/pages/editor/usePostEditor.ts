@@ -720,7 +720,7 @@ export function usePostEditor() {
       draftAutosave.loadDraft()
       formLoaded.value = true
     } catch (e: unknown) {
-      if (active) error.value = toErrorMessage(e, 'Failed to load')
+      if (active) error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
     }
     const settings = await settingsPromise
     if (!active) return

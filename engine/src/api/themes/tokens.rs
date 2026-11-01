@@ -127,7 +127,9 @@ pub(crate) fn validate_scope(scope: &str) -> Result<(), ApiError> {
     if is_valid_scope(scope) {
         Ok(())
     } else {
-        Err(ApiError::bad_request(format!("invalid scope '{scope}'")))
+        Err(ApiError::bad_request(format!(
+            "Unknown theme target '{scope}'"
+        )))
     }
 }
 
@@ -145,7 +147,11 @@ pub async fn get_manifest(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
     let manifest = manifest::ThemeManifest::load(&theme_dir)
-        .map_err(|e| ApiError::bad_request(format!("invalid theme manifest: {e:#}")))?
+        .map_err(|e| {
+            ApiError::bad_request(format!(
+                "The theme file theme.toml is invalid: {e:#}. Fix it and reload the theme."
+            ))
+        })?
         .unwrap_or_default();
     Ok(Json(manifest))
 }

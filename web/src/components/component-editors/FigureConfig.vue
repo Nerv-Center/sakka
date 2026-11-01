@@ -14,11 +14,11 @@ const emit = defineEmits<{
 }>()
 
 const STYLES = computed(() => [
-  { value: 'none',       label: t('componentEditors.figureConfig.styleNoneLabel'),      desc: t('componentEditors.figureConfig.styleNoneDesc') },
-  { value: 'shadow',     label: t('componentEditors.figureConfig.styleShadowLabel'),    desc: t('componentEditors.figureConfig.styleShadowDesc') },
-  { value: 'polaroid',   label: t('componentEditors.figureConfig.stylePolaroidLabel'),  desc: t('componentEditors.figureConfig.stylePolaroidDesc') },
-  { value: 'editorial',  label: t('componentEditors.figureConfig.styleEditorialLabel'), desc: t('componentEditors.figureConfig.styleEditorialDesc') },
-  { value: 'vintage',    label: t('componentEditors.figureConfig.styleVintageLabel'),   desc: t('componentEditors.figureConfig.styleVintageDesc') },
+  { value: 'none',       label: t('componentEditors.figureConfig.styleNoneLabel') },
+  { value: 'shadow',     label: t('componentEditors.figureConfig.styleShadowLabel') },
+  { value: 'polaroid',   label: t('componentEditors.figureConfig.stylePolaroidLabel') },
+  { value: 'editorial',  label: t('componentEditors.figureConfig.styleEditorialLabel') },
+  { value: 'vintage',    label: t('componentEditors.figureConfig.styleVintageLabel') },
 ])
 
 const ALIGNS = computed(() => [
@@ -43,7 +43,6 @@ const ALIGNS = computed(() => [
         @click="emit('update', 'style', s.value)"
       >
         <span class="text-xs font-medium">{{ s.label }}</span>
-        <span class="text-[10px] opacity-70">{{ s.desc }}</span>
       </button>
     </div>
 

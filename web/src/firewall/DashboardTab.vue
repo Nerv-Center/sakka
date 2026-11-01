@@ -44,7 +44,7 @@ const master = useSettingCommit<boolean>({
   key: 'security.ip_reputation_enabled',
   initial: false,
   mode: 'atomic',
-  fallbackError: 'Failed to update automated blocking',
+  fallbackError: 'Could not update automated blocking. Try again.',
   onSuccess: () => { void refreshStatus() },
 })
 
@@ -309,9 +309,9 @@ const getipintelStatus = computed(() =>
                   <b>{{ barTimeLabel(bar) }}</b>
                   <span>{{ t('pages.firewallPage.barTooltipTotal', { n: bar.total }) }}</span>
                   <span class="bar-tooltip-split">
-                    {{ t('pages.firewallPage.tickerTor') }} {{ bar.tor }} ·
-                    {{ t('pages.firewallPage.tickerRep') }} {{ bar.reputation }} ·
-                    {{ t('pages.firewallPage.tickerGeo') }} {{ bar.geo }} ·
+                    {{ t('pages.firewallPage.tickerTor') }} {{ bar.tor }},
+                    {{ t('pages.firewallPage.tickerRep') }} {{ bar.reputation }},
+                    {{ t('pages.firewallPage.tickerGeo') }} {{ bar.geo }},
                     {{ t('pages.firewallPage.tickerVpn') }} {{ bar.vpn }}
                   </span>
                 </span>
@@ -326,9 +326,9 @@ const getipintelStatus = computed(() =>
           <div class="ck-nums">
             <div class="big-num" data-testid="fw-total-24h">{{ hourlySums.total }}<small>{{ t('pages.firewallPage.blocked24h') }}</small></div>
             <div class="num-split">
-              {{ t('pages.firewallPage.tickerTor') }} <b>{{ hourlySums.tor }}</b> ·
-              {{ t('pages.firewallPage.tickerRep') }} <b>{{ hourlySums.reputation }}</b> ·
-              {{ t('pages.firewallPage.tickerGeo') }} <b>{{ hourlySums.geo }}</b> ·
+              {{ t('pages.firewallPage.tickerTor') }} <b>{{ hourlySums.tor }}</b>,
+              {{ t('pages.firewallPage.tickerRep') }} <b>{{ hourlySums.reputation }}</b>,
+              {{ t('pages.firewallPage.tickerGeo') }} <b>{{ hourlySums.geo }}</b>,
               {{ t('pages.firewallPage.tickerVpn') }} <b>{{ hourlySums.vpn }}</b>
             </div>
           </div>
@@ -343,7 +343,6 @@ const getipintelStatus = computed(() =>
           </RouterLink>
         </div>
 
-        <div class="ck-foot">{{ t('pages.firewallPage.footEnforced') }}</div>
       </div>
     </div>
 
@@ -386,7 +385,6 @@ const getipintelStatus = computed(() =>
     <!-- Data sources -->
     <p class="text-xs text-admin-muted leading-relaxed px-1" data-testid="fw-sources">
       {{ t('pages.firewallPage.dataSources', { abuseipdb: abuseStatus, crowdsec: crowdsecStatus, getipintel: getipintelStatus }) }}
-      {{ t('pages.firewallPage.dataSourcesLinkPrefix') }}
       <RouterLink to="/admin/settings/integrations" class="text-admin-accent hover:underline">{{ t('pages.firewallPage.settingsIntegrationsLink') }}</RouterLink>
     </p>
   </div>
@@ -616,10 +614,5 @@ const getipintelStatus = computed(() =>
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
-}
-.ck-foot {
-  font-size: 0.64rem;
-  color: var(--fw-cockpit-faint);
-  margin-top: 10px;
 }
 </style>

@@ -48,7 +48,7 @@ export interface SettingCommit<T> {
 
 /** The tick in the field's icon slot stays this long after a success. */
 export const TICK_MS = 2500
-/** "Saved · Undo" stays this long, then the description restores. */
+/** "Saved. Undo" stays this long, then the description restores. */
 export const SAVED_DWELL_MS = 6000
 
 /**

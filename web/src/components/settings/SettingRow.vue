@@ -3,7 +3,7 @@
  * One setting as one row: label + description left, control right. The
  * control, the badges and the commit mode come from the settings manifest;
  * the page only names the key and passes the stored value. Status text
- * (Saved · Undo, an error with Retry) lives in the description line; the
+ * (Saved. Undo, an error with Retry) lives in the description line; the
  * icon lives in the input's reserved slot; nothing reflows.
  */
 import { computed, nextTick, ref, useId, watch } from 'vue'
@@ -251,9 +251,7 @@ function onRowEscape(e: KeyboardEvent) {
       >
         <span aria-hidden="true" class="invisible col-start-1 row-start-1">{{ baseDescription }}</span>
         <span :id="descriptionId" data-description aria-live="polite" class="col-start-1 row-start-1">
-        {{ descriptionText }}
-        <template v-if="c.state.value === 'saved'">
-          · <button type="button" class="link-inline" data-action="undo" :disabled="disabled" @click="c.undo()">{{ t('settings.row.undo') }}</button>
+        {{ descriptionText }}<template v-if="c.state.value === 'saved'">. <button type="button" class="link-inline" data-action="undo" :disabled="disabled" @click="c.undo()">{{ t('settings.row.undo') }}</button>
         </template>
         <template v-else-if="c.state.value === 'error' && !inputError">
           <button type="button" class="link-inline ml-1" data-action="retry" :disabled="disabled" @click="c.retry()">{{ t('settings.row.retry') }}</button>

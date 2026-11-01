@@ -54,7 +54,7 @@ test.describe('Library', () => {
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
     // Open create form
-    await page.getByRole('button', { name: 'New Module' }).click()
+    await page.getByRole('button', { name: 'New module' }).click()
     await page.getByPlaceholder('e.g. callout').fill(MODULE_NAME)
     await page.getByRole('button', { name: 'Create' }).click()
 
@@ -125,10 +125,10 @@ test.describe('Library', () => {
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
     // Switch to Browse tab
-    await page.getByRole('button', { name: 'Browse & Install' }).click()
+    await page.getByRole('button', { name: 'Browse & install' }).click()
 
     // Recommended section loads
-    await expect(page.getByText('Recommended for Blogs')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Recommended for blogs')).toBeVisible({ timeout: 10_000 })
 
     // At least one bundle card is visible
     await expect(page.getByText('Note Me')).toBeVisible()
@@ -147,8 +147,8 @@ test.describe('Library', () => {
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
     // Switch to Browse tab
-    await page.getByRole('button', { name: 'Browse & Install' }).click()
-    await expect(page.getByText('Recommended for Blogs')).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'Browse & install' }).click()
+    await expect(page.getByText('Recommended for blogs')).toBeVisible({ timeout: 10_000 })
 
     // Find the Datify card and install
     const datifyCard = page.locator('[data-bundle="datify"]')
@@ -157,9 +157,9 @@ test.describe('Library', () => {
     // Should show "Installed" after install
     await expect(datifyCard.getByText('Installed')).toBeVisible({ timeout: 5_000 })
 
-    // Switch to My Modules, then reload so the assertion reads the module
+    // Switch to My modules, then reload so the assertion reads the module
     // back from the real worker server rather than the page's optimistic list.
-    await page.getByRole('button', { name: 'My Modules' }).click()
+    await page.getByRole('button', { name: 'My modules' }).click()
     await page.reload()
     await expect(page.getByText('datify.typ')).toBeVisible()
 

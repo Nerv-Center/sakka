@@ -67,7 +67,7 @@ async function executeClear() {
   <LoadingPlaceholder v-if="loading" />
   <div v-else class="max-w-3xl space-y-5">
     <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
-    <SectionCard v-for="provider in providers" :key="provider.id" :data-setting-id="provider.id" :title="provider.name" :subtitle="t(`settings.integrationsSettings.${provider.id}.subtitle`)">
+    <SectionCard v-for="provider in providers" :key="provider.id" :data-setting-id="provider.id" :title="provider.name">
       <SettingRow v-if="provider.id === 'crowdsec'" key-name="security.crowdsec_url" :scope="INSTANCE_SCOPE" :initial-value="values['security.crowdsec_url'] ?? ''" format="mono" />
       <SettingRow :key-name="provider.key" :scope="INSTANCE_SCOPE" :initial-value="undefined" :secret-set="secretsSet[provider.key] ?? false">
         <template #default="{ controlAttrs }">
@@ -87,7 +87,7 @@ async function executeClear() {
       <a v-if="provider.id === 'abuseipdb'" href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener" class="text-xs text-admin-accent hover:underline">{{ t('settings.integrationsSettings.abuseipdb.getFreeKey') }}</a>
       <a v-if="provider.id === 'getipintel'" href="https://getipintel.net/" target="_blank" rel="noopener" class="text-xs text-admin-accent hover:underline">getipintel.net</a>
     </SectionCard>
-    <SectionCard title="GeoIP" :subtitle="t('settings.integrationsSettings.geoip.subtitle')">
+    <SectionCard title="GeoIP">
       <SettingRow key-name="geoip.mmdb_path" :scope="INSTANCE_SCOPE" :initial-value="values['geoip.mmdb_path'] ?? ''" format="mono" :placeholder="t('settings.integrationsSettings.geoip.mmdbPathPlaceholder')" />
       <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener" class="text-xs text-admin-accent hover:underline">{{ t('settings.integrationsSettings.geoip.downloadLink') }}</a>
       <RouterLink to="/admin/firewall/automated" class="text-xs text-admin-accent hover:underline block mt-2">{{ t('settings.integrationsSettings.geoip.manageCountries') }}</RouterLink>

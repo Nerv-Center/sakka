@@ -29,7 +29,7 @@ onMounted(async () => {
   try {
     files.value = await listMedia()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load media')
+    error.value = toErrorMessage(e, 'Could not load media. Reload the page to try again.')
   } finally {
     loading.value = false
   }

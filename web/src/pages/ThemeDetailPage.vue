@@ -61,7 +61,7 @@ async function resetChrome(name: string, keys: string[]) {
     await updateComponentConfig(name, { reset: keys }, slug.value)
     await loadChromeOverrides()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to reset component overrides')
+    error.value = toErrorMessage(e, 'Could not reset component overrides. Try again.')
   } finally {
     busy.value = ''
   }
@@ -94,7 +94,7 @@ watch(slug, async () => {
   try {
     await reload()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load')
+    error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
   }
 })
 
@@ -128,8 +128,11 @@ function baseline(scope: string): Record<string, string> {
   const def = data.value?.scopes.find(s => s.scope === 'default')?.overrides ?? {}
   return { ...base, ...def }
 }
-function shortToken(path: string): string {
-  return path.includes('.') ? path.split('.').slice(1).join('.') : path
+function tokenLabel(path: string): string {
+  const label = manifest.value?.editable?.[path]?.label
+  if (label) return label
+  const name = (path.includes('.') ? path.split('.').slice(1).join('.') : path).replace(/-/g, ' ')
+  return name.charAt(0).toUpperCase() + name.slice(1)
 }
 interface Deviation { path: string; from: string; to: string; color: boolean }
 function deviations(s: ThemeScopeOverrides): Deviation[] {
@@ -149,7 +152,7 @@ function edit(scope: string) {
   router.push(`/admin/themes/${slug.value}/edit?scope=${encodeURIComponent(scope)}`)
 }
 async function resetScope(s: ThemeScopeOverrides) {
-  if (!confirm(`Reset ${s.name}? This clears its token overrides (it reverts to inherited values).`)) return
+  if (!confirm(`Reset ${s.name}? Its overrides are cleared.`)) return
   busy.value = s.scope
   error.value = ''
   try {
@@ -159,7 +162,7 @@ async function resetScope(s: ThemeScopeOverrides) {
     await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope as ThemeScope)
     data.value = await getThemeOverrides(slug.value)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to reset scope')
+    error.value = toErrorMessage(e, 'Could not reset scope. Try again.')
   } finally {
     busy.value = ''
   }
@@ -173,7 +176,7 @@ async function duplicate() {
   try {
     theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to duplicate theme')
+    error.value = toErrorMessage(e, 'Could not duplicate theme. Try again.')
     return
   } finally {
     busy.value = ''
@@ -193,7 +196,7 @@ async function doExport() {
   try {
     await exportTheme(slug.value)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to export theme')
+    error.value = toErrorMessage(e, 'Could not export theme. Try again.')
   }
 }
 async function doDelete() {
@@ -204,7 +207,7 @@ async function doDelete() {
     await deleteTheme(slug.value)
     router.push('/admin/themes')
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete theme')
+    error.value = toErrorMessage(e, 'Could not delete theme. Try again.')
     busy.value = ''
   }
 }
@@ -245,7 +248,7 @@ async function doDelete() {
             <RouterLink v-if="isDefault" to="/admin/settings/appearance" class="badge default site-default">{{ t('pages.themeDetailPage.badgeSiteDefault') }}</RouterLink>
           </div>
           <div class="ident-sub">
-            <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span> · </template>
+            <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span>, </template>
             {{ t('pages.themeDetailPage.appliedTo', { n: spaceCount }) }}
           </div>
           <div v-if="palette.length" class="palette">
@@ -288,7 +291,7 @@ async function doDelete() {
       <!-- Applied to -->
       <div v-if="data" class="panel">
         <div class="sec-head">
-          <div class="sec-title">{{ t('pages.themeDetailPage.appliedToSection') }} <span class="hint">{{ t('pages.themeDetailPage.appliedToHint') }}</span></div>
+          <div class="sec-title">{{ t('pages.themeDetailPage.appliedToSection') }}</div>
           <button class="assign-btn" @click="showAssign = true"><div class="i-carbon-add text-sm"></div> {{ t('pages.themeDetailPage.assignBtn') }}</button>
         </div>
 
@@ -303,15 +306,15 @@ async function doDelete() {
             <div>
               <div class="row-nm">{{ s.name }}</div>
               <div class="row-sub">
-                <template v-if="s.scope === 'default'">{{ t('pages.themeDetailPage.baseForEvery') }} · </template>
-                <span class="pill mono">{{ s.scope }}</span>
+                <template v-if="s.scope === 'default'">{{ t('pages.themeDetailPage.baseForEvery') }}</template>
+                <span v-else class="pill mono">{{ s.scope }}</span>
               </div>
             </div>
           </div>
           <div class="devs">
             <template v-if="deviations(s).length">
               <span v-for="d in deviations(s)" :key="d.path" class="dev">
-                <span class="tk">{{ shortToken(d.path) }}</span>
+                <span class="tk">{{ tokenLabel(d.path) }}</span>
                 <template v-if="d.color">
                   <span class="sw" :style="{ background: d.from }"></span><span class="ar">→</span><span class="sw" :style="{ background: d.to }"></span>
                 </template>
@@ -332,7 +335,6 @@ async function doDelete() {
 
       <!-- Non-token (file) theme: no per-scope token customization -->
       <div v-else class="panel filenote">
-        <p>{{ t('pages.themeDetailPage.fileThemeNote') }}</p>
         <button class="edit" @click="edit('default')"><div class="i-carbon-edit text-sm"></div> {{ t('pages.themeDetailPage.openEditor') }}</button>
       </div>
     </template>
@@ -388,7 +390,6 @@ async function doDelete() {
 
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }
-.sec-title .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: #c0c5ce; margin-left: 0.4rem; }
 .assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
 .assign-btn:hover { background: #e0e7ff; }
 
@@ -440,7 +441,6 @@ async function doDelete() {
 .ghost:disabled { opacity: 0.5; cursor: default; }
 
 .filenote { padding: 1.4rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.filenote p { font-size: 0.8rem; color: var(--admin-muted); }
 
 /* Narrow panes and phones: the identity card stacks (preview, name and
    details, actions) and rows wrap instead of running past the edge. */

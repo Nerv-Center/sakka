@@ -107,22 +107,22 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'space-role-ceiling', sectionId: 'space-permissions', label: t('settings.spacePermissions.ceilingLabel'), keywords: ['delegation', 'invitations', 'ceiling', 'members', 'reader', 'author', 'editor', 'space admin'], covers: [] },
     // ── General (pages/settings/GeneralSettings.vue) ──────────────────
     { id: 'site.title', sectionId: 'identity', label: t('settings.fields.site.title.label'), covers: ['site.title'] },
-    { id: 'base_url', sectionId: 'general', label: t('settings.fields.base_url.label'), description: t('settings.fields.base_url.description'), covers: ['base_url'] },
-    { id: 'site.description', sectionId: 'identity', label: t('settings.fields.site.description.label'), description: t('settings.fields.site.description.description'), covers: ['site.description'] },
-    { id: 'site.locale', sectionId: 'identity', label: t('settings.fields.site.locale.label'), description: t('settings.fields.site.locale.description'), covers: ['site.locale'] },
-    { id: 'site.date_format', sectionId: 'identity', label: t('settings.fields.site.date_format.label'), description: t('settings.fields.site.date_format.description'), covers: ['site.date_format'] },
+    { id: 'base_url', sectionId: 'general', label: t('settings.fields.base_url.label'), keywords: ['absolute links', 'feeds', 'sitemaps', 'social cards'], covers: ['base_url'] },
+    { id: 'site.description', sectionId: 'identity', label: t('settings.fields.site.description.label'), keywords: ['feeds', 'search previews', 'tagline'], covers: ['site.description'] },
+    { id: 'site.locale', sectionId: 'identity', label: t('settings.fields.site.locale.label'), keywords: ['dates', 'language'], covers: ['site.locale'] },
+    { id: 'site.date_format', sectionId: 'identity', label: t('settings.fields.site.date_format.label'), keywords: ['dates', 'format'], covers: ['site.date_format'] },
     { id: 'registration_open', sectionId: 'general', label: t('settings.fields.registration_open.label'), description: t('settings.fields.registration_open.description'), typeChip: chipFor('registration_open'), covers: ['registration_open'] },
-    { id: 'invite_ttl_hours', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), description: t('settings.fields.invite_ttl_hours.description'), typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
+    { id: 'invite_ttl_hours', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), keywords: ['invitation links', 'expire', 'valid'], typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
     { id: 'export-import', sectionId: 'general', label: t('settings.generalSettings.exportImport.title'), description: t('settings.generalSettings.exportImport.hint'), keywords: ['backup', 'restore', 'json'], covers: [] },
 
     // ── Content (pages/settings/ContentSettings.vue) ──────────────────
-    { id: 'site.default_theme', sectionId: 'appearance', label: t('settings.fields.site.default_theme.label'), description: t('settings.fields.site.default_theme.description'), covers: ['site.default_theme'] },
-    { id: 'site.homepage_theme', sectionId: 'appearance', label: t('settings.fields.site.homepage_theme.label'), description: t('settings.fields.site.homepage_theme.description'), covers: ['site.homepage_theme'] },
+    { id: 'site.default_theme', sectionId: 'appearance', label: t('settings.fields.site.default_theme.label'), keywords: ['posts', 'wikis', 'spaces'], covers: ['site.default_theme'] },
+    { id: 'site.homepage_theme', sectionId: 'appearance', label: t('settings.fields.site.homepage_theme.label'), keywords: ['site theme', 'separate'], covers: ['site.homepage_theme'] },
     { id: 'site.posts_per_page', sectionId: 'appearance', label: t('settings.fields.site.posts_per_page.label'), description: t('settings.fields.site.posts_per_page.description'), typeChip: chipFor('site.posts_per_page', { min: 1, max: 100, unit: 'posts' }), covers: ['site.posts_per_page'] },
-    { id: 'site.default_license', sectionId: 'content', label: t('settings.fields.site.default_license.label'), description: t('settings.fields.site.default_license.description'), covers: ['site.default_license'] },
-    { id: 'site.default_visibility', sectionId: 'content', label: t('settings.fields.site.default_visibility.label'), description: t('settings.fields.site.default_visibility.description'), typeChip: chipFor('site.default_visibility'), covers: ['site.default_visibility'] },
-    { id: 'site.show_license_footer', sectionId: 'appearance', label: t('settings.fields.site.show_license_footer.label'), description: t('settings.fields.site.show_license_footer.description'), typeChip: chipFor('site.show_license_footer'), covers: ['site.show_license_footer'] },
-    { id: 'site.show_license_badge', sectionId: 'appearance', label: t('settings.fields.site.show_license_badge.label'), description: t('settings.fields.site.show_license_badge.description'), typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
+    { id: 'site.default_license', sectionId: 'content', label: t('settings.fields.site.default_license.label'), keywords: ['copyright', 'posts'], covers: ['site.default_license'] },
+    { id: 'site.default_visibility', sectionId: 'content', label: t('settings.fields.site.default_visibility.label'), keywords: ['new posts', 'space', 'author'], typeChip: chipFor('site.default_visibility'), covers: ['site.default_visibility'] },
+    { id: 'site.show_license_footer', sectionId: 'appearance', label: t('settings.fields.site.show_license_footer.label'), keywords: ['below', 'post'], typeChip: chipFor('site.show_license_footer'), covers: ['site.show_license_footer'] },
+    { id: 'site.show_license_badge', sectionId: 'appearance', label: t('settings.fields.site.show_license_badge.label'), keywords: ['icon', 'post'], typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
     { id: 'editor.tinymist_lsp', sectionId: 'content', label: t('settings.fields.editor.tinymist_lsp.label'), description: t('settings.fields.editor.tinymist_lsp.description'), keywords: ['lsp', 'diagnostics', 'autocomplete'], typeChip: chipFor('editor.tinymist_lsp'), covers: ['editor.tinymist_lsp'] },
 
     // ── Branding (site.*/header.* manifest keys; pages/settings/BrandingSettings.vue).
@@ -131,25 +131,25 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     //    their dedicated editor in SnippetsPage.vue. ────
     { id: 'header.logo_url', sectionId: 'branding', label: t('settings.fields.header.logo_url.label'), description: t('settings.fields.header.logo_url.description'), keywords: ['position', 'size', 'left', 'right', 'small', 'medium', 'large'], covers: ['header.logo_url', 'header.logo_position', 'header.logo_size'] },
     { id: 'header.show_title', sectionId: 'branding', label: t('settings.fields.header.show_title.label'), typeChip: chipFor('header.show_title'), covers: ['header.show_title'] },
-    { id: 'nav-links', sectionId: 'branding', label: t('settings.brandingSettings.navigation.title'), description: t('settings.brandingSettings.navigation.hint'), covers: ['site.nav_links'] },
+    { id: 'nav-links', sectionId: 'branding', label: t('settings.brandingSettings.navigation.title'), keywords: ['header', 'links', 'space links'], covers: ['site.nav_links'] },
     { id: 'site.footer_text', sectionId: 'branding', label: t('settings.fields.site.footer_text.label'), description: t('settings.fields.site.footer_text.description'), covers: ['site.footer_text'] },
-    { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), description: t('pages.snippetsPage.emptyHint'), keywords: ['css', 'javascript', 'js', 'code injection'], covers: ['site.custom_snippets'] },
-    { id: 'site.admin_bar_style', sectionId: 'branding', label: t('settings.fields.site.admin_bar_style.label'), description: t('settings.fields.site.admin_bar_style.description'), typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
+    { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), keywords: ['css', 'javascript', 'js', 'script', 'custom code', 'code injection'], covers: ['site.custom_snippets'] },
+    { id: 'site.admin_bar_style', sectionId: 'branding', label: t('settings.fields.site.admin_bar_style.label'), keywords: ['toolbar', 'browse'], typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
 
     // ── Versions (pages/settings/GitSettings.vue; not manifest-backed —
     //    git config lives outside the generic settings KV store) ──────
-    { id: 'git.enabled', sectionId: 'git', label: t('settings.gitSettings.versionHistory.autoSaveLabel'), description: t('settings.gitSettings.versionHistory.autoSaveHint'), typeChip: 'on / off', covers: [] },
-    { id: 'git-remotes', sectionId: 'git', label: t('settings.gitSettings.remotes.title'), description: t('settings.gitSettings.remotes.description'), covers: [] },
+    { id: 'git.enabled', sectionId: 'git', label: t('settings.gitSettings.versionHistory.autoSaveLabel'), keywords: ['snapshot', 'create', 'edit', 'delete', 'content'], typeChip: 'on / off', covers: [] },
+    { id: 'git-remotes', sectionId: 'git', label: t('settings.gitSettings.remotes.title'), keywords: ['git', 'repos', 'push', 'spaces'], covers: [] },
     { id: 'git-backup', sectionId: 'git', label: t('settings.gitSettings.backup.title'), keywords: ['remote', 'push', 'sync'], covers: [] },
 
     // ── Media (pages/settings/MediaSettings.vue) ───────────────────────
-    { id: 'media.convert.webp', sectionId: 'media', label: 'WebP', description: t('settings.fields.media.convert.webp.description'), typeChip: chipFor('media.convert.webp'), covers: ['media.convert.webp'] },
+    { id: 'media.convert.webp', sectionId: 'media', label: 'WebP', keywords: ['uploaded images'], typeChip: chipFor('media.convert.webp'), covers: ['media.convert.webp'] },
     { id: 'media.convert.avif', sectionId: 'media', label: 'AVIF', description: t('settings.fields.media.convert.avif.description'), typeChip: chipFor('media.convert.avif'), covers: ['media.convert.avif'] },
-    { id: 'media.convert.jxl', sectionId: 'media', label: 'JPEG XL', description: t('settings.fields.media.convert.jxl.description'), typeChip: chipFor('media.convert.jxl'), covers: ['media.convert.jxl'] },
+    { id: 'media.convert.jxl', sectionId: 'media', label: 'JPEG XL', keywords: ['uploaded images'], typeChip: chipFor('media.convert.jxl'), covers: ['media.convert.jxl'] },
     { id: 'media.convert.quality', sectionId: 'media', label: t('settings.fields.media.convert.quality.label'), description: t('settings.fields.media.convert.quality.description'), typeChip: chipFor('media.convert.quality', { min: 50, max: 100, unit: '%' }), covers: ['media.convert.quality'] },
-    { id: 'media.convert.video_thumbnails', sectionId: 'media', label: t('settings.fields.media.convert.video_thumbnails.label'), description: t('settings.fields.media.convert.video_thumbnails.description'), typeChip: chipFor('media.convert.video_thumbnails'), covers: ['media.convert.video_thumbnails'] },
-    { id: 'media.convert.video.normalize', sectionId: 'media', label: t('settings.fields.media.convert.video.normalize.label'), description: t('settings.fields.media.convert.video.normalize.description'), typeChip: chipFor('media.convert.video.normalize'), covers: ['media.convert.video.normalize'] },
-    { id: 'media.convert.video.optimize', sectionId: 'media', label: t('settings.fields.media.convert.video.optimize.label'), description: t('settings.fields.media.convert.video.optimize.description'), typeChip: chipFor('media.convert.video.optimize'), covers: ['media.convert.video.optimize'] },
+    { id: 'media.convert.video_thumbnails', sectionId: 'media', label: t('settings.fields.media.convert.video_thumbnails.label'), keywords: ['poster', 'frame', 'jpeg'], typeChip: chipFor('media.convert.video_thumbnails'), covers: ['media.convert.video_thumbnails'] },
+    { id: 'media.convert.video.normalize', sectionId: 'media', label: t('settings.fields.media.convert.video.normalize.label'), keywords: ['loudness', 'ebu r128'], typeChip: chipFor('media.convert.video.normalize'), covers: ['media.convert.video.normalize'] },
+    { id: 'media.convert.video.optimize', sectionId: 'media', label: t('settings.fields.media.convert.video.optimize.label'), keywords: ['playback', 'download'], typeChip: chipFor('media.convert.video.optimize'), covers: ['media.convert.video.optimize'] },
     { id: 'media.convert.video.av1', sectionId: 'media', label: t('settings.fields.media.convert.video.av1.label'), description: t('settings.fields.media.convert.video.av1.description'), typeChip: chipFor('media.convert.video.av1'), covers: ['media.convert.video.av1'] },
     { id: 'media.convert.video.crf', sectionId: 'media', label: t('settings.fields.media.convert.video.crf.label'), description: t('settings.fields.media.convert.video.crf.description'), keywords: ['compression'], typeChip: chipFor('media.convert.video.crf'), covers: ['media.convert.video.crf'] },
     { id: 'media.convert.video.max_height', sectionId: 'media', label: t('settings.fields.media.convert.video.max_height.label'), description: t('settings.fields.media.convert.video.max_height.description'), typeChip: chipFor('media.convert.video.max_height', { min: 0, max: 4320, unit: 'px' }), covers: ['media.convert.video.max_height'] },
@@ -166,34 +166,37 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     //    routes to '/admin/firewall'; the level/Tor/VPN controls
     //    (ip-reputation-threshold, block-tor, block-vpn) live on the
     //    Automated tab, so they route to '/admin/firewall/automated'.) ──
-    { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', description: t('settings.integrationsSettings.abuseipdb.subtitle'), keywords: ['api key', 'ip abuse', 'confidence score'], covers: ['security.abuseipdb_key'] },
-    { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', description: t('settings.integrationsSettings.crowdsec.subtitle'), keywords: ['api url', 'bouncer key'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
-    { id: 'geoip.mmdb_path', sectionId: 'integrations', label: t('settings.fields.geoip.mmdb_path.label'), description: t('settings.integrationsSettings.geoip.subtitle'), keywords: ['mmdb', 'maxmind', 'geoip database'], covers: ['geoip.mmdb_path'] },
-    { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', description: t('settings.integrationsSettings.getipintel.subtitle'), keywords: ['proxy', 'vpn detection', 'email'], covers: ['security.getipintel_email'] },
-    { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.masterSwitchAriaLabel'), description: t('pages.firewallPage.masterSwitchHint'), typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
+    { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', keywords: ['api key', 'ip abuse', 'confidence score', 'reputation', 'firewall', 'blocking'], covers: ['security.abuseipdb_key'] },
+    { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', keywords: ['api url', 'bouncer key', 'threat intelligence', 'reputation', 'firewall', 'blocking'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
+    { id: 'geoip.mmdb_path', sectionId: 'integrations', label: t('settings.fields.geoip.mmdb_path.label'), keywords: ['mmdb', 'maxmind', 'geoip database', 'geolocation', 'country', 'firewall'], covers: ['geoip.mmdb_path'] },
+    { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', keywords: ['proxy', 'vpn detection', 'email', 'free', 'no api key', 'probability'], covers: ['security.getipintel_email'] },
+    { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.masterSwitchAriaLabel'), keywords: ['automated blocking', 'reputation score', 'tor exit list', 'vpn', 'country', 'manual rules'], typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
     { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.levelGroupLabel'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), route: '/admin/firewall/automated', covers: ['security.ip_reputation_threshold'] },
-    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), description: t('pages.firewallPage.torHint'), typeChip: chipFor('security.block_tor'), route: '/admin/firewall/automated', covers: ['security.block_tor'] },
-    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), description: t('pages.firewallPage.vpnHint'), typeChip: chipFor('security.block_vpn'), route: '/admin/firewall/automated', covers: ['security.block_vpn'] },
-    { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), description: t('settings.searchIndex.countryFiltering.description'), keywords: ['iso code', 'allowlist', 'blocklist'], route: '/admin/firewall/automated', covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
+    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), keywords: ['tor exit list', 'torproject', 'anonymous'], typeChip: chipFor('security.block_tor'), route: '/admin/firewall/automated', covers: ['security.block_tor'] },
+    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), keywords: ['vpn list', 'datacenter', 'x4bnet', 'proxy'], typeChip: chipFor('security.block_vpn'), route: '/admin/firewall/automated', covers: ['security.block_vpn'] },
+    { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), keywords: ['iso code', 'allowlist', 'blocklist', 'allow', 'block', 'visitors', 'country codes'], route: '/admin/firewall/automated', covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
 
-    { id: 'security.abuseipdb_daily_quota', sectionId: 'integrations', label: t('settings.fields.security.abuseipdb_daily_quota.label'), description: t('settings.fields.security.abuseipdb_daily_quota.description'), covers: ['security.abuseipdb_daily_quota'] },
-    { id: 'security.getipintel_minute_quota', sectionId: 'integrations', label: t('settings.fields.security.getipintel_minute_quota.label'), description: t('settings.fields.security.getipintel_minute_quota.description'), covers: ['security.getipintel_minute_quota'] },
+    { id: 'security.abuseipdb_daily_quota', sectionId: 'integrations', label: t('settings.fields.security.abuseipdb_daily_quota.label'), keywords: ['abuseipdb', 'checks per day', 'limit'], covers: ['security.abuseipdb_daily_quota'] },
+    { id: 'security.getipintel_minute_quota', sectionId: 'integrations', label: t('settings.fields.security.getipintel_minute_quota.label'), keywords: ['getipintel', 'checks per minute', 'limit'], covers: ['security.getipintel_minute_quota'] },
 
     // ── Security (pages/settings/SecuritySettings.vue) ─────────────────
-    { id: 'mac-config', sectionId: 'security', label: t('settings.securitySettings.acp.title'), description: t('settings.securitySettings.acp.hint'), keywords: ['zones', 'wan', 'lan', 'local', 'mfa', 'role policy'], covers: ['security.mac_config'] },
+    { id: 'mac-config', sectionId: 'security', label: t('settings.securitySettings.acp.title'), keywords: ['zones', 'wan', 'lan', 'internet', 'local network', 'local', 'mfa', 'role policy', 'network access', 'multi-factor authentication', 'site account roles'], covers: ['security.mac_config'] },
 
     // ── Bot Protection (pages/settings/BotProtectionSettings.vue) ──────
-    { id: 'crawler.policy', sectionId: 'bot-protection', label: t('settings.botProtectionSettings.title'), description: t('settings.botProtectionSettings.subtitle'), keywords: ['open', 'standard', 'restrictive', 'lockdown', 'custom', 'tier', 'crawler'], typeChip: chipFor('crawler.policy'), covers: ['crawler.policy'] },
+    { id: 'crawler.policy', sectionId: 'bot-protection', label: t('settings.botProtectionSettings.title'), keywords: ['open', 'standard', 'restrictive', 'lockdown', 'custom', 'tier', 'crawler', 'search engines', 'ai scrapers'], typeChip: chipFor('crawler.policy'), covers: ['crawler.policy'] },
     {
       id: 'bot-protection-flags',
       sectionId: 'bot-protection',
       label: t('settings.searchIndex.customProtectionFlags.label'),
-      description: t('settings.searchIndex.customProtectionFlags.description'),
       keywords: [
         t('settings.fields.crawler.seo_index.label'),
         t('settings.fields.crawler.ai_robots.label'),
         t('settings.fields.crawler.ai_403.label'),
         t('settings.fields.crawler.ai_xrobots.label'),
+        'ai scraper',
+        'search engine',
+        'indexing',
+        'custom policy',
       ],
       covers: ['crawler.seo_index', 'crawler.ai_robots', 'crawler.ai_403', 'crawler.ai_xrobots'],
     },
@@ -201,11 +204,15 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
       id: 'bot-protection-honeypot',
       sectionId: 'bot-protection',
       label: t('settings.searchIndex.honeypotTarpitCanary.label'),
-      description: t('settings.searchIndex.honeypotTarpitCanary.description'),
       keywords: [
         t('settings.fields.crawler.honeypot.label'),
         t('settings.fields.crawler.tarpit.label'),
         t('settings.botProtectionSettings.canary.title'),
+        'bots',
+        'robots.txt',
+        'watermark',
+        'fingerprint',
+        'scraped content',
       ],
       covers: ['crawler.honeypot', 'crawler.tarpit', 'crawler.canary_secret'],
     },
@@ -213,8 +220,7 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
       id: 'crawler-observation',
       sectionId: 'bot-protection',
       label: t('settings.crawlerObservation.title'),
-      description: t('settings.crawlerObservation.description'),
-      keywords: ['crawler', 'observation', 'requests', 'documents', 'bandwidth', 'concurrency', 'identity'],
+      keywords: ['crawler', 'observation', 'requests', 'documents', 'bandwidth', 'concurrency', 'identity', 'verified crawler', 'budgets'],
       typeChip: chipFor('crawler.observation_mode'),
       covers: [
         'crawler.observation_mode',
@@ -244,42 +250,42 @@ export function buildInstanceIndex(t: Translate): SettingsIndexEntry[] {
 function editorEntries(t: Translate): SettingsIndexEntry[] {
   return [
     // ── Layout ──────────────────────────────────────────────────────────
-    { id: 'sidebar-side', sectionId: 'layout', label: t('settings.fields.sidebar-side.label'), description: t('editor.editorSettingsDialog.si.outlinePosition.desc'), keywords: ['left', 'right', 'side'], covers: ['sidebar-side'] },
-    { id: 'sidebar-mode', sectionId: 'layout', label: t('settings.fields.sidebar-mode.label'), description: t('editor.editorSettingsDialog.si.outlinePlacement.desc'), keywords: ['inline', 'floating', 'pinned', 'overlay', 'docked'], covers: ['sidebar-mode'] },
-    { id: 'preview-layout', sectionId: 'layout', label: t('settings.fields.preview-layout.label'), description: t('editor.editorSettingsDialog.si.previewLayout.desc'), keywords: ['split', 'tab'], covers: ['preview-layout'] },
-    { id: 'split-locked', sectionId: 'layout', label: t('settings.fields.split-locked.label'), description: t('editor.editorSettingsDialog.si.splitLock.desc'), typeChip: chipFor('split-locked'), covers: ['split-locked'] },
-    { id: 'split-ratio', sectionId: 'layout', label: t('settings.fields.split-ratio.label'), description: t('editor.editorSettingsDialog.si.splitRatio.desc'), typeChip: chipFor('split-ratio', { min: 15, max: 85, unit: '%' }), covers: ['split-ratio'] },
+    { id: 'sidebar-side', sectionId: 'layout', label: t('settings.fields.sidebar-side.label'), keywords: ['left', 'right', 'side', 'outline panel', 'dock'], covers: ['sidebar-side'] },
+    { id: 'sidebar-mode', sectionId: 'layout', label: t('settings.fields.sidebar-mode.label'), keywords: ['inline', 'floating', 'pinned', 'overlay', 'docked', 'column', 'window'], covers: ['sidebar-mode'] },
+    { id: 'preview-layout', sectionId: 'layout', label: t('settings.fields.preview-layout.label'), keywords: ['split', 'tab', 'side by side', 'full-width'], covers: ['preview-layout'] },
+    { id: 'split-locked', sectionId: 'layout', label: t('settings.fields.split-locked.label'), keywords: ['resize', 'drag', 'lock'], typeChip: chipFor('split-locked'), covers: ['split-locked'] },
+    { id: 'split-ratio', sectionId: 'layout', label: t('settings.fields.split-ratio.label'), keywords: ['percentage', 'width', 'editor pane'], typeChip: chipFor('split-ratio', { min: 15, max: 85, unit: '%' }), covers: ['split-ratio'] },
 
     // ── Editor ──────────────────────────────────────────────────────────
-    { id: 'word-wrap', sectionId: 'editor', label: t('settings.fields.word-wrap.label'), description: t('editor.editorSettingsDialog.si.wordWrap.desc'), typeChip: chipFor('word-wrap'), covers: ['word-wrap'] },
-    { id: 'line-numbers', sectionId: 'editor', label: t('settings.fields.line-numbers.label'), description: t('editor.editorSettingsDialog.si.lineNumbers.desc'), keywords: ['gutter'], typeChip: chipFor('line-numbers'), covers: ['line-numbers'] },
-    { id: 'tab-size', sectionId: 'editor', label: t('settings.fields.tab-size.label'), description: t('editor.editorSettingsDialog.si.tabSize.desc'), keywords: ['indent', '2', '4', '8'], typeChip: chipFor('tab-size'), covers: ['tab-size'] },
-    { id: 'show-whitespace', sectionId: 'editor', label: t('settings.fields.show-whitespace.label'), description: t('editor.editorSettingsDialog.si.showWhitespace.desc'), keywords: ['invisible', 'characters', 'dots'], typeChip: chipFor('show-whitespace'), covers: ['show-whitespace'] },
-    { id: 'vim-mode', sectionId: 'editor', label: t('settings.fields.vim-mode.label'), description: t('editor.editorSettingsDialog.si.vimMode.desc'), keywords: ['modal', 'keymap'], typeChip: chipFor('vim-mode'), covers: ['vim-mode'] },
-    { id: 'spell-check', sectionId: 'editor', label: t('settings.fields.spell-check.label'), description: t('editor.editorSettingsDialog.si.spellCheck.desc'), keywords: ['spelling', 'typos'], typeChip: chipFor('spell-check'), covers: ['spell-check'] },
-    { id: 'autosave-interval', sectionId: 'editor', label: t('settings.fields.autosave-interval.label'), description: t('editor.editorSettingsDialog.si.autosaveInterval.desc'), keywords: ['save', 'debounce', 'timer'], typeChip: chipFor('autosave-interval', { min: 500, max: 5000, unit: 'ms' }), covers: ['autosave-interval'] },
-    { id: 'font-size', sectionId: 'editor', label: t('settings.fields.font-size.label'), description: t('editor.editorSettingsDialog.si.fontSize.desc'), typeChip: chipFor('font-size', { min: 10, max: 24, unit: 'px' }), covers: ['font-size'] },
+    { id: 'word-wrap', sectionId: 'editor', label: t('settings.fields.word-wrap.label'), keywords: ['wrap', 'long lines', 'horizontal scroll'], typeChip: chipFor('word-wrap'), covers: ['word-wrap'] },
+    { id: 'line-numbers', sectionId: 'editor', label: t('settings.fields.line-numbers.label'), keywords: ['gutter', 'line number'], typeChip: chipFor('line-numbers'), covers: ['line-numbers'] },
+    { id: 'tab-size', sectionId: 'editor', label: t('settings.fields.tab-size.label'), keywords: ['indent', '2', '4', '8', 'spaces', 'tab character'], typeChip: chipFor('tab-size'), covers: ['tab-size'] },
+    { id: 'show-whitespace', sectionId: 'editor', label: t('settings.fields.show-whitespace.label'), keywords: ['invisible', 'characters', 'dots', 'spaces', 'tabs', 'visible'], typeChip: chipFor('show-whitespace'), covers: ['show-whitespace'] },
+    { id: 'vim-mode', sectionId: 'editor', label: t('settings.fields.vim-mode.label'), keywords: ['modal', 'keymap', 'vim', 'keybindings', 'normal mode'], typeChip: chipFor('vim-mode'), covers: ['vim-mode'] },
+    { id: 'spell-check', sectionId: 'editor', label: t('settings.fields.spell-check.label'), keywords: ['spelling', 'typos', 'browser', 'underlines'], typeChip: chipFor('spell-check'), covers: ['spell-check'] },
+    { id: 'autosave-interval', sectionId: 'editor', label: t('settings.fields.autosave-interval.label'), keywords: ['save', 'debounce', 'timer', 'draft', 'drafts', 'keystroke'], typeChip: chipFor('autosave-interval', { min: 500, max: 5000, unit: 'ms' }), covers: ['autosave-interval'] },
+    { id: 'font-size', sectionId: 'editor', label: t('settings.fields.font-size.label'), keywords: ['pixels', 'code editor'], typeChip: chipFor('font-size', { min: 10, max: 24, unit: 'px' }), covers: ['font-size'] },
 
     // ── Appearance ──────────────────────────────────────────────────────
-    { id: 'admin-theme-mode', sectionId: 'appearance', label: t('settings.fields.admin-theme-mode.label'), description: t('editor.editorSettingsDialog.si.themeMode.desc'), keywords: ['dark', 'light', 'auto', 'color scheme'], covers: ['admin-theme-mode'] },
-    { id: 'admin-theme-seed', sectionId: 'appearance', label: t('settings.fields.admin-theme-seed.label'), description: t('editor.editorSettingsDialog.si.seed.desc'), keywords: ['color', 'picker', 'accent', 'palette'], covers: ['admin-theme-seed'] },
-    { id: 'admin-bg-preset', sectionId: 'appearance', label: t('settings.fields.admin-bg-preset.label'), description: t('editor.editorSettingsDialog.si.bgPreset.desc'), keywords: ['paper', 'slate', 'white', 'sepia', 'background'], covers: ['admin-bg-preset'] },
-    { id: 'admin-font-display', sectionId: 'appearance', label: t('settings.fields.admin-font-display.label'), description: t('editor.editorSettingsDialog.si.fontDisplay.desc'), keywords: ['serif', 'sans', 'typography', 'font'], covers: ['admin-font-display'] },
-    { id: 'admin-rail-style', sectionId: 'appearance', label: t('settings.fields.admin-rail-style.label'), description: t('editor.editorSettingsDialog.si.railStyle.desc'), keywords: ['sidebar', 'rail'], covers: ['admin-rail-style'] },
-    { id: 'editor-theme-override', sectionId: 'appearance', label: t('settings.fields.editor-theme-override.label'), description: t('editor.editorSettingsDialog.si.editorTheme.desc'), keywords: ['codemirror', 'cm6'], covers: ['editor-theme-override'] },
+    { id: 'admin-theme-mode', sectionId: 'appearance', label: t('settings.fields.admin-theme-mode.label'), keywords: ['dark', 'light', 'auto', 'color scheme', 'theme'], covers: ['admin-theme-mode'] },
+    { id: 'admin-theme-seed', sectionId: 'appearance', label: t('settings.fields.admin-theme-seed.label'), keywords: ['color', 'picker', 'accent', 'palette', 'seed', 'base color'], covers: ['admin-theme-seed'] },
+    { id: 'admin-bg-preset', sectionId: 'appearance', label: t('settings.fields.admin-bg-preset.label'), keywords: ['paper', 'slate', 'white', 'sepia', 'background', 'off-white', 'cream', 'gray'], covers: ['admin-bg-preset'] },
+    { id: 'admin-font-display', sectionId: 'appearance', label: t('settings.fields.admin-font-display.label'), keywords: ['serif', 'sans', 'typography', 'font', 'title'], covers: ['admin-font-display'] },
+    { id: 'admin-rail-style', sectionId: 'appearance', label: t('settings.fields.admin-rail-style.label'), keywords: ['sidebar', 'rail', 'dark'], covers: ['admin-rail-style'] },
+    { id: 'editor-theme-override', sectionId: 'appearance', label: t('settings.fields.editor-theme-override.label'), keywords: ['codemirror', 'cm6', 'match app', 'always light', 'always dark'], covers: ['editor-theme-override'] },
     // Lives on ProfilePage.vue today, not EditorSettingsDialog — the old
     // dialog's settingsIndex predates this manifest key and never covered
     // it. Grouped under Appearance (matches the manifest's own `section`)
     // since it's a display/UI preference like its neighbors. Carries
     // `route: '/profile'` since its control isn't in this shell's DOM at
     // all, so the jump handler navigates there instead of scrolling.
-    { id: 'editor_fab_visible', sectionId: 'appearance', label: t('settings.fields.editor_fab_visible.label'), description: t('settings.searchIndex.editorFabVisible.description'), keywords: ['floating action button', 'new post', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
+    { id: 'editor_fab_visible', sectionId: 'appearance', label: t('settings.fields.editor_fab_visible.label'), keywords: ['floating action button', 'floating button', 'new post', 'quick post', 'public page', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
 
     // ── Accessibility ───────────────────────────────────────────────────
-    { id: 'admin-contrast', sectionId: 'accessibility', label: t('settings.fields.admin-contrast.label'), description: t('editor.editorSettingsDialog.si.contrast.desc'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast'], covers: ['admin-contrast'] },
-    { id: 'admin-focus-ring', sectionId: 'accessibility', label: t('settings.fields.admin-focus-ring.label'), description: t('editor.editorSettingsDialog.si.focusRing.desc'), keywords: ['keyboard', 'outline', 'focus'], covers: ['admin-focus-ring'] },
-    { id: 'admin-reduce-motion', sectionId: 'accessibility', label: t('settings.fields.admin-reduce-motion.label'), description: t('editor.editorSettingsDialog.si.reduceMotion.desc'), keywords: ['animation', 'transition', 'motion'], covers: ['admin-reduce-motion'] },
-    { id: 'tab-moves-focus', sectionId: 'accessibility', label: t('settings.fields.tab-moves-focus.label'), description: t('editor.editorSettingsDialog.si.tabMovesFocus.desc'), keywords: ['keyboard', 'tab'], typeChip: chipFor('tab-moves-focus'), covers: ['tab-moves-focus'] },
+    { id: 'admin-contrast', sectionId: 'accessibility', label: t('settings.fields.admin-contrast.label'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast', 'high contrast', 'black', 'white'], covers: ['admin-contrast'] },
+    { id: 'admin-focus-ring', sectionId: 'accessibility', label: t('settings.fields.admin-focus-ring.label'), keywords: ['keyboard', 'outline', 'focus', 'thick', 'low vision', 'strong'], covers: ['admin-focus-ring'] },
+    { id: 'admin-reduce-motion', sectionId: 'accessibility', label: t('settings.fields.admin-reduce-motion.label'), keywords: ['animation', 'transition', 'motion', 'match os', 'always on', 'always off'], covers: ['admin-reduce-motion'] },
+    { id: 'tab-moves-focus', sectionId: 'accessibility', label: t('settings.fields.tab-moves-focus.label'), keywords: ['keyboard', 'tab', 'indent', 'tab key'], typeChip: chipFor('tab-moves-focus'), covers: ['tab-moves-focus'] },
   ]
 }
 

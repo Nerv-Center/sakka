@@ -41,7 +41,7 @@ describe('theme gallery header', () => {
     expect(wrapper.getComponent(PageHeader).classes()).toContain('flex-wrap')
     const buttons = wrapper.findAll('button')
     const importButton = buttons.find(b => b.text() === 'Import')
-    const newThemeButton = buttons.find(b => b.text() === 'New Theme')
+    const newThemeButton = buttons.find(b => b.text() === 'New theme')
     expect(importButton).toBeDefined()
     expect(newThemeButton).toBeDefined()
     const actions = importButton!.element.parentElement!
@@ -123,7 +123,7 @@ describe('theme create', () => {
   it('copies the base theme settings', async () => {
     vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour', templates: [] })
     const wrapper = await render()
-    await wrapper.findAll('button').find(b => b.text() === 'New Theme')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'New theme')!.trigger('click')
     const modal = wrapper.getComponent(BaseModal)
     await modal.get('input[type="text"]').setValue('Harbour')
     await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
@@ -137,7 +137,7 @@ describe('theme build after create', () => {
   // stylesheet finishes; the gallery waits for it and reports a failure.
   async function createHarbour() {
     const wrapper = await render()
-    await wrapper.findAll('button').find(b => b.text() === 'New Theme')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'New theme')!.trigger('click')
     const modal = wrapper.getComponent(BaseModal)
     await modal.get('input[type="text"]').setValue('Harbour')
     await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
@@ -176,7 +176,7 @@ describe('theme build after create', () => {
     const wrapper = await createHarbour()
 
     expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
-    expect(wrapper.findAll('button').find(b => b.text() === 'New Theme')!.attributes('disabled')).toBeUndefined()
+    expect(wrapper.findAll('button').find(b => b.text() === 'New theme')!.attributes('disabled')).toBeUndefined()
     expect(cardOf(wrapper, 'harbour')).toEqual({ building: true, opens: false })
 
     finish()

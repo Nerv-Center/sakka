@@ -213,7 +213,7 @@ async fn check_crawler_cross_field(
         return Ok(());
     }
     Err(ApiError::bad_request(
-        "crawler flags require crawler.policy = custom",
+        "Choose the Custom policy to change individual protections.",
     ))
 }
 

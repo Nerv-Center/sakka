@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, workerServer, type APIRequestContext } from './fixtures'
@@ -45,6 +45,7 @@ test.describe('A child theme with its own stylesheet', () => {
   test.afterAll(async ({ request }) => {
     await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
     await deletePost(POST)
+    rmSync(join(dirname(workerServer().dbPath), 'themes', THEME), { recursive: true, force: true })
   })
 
   test('keeps the code highlighting its templates used to link', async ({ page }) => {
@@ -108,6 +109,7 @@ test.describe('A child theme whose stylesheet names no theme layer', () => {
 
   test.afterAll(async ({ request }) => {
     await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+    rmSync(join(dirname(workerServer().dbPath), 'themes', BARE_THEME), { recursive: true, force: true })
   })
 
   test('settings still beat theme rules', async ({ page }) => {

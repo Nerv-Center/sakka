@@ -50,7 +50,6 @@ test.describe('Theme Editor - vanilla-base (token theme)', () => {
 
     await page.getByRole('button', { name: 'Decoration' }).click()
     await expect(page.getByText('No decoration layers')).toBeVisible()
-    await expect(page.getByText('Add images to overlay', { exact: false })).toBeVisible()
   })
 
   test('back button returns to the theme detail page', async ({ page }) => {
@@ -277,7 +276,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await expect(prompt).toBeVisible()
       await page.getByTestId('leave-stay').click({ timeout: 10_000 })
       await expect(prompt).not.toBeVisible()
-      await expect(scopeTrigger).toContainText('Site-wide')
+      await expect(scopeTrigger).toContainText('All pages')
       await expect(hexInput).toHaveValue('#aa0033')
 
       // Discard: the switch goes ahead and the edit is gone.
@@ -288,15 +287,15 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
       // A failed Save stays on the edited scope with the edit intact.
-      await pickScope('Site-wide')
-      await expect(scopeTrigger).toContainText('Site-wide')
+      await pickScope('All pages')
+      await expect(scopeTrigger).toContainText('All pages')
       await edit('#aa0044')
       await page.route(`**/api/themes/${theme}/tokens?scope=default`, route =>
         route.request().method() === 'PUT' ? route.fulfill({ status: 500, body: '{"error":"disk full"}', contentType: 'application/json' }) : route.continue())
       await pickScope('Homepage')
       await page.getByTestId('leave-save').click({ timeout: 10_000 })
       await expect(prompt).not.toBeVisible()
-      await expect(scopeTrigger).toContainText('Site-wide')
+      await expect(scopeTrigger).toContainText('All pages')
       await expect(hexInput).toHaveValue('#aa0044')
       await expect(page.getByText('Unsaved changes')).toBeVisible()
     } finally {
@@ -428,7 +427,7 @@ test.describe('Theme CRUD', () => {
     await expect(page.getByRole('heading', { name: 'Themes' })).toBeVisible()
 
     // Open the new theme form
-    await page.getByRole('button', { name: 'New Theme' }).click()
+    await page.getByRole('button', { name: 'New theme' }).click()
 
     // Create button should be disabled with empty name
     const createBtn = page.getByRole('button', { name: 'Create' })

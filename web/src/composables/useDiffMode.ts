@@ -102,7 +102,7 @@ export function useDiffMode(fields: DiffFields) {
       await nextTick()
       createMergeView()
     } catch (e: unknown) {
-      fields.error.value = toErrorMessage(e, 'Failed to load version')
+      fields.error.value = toErrorMessage(e, 'Could not load version. Reload the page to try again.')
       if (!wasInDiffMode) {
         diffVersionId.value = null
         diffVersionLabel.value = ''

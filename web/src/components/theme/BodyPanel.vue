@@ -28,7 +28,6 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
 
 export interface Preset {
   name: string
-  description: string
   effect: string
   card: CardStyleId
   /** Preview gradient/color for the preset card */
@@ -37,14 +36,14 @@ export interface Preset {
 
 /** Derived from CARD_REGISTRY pairedEffect + a "Clean" fallback */
 const PRESETS = computed((): Preset[] => [
-  { name: t('theme.bodyPanel.presetNightSky'), description: t('theme.bodyPanel.presetNightSkyDesc'), effect: 'starfield', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #010308, #0c2538)' },
-  { name: t('theme.bodyPanel.presetTopographic'), description: t('theme.bodyPanel.presetTopographicDesc'), effect: 'topographic', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #0a1a0f, #2d5a3e)' },
-  { name: t('theme.bodyPanel.presetFilmGrain'), description: t('theme.bodyPanel.presetFilmGrainDesc'), effect: 'grain', card: 'glass-frosted', previewBg: '#1c1c1c' },
-  { name: t('theme.bodyPanel.presetMondrian'), description: t('theme.bodyPanel.presetMondrianDesc'), effect: 'mondrian', card: 'solid-mondrian', previewBg: '#f5f0e8' },
-  { name: t('theme.bodyPanel.presetPappi'), description: t('theme.bodyPanel.presetPappiDesc'), effect: 'pappi', card: 'sketch-pappi', previewBg: '#1a1625' },
-  { name: t('theme.bodyPanel.presetPrism'), description: t('theme.bodyPanel.presetPrismDesc'), effect: 'prism', card: 'rounded-prism', previewBg: 'linear-gradient(135deg, #0a0a1a, #1a1a3a)' },
-  { name: t('theme.bodyPanel.presetLava'), description: t('theme.bodyPanel.presetLavaDesc'), effect: 'lava', card: 'rounded-lava', previewBg: 'linear-gradient(135deg, #1a0a2e, #2d1b4e)' },
-  { name: t('theme.bodyPanel.presetClean'), description: t('theme.bodyPanel.presetCleanDesc'), effect: 'none', card: 'glass-minimal', previewBg: '#fafafa' },
+  { name: t('theme.bodyPanel.presetNightSky'), effect: 'starfield', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #010308, #0c2538)' },
+  { name: t('theme.bodyPanel.presetTopographic'), effect: 'topographic', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #0a1a0f, #2d5a3e)' },
+  { name: t('theme.bodyPanel.presetFilmGrain'), effect: 'grain', card: 'glass-frosted', previewBg: '#1c1c1c' },
+  { name: t('theme.bodyPanel.presetMondrian'), effect: 'mondrian', card: 'solid-mondrian', previewBg: '#f5f0e8' },
+  { name: t('theme.bodyPanel.presetPappi'), effect: 'pappi', card: 'sketch-pappi', previewBg: '#1a1625' },
+  { name: t('theme.bodyPanel.presetPrism'), effect: 'prism', card: 'rounded-prism', previewBg: 'linear-gradient(135deg, #0a0a1a, #1a1a3a)' },
+  { name: t('theme.bodyPanel.presetLava'), effect: 'lava', card: 'rounded-lava', previewBg: 'linear-gradient(135deg, #1a0a2e, #2d1b4e)' },
+  { name: t('theme.bodyPanel.presetClean'), effect: 'none', card: 'glass-minimal', previewBg: '#fafafa' },
 ])
 
 const props = defineProps<{
@@ -166,7 +165,6 @@ function reset() {
           class="bp-preset"
           :class="{ 'bp-preset-active': activePreset?.effect === preset.effect && activePreset?.card === preset.card }"
           :disabled="readOnly"
-          :title="preset.description"
           @click="applyPreset(preset)"
         >
           <div class="bp-preset-preview" :style="{ background: preset.previewBg }">
@@ -174,7 +172,6 @@ function reset() {
           </div>
           <div class="bp-preset-info">
             <span class="bp-preset-name">{{ preset.name }}</span>
-            <span class="bp-preset-desc">{{ preset.description }}</span>
           </div>
         </button>
       </div>
@@ -236,9 +233,6 @@ function reset() {
           <div class="i-carbon-undo text-xs"></div>
         </button>
       </div>
-      <p class="bp-hint">
-        {{ t('theme.bodyPanel.bgThroughHint') }}
-      </p>
       <label class="bp-toggle">
         <input
           type="checkbox"
@@ -318,13 +312,6 @@ function reset() {
   color: var(--admin-fg);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-}
-
-.bp-hint {
-  font-size: 0.6rem;
-  color: var(--admin-muted);
-  line-height: 1.4;
-  margin-bottom: 0.15rem;
 }
 
 .bp-toggle {
@@ -485,11 +472,6 @@ function reset() {
   font-weight: 600;
   color: var(--admin-fg);
   display: block;
-}
-.bp-preset-desc {
-  font-size: 0.48rem;
-  color: var(--admin-muted);
-  line-height: 1.3;
 }
 
 /* ── Suggestion badge ── */

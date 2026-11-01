@@ -60,7 +60,7 @@ async function loadHoneypot(): Promise<void> {
   } catch (e: unknown) {
     const prefix = t('pages.logsPage.honeypotLoadFailed')
     const detail = toErrorMessage(e, '')
-    honeypotError.value = detail ? `${prefix}: ${detail}` : prefix
+    honeypotError.value = detail ? `${prefix} ${detail}` : prefix
   } finally {
     honeypotLoading.value = false
   }
@@ -198,7 +198,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
       // re-fetch all four sources for one row's departure.
       firewallEntries.value = firewallEntries.value.filter(e => e.id !== entry.id)
     } catch (e: unknown) {
-      actionError.value = toErrorMessage(e, 'Failed to move to allowlist')
+      actionError.value = toErrorMessage(e, 'Could not move to allowlist. Try again.')
     }
   } else if (action.type === 'unblock-honeypot') {
     setHoneypotPending(action.ip, true)
@@ -206,7 +206,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
       await unblockHoneypot(action.ip)
       await loadHoneypot()
     } catch (e: unknown) {
-      actionError.value = toErrorMessage(e, 'Failed to unblock honeypot IP')
+      actionError.value = toErrorMessage(e, 'Could not unblock honeypot IP. Try again.')
     } finally {
       setHoneypotPending(action.ip, false)
     }

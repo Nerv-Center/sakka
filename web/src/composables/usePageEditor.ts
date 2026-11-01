@@ -103,7 +103,7 @@ export function usePageEditor<D extends DocumentDraft = PageDraft>(slug: string,
       testingScripts.value = testScripts
       previewUrl.value = `/api/preview/html/${encodeURIComponent(result.token)}`
     } catch (e) {
-      if (alive && sequence === previewSequence) previewError.value = toErrorMessage(e, 'Failed to preview page')
+      if (alive && sequence === previewSequence) previewError.value = toErrorMessage(e, 'Could not preview page. Try again.')
     } finally { if (alive && sequence === previewSequence) previewLoading.value = false }
   }
   function dispose() { alive = false; previewSequence++; publication.dispose() }

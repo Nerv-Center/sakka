@@ -133,7 +133,6 @@ struct ComponentDef {
     name: &'static str,
     label: &'static str,
     icon: &'static str,
-    description: &'static str,
     keys: &'static [KeyDef],
 }
 
@@ -144,7 +143,6 @@ static COMPONENTS: &[ComponentDef] = &[
         name: "spoiler",
         label: "Spoiler",
         icon: "i-carbon-view-off",
-        description: "Hides content behind a blur or black-box overlay until the reader reveals it.",
         keys: &[
             KeyDef {
                 key: "blur_amount",
@@ -218,7 +216,6 @@ static COMPONENTS: &[ComponentDef] = &[
         name: "carousel",
         label: "Carousel",
         icon: "i-carbon-carousel-horizontal",
-        description: "Swipeable image carousel with navigation arrows, dots, and optional autoplay.",
         keys: &[
             KeyDef {
                 key: "transition_speed",
@@ -263,7 +260,6 @@ static COMPONENTS: &[ComponentDef] = &[
         name: "compare",
         label: "Compare",
         icon: "i-carbon-compare",
-        description: "Before/after image comparison slider with a draggable handle.",
         keys: &[
             KeyDef {
                 key: "handle_color",
@@ -288,7 +284,6 @@ static COMPONENTS: &[ComponentDef] = &[
         name: "figure",
         label: "Figure",
         icon: "i-sakka-figure",
-        description: "Visual frame treatment for images with captions.",
         keys: &[
             KeyDef {
                 key: "style",
@@ -310,7 +305,6 @@ static COMPONENTS: &[ComponentDef] = &[
         name: "cards",
         label: "Cards",
         icon: "i-carbon-show-data-cards",
-        description: "Depth, border, and image treatment for post cards, space cards, and other card-style elements. Shape comes from the global Shape preset.",
         keys: &[
             KeyDef {
                 key: "depth",
@@ -339,7 +333,6 @@ static COMPONENTS: &[ComponentDef] = &[
         name: "shape",
         label: "Shape",
         icon: "i-carbon-shape-join",
-        description: "Global border radius preset. Applies to cards, buttons, inputs, tags, and other UI elements.",
         keys: &[KeyDef {
             key: "preset",
             kind: ValueKind::Enum {
@@ -460,7 +453,6 @@ pub struct ComponentInfo {
     pub name: String,
     pub label: String,
     pub icon: String,
-    pub description: String,
 }
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -474,7 +466,6 @@ pub async fn list_components() -> Json<Vec<ComponentInfo>> {
                 name: c.name.to_string(),
                 label: c.label.to_string(),
                 icon: c.icon.to_string(),
-                description: c.description.to_string(),
             })
             .collect(),
     )

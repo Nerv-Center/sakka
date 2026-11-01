@@ -59,7 +59,7 @@ async function handleSpaceThemeChange(slug: string, theme: string) {
     const idx = spaces.value.findIndex(s => s.slug === slug)
     if (idx !== -1) spaces.value[idx] = updated
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update space theme')
+    error.value = toErrorMessage(e, 'Could not update space theme. Try again.')
   }
 }
 
@@ -78,7 +78,7 @@ async function _handleCreateSpace() {
     newSpaceTheme.value = ''
     showNewSpace.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create space')
+    error.value = toErrorMessage(e, 'Could not create space. Try again.')
   } finally {
     creatingSpace.value = false
   }

@@ -130,7 +130,7 @@ describe('useSpaceRole', () => {
     const sr = useSpaceRole(slug)
     await flushPromises()
 
-    expect(sr.error.value).toBe('Failed to load space permission')
+    expect(sr.error.value).toBe('Could not load space permission. Reload the page to try again.')
   })
 
   // ── Convenience computeds ────────────────────────────────────────

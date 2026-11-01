@@ -111,7 +111,7 @@ function copyLink(url: string) {
         <div class="flex-1 basis-48 min-w-0">
           <h1 class="text-lg font-semibold text-admin-fg break-words">{{ headerTitle }}</h1>
           <p class="text-xs text-admin-muted mt-1">
-            {{ counts.active }} active · {{ counts.used }} used · {{ counts.expired }} expired
+            {{ counts.active }} active, {{ counts.used }} used, {{ counts.expired }} expired
           </p>
         </div>
         <button
@@ -208,7 +208,7 @@ function copyLink(url: string) {
                     {{ row.identity_value ?? row.email ?? row.token_hash.slice(0, 12) + '…' }}
                   </div>
                   <div class="text-[10px] text-admin-muted">
-                    {{ row.identity_type ?? 'URL' }} · {{ formatDate(row.created_at) }}
+                    {{ row.identity_type ?? 'URL' }}, {{ formatDate(row.created_at) }}
                   </div>
                 </div>
               </div>
@@ -269,7 +269,7 @@ function copyLink(url: string) {
               <span class="data-card-value">{{ row.identity_type ?? 'URL' }}</span>
               <span class="data-card-label">Role</span>
               <span class="data-card-value">{{ row.role }}</span>
-              <span class="data-card-label">Scope</span>
+              <span class="data-card-label">Access</span>
               <span class="data-card-value">{{ row.scope_type }}{{ row.scope_value ? ': ' + row.scope_value : '' }}</span>
               <span class="data-card-label">Uses</span>
               <span class="data-card-value">{{ row.use_count }}/{{ row.max_uses >= 999999 ? '∞' : row.max_uses }}</span>
@@ -399,7 +399,7 @@ function copyLink(url: string) {
           </FormField>
 
           <!-- Scope -->
-          <FormField label="Access scope">
+          <FormField label="Access">
             <template v-if="editing">
               <div class="flex gap-2">
                 <select v-model="editForm.scope_type" class="input-base text-sm flex-1 min-w-0">
@@ -459,7 +459,7 @@ function copyLink(url: string) {
               >
                 <div class="i-carbon-user text-xs text-admin-muted" />
                 {{ r.username }}
-                <span class="text-xs text-admin-muted">· {{ formatDate(r.redeemed_at) }}</span>
+                <span class="text-xs text-admin-muted">{{ formatDate(r.redeemed_at) }}</span>
               </li>
             </ul>
           </FormField>
@@ -499,7 +499,6 @@ function copyLink(url: string) {
           <IconButton icon="i-carbon-arrow-left" label="Back to invitations" @click="_handleClosePanel" />
           <div class="min-w-0">
             <h2 ref="panelHeading" tabindex="-1" class="text-sm font-semibold text-admin-fg">New invitation</h2>
-            <p class="text-xs text-admin-muted mt-0.5">Create a link or send directly</p>
           </div>
         </div>
 
@@ -578,7 +577,7 @@ function copyLink(url: string) {
 
           <!-- Scope (instance only — in a space it is fixed to this space) -->
           <template v-if="!scope">
-            <FormField label="Access scope">
+            <FormField label="Access">
               <select v-model="formScopeType" class="input-base" :disabled="creating">
                 <option value="site">Entire site</option>
                 <option value="space">Space</option>
@@ -590,7 +589,7 @@ function copyLink(url: string) {
               <input v-model="formScopeValue" class="input-base" placeholder="slug" :disabled="creating" />
             </FormField>
           </template>
-          <FormField v-else label="Access scope">
+          <FormField v-else label="Access">
             <span class="text-sm text-admin-muted">This space ({{ scope.slug }})</span>
           </FormField>
 
@@ -612,7 +611,7 @@ function copyLink(url: string) {
                   <option v-for="t in themes" :key="t.id" :value="t.id">{{ t.name }}</option>
                 </select>
               </FormField>
-              <FormField label="Message" hint="Shown on the landing page">
+              <FormField label="Message">
                 <textarea
                   v-model="formMessage"
                   class="input-base"

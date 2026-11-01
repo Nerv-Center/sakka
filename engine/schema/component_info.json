@@ -3,9 +3,6 @@
   "title": "ComponentInfo",
   "type": "object",
   "properties": {
-    "description": {
-      "type": "string"
-    },
     "icon": {
       "type": "string"
     },
@@ -19,7 +16,6 @@
   "required": [
     "name",
     "label",
-    "icon",
-    "description"
+    "icon"
   ]
 }

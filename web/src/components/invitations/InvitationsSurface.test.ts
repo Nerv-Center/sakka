@@ -133,7 +133,7 @@ it.each([500, 1200])('keeps create failures with the invitation form at width %i
     await flushPromises()
     expect(panel.text()).toContain('Try again later')
     expect(w.get('[data-testid="invitations-list"]').text()).not.toContain('Try again later')
-    await panel.findAll('button').find(button => button.text() === 'dismiss')!.trigger('click')
+    await panel.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click')
     expect(panel.text()).not.toContain('Try again later')
   } finally {
     w.unmount()

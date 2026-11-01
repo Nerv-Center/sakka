@@ -89,7 +89,7 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
         </div>
         <div class="meta">
           <span class="name">{{ it.name }}</span>
-          <span class="sub">{{ fmtSize(it.size) }}<span v-if="it.isPrivate" class="priv"> · {{ t('kanri.panels.mediaPanel.private') }}</span></span>
+          <span class="sub">{{ fmtSize(it.size) }}<span v-if="it.isPrivate" class="priv">, {{ t('kanri.panels.mediaPanel.private') }}</span></span>
         </div>
       </a>
     </div>

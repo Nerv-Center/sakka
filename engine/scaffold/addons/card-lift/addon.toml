@@ -1,4 +1,4 @@
-name = "Card Lift"
+name = "Card lift"
 
 slots = ["card"]
 
@@ -21,4 +21,3 @@ step = "0.02"
 [meta]
 author = "Sakka"
 version = "1.0.0"
-description = "Cards rise with a soft shadow on hover."

@@ -148,7 +148,7 @@ async function handleCreateTheme() {
     showNewTheme.value = false
     addTheme(theme)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create theme')
+    error.value = toErrorMessage(e, 'Could not create theme. Try again.')
   } finally {
     creatingTheme.value = false
   }
@@ -162,7 +162,7 @@ async function handleDeleteTheme(slug: string) {
     await deleteTheme(slug)
     themeList.value = themeList.value.filter(x => x.slug !== slug)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete theme')
+    error.value = toErrorMessage(e, 'Could not delete theme. Try again.')
   } finally {
     deletingTheme.value = ''
   }
@@ -177,7 +177,7 @@ async function handleDuplicateTheme(slug: string) {
     const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
     addTheme(theme)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to duplicate theme')
+    error.value = toErrorMessage(e, 'Could not duplicate theme. Try again.')
   } finally {
     creatingTheme.value = false
   }
@@ -192,7 +192,7 @@ async function handleImportFile(event: Event) {
   try {
     addTheme(await importTheme(file))
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to import theme')
+    error.value = toErrorMessage(e, 'Could not import theme. Try again.')
   } finally {
     importing.value = false
     // Reset so re-picking the same file fires `change` again.
@@ -205,7 +205,7 @@ async function handleExportTheme(slug: string) {
   try {
     await exportTheme(slug)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to export theme')
+    error.value = toErrorMessage(e, 'Could not export theme. Try again.')
   }
 }
 
@@ -294,11 +294,7 @@ const themeFromOptions = computed(() => [
             <div class="theme-body">
               <div class="theme-name">{{ thm.slug }}</div>
               <div class="theme-meta">
-                <span>{{ t('pages.themesPage.templateCount', { n: thm.templates.length }) }}</span>
-                <template v-if="themeUsage(thm.slug).spaceCount > 0">
-                  <span class="text-admin-muted">&middot;</span>
-                  <span>{{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).spaceCount }) }}</span>
-                </template>
+                <span>{{ t('pages.themesPage.templateCount', { n: thm.templates.length }) }}<template v-if="themeUsage(thm.slug).spaceCount > 0">, {{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).spaceCount }) }}</template></span>
               </div>
             </div>
           </component>
@@ -357,7 +353,6 @@ const themeFromOptions = computed(() => [
 
       <div v-else class="text-center py-12 text-admin-muted">
         <div class="text-3xl mb-2">{{ t('pages.themesPage.noThemesYet') }}</div>
-        <p class="text-sm">{{ t('pages.themesPage.noThemesHint') }}</p>
       </div>
     </template>
   </div>

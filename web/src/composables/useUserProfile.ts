@@ -17,7 +17,7 @@ export function useUserProfile(identity: Ref<string>) {
     try {
       profile.value = await fetchUserProfile(identity.value)
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to load profile'
+      const msg = e instanceof Error ? e.message : 'Could not load profile. Reload the page to try again.'
       if (msg === 'not-found') {
         notFound.value = true
         profile.value  = null

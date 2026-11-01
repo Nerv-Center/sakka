@@ -42,7 +42,7 @@ const { loading } = usePageLoad(loadSettings, error)
     <div class="max-w-3xl">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <SectionCard :title="t('settings.brandingSettings.identity.title')" :subtitle="t('settings.brandingSettings.identity.subtitle')">
+      <SectionCard :title="t('settings.brandingSettings.identity.title')">
         <SettingRow key-name="header.logo_url" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_url']" format="mono" />
         <SettingRow key-name="header.logo_position" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_position']" />
         <SettingRow key-name="header.logo_size" :scope="INSTANCE_SCOPE" :initial-value="values['header.logo_size']" commit-mode="atomic">
@@ -65,7 +65,6 @@ const { loading } = usePageLoad(loadSettings, error)
         <div data-setting-id="custom-snippets" class="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
           <div>
             <div class="text-sm text-admin-fg">{{ t('settings.brandingSettings.siteTools.snippetsLabel') }}</div>
-            <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.brandingSettings.siteTools.snippetsWhere') }}</p>
           </div>
           <RouterLink to="/admin/snippets" class="shrink-0 inline-flex items-center gap-1 text-xs text-admin-accent hover:underline">
             {{ t('settings.brandingSettings.siteTools.snippetsOpen') }}

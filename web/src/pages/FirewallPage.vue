@@ -45,7 +45,7 @@ function tabDomId(id: FwTab): string {
 </script>
 
 <template>
-  <PageHeader :title="t('pages.firewallPage.title')" :subtitle="t('pages.firewallPage.subtitle')" />
+  <PageHeader :title="t('pages.firewallPage.title')" />
 
   <div class="flex-1 overflow-y-auto">
     <nav class="fw-tabs" role="tablist" :aria-label="t('pages.firewallPage.title')">

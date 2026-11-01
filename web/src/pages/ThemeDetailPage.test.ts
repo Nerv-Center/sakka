@@ -27,7 +27,7 @@ vi.mock('@/api/client', () => ({
   getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base', default_theme: 'harbour' } })),
 }))
 
-import { createTheme, getThemeOverrides, waitForBuild } from '@/api/client'
+import { createTheme, getThemeManifest, getThemeOverrides, waitForBuild } from '@/api/client'
 import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -62,7 +62,7 @@ describe('theme page Duplicate', () => {
     expect(push).toHaveBeenCalledWith('/admin/themes/harbour-copy')
     expect(getThemeOverrides).toHaveBeenLastCalledWith('harbour-copy')
     expect(wrapper.text()).toContain('Build failed. Check the server logs.')
-    expect(wrapper.text()).not.toContain('Failed to duplicate theme')
+    expect(wrapper.text()).not.toContain('Could not duplicate theme')
   })
 
   it('stays and shows the error when the copy is not created', async () => {
@@ -95,5 +95,28 @@ describe('theme page header', () => {
   it('labels the assign button Assign theme', async () => {
     const wrapper = await render()
     expect(wrapper.get('button.assign-btn').text()).toBe('Assign theme')
+  })
+})
+
+describe('theme page applied-to rows', () => {
+  it('labels the base row All pages without a raw id, and shows each override by its editable label', async () => {
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce({
+      base: { 'color.paper': '#fff' }, base_dark: {},
+      scopes: [
+        { scope: 'default', name: 'Site default', kind: 'site', overrides: { 'color.paper': '#eee', 'type.font-body': 'Georgia', 'type.line-height': '1.6' } },
+        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: {} },
+      ],
+    } as never)
+    vi.mocked(getThemeManifest).mockResolvedValueOnce({
+      editable: { 'color.paper': { control: 'color', label: 'Background' }, 'type.font-body': { control: 'select', label: 'Body font' } },
+    } as never)
+    const wrapper = await render()
+
+    const rows = wrapper.findAll('.row')
+    expect(rows[0]!.find('.row-sub').text()).toBe('All pages')
+    expect(rows[0]!.find('.pill').exists()).toBe(false)
+    expect(rows[1]!.find('.row-sub .pill').text()).toBe('space.anime')
+    expect(rows[0]!.findAll('.tk').map(n => n.text())).toEqual(['Background', 'Body font', 'Line height'])
+    expect(wrapper.text()).not.toContain('·')
   })
 })

@@ -128,7 +128,7 @@ describe('PostsSectionBody', () => {
     w.unmount()
   })
 
-  it('tray renders resolved titles and "space · category" meta', () => {
+  it('tray renders resolved titles and "space, category" meta', () => {
     const w = mountBody({ type: 'posts', source: 'featured', slugs: ['example/general/hello-world'] })
     const row = w.find('[data-testid="posts-pick-row"]')
     expect(row.text()).toContain('Hello World')
@@ -213,7 +213,7 @@ describe('PostsSectionBody', () => {
   describe('shared settings', () => {
     it('title placeholder follows the source', async () => {
       const w = mountBody({ type: 'posts', source: 'recent' })
-      expect(w.find('[data-testid="posts-title-input"]').attributes('placeholder')).toBe('Recent Posts (default)')
+      expect(w.find('[data-testid="posts-title-input"]').attributes('placeholder')).toBe('Recent posts (default)')
 
       await w.setProps({ modelValue: { type: 'posts', source: 'featured', slugs: [] } })
       expect(w.find('[data-testid="posts-title-input"]').attributes('placeholder')).toBe('Featured (default)')
@@ -232,31 +232,31 @@ describe('PostsSectionBody', () => {
 describe('postsSummary', () => {
   it('recent: shows the count and the resolved space name', () => {
     const sec: SpaceSection = { type: 'posts', source: 'recent', count: 6, space: 'karryns-prison' }
-    expect(postsSummary(sec, SPACES, t)).toBe("· newest 6, Karryn's Prison")
+    expect(postsSummary(sec, SPACES, t)).toBe("Newest 6, Karryn's Prison")
   })
 
   it('recent: falls back to the raw slug when the space is not in the list', () => {
     const sec: SpaceSection = { type: 'posts', source: 'recent', count: 3, space: 'ghost-space' }
-    expect(postsSummary(sec, SPACES, t)).toBe('· newest 3, ghost-space')
+    expect(postsSummary(sec, SPACES, t)).toBe('Newest 3, ghost-space')
   })
 
   it('recent: defaults to count 6 and "all spaces" when unset', () => {
     const sec: SpaceSection = { type: 'posts', source: 'recent' }
-    expect(postsSummary(sec, SPACES, t)).toBe('· newest 6, all spaces')
+    expect(postsSummary(sec, SPACES, t)).toBe('Newest 6, all spaces')
   })
 
   it('featured: shows the picked count', () => {
     const sec: SpaceSection = { type: 'posts', source: 'featured', slugs: ['a/b/c', 'd/e/f'] }
-    expect(postsSummary(sec, SPACES, t)).toBe('· 2 picked')
+    expect(postsSummary(sec, SPACES, t)).toBe('2 picked')
   })
 
   it('featured: zero when slugs is absent', () => {
     const sec: SpaceSection = { type: 'posts', source: 'featured' }
-    expect(postsSummary(sec, SPACES, t)).toBe('· 0 picked')
+    expect(postsSummary(sec, SPACES, t)).toBe('0 picked')
   })
 
   it('an unknown/garbage source clamps to recent, mirroring the engine', () => {
     const sec: SpaceSection = { type: 'posts', source: 'nonsense' }
-    expect(postsSummary(sec, SPACES, t)).toBe('· newest 6, all spaces')
+    expect(postsSummary(sec, SPACES, t)).toBe('Newest 6, all spaces')
   })
 })

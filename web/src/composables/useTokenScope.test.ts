@@ -40,13 +40,13 @@ describe('isTokenScope', () => {
 describe('useTokenScope', () => {
   beforeEach(() => { vi.clearAllMocks(); siteThemes('vanilla-base') })
 
-  it('always offers Site-wide and starts there', async () => {
+  it('always offers All pages and starts there', async () => {
     mockSpaces.mockResolvedValue([])
     mockAssignments.mockResolvedValue([['default', 'vanilla-base']])
     const s = useTokenScope('editorial')
     expect(s.scope.value).toBe('default')
     await s.loadScopes()
-    expect(s.options.value[0]).toMatchObject({ value: 'default', label: 'Site-wide' })
+    expect(s.options.value[0]).toMatchObject({ value: 'default', label: 'All pages' })
   })
 
   it('lists only spaces that render with this theme (explicit, or via the default)', async () => {

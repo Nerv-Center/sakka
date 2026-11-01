@@ -109,11 +109,10 @@ describe('AutomatedTab — load', () => {
 })
 
 describe('AutomatedTab — master row', () => {
-  it('renders the title/hint and reflects security.ip_reputation_enabled', async () => {
+  it('renders the title and reflects security.ip_reputation_enabled', async () => {
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
     const wrapper = await mountTab()
     expect(wrapper.text()).toContain('Automated blocking')
-    expect(wrapper.text()).toContain('Manual rules are always enforced')
     expect(wrapper.find('[data-testid="fw-master-switch"]').attributes('aria-checked')).toBe('false')
   })
 
@@ -150,7 +149,7 @@ describe('AutomatedTab — master row', () => {
 })
 
 describe('AutomatedTab — reputation level (providers configured)', () => {
-  it('renders all four rows with their factual hint and score value, Standard selected by default', async () => {
+  it('renders all four rows with the strict-level warning and score values, Standard selected by default', async () => {
     const wrapper = await mountTab() // threshold 80
     expect(wrapper.find('[data-testid="fw-level-relaxed"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="fw-level-standard"]').exists()).toBe(true)
@@ -163,8 +162,7 @@ describe('AutomatedTab — reputation level (providers configured)', () => {
     expect(wrapper.text()).toContain('score ≥ 95')
     expect(wrapper.text()).toContain('score ≥ 80')
     expect(wrapper.text()).toContain('score ≥ 65')
-    expect(wrapper.text()).toContain('Block only near-certain abuse')
-    expect(wrapper.text()).toContain('Applies to the reputation layer only')
+    expect(wrapper.text()).toContain('Some legitimate visitors may be blocked.')
   })
 
   it('selecting Strict PATCHes security.ip_reputation_threshold: 65, optimistically before the PATCH resolves', async () => {

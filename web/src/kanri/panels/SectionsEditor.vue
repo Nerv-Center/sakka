@@ -299,8 +299,8 @@ function effectiveTypeFields(sec: SpaceSection): FieldDef[] {
   return typeDef(sec.type)?.fields ?? []
 }
 
-/** Row-head summary text for a posts row ("· newest 6, all spaces" /
- *  "· 2 picked") — empty for every other row. */
+/** Row-head summary text for a posts row ("Newest 6, all spaces" /
+ *  "2 picked") — empty for every other row. */
 function rowSummary(sec: SpaceSection): string {
   if (!isHomePostsSection(sec)) return ''
   return postsSummary(sec, props.spaces, t)
@@ -651,7 +651,6 @@ onBeforeUnmount(() => clearTimeout(previewTimer))
     <BaseModal v-if="addPickerOpen && !readonly" :title="t('kanri.panels.sectionsEditor.addSection')"
       width="440px" initial-focus="[data-section-choice]" @close="addPickerOpen = false">
       <div class="section-picker">
-        <p class="section-picker-hint">{{ t('kanri.panels.sectionsEditor.addHint') }}</p>
         <div class="section-choices">
           <button v-for="sectionType in sectionTypes" :key="sectionType.name" type="button"
             class="section-choice" data-section-choice :data-testid="`portal-add-${sectionType.name}`"
@@ -692,7 +691,6 @@ onBeforeUnmount(() => clearTimeout(previewTimer))
 .add-section-button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 2.75rem; white-space: nowrap; }
 .section-row:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .section-picker { padding: 1rem; }
-.section-picker-hint { margin: 0 0 1rem; color: var(--admin-muted); font-size: .8125rem; }
 .section-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem; }
 .section-choice { display: flex; align-items: center; gap: .75rem; min-height: 3.5rem; padding: .75rem; border: 1px solid var(--admin-border); border-radius: .5rem; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: .875rem; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .section-choice > span:first-child { flex-shrink: 0; color: var(--admin-accent); }

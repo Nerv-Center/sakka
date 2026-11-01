@@ -26,18 +26,17 @@
       "outline": "Toggle outline",
       "toggleNavigator": "Toggle navigator",
       "focus": "Focus mode",
-      "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
+      "focusUnavailable": "Switch to the Editor tab to use focus mode.",
       "prefs": "Editor preferences",
       "account": "Account",
       "theme": {
-        "auto": "Theme: Auto (currently {resolved}) — click for Light",
-        "light": "Theme: Light — click for Dark",
-        "dark": "Theme: Dark — click for Auto"
+        "auto": "Theme: Auto (currently {resolved})",
+        "light": "Theme: Light",
+        "dark": "Theme: Dark"
       }
     },
     "topBar": {
-      "searchPlaceholder": "Search posts, media, settings…",
-      "searchComingSoon": "Workspace search coming soon"
+      "searchPlaceholder": "Search posts, media, settings…"
     },
     "tabStrip": {
       "tabs": {
@@ -110,14 +109,13 @@
       "identity": {
         "label": "Identity",
         "slug": "Slug",
-        "rename": "rename",
+        "rename": "Rename",
         "renameTitle": "Rename slug?",
         "renameBody": "Changing the slug from \"{from}\" to \"{to}\" will change this post's URL. Existing links will break. Continue?",
         "renameConfirm": "Yes, rename",
         "location": "Space / Category",
-        "move": "move…",
+        "move": "Move…",
         "moveTitle": "Move post",
-        "movePlaceholder": "Move modal full implementation in follow-up task — pickers + confirm warning.",
         "parentLabel": "Parent page",
         "noParent": "Top-level page (no parent)",
         "changeParent": "Change parent…",
@@ -143,13 +141,13 @@
       "navLabel": "Settings sections"
     },
     "versionsTab": {
-      "emptyNew": "No versions yet — save some changes to start tracking.",
-      "emptySelect": "Select a version on the left to see the diff."
+      "emptyNew": "No versions yet.",
+      "emptySelect": "Select a version."
     },
     "head": {
       "untitled": "Untitled",
       "addSummary": "Add a summary…",
-      "words": "WORDS",
+      "words": "words",
       "status": {
         "draft": "Draft",
         "scheduled": "Scheduled",
@@ -165,16 +163,16 @@
       }
     },
     "notehead": {
-      "editedRelative": "edited {time}",
+      "editedRelative": "Edited {time}",
       "editedNever": "Never edited",
       "words": "{n} words"
     },
     "wikihead": {
-      "editedRelative": "edited {time}",
+      "editedRelative": "Edited {time}",
       "editedNever": "not saved yet",
       "editedBy": "by {author}",
       "words": "{n} words",
-      "placeholderCrumbs": "wiki page",
+      "placeholderCrumbs": "Wiki page",
       "untitled": "Untitled wiki page",
       "contributorsLabel": "Contributors",
       "moreContributors": "+{n}"
@@ -183,15 +181,11 @@
       "title": "Outline",
       "collapse": "Collapse",
       "expand": "Expand",
-      "empty": "Add a heading (= for H1) to see the outline.",
       "emptyTitle": "No headings yet",
-      "emptyHintBefore": "Start a line with",
-      "emptyHintExample": "Your heading",
-      "emptyHintAfter": "to add one.",
       "searchPlaceholder": "Filter headings…",
       "searchClear": "Clear filter",
       "noMatches": "No matches",
-      "noMatchesHint": "Nothing matches \"{query}\". Press Esc to clear."
+      "noMatchesHint": "No matches for \"{query}\""
     },
     "metaRail": {
       "backlinks": {
@@ -212,10 +206,10 @@
       "noteInfo": {
         "title": "Note info",
         "slug": "Slug",
-        "rename": "rename",
+        "rename": "Rename",
         "license": "License",
         "licenseNone": "(none)",
-        "change": "change",
+        "change": "Change",
         "deleteNote": "Delete this note"
       }
     },
@@ -231,7 +225,7 @@
       "license": "License",
       "licenseDefault": "Site default",
       "cover": "Cover",
-      "coverNone": "(none — social previews use default)",
+      "coverNone": "(none)",
       "scheduleAt": "Schedule",
       "notePublish": "This post will become visible to readers immediately.",
       "notePublishPrivate": "Only people with access will see this post.",
@@ -240,18 +234,17 @@
         "heading": "Heads up",
         "noCover": "No cover image — social previews will show a default placeholder.",
         "noTags": "No tags — post won't appear in topic indexes.",
-        "noSummary": "Summary is empty — feed and search renderers will use auto-generated text.",
-        "lowWordCount": "Word count is below {n} — is this really ready to publish?"
+        "noSummary": "No summary. Feeds and search results use generated text.",
+        "lowWordCount": "Word count is below {n}."
       }
     },
     "coverBlock": {
       "noCover": "No cover",
-      "coverImage": "Cover Image",
+      "coverImage": "Cover image",
       "remove": "Remove",
       "noCoverImageSet": "No cover image set",
       "changeCover": "Change cover",
-      "chooseFromMedia": "Choose from media",
-      "ogImageHint": "Used as the background for social card previews (og:image)."
+      "chooseFromMedia": "Choose from media"
     },
     "diffBanner": {
       "newerVersion": "Newer version",
@@ -264,7 +257,7 @@
       "oldVersion": "Old version"
     },
     "editorSettingsDialog": {
-      "title": "Editor Settings",
+      "title": "Editor settings",
       "searchPlaceholder": "Search settings…",
       "searchAriaLabel": "Search settings",
       "clearSearch": "Clear search",
@@ -276,7 +269,6 @@
       "sectionOutlineRail": "Outline rail",
       "outlinePosition": "Position",
       "outlinePlacement": "Placement",
-      "outlinePlacementDesc": "Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.",
       "left": "Left",
       "right": "Right",
       "inline": "Inline",
@@ -284,141 +276,105 @@
       "pinned": "Pinned",
       "sectionPreview": "Preview",
       "previewLayoutLabel": "Layout",
-      "previewLayoutDesc": "Split: side by side. Tab: full-width swap.",
       "split": "Split",
       "tab": "Tab",
-      "sectionSplit": "Editor / Preview Split",
+      "sectionSplit": "Editor / preview split",
       "lockRatio": "Lock ratio",
       "ratio": "Ratio",
       "sectionVision": "Vision",
       "sectionMotion": "Motion",
-      "motionHint": "Disables transitions, animations, and smooth scrolling. Helps with motion sensitivity and on lower-end hardware.",
       "sectionKeyboard": "Keyboard",
-      "tabMovesFocusDesc": "When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.",
-      "sectionCodeEditor": "Code Editor",
-      "vimModeDesc": "Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.",
-      "spellCheckDesc": "Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.",
-      "autosaveDesc": "How long after the last keystroke we persist the in-progress draft to localStorage.",
+      "sectionCodeEditor": "Code editor",
       "autosaveFast": "Fast",
       "autosaveNormal": "Normal",
       "autosaveRelaxed": "Relaxed",
       "sectionCache": "Cache",
       "previewCache": "Preview cache",
-      "previewCacheDesc": "Cached previews load instantly. Max 20 posts.",
+      "previewCacheDesc": "Up to 20 posts.",
       "clearAll": "Clear all",
       "cacheCleared": "Cleared",
       "reduceMotion": {
         "matchOs": "Match OS",
-        "matchOsDesc": "Follow the system \"reduce motion\" preference (recommended).",
         "alwaysOn": "Always on",
-        "alwaysOnDesc": "Force-disable transitions and animations.",
-        "alwaysOff": "Always off",
-        "alwaysOffDesc": "Keep full animations even if the OS asks to reduce them."
+        "alwaysOff": "Always off"
       },
       "contrast": {
         "normal": "Normal",
-        "normalDesc": "Seed-derived palette (your selected colors).",
-        "high": "High",
-        "highDesc": "WCAG-AAA palette: pure black/white surfaces, deepened accents. Overrides seed and background preset."
+        "high": "High"
       },
       "focusRing": {
         "default": "Default",
-        "defaultDesc": "Standard 2px accent focus outline on keyboard navigation.",
-        "strong": "Strong",
-        "strongDesc": "Thicker 3px outline plus a soft halo for low-vision keyboard users."
+        "strong": "Strong"
       },
       "si": {
         "outlinePosition": {
-          "label": "Outline rail position",
-          "desc": "Which side of the editor body the Outline panel docks to."
+          "label": "Outline rail position"
         },
         "outlinePlacement": {
-          "label": "Outline placement",
-          "desc": "Inline shares column space; Floating overlays; Pinned is permanent window chrome."
+          "label": "Outline placement"
         },
         "previewLayout": {
-          "label": "Preview layout",
-          "desc": "Split side by side or Tab full-width swap."
+          "label": "Preview layout"
         },
         "splitLock": {
-          "label": "Lock editor / preview split ratio",
-          "desc": "Prevents accidental drag resizing."
+          "label": "Lock editor / preview split ratio"
         },
         "splitRatio": {
-          "label": "Editor / preview split ratio",
-          "desc": "Percentage of width given to the editor pane."
+          "label": "Editor / preview split ratio"
         },
         "wordWrap": {
-          "label": "Word wrap",
-          "desc": "Wrap long lines instead of horizontal scroll."
+          "label": "Word wrap"
         },
         "lineNumbers": {
-          "label": "Line numbers",
-          "desc": "Show the line-number gutter on the left of the editor."
+          "label": "Line numbers"
         },
         "tabSize": {
-          "label": "Tab size",
-          "desc": "Number of spaces a tab character represents and inserts."
+          "label": "Tab size"
         },
         "showWhitespace": {
-          "label": "Show whitespace",
-          "desc": "Render spaces and tabs as faint visible characters."
+          "label": "Show whitespace"
         },
         "vimMode": {
-          "label": "Vim mode",
-          "desc": "Modal editing with Vim keybindings. Esc returns to Normal mode."
+          "label": "Vim mode"
         },
         "spellCheck": {
-          "label": "Spell check",
-          "desc": "Show browser spell-check underlines in the editor."
+          "label": "Spell check"
         },
         "autosaveInterval": {
-          "label": "Local draft autosave",
-          "desc": "Debounce after the last keystroke before persisting drafts to localStorage."
+          "label": "Local draft autosave"
         },
         "fontSize": {
-          "label": "Editor font size",
-          "desc": "Font size of the code editor in pixels."
+          "label": "Editor font size"
         },
         "themeMode": {
-          "label": "Theme mode",
-          "desc": "Auto, Light, or Dark."
+          "label": "Theme mode"
         },
         "seed": {
-          "label": "Seed color",
-          "desc": "All other admin colors are derived from this seed."
+          "label": "Base color"
         },
         "bgPreset": {
-          "label": "Background preset",
-          "desc": "Paper (warm cream), Slate (cool gray), Off-white, or Sepia."
+          "label": "Background preset"
         },
         "fontDisplay": {
-          "label": "Display font",
-          "desc": "Serif or Sans for title text."
+          "label": "Display font"
         },
         "railStyle": {
-          "label": "Rail style",
-          "desc": "Always dark, or follow the resolved theme."
+          "label": "Rail style"
         },
         "editorTheme": {
-          "label": "Code editor theme",
-          "desc": "Match app, Always light, or Always dark."
+          "label": "Code editor theme"
         },
         "contrast": {
-          "label": "Contrast",
-          "desc": "Normal seed-derived palette or WCAG-AAA high contrast."
+          "label": "Contrast"
         },
         "focusRing": {
-          "label": "Focus indicator",
-          "desc": "Default 2px or strong 3px keyboard focus outline."
+          "label": "Focus indicator"
         },
         "reduceMotion": {
-          "label": "Reduce motion",
-          "desc": "Match OS, Always on, Always off."
+          "label": "Reduce motion"
         },
         "tabMovesFocus": {
-          "label": "Tab moves focus",
-          "desc": "When on, Tab leaves the editor instead of inserting an indent."
+          "label": "Tab moves focus"
         }
       }
     },
@@ -435,28 +391,28 @@
       "language": "Typst"
     },
     "historyPanel": {
-      "title": "Version History",
+      "title": "Version history",
       "loading": "Loading...",
-      "empty": "No versions yet. Save some changes first.",
+      "empty": "No versions yet.",
       "untitledChange": "Untitled change"
     },
     "imageEditPanel": {
       "close": "Close",
       "align": "Align",
-      "alignLeft": "Image left, text wraps right",
-      "alignCenter": "Image centered between text",
-      "alignRight": "Image right, text wraps left",
+      "alignLeft": "Align left",
+      "alignCenter": "Align center",
+      "alignRight": "Align right",
       "fit": "Fit",
-      "fitCover": "Cover — fill and crop",
+      "fitCover": "Cover",
       "cover": "Cover",
-      "fitContain": "Contain — fit inside",
+      "fitContain": "Contain",
       "contain": "Contain",
-      "fitStretch": "Stretch — distort to fill",
+      "fitStretch": "Stretch",
       "stretch": "Stretch",
       "scale": "Scale",
       "smoothScaling": "Smooth scaling",
       "smooth": "Smooth",
-      "pixelatedScaling": "Pixelated — crisp pixels",
+      "pixelatedScaling": "Pixelated scaling",
       "pixel": "Pixel"
     },
     "imageEditPopover": {
@@ -470,14 +426,14 @@
       "noModules": "No library modules.",
       "createOne": "Create one",
       "noExports": "No exports",
-      "insertImport": "Insert import + usage",
+      "insertImport": "Insert import and usage",
       "manageModules": "Manage modules"
     },
     "licenseBlock": {
       "siteDefault": "(Site default)",
       "license": "License",
       "siteDefaultPlaceholder": "Site default",
-      "inheritedHint": "Currently using {name} (inherited from site default). Pick a license above to override for this post."
+      "inheritedHint": "Site default: {name}"
     },
     "quickSettings": {
       "heading": "Quick settings",
@@ -504,18 +460,18 @@
       "namePlaceholder": "Name...",
       "add": "Add",
       "newCategory": "New category",
-      "customizeSlug": "Click to customize slug",
+      "customizeSlug": "Edit slug",
       "untitled": "untitled",
       "resetSlug": "Reset to auto-generated",
       "renameSlug": "Rename slug",
       "cancelRename": "Cancel rename"
     },
     "mediaBrowser": {
-      "selectImages": "Select Images",
+      "selectImages": "Select images",
       "media": "Media",
       "loading": "Loading...",
       "selected": "{n} selected",
-      "allMedia": "All Media",
+      "allMedia": "All media",
       "searchPlaceholder": "Search media...",
       "loadingMedia": "Loading media...",
       "inThisPost": "In this post ({n})",
@@ -539,20 +495,20 @@
       "visibilityPublic": "Public",
       "visibilityUnlisted": "Unlisted",
       "visibilityPrivate": "Private",
-      "sticky": "Sticky (pin to top)",
-      "versionNote": "Version Note",
+      "sticky": "Pin to top",
+      "versionNote": "Version note",
       "versionNotePlaceholder": "Describe this change..."
     },
     "settingsSharingSection": {
       "title": "Share this draft",
-      "help": "Only you can see this draft. Add people to give them read-only access. Sharing is revoked automatically when you publish.",
+      "help": "Sharing ends when you publish.",
       "addPlaceholder": "Add a person by username…",
-      "addTag": "add",
+      "addTag": "Add",
       "notShared": "Not shared with anyone yet.",
       "canRead": "can read",
       "revoke": "Revoke {username}",
-      "saveDraftFirst": "Save the draft first — then you can share it with specific people.",
-      "publishedNote": "This post is published, so it’s visible per its visibility setting and per-person sharing doesn’t apply. Switch it back to a draft to share privately."
+      "saveDraftFirst": "Save the draft to share it.",
+      "publishedNote": "Sharing with people is available for drafts only."
     }
   },
   "palette": {
@@ -567,13 +523,13 @@
       "commands": "Commands",
       "commandsCount": "Commands ({n})",
       "posts": "Posts",
-      "wiki": "Wiki Pages",
+      "wiki": "Wiki pages",
       "spaces": "Spaces"
     },
     "kindBadge": {
-      "notes": "NOTE",
-      "blog": "POST",
-      "wiki": "PAGE"
+      "notes": "Note",
+      "blog": "Post",
+      "wiki": "Page"
     },
     "scopeLock": {
       "all": "All",
@@ -590,17 +546,14 @@
       "trash": "Trash",
       "themes": "Themes",
       "settings": "Settings",
-      "viewSite": "View Site"
+      "viewSite": "View site"
     },
     "newNoteIn": "New note in {name}",
     "createNoteIn": "Create \"{query}\" in {name}",
     "todaysNoteIn": "Today's note in {name}"
   },
   "contentPage": {
-    "newPost": "New Post",
-    "newNote": "New Note",
     "loadingPosts": "Loading posts…",
-    "noPostsYet": "No posts yet. Create your first one!",
     "noMatchingPosts": "No posts match your filters."
   },
   "content": {
@@ -622,7 +575,7 @@
       "empty": "No notes yet.",
       "draft": "Draft",
       "moveTitle": "Move",
-      "trashTitle": "Move to Trash"
+      "trashTitle": "Move to trash"
     },
     "postTable": {
       "move": "Move",
@@ -648,7 +601,7 @@
       "private": "Private",
       "quickEditTitle": "Quick edit",
       "moveTitle": "Move",
-      "trashTitle": "Move to Trash",
+      "trashTitle": "Move to trash",
       "columns": "Columns",
       "columnCategory": "Category",
       "selectedActions": "Selected posts",
@@ -727,40 +680,32 @@
       }
     },
     "theme": {
-      "seedSwatchLabel": "Seed color swatch",
-      "seedHexLabel": "Seed color hex value",
+      "seedSwatchLabel": "Base color swatch",
+      "seedHexLabel": "Base color hex value",
       "colorPickerLabel": "{label} picker",
       "modeHeading": "Theme mode",
-      "modeAuto": "Auto (follows your OS preference)",
+      "modeAuto": "Auto",
       "modeLight": "Light",
       "modeDark": "Dark",
       "modeCurrentlyResolved": "Currently: {resolved}",
-      "seedHeading": "Seed color",
-      "seedHint": "All other admin colors are derived from this seed.",
+      "seedHeading": "Base color",
       "bgHeading": "Background",
       "bgAuto": "Auto",
       "bgPaper": "Paper",
       "bgSlate": "Slate",
       "bgWhite": "White",
       "bgSepia": "Sepia",
-      "bgHint": "Auto follows the seed. Presets override the background, surface, and border with curated neutrals.",
       "fontHeading": "Display font",
       "fontSerif": "Serif",
       "fontSans": "Sans",
-      "fontHint": "Sets the title and other editorial display text. Body text is unaffected.",
       "advanced": "Advanced",
       "railStyleHeading": "Rail style",
       "railDark": "Always dark",
-      "railDarkDesc": "Default — left rail stays dark in both modes (matches VS Code / Linear style).",
       "railFollow": "Follow theme",
-      "railFollowDesc": "Rail flips light/dark with the resolved theme mode.",
       "editorThemeHeading": "Code editor theme",
       "editorAuto": "Match app theme",
-      "editorAutoDesc": "Editor follows the app theme mode above (default).",
       "editorLight": "Always light",
-      "editorLightDesc": "Force light editor theme regardless of app theme.",
       "editorDark": "Always dark",
-      "editorDarkDesc": "Force dark editor theme regardless of app theme.",
       "reset": "Reset to defaults (Hokusai blue, Auto)"
     }
   },
@@ -777,11 +722,9 @@
     "passwordSuccess": "Password updated",
     "passwordErrorMismatch": "New passwords do not match",
     "passwordErrorTooShort": "Password must be at least 8 characters",
-    "passwordErrorGeneric": "Failed to update password",
+    "passwordErrorGeneric": "Could not update the password. Try again.",
     "publicContributionsSection": "Public contributions",
     "publicContributionsToggle": "Show me as a contributor on public posts",
-    "publicContributionsHelp": "When off, your edits go to the audit log but your name doesn't appear in contributor stacks on public posts. Default: off.",
-    "publicContributionsNote": "This only affects public posts. Private spaces already restrict contributor visibility to space members.",
     "publicContributionsSaved": "Saved",
     "account": {
       "title": "Account",
@@ -789,15 +732,13 @@
       "usernameLabel": "Username",
       "roleLabel": "Role",
       "displayNameLabel": "Display name",
-      "displayNameHint": "Shown instead of your username. Leave blank to use your username.",
+      "displayNameHint": "Leave blank to use your username.",
       "displayNameSave": "Save",
       "displayNameSaving": "Saving...",
-      "displayNameSaved": "Saved",
-      "displayNameErrorGeneric": "Failed to update display name"
+      "displayNameSaved": "Saved"
     },
     "passkeys": {
       "title": "Passkeys",
-      "subtitle": "Sign in without a password on devices you trust.",
       "addButton": "Add passkey",
       "namePlaceholder": "Passkey name (e.g. MacBook Touch ID)",
       "registerButton": "Register",
@@ -806,17 +747,15 @@
       "addedOn": "Added {date}",
       "lastUsedOn": "Last used {date}",
       "removeButton": "Remove",
-      "loadFailed": "Failed to load passkeys",
-      "deleteFailed": "Delete failed",
-      "registrationFailed": "Registration failed"
+      "loadFailed": "Could not load passkeys. Reload the page to try again.",
+      "deleteFailed": "Could not remove the passkey. Try again.",
+      "registrationFailed": "Could not register the passkey. Try again."
     },
     "preferences": {
       "title": "Preferences",
       "subtitle": "Saved automatically.",
       "fabLabel": "Show \"New post\" button on site",
-      "fabHint": "A floating button on every public page for quick post creation.",
-      "loadFailed": "Failed to load preferences",
-      "saveFailed": "Failed to save preference"
+      "loadFailed": "Could not load preferences. Reload the page to try again."
     },
     "totp": {
       "title": "Two-factor authentication",
@@ -826,16 +765,16 @@
       "enabledStatus": "Authenticator app is set up.",
       "enrolledOn": "Configured {date}",
       "removeButton": "Remove authenticator app",
-      "removeFailed": "Failed to remove TOTP",
-      "notConfigured": "No authenticator app configured. Add one to require a time-based code on sign-in.",
+      "removeFailed": "Could not remove the authenticator app. Try again.",
+      "notConfigured": "No authenticator app configured.",
       "setupButton": "Set up authenticator app",
       "generating": "Generating…",
       "confirmNote": "Add this key to your authenticator app (Google Authenticator, Aegis, etc.), then enter the 6-digit code to confirm.",
       "copyButton": "Copy",
       "confirmButton": "Confirm",
       "cancelButton": "Cancel",
-      "startFailed": "Failed to start setup",
-      "invalidCode": "Invalid code",
+      "startFailed": "Could not start setup. Try again.",
+      "invalidCode": "Invalid code. Check the code and try again.",
       "removeConfirmTitle": "Remove authenticator app",
       "removeConfirmMessage": "Remove your authenticator app? You will only be able to sign in with password or passkey.",
       "removeConfirmLabel": "Remove"
@@ -882,41 +821,31 @@
       "densityCompact": "Compact",
       "densityComfortable": "Comfortable",
       "densitySpacious": "Spacious",
-      "ariaDensity": "Density",
-      "hintCompact": "a min card width of ~14rem — more cards per row",
-      "hintComfortable": "a min card width of ~18rem; the grid auto-fills as the viewport changes",
-      "hintSpacious": "a min card width of ~24rem — fewer, larger cards",
-      "densityFloorPrefix": "The one numeric value here is a",
-      "densityFloorTerm": "responsive floor",
-      "densityFloorSuffix": ", not a fixed width."
+      "ariaDensity": "Density"
     },
     "cardEffects": {
       "none": "None",
-      "effectForZone": "Effect for the {zone} zone",
+      "effectForZone": "Effect for the {zone} area",
       "chipOn": "on",
       "applyTo": "Apply to:",
-      "ariaApplyEffect": "Apply effect to zone",
-      "previewNote": "Selecting an effect updates the preview immediately — the zone takes on the curated SVG filter.",
-      "emptyPrefix": "Add a zone in ",
-      "emptyStructureLink": "Structure",
-      "emptySuffix": " first, then apply an effect to it here."
+      "ariaApplyEffect": "Apply effect to area"
     },
     "cardStructureEditor": {
       "moveUp": "Move up",
       "moveDown": "Move down",
-      "removeZone": "Remove zone",
-      "zoneShows": "This zone shows",
-      "addZone": "Add a zone"
+      "removeZone": "Remove area",
+      "zoneShows": "This area shows",
+      "addZone": "Add an area"
     },
     "cardStyleLibrary": {
-      "loadError": "Could not load card styles.",
+      "loadError": "Could not load card styles. Reload the page to try again.",
       "previewTitle": "{key} card preview",
       "duplicate": "Duplicate",
       "newStyle": "New style",
       "empty": "No card styles yet."
     },
     "sectionStyleLibrary": {
-      "loadError": "Could not load section styles.",
+      "loadError": "Could not load section styles. Reload the page to try again.",
       "previewTitle": "{key} section preview",
       "duplicate": "Duplicate",
       "newStyle": "New style",
@@ -926,8 +855,8 @@
   "library": {
     "bundleCard": {
       "versionAvailable": "v{version} available",
-      "unfreezeTitle": "Unfreeze — allow updates",
-      "freezeTitle": "Freeze — lock current version",
+      "unfreezeTitle": "Unfreeze",
+      "freezeTitle": "Freeze",
       "installing": "Installing...",
       "install": "Install",
       "updating": "Updating...",
@@ -953,31 +882,21 @@
     "cardsConfig": {
       "depthLabel": "Depth",
       "depthFlatLabel": "Flat",
-      "depthFlatDesc": "No shadows — clean and minimal",
       "depthSubtleLabel": "Subtle",
-      "depthSubtleDesc": "Light shadow — gentle depth cue",
       "depthElevatedLabel": "Elevated",
-      "depthElevatedDesc": "Pronounced shadow — cards float above the page",
       "bordersLabel": "Borders",
       "borderNoneLabel": "None",
-      "borderNoneDesc": "No borders — relies on shadow for separation",
       "borderHairlineLabel": "Hairline",
-      "borderHairlineDesc": "Very subtle border — just enough to define edges",
       "borderVisibleLabel": "Visible",
-      "borderVisibleDesc": "Clear border — strong card definition",
-      "imageStyleLabel": "Image Style",
-      "imageStyleHint": "Default cover image treatment for cards across the site. Spaces can override per-space.",
+      "imageStyleLabel": "Image style",
       "noCardStyles": "No card styles available for this theme."
     },
     "carouselConfig": {
       "maxHeightLabel": "Max height",
       "imageFitLabel": "Image fit",
       "fitFillLabel": "Fill",
-      "fitFillTitle": "Stretch to fill — may distort",
       "fitContainLabel": "Fit",
-      "fitContainTitle": "Show full image — may letterbox",
       "fitCoverLabel": "Cover",
-      "fitCoverTitle": "Fill and crop — no empty space",
       "showArrowsLabel": "Show arrows",
       "showDotsLabel": "Show dots",
       "transitionSpeedLabel": "Transition speed"
@@ -989,18 +908,13 @@
       "showLabelsLabel": "Show labels"
     },
     "figureConfig": {
-      "figureStyleLabel": "Figure Style",
+      "figureStyleLabel": "Figure style",
       "styleNoneLabel": "None",
-      "styleNoneDesc": "Plain figure, no decoration",
       "styleShadowLabel": "Shadow",
-      "styleShadowDesc": "Soft drop shadow with rounded corners",
       "stylePolaroidLabel": "Polaroid",
-      "stylePolaroidDesc": "White border, slight tilt, serif caption",
       "styleEditorialLabel": "Editorial",
-      "styleEditorialDesc": "Thin border with separated caption",
       "styleVintageLabel": "Vintage",
-      "styleVintageDesc": "Aged paper, sepia tint, serif caption",
-      "captionAlignmentLabel": "Caption Alignment",
+      "captionAlignmentLabel": "Caption alignment",
       "alignLeft": "Left",
       "alignCenter": "Center",
       "alignRight": "Right"
@@ -1026,37 +940,32 @@
     "settings": {
       "customizationNotice": {
         "locked": "Customization is managed by the instance administrator.",
-        "viewOnly": "You can view this space’s appearance here."
+        "viewOnly": "View only"
       },
       "inheritIndicator": {
-        "inherited": "Inherited · {val}",
         "default": "(default)",
         "defaultValue": "Default: {val}",
         "reset": "Reset"
       },
       "presentationSection": {
         "heading": "Presentation",
-        "coverImage": "Cover Image",
         "remove": "Remove",
         "changeCover": "Change cover",
         "chooseCover": "Choose from media",
         "source": "Source",
-        "sourceAuto": "Auto — cover photo, else the generated card",
-        "sourceOg": "Identity card — always the generated og:card",
-        "sourceVideo": "Video — a looping cover video",
-        "sourceAnimation": "Animation — a generated motion identity",
+        "sourceAuto": "Auto",
+        "sourceOg": "Identity card",
+        "sourceVideo": "Video",
+        "sourceAnimation": "Animation",
         "animDrift": "Drift",
         "animAurora": "Aurora",
         "animShimmer": "Shimmer",
         "animMesh": "Mesh",
-        "coverVideoLabel": "Cover Video (loops; the cover image is its poster)",
         "changeVideo": "Change video",
         "chooseVideo": "Choose video from media",
-        "kickerLabel": "Kicker label (optional)",
-        "kickerPlaceholder": "e.g. Chapter 1 — empty hides the kicker",
+        "kickerPlaceholder": "e.g. Chapter 1",
         "accentColor": "Accent color (optional)",
         "accentHint": "Empty inherits the theme accent.",
-        "focalPoint": "Focal Point Remix",
         "remixNone": "None (center)",
         "edit": "Edit",
         "noRemixes": "No remixes yet —",
@@ -1065,8 +974,7 @@
         "saving": "Saving…",
         "savePresentation": "Save presentation",
         "saved": "Saved.",
-        "saveError": "Failed to save presentation settings",
-        "loadError": "Failed to load presentation settings"
+        "loadError": "Could not load presentation settings. Reload the page to try again."
       },
       "settingControl": {
         "default": "Default"
@@ -1077,8 +985,7 @@
         "saving": "Saving…",
         "save": "Save",
         "loading": "Loading settings…",
-        "loadError": "Failed to load settings",
-        "saveError": "Save failed",
+        "loadError": "Could not load settings. Reload the page to try again.",
         "cards": {
           "identity": "Identity",
           "appearance": "Appearance",
@@ -1089,9 +996,7 @@
     },
     "panels": {
       "homePanel": {
-        "goodMorning": "Good morning",
-        "goodAfternoon": "Good afternoon",
-        "goodEvening": "Good evening",
+        "title": "Home",
         "newPost": "New post",
         "yourSpaces": "Your spaces",
         "noSpaces": "No spaces yet.",
@@ -1106,7 +1011,7 @@
         "noMediaInSpace": "No media in this space yet.",
         "noMatchingMedia": "No matching media.",
         "private": "private",
-        "loadError": "Failed to load media"
+        "loadError": "Could not load media. Reload the page to try again."
       },
       "membersSurface": {
         "title": "Members",
@@ -1116,17 +1021,16 @@
         "columnRole": "Role",
         "invitePlaceholder": "Invite by username…",
         "addButton": "Add",
-        "inviteNote": "Members are added by exact username — a space-admin can't browse the full user list. Your own membership isn't shown here.",
         "removeButton": "Remove",
         "removeAriaLabel": "Remove {username}",
         "noMembers": "No other members yet.",
-        "loadError": "Failed to load members",
+        "loadError": "Could not load members. Reload the page to try again.",
         "roleUpdateError": "Couldn't update {username}'s role",
         "removeError": "Couldn't remove {username}",
         "inviteError": "Couldn't add \"{name}\""
       },
       "overviewPanel": {
-        "crumb": "overview",
+        "crumb": "Overview",
         "newPost": "New post",
         "statPosts": "Posts",
         "statDrafts": "Drafts",
@@ -1139,11 +1043,9 @@
         "published": "Published"
       },
       "portalSurface": {
-        "crumb": "portal",
         "title": "Portal",
-        "nonBlogExplanation": "This {spaceType} space's landing page is the theme's {spaceType} index — it has no composable sections.",
+        "nonBlogExplanation": "Portal sections are not available for {spaceType} spaces.",
         "loading": "Loading portal…",
-        "landingPageNote": "The landing page readers see at {path}",
         "saved": "Saved",
         "saving": "Saving…",
         "save": "Save"
@@ -1159,7 +1061,7 @@
         "noMatchingPosts": "No matching posts.",
         "newNote": "New note",
         "newPost": "New post",
-        "moveToTrash": "Move to Trash",
+        "moveToTrash": "Move to trash",
         "trashNPosts": "Trash {n} posts",
         "moveToTrashConfirmOne": "Move '{title}' to trash? You can restore it later.",
         "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later."
@@ -1168,15 +1070,12 @@
         "allPosts": "All",
         "modeGroupLabel": "Posts source",
         "modeRecentLabel": "Recent",
-        "modeRecentDesc": "Newest posts flow in on their own. Publish something — it appears.",
         "modeFeaturedLabel": "Hand-picked",
-        "modeFeaturedDesc": "You choose the posts and their order. Nothing moves until you do.",
         "countInputLabel": "Number of posts",
         "recentSentencePre": "Show the",
         "recentSentencePost": "newest posts from",
         "spaceSelectLabel": "Space",
         "allSpaces": "all spaces",
-        "autoNote": "Fills and reorders itself as you publish — nothing to maintain.",
         "moveUp": "Move up",
         "moveDown": "Move down",
         "remove": "Remove",
@@ -1184,34 +1083,32 @@
         "addAPost": "+ Add a post…",
         "searchPosts": "Search posts…",
         "noResults": "No matching posts",
-        "shownInOrder": "Shown exactly in this order.",
         "titleLabel": "Section title",
-        "titlePlaceholderRecent": "Recent Posts (default)",
+        "titlePlaceholderRecent": "Recent posts (default)",
         "titlePlaceholderFeatured": "Featured (default)",
-        "summaryRecent": "· newest {n}, {space}",
-        "summaryPicked": "· {n} picked"
+        "summaryRecent": "Newest {n}, {space}",
+        "summaryPicked": "{n} picked"
       },
       "sectionsEditor": {
         "moveUp": "Move up",
         "moveDown": "Move down",
         "remove": "Remove",
-        "noSections": "No sections yet. Choose Add section to start building the page.",
+        "noSections": "No sections yet.",
         "sections": "Sections",
-        "addHint": "Choose what to add to the end of the page.",
         "addSection": "Add section",
         "startFromPreset": "Start from preset",
-        "presetHint": "Replaces the section list; customize after.",
+        "presetHint": "Replaces the section list.",
         "preview": "Preview",
         "previewFrameTitle": "Landing page preview"
       },
       "settingsPanel": {
-        "consoleLink": "Instance admin: manage infrastructure & lifecycle",
-        "crumbSettings": "settings",
+        "consoleLink": "Instance administration",
+        "crumbSettings": "Settings",
         "spaceSettings": "Space settings",
         "readonlyNote": "Settings for this space are managed by a space admin."
       },
       "writePanel": {
-        "crumbWrite": "write",
+        "crumbWrite": "Write",
         "startWriting": "Start writing in {name}",
         "newPost": "New post",
         "continueADraft": "Continue a draft",
@@ -1231,17 +1128,15 @@
         "accountProfile": "Profile",
         "accountSignOut": "Sign out",
         "ctxAccountTitle": "Your account",
-        "ctxAccountSub": "Profile, security, and preferences.",
         "ctxInstanceTitle": "Instance",
-        "ctxInstanceSub": "All spaces and site administration.",
         "jumpLabel": "Search…",
-        "tabsAriaLabel": "Domains",
-        "subnavAriaLabel": "Views",
+        "tabsAriaLabel": "Main navigation",
+        "subnavAriaLabel": "Section navigation",
         "launcherPlaceholder": "Search settings, pages, spaces…",
         "launcherEmpty": "Nothing matches \"{query}\".",
         "launcherResults": "Search results",
         "launcherPortalSections": "Portal sections",
-        "launcherKeys": "↑ ↓ to select · Enter to open · Esc to close",
+        "launcherKeys": "↑ ↓ to select, Enter to open, Esc to close",
         "launcherKinds": {
           "page": "Page",
           "setting": "Setting",
@@ -1300,7 +1195,7 @@
           "invitations": "Invitations",
           "spacePermissions": "Space permissions",
           "authentication": "Authentication",
-          "botProtection": "Bot Protection",
+          "botProtection": "Bot protection",
           "firewall": "Firewall",
           "mediaProcessing": "Media processing",
           "versions": "Versions",
@@ -1317,20 +1212,17 @@
   },
   "settings": {
     "spacePermissions": {
-      "intro": "Control what can be delegated in each space. Site-wide Admin and User account roles are separate.",
       "space": "Space",
-      "empty": "Create a space to manage its permissions.",
-      "loadError": "Could not load space permissions",
+      "empty": "No spaces yet.",
+      "loadError": "Could not load space permissions. Reload the page to try again.",
       "unsupportedRole": "This space returned an unsupported role. Its role limit cannot be edited.",
       "customizationTitle": "Customization",
       "customizationLabel": "Allow space admins to customize",
-      "customizationDescription": "Identity, theme, portal, covers and cards.",
       "delegated": "Delegated to space admins",
       "siteOnly": "Site admins only",
       "customizationPreserved": "Turning this off keeps the current appearance. Site admins can always customize.",
       "rolesTitle": "Member roles",
       "ceilingLabel": "Highest assignable role",
-      "ceilingDescription": "Limits new invitations and role assignments, including those made by site admins.",
       "assignable": "Can assign: {roles}.",
       "existingUnchanged": "Existing member roles and previously issued invitations stay unchanged.",
       "roles": {
@@ -1343,43 +1235,36 @@
           "description": "Create posts and manage their own posts."
         },
         "editor": {
-          "name": "Editor",
-          "description": "Same writing permissions as Author today."
+          "name": "Editor"
         },
         "space-admin": {
           "name": "Space admin",
-          "description": "Manage members and space settings. Customization follows the policy above."
+          "description": "Manage members and space settings."
         }
       }
     },
     "botProtectionSettings": {
       "loadingSettings": "Loading settings...",
-      "title": "Bot Protection",
-      "subtitle": "Control how search engines and AI scrapers interact with your site.",
+      "title": "Bot protection",
       "tiers": {
         "open": {
           "label": "Open",
-          "desc": "Allow recognized crawlers. No AI opt-out signals or active traps.",
           "hint": "No crawler limits"
         },
         "standard": {
           "label": "Standard",
-          "desc": "Allow search engines. Ask AI crawlers not to collect content; requests are not blocked.",
           "hint": "Ask AI to stay out"
         },
         "restrictive": {
           "label": "Restrictive",
-          "desc": "Allow search engines. Block known AI crawlers. The honeypot also enables a JavaScript check for public-page visitors.",
           "hint": "Block known AI bots"
         },
         "lockdown": {
           "label": "Lockdown",
-          "desc": "Block known search and AI crawlers. Enable the honeypot, delayed responses, and a JavaScript check for public-page visitors.",
           "hint": "Block known crawlers"
         },
         "custom": {
           "label": "Custom",
-          "desc": "Use your saved rules. Switching to a preset keeps this combination for later.",
           "hint": "Choose each rule"
         }
       },
@@ -1409,14 +1294,12 @@
       },
       "robotsPreview": {
         "title": "robots.txt",
-        "hint": "Generated from the saved crawler settings. Crawlers choose whether to follow these directives.",
         "loading": "Loading robots.txt…",
         "unavailable": "The generated preview is unavailable. Retry the effective rules above."
       },
       "canary": {
         "title": "Canary token verification",
         "subtitle": "",
-        "hint": "Check copied text for this site's invisible marker. Provide its source page path to verify a match.",
         "placeholder": "Paste scraped HTML or text here...",
         "pagePathLabel": "Page path (optional)",
         "pagePathPlaceholder": "/blog/my-post",
@@ -1436,8 +1319,8 @@
         "verifyError": "Could not verify the canary marker. Try again."
       },
       "individualProtections": "Custom protections",
-      "loadFailed": "Could not load crawler settings.",
-      "previewFailed": "Could not refresh effective rules and robots.txt.",
+      "loadFailed": "Could not load crawler settings. Reload the page to try again.",
+      "previewFailed": "Could not refresh effective rules and robots.txt. Try again.",
       "loadingEffects": "Loading effective rules…",
       "waitForSave": "Wait for the current change to finish.",
       "groups": {
@@ -1454,7 +1337,6 @@
         "notBlocked": "Not blocked",
         "unknown": "Unavailable"
       },
-      "challengeHint": "The JavaScript check runs on initial public-page visits, with exceptions for feeds and assets. A pass lasts one day.",
       "searchWarning": "Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.",
       "lockdownConfirm": {
         "title": "Turn on Lockdown?",
@@ -1471,12 +1353,10 @@
     },
     "crawlerObservation": {
       "title": "Crawler observation",
-      "description": "Measure verified crawler identity and content collection against bounded budgets.",
-      "accessUnchanged": "No requests are blocked by observation. Existing crawler policy and permissions continue to decide access.",
       "loadingStatus": "Loading observation status…",
-      "statusLoadFailed": "Could not load crawler observation status.",
-      "statusSummary": "{responses} responses observed since server start · {buckets} tracking buckets · {queued} audit events queued",
-      "capacitySummary": "{dropped} audit events dropped · {untracked} buckets could not be tracked",
+      "statusLoadFailed": "Could not load crawler observation status. Reload the page to try again.",
+      "statusSummary": "{responses} responses observed since server start, {buckets} tracking buckets, {queued} audit events queued",
+      "capacitySummary": "{dropped} audit events dropped, {untracked} buckets could not be tracked",
       "identitySources": "Crawler identity sources",
       "addressCount": "{count} published ranges",
       "availability": {
@@ -1493,15 +1373,12 @@
       "viewFindings": "View observation findings in Logs",
       "limitsTitle": "Observation thresholds",
       "window": "10-minute window",
-      "limitScope": "These thresholds apply to each client or account. Changing them starts a new observation window.",
-      "scaling": "IP totals use 4×, network totals 16×, and site totals 128× for requests, bytes, and concurrency.",
-      "documentsScope": "Distinct documents use the same threshold per client and account, and 4× for IP totals."
+      "limitScope": "Changing thresholds starts a new observation window."
     },
     "brandingSettings": {
       "loadingSettings": "Loading settings...",
       "identity": {
         "title": "Identity",
-        "subtitle": "Shown on every public page.",
         "positionLeft": "Left",
         "positionRight": "Right",
         "positionDefault": "Default",
@@ -1514,7 +1391,6 @@
       },
       "navigation": {
         "title": "Navigation links",
-        "hint": "Custom links in the site header, alongside space links.",
         "empty": "No custom links yet.",
         "label": "Label",
         "url": "Link destination",
@@ -1534,7 +1410,6 @@
       "siteTools": {
         "title": "Site tools",
         "snippetsLabel": "Custom snippets",
-        "snippetsWhere": "Edit custom CSS and JavaScript.",
         "snippetsOpen": "Open Snippets"
       }
     },
@@ -1546,8 +1421,7 @@
         "sameAsSiteTheme": "Same as site theme"
       },
       "defaults": {
-        "title": "Content Defaults",
-        "hint": "Default settings applied to new posts. Can be overridden per-post in the editor."
+        "title": "Content defaults"
       },
       "visibility": {
         "public": "Public",
@@ -1557,23 +1431,16 @@
         "title": "Editor",
         "detectedAt": "Detected at",
         "via": "via",
-        "notDetectedLspOn": "Not detected — install tinymist on PATH, or set SAKKA_TINYMIST_PATH at server startup. The editor will return 503 for LSP requests until this resolves.",
-        "notDetectedLspOff": "Not detected (LSP is disabled, so this is fine)."
+        "notDetectedLspOn": "Tinymist not found. Install it on PATH or set SAKKA_TINYMIST_PATH, then restart the server.",
+        "notDetectedLspOff": "Not detected (LSP is off)."
       }
     },
     "editorAutosaveChip": "Saved automatically",
     "editorEyebrow": "Your preferences",
-    "editorLedes": {
-      "layout": "Outline rail placement and how the editor splits from its preview.",
-      "editor": "How the writing surface behaves for you, on every device you sign into.",
-      "appearance": "Theme mode, accent color, background, and typography for the admin console.",
-      "accessibility": "Contrast, motion, and keyboard behavior tuned to how you work."
-    },
-    "editorRailFoot": "Personal — only affects your account",
     "generalSettings": {
       "loadingSettings": "Loading settings...",
       "identity": {
-        "title": "Site Identity",
+        "title": "Site identity",
         "baseUrlPlaceholder": "https://example.com",
         "descriptionPlaceholder": "A short description of your site."
       },
@@ -1584,43 +1451,41 @@
         "title": "Registration"
       },
       "exportImport": {
-        "title": "Export & Import",
-        "hint": "Back up or restore all site settings (layout, components, home sections, preferences). Does not include users, sessions, or credentials.",
-        "exportBtn": "Export Settings",
+        "title": "Export & import",
+        "hint": "Does not include users, sessions, or credentials.",
+        "exportBtn": "Export settings",
         "exporting": "Exporting...",
-        "importBtn": "Import Settings",
+        "importBtn": "Import settings",
         "reviewImport": "Review import — {count} settings will be overwritten",
         "exportedOn": "Exported on",
         "tableKey": "Key",
         "tableValue": "Value",
         "emptyValue": "(empty)",
-        "confirmImport": "Confirm Import",
+        "confirmImport": "Confirm import",
         "importing": "Importing...",
         "cancel": "Cancel",
-        "invalidFile": "Invalid settings file — missing version or settings",
-        "invalidJson": "Invalid JSON file"
+        "invalidFile": "Invalid settings file: version or settings are missing. Choose a file exported from this page.",
+        "invalidJson": "The file is not valid JSON. Choose a file exported from this page."
       }
     },
     "gitSettings": {
       "loadingSettings": "Loading version settings...",
       "versionHistory": {
-        "title": "Version History",
+        "title": "Version history",
         "autoSaveLabel": "Automatically save versions when content changes",
-        "autoSaveHint": "Every time you create, edit, or delete content, a version snapshot is saved",
         "version": "version",
         "versions": "versions",
         "saved": "saved",
         "notInitialized": "Not initialized"
       },
       "remotes": {
-        "title": "Content Remotes",
-        "description": "Named git repos for pushing content. Assign spaces to remotes in the space editor.",
+        "title": "Content remotes",
         "remoteUrlLabel": "Remote URL",
         "authLabel": "Authentication",
         "usernameLabel": "Username",
         "tokenLabel": "Token",
         "tokenKeepHint": "Leave blank to keep existing token",
-        "codenameLabel": "Codename",
+        "codenameLabel": "Name",
         "codenameHint": "Alphanumeric, hyphens, underscores",
         "codenamePlaceholder": "public",
         "remoteUrlPlaceholder": "https://codeberg.org/user/content.git",
@@ -1635,17 +1500,17 @@
         "cancel": "Cancel",
         "creating": "Creating...",
         "create": "Create",
-        "addRemote": "Add Remote",
-        "deleteConfirmTitle": "Delete Remote",
+        "addRemote": "Add remote",
+        "deleteConfirmTitle": "Delete remote",
         "deleteConfirm": "Delete \"{codename}\"?",
         "deleteConfirmSpaces": "Delete \"{codename}\"? {count} space(s) will become local-only."
       },
       "auth": {
         "none": "None",
-        "token": "Personal Access Token"
+        "token": "Personal access token"
       },
       "backup": {
-        "title": "Remote Backup",
+        "title": "Remote backup",
         "remoteUrlLabel": "Remote URL",
         "remoteUrlHint": "HTTPS URL of your git repository",
         "remoteUrlPlaceholder": "https://codeberg.org/user/my-site.git",
@@ -1658,7 +1523,7 @@
         "notSynced": "not yet synced",
         "allSynced": "All synced",
         "noRemote": "No remote configured",
-        "syncNow": "Sync Now",
+        "syncNow": "Sync now",
         "syncing": "Syncing..."
       }
     },
@@ -1669,17 +1534,14 @@
         "confirm": "Clear"
       },
       "abuseipdb": {
-        "subtitle": "IP abuse confidence scoring. Used by the firewall for reputation-based blocking.",
         "apiKeyPlaceholder": "Your AbuseIPDB API key",
         "getFreeKey": "Get a free API key"
       },
       "crowdsec": {
-        "subtitle": "Community-driven threat intelligence. Used by the firewall for reputation-based blocking.",
         "apiUrlPlaceholder": "https://your-crowdsec.example.com/v1",
         "bouncerKeyPlaceholder": "Your CrowdSec bouncer key"
       },
       "geoip": {
-        "subtitle": "Country-level IP geolocation. Used by the firewall for country-based filtering.",
         "mmdbPathPlaceholder": "/path/to/dbip-country-lite.mmdb",
         "downloadLink": "Download DB-IP Lite",
         "downloadNote": "(free, CC-BY-4.0)",
@@ -1688,34 +1550,21 @@
         "manageCountries": "Manage country filters in Firewall"
       },
       "getipintel": {
-        "subtitle": "Free ML-based proxy/VPN detection. No API key needed, just a contact email.",
-        "emailPlaceholder": "admin{'@'}example.com",
-        "description": "— returns probability (0-1) that an IP is a proxy/VPN"
+        "emailPlaceholder": "admin{'@'}example.com"
       }
-    },
-    "ledes": {
-      "general": "Site identity, language, and how new accounts join.",
-      "content": "Default themes, post behavior, and the writing editor.",
-      "branding": "How your site presents itself: logo, footer, and the reader-facing admin bar.",
-      "git": "Version history and where your content backs up to.",
-      "media": "Image and video conversion, storage backends, and migration.",
-      "integrations": "Reputation and geolocation providers that feed the firewall.",
-      "security": "Access policies by role and network zone, with per-user overrides.",
-      "bot-protection": "Control how search engines and AI scrapers interact with your site."
     },
     "mediaSettings": {
       "loadingSettings": "Loading media settings...",
       "imageConversion": {
-        "title": "Image Conversion",
-        "hint": "Uploaded JPEG and PNG images are automatically converted to modern formats. Browsers receive the best format they support via content negotiation."
+        "title": "Image conversion"
       },
       "videoProcessing": {
-        "title": "Video Processing",
-        "hint": "Generate poster thumbnails for uploaded videos. Requires ffmpeg on the server."
+        "title": "Video processing",
+        "hint": "Requires ffmpeg on the server."
       },
       "videoTranscoding": {
-        "title": "Video Transcoding",
-        "hint": "Settings for baitai worker video transcoding jobs. Requires ffmpeg on the worker."
+        "title": "Video transcoding",
+        "hint": "Requires ffmpeg on the worker."
       },
       "backends": {
         "defaultLabel": "default",
@@ -1724,7 +1573,6 @@
         "typeLocal": "Local filesystem",
         "typeS3": "S3-compatible storage",
         "endpointLabel": "Endpoint",
-        "endpointHint": "S3-compatible endpoint URL",
         "endpointPlaceholder": "https://s3.amazonaws.com",
         "bucketLabel": "Bucket",
         "bucketPlaceholder": "my-media",
@@ -1732,35 +1580,32 @@
         "regionHint": "Leave empty for us-east-1",
         "regionPlaceholder": "us-east-1",
         "publicUrlLabel": "Public URL",
-        "publicUrlHint": "Base URL for accessing files (e.g. CDN URL)",
         "publicUrlPlaceholder": "https://cdn.example.com",
-        "accessKeyLabel": "Access Key",
-        "secretKeyLabel": "Secret Key",
+        "accessKeyLabel": "Access key",
+        "secretKeyLabel": "Secret key",
         "keyReplaceHint": "A key is already saved. Enter a new one to replace it.",
         "pathStyleLabel": "Path-style access",
         "pathStyleHint": "Required for MinIO and some S3-compatible providers",
         "save": "Save",
         "remove": "Remove",
         "addBackend": "+ Add backend",
-        "newBackendTitle": "New Backend",
+        "newBackendTitle": "New backend",
         "nameLabel": "Name",
         "nameHint": "Alphanumeric, hyphens, underscores (e.g. wasabi, archive)",
         "namePlaceholder": "wasabi",
         "add": "Add",
         "cancel": "Cancel",
-        "removeConfirmTitle": "Remove Backend",
+        "removeConfirmTitle": "Remove backend",
         "removeConfirm": "Remove backend \"{name}\"? Files stored on this backend will become inaccessible.",
         "restartNote": "Changes to storage backends require a server restart to take effect."
       },
       "migration": {
-        "title": "Migrate Files",
-        "hint": "Copy all files from one backend to another. Useful when switching storage providers.",
+        "title": "Migrate files",
         "fromLabel": "From",
         "toLabel": "To",
         "sourcePlaceholder": "Source backend",
         "destPlaceholder": "Destination backend",
         "deleteSourceLabel": "Delete from source after transfer",
-        "deleteSourceHint": "Remove files from the source backend once copied successfully.",
         "preview": "Preview",
         "migrate": "Migrate",
         "migrating": "Migrating...",
@@ -1773,7 +1618,7 @@
         "failed": "failed"
       }
     },
-    "railFoot": "{n} sections · from the settings manifest",
+    "railFoot": "{n} sections",
     "row": {
       "saved": "Saved",
       "saving": "Saving…",
@@ -1800,32 +1645,25 @@
     "scopeInstance": "Instance",
     "searchIndex": {
       "countryFiltering": {
-        "label": "Country filtering",
-        "description": "Allow or block visitors by country using comma-separated country codes."
+        "label": "Country filtering"
       },
       "customProtectionFlags": {
-        "label": "Custom protection flags",
-        "description": "Fine-tune AI scraper blocking and search engine indexing under the Custom policy tier."
+        "label": "Custom protection flags"
       },
       "honeypotTarpitCanary": {
-        "label": "Honeypot, tarpit & canary token",
-        "description": "Trap and fingerprint bots that ignore robots.txt, and verify scraped content against a watermark."
+        "label": "Honeypot, tarpit & canary token"
       },
       "editorFabVisible": {
-        "label": "Show \"New post\" button",
-        "description": "A floating button on every public page for quick post creation."
+        "label": "Show \"New post\" button"
       }
     },
     "securitySettings": {
       "loadingSettings": "Loading security settings...",
       "zones": {
         "local": "Local",
-        "lan": "LAN",
-        "wan": "WAN",
-        "wanDesc": "Public internet addresses.",
+        "lan": "Local network",
+        "wan": "Internet",
         "blocked": "Blocked",
-        "localDesc": "Connections from the server itself (loopback).",
-        "lanDesc": "Private network addresses.",
         "allowed": "Allowed",
         "blockedHelp": "Sign-in is blocked from this network."
       },
@@ -1834,8 +1672,8 @@
         "optional": "If set up",
         "required": "Required",
         "exempt": "Skip MFA",
-        "enforced": "Always required for site admins on LAN and WAN.",
-        "enforcedSummary": "Site admins must use MFA on LAN and WAN, including with a user override."
+        "enforced": "Always required for site admins on the local network and the internet.",
+        "enforcedSummary": "Site admins must use MFA on the local network and the internet, including with a user override."
       },
       "mfaAriaLabel": "{subject} — {zone} MFA",
       "zoneStatus": {
@@ -1843,18 +1681,16 @@
         "mfaRequired": "MFA required"
       },
       "acp": {
-        "title": "Sign-in policies",
-        "hint": "Set network access and multi-factor authentication (MFA) for site account roles. Space membership does not change these rules.",
-        "scope": "These are site account roles. Space roles do not change these sign-in policies."
+        "title": "Sign-in policies"
       },
       "wanWarning": {
         "optional": "Internet sign-in does not require MFA. Accounts without MFA can sign in with a password alone.",
         "exempt": "MFA is skipped for internet sign-in, even when it is set up.",
-        "unknownRole": "This override does not require MFA on WAN. Site admins still require MFA on LAN and WAN."
+        "unknownRole": "This override does not require MFA on the internet. Site admins still require MFA on the local network and the internet."
       },
       "userOverrides": {
         "title": "Account overrides",
-        "hint": "Replace the role policy for one account across all three networks. Site admins still require MFA on LAN and WAN.",
+        "hint": "Site admins still require MFA on the local network and the internet.",
         "remove": "Remove",
         "none": "All accounts use their role policy.",
         "placeholder": "User ID",
@@ -1862,71 +1698,57 @@
         "cancel": "Cancel",
         "addOverride": "Add override",
         "userLabel": "User #{id}",
-        "newHelp": "New overrides start with all networks allowed and MFA used if set up. Site admins still require MFA on LAN and WAN.",
-        "lookupUnavailable": "Account names and roles could not be loaded. Stored overrides are shown below; site admins still require MFA on LAN and WAN."
+        "newHelp": "New overrides start with all networks allowed and MFA used if set up. Site admins still require MFA on the local network and the internet.",
+        "lookupUnavailable": "Account names and roles could not be loaded. Stored overrides are shown below; site admins still require MFA on the local network and the internet."
       },
       "confirm": {
         "title": "Reduce protection?",
-        "message": "This reduces protection for {role} in {zone}.",
+        "message": "This reduces protection for {role}. Network: {zone}.",
         "confirm": "Apply change"
       },
       "overrideConfirm": {
         "title": "Change user override?",
         "message": "This changes the effective access policy for user {userId} across all zones.",
         "confirm": "Apply change",
-        "addMessage": "Add an override for user #{userId}? This allows all networks and uses MFA if set up, replacing the account role policy. Site admins still require MFA on LAN and WAN.",
+        "addMessage": "Add an override for user #{userId}? This allows all networks and uses MFA if set up, replacing the account role policy. Site admins still require MFA on the local network and the internet.",
         "removeMessage": "Remove the override for user #{userId} and use the account role policy again?"
       },
       "invalidUserId": "Enter a valid numeric user ID.",
-      "mfaHelp": {
-        "optional": "Ask for MFA when the account has it set up.",
-        "required": "Password sign-in is blocked until MFA is set up.",
-        "exempt": "Skip MFA even when the account has it set up."
-      },
       "accessLabel": "{subject} — allow {zone} sign-in",
-      "autoSave": "Changes save automatically.",
       "invalidPolicy": "The saved authentication policy could not be read. No changes have been made. Retry loading it before editing."
     },
     "fields": {
       "site": {
         "title": {
-          "label": "Site Title",
-          "description": "Used in the header and browser tab."
+          "label": "Site title"
         },
         "description": {
-          "label": "Site Description",
-          "description": "Used in feeds and search previews."
+          "label": "Site description"
         },
         "locale": {
           "label": "Language & region",
-          "description": "Used to format dates. This does not translate site content.",
           "options": {
             "none": "Auto (browser default)"
           }
         },
         "date_format": {
-          "label": "Date style",
-          "description": "Choose how dates are written."
+          "label": "Date style"
         },
         "default_theme": {
-          "label": "Site theme",
-          "description": "Default for posts, wikis and spaces."
+          "label": "Site theme"
         },
         "homepage_theme": {
-          "label": "Homepage theme",
-          "description": "Use the site theme or choose a separate one."
+          "label": "Homepage theme"
         },
         "posts_per_page": {
           "label": "Posts per page",
-          "description": "Number of posts on each page of the public blog index (1–100)."
+          "description": "1–100"
         },
         "default_license": {
-          "label": "Default License",
-          "description": "Copyright license shown on posts unless overridden"
+          "label": "Default license"
         },
         "default_visibility": {
           "label": "Default visibility",
-          "description": "New posts use this unless their space or author changes it.",
           "options": {
             "public": "Public",
             "unlisted": "Unlisted",
@@ -1934,12 +1756,10 @@
           }
         },
         "show_license_footer": {
-          "label": "Show license in post footer",
-          "description": "Show a post’s license below its content."
+          "label": "Show license in post footer"
         },
         "show_license_badge": {
           "label": "Show license badge",
-          "description": "Add an icon when the post license provides one.",
           "needsFooter": "Turn on the license footer to show a badge. Your badge preference is kept."
         },
         "footer_text": {
@@ -1948,7 +1768,6 @@
         },
         "admin_bar_style": {
           "label": "Admin bar style",
-          "description": "Toolbar style while you browse your site.",
           "options": {
             "floating": "Floating",
             "strip": "Strip"
@@ -1956,29 +1775,25 @@
         }
       },
       "base_url": {
-        "label": "Base URL",
-        "description": "Used for absolute links in feeds, sitemaps, and social cards"
+        "label": "Base URL"
       },
       "registration_open": {
         "label": "Open registration",
         "description": "When off, new users join by invitation."
       },
       "invite_ttl_hours": {
-        "label": "Invite Lifetime (hours)",
-        "description": "How long invitation links stay valid"
+        "label": "Invite lifetime (hours)"
       },
       "media": {
         "convert": {
           "webp": {
-            "description": "Create WebP versions of uploaded images.",
             "label": "WebP"
           },
           "avif": {
-            "description": "Create AVIF versions. Requires avifenc on the server.",
+            "description": "Requires avifenc on the server.",
             "label": "AVIF"
           },
           "jxl": {
-            "description": "Create JPEG XL versions of uploaded images.",
             "label": "JPEG XL"
           },
           "quality": {
@@ -1986,17 +1801,14 @@
             "description": "Higher values improve quality and increase file size."
           },
           "video_thumbnails": {
-            "label": "Video thumbnails",
-            "description": "Extract a frame at 1 second as JPEG poster image."
+            "label": "Video thumbnails"
           },
           "video": {
             "normalize": {
-              "label": "Normalize audio",
-              "description": "Apply loudness normalization (EBU R128) to transcoded video."
+              "label": "Normalize audio"
             },
             "optimize": {
-              "label": "Optimize for streaming",
-              "description": "Let playback start before the entire video downloads."
+              "label": "Optimize for streaming"
             },
             "av1": {
               "label": "AV1 codec (advanced)",
@@ -2008,7 +1820,7 @@
             },
             "max_height": {
               "label": "Max height (px)",
-              "description": "Downscale to this height at most. 0 = no downscale."
+              "description": "0 = no downscale."
             }
           }
         }
@@ -2016,13 +1828,13 @@
       "editor": {
         "tinymist_lsp": {
           "label": "Tinymist LSP",
-          "description": "Live diagnostics and autocomplete. Requires Tinymist on the server."
+          "description": "Requires Tinymist on the server."
         }
       },
       "header": {
         "logo_url": {
           "label": "Logo URL",
-          "description": "Shown in the header. Leave empty to show the site title as text."
+          "description": "Leave empty to show the site title as text."
         },
         "logo_position": {
           "label": "Logo position",
@@ -2049,19 +1861,18 @@
       },
       "security": {
         "abuseipdb_key": {
-          "label": "API Key",
+          "label": "API key",
           "description": "Free tier: 1,000 checks/day."
         },
         "crowdsec_url": {
-          "label": "API URL",
-          "description": "Your CrowdSec Local API endpoint."
+          "label": "API URL"
         },
         "crowdsec_key": {
-          "label": "Bouncer Key"
+          "label": "Bouncer key"
         },
         "getipintel_email": {
-          "label": "Contact Email",
-          "description": "Required for rate limiting. Free tier: 15 requests/minute."
+          "label": "Contact email",
+          "description": "Free tier: 15 requests/minute."
         },
         "ip_reputation_enabled": {
           "label": "Automated blocking"
@@ -2076,22 +1887,20 @@
           "label": "Block VPNs"
         },
         "abuseipdb_daily_quota": {
-          "label": "Daily check limit",
-          "description": "Maximum AbuseIPDB checks per day."
+          "label": "Daily check limit"
         },
         "getipintel_minute_quota": {
-          "label": "Checks per minute",
-          "description": "Maximum GetIPIntel checks per minute."
+          "label": "Checks per minute"
         }
       },
       "geoip": {
         "mmdb_path": {
-          "label": "MMDB File Path",
+          "label": "MMDB file path",
           "description": "Path to a MaxMind-format database file (e.g. DB-IP Lite)."
         },
         "blocked_countries": {
           "label": "Blocked countries",
-          "description": "ISO 3166-1 alpha-2 codes, comma-separated. Visitors from these countries are refused."
+          "description": "ISO 3166-1 alpha-2 codes, comma-separated."
         },
         "allowed_countries": {
           "label": "Allowed countries",
@@ -2100,16 +1909,14 @@
       },
       "crawler": {
         "seo_index": {
-          "label": "Allow search indexing",
-          "description": "Allow known search crawlers and publish indexing directives."
+          "label": "Allow search indexing"
         },
         "ai_robots": {
           "label": "Request no AI crawling",
           "description": "Disallow AI crawlers in robots.txt. This relies on their cooperation."
         },
         "ai_403": {
-          "label": "Block known AI crawlers",
-          "description": "Recognize known AI crawler user agents and deny them the page."
+          "label": "Block known AI crawlers"
         },
         "ai_xrobots": {
           "label": "Request no AI use",
@@ -2164,12 +1971,10 @@
         "label": "Name"
       },
       "description": {
-        "label": "Description",
-        "description": "A short tagline for this space."
+        "label": "Description"
       },
       "visibility": {
         "label": "Space visibility",
-        "description": "Controls who can find and read this space.",
         "options": {
           "public": "Public",
           "unlisted": "Unlisted",
@@ -2181,15 +1986,13 @@
       },
       "default_visibility": {
         "label": "Default post visibility",
-        "description": "New posts use this unless their author changes it.",
         "options": {
           "public": "Public",
           "unlisted": "Unlisted"
         }
       },
       "default_license": {
-        "label": "Default license",
-        "description": "Used on posts without their own license."
+        "label": "Default license"
       },
       "layout": {
         "label": "Layout"
@@ -2202,12 +2005,11 @@
       },
       "cover_video": {
         "label": "Cover video",
-        "description": "The cover image is used as its poster.",
         "needsVideo": "Choose Video as the card source."
       },
       "card_label": {
-        "label": "Kicker label",
-        "description": "Leave empty to hide the kicker."
+        "label": "Line above title",
+        "description": "Leave empty to hide the line above the title."
       },
       "accent_color": {
         "label": "Accent color",
@@ -2297,9 +2099,9 @@
       "detailsTitle": "Site details",
       "formatTitle": "Date formatting",
       "exampleTitle": "Date example",
-      "autoExample": "Auto uses each browser’s default. This example uses your browser ({locale}).",
+      "autoExample": "Example for your browser ({locale}).",
       "previewUnavailable": "Choose a supported locale to see an example.",
-      "loadError": "Could not load site settings.",
+      "loadError": "Could not load site settings. Reload the page to try again.",
       "dateStyles": {
         "short": "Short",
         "long": "Long",
@@ -2309,16 +2111,15 @@
     },
     "appearanceSettings": {
       "builtInTheme": "Built-in (vanilla-base)",
-      "themeScope": "Defaults for the public site. Spaces can use their own theme.",
       "blogTitle": "Blog index",
       "licenseTitle": "License footer",
-      "loadError": "Could not load appearance settings."
+      "loadError": "Could not load appearance settings. Reload the page to try again."
     }
   },
   "theme": {
     "assignThemeModal": {
       "title": "Assign: {theme}",
-      "hint": "Check the surfaces that should use this theme. Unchecked surfaces inherit the site default.",
+      "hint": "Unchecked items use the site default.",
       "login": "Login",
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
@@ -2327,10 +2128,8 @@
     },
     "backgroundPanel": {
       "backdropTitle": "Backdrop",
-      "backdropHint": "A page-top artwork (image or looping video) that scrolls away under the content and dissolves into the background. Pair it with a matching wallpaper for the full takeover.",
       "backdropImage": "Image",
       "backdropVideo": "Video",
-      "backdropVideoHint": "The video loops muted; the image doubles as its poster and shows for reduced-motion visitors.",
       "backdropMode": "Mode",
       "backdropModeScroll": "Scroll",
       "backdropModeParallax": "Parallax",
@@ -2344,19 +2143,17 @@
       "backdropOpacity": "Backdrop opacity",
       "layerMode": "Layer",
       "singleMode": "Single",
-      "layerModeTitle": "Layer mode: backgrounds stack",
-      "singleModeTitle": "Single mode: one at a time",
       "active": "Active",
       "modeSolid": "Solid",
       "modeGradient": "Gradient",
       "modeImage": "Image",
       "modeEffect": "Effect",
-      "bgColor": "Background Color",
+      "bgColor": "Background color",
       "resetToSaved": "Reset to saved",
       "presets": "Presets",
-      "customGradient": "Custom Gradient",
+      "customGradient": "Custom gradient",
       "clearGradient": "Clear gradient",
-      "bgImage": "Background Image",
+      "bgImage": "Background image",
       "bgImageAlt": "Background",
       "noImageSelected": "No image selected",
       "browse": "Browse",
@@ -2368,97 +2165,88 @@
       "repeatAll": "Repeat",
       "attachment": "Attachment",
       "opacity": "Opacity",
-      "blendMode": "Blend Mode",
-      "filmFilter": "Film Filter",
+      "blendMode": "Blend mode",
+      "filmFilter": "Film filter",
       "filmNone": "None",
-      "filmBw": "Black & White",
+      "filmBw": "Black & white",
       "filmDesaturated": "Desaturated",
-      "filmWarm": "Warm Tone",
-      "filmCool": "Cool Tone",
+      "filmWarm": "Warm tone",
+      "filmCool": "Cool tone",
       "filmFaded": "Faded",
-      "crushBlacks": "Crush Blacks",
+      "crushBlacks": "Crush blacks",
       "clearEffect": "Clear effect"
     },
     "bgEffectControls": {
-      "bgEffect": "Background Effect",
+      "bgEffect": "Background effect",
       "effectNone": "None",
       "effectStarfield": "Starfield",
       "effectTopographic": "Topographic",
       "effectCamouflage": "Camouflage",
-      "effectLava": "Lava Lamp",
+      "effectLava": "Lava lamp",
       "effectPrism": "Prism",
       "effectMondrian": "Mondrian",
       "effectPappi": "Pappi",
       "effectSky": "Sky",
       "webglWarning": "WebGL unavailable. This effect requires WebGL — try closing other tabs or restarting the browser.",
-      "driftDirection": "Drift Direction",
+      "driftDirection": "Drift direction",
       "speed": "Speed",
-      "starDensity": "Star Density",
+      "starDensity": "Star density",
       "shootingStars": "Shooting stars",
       "mouseParallax": "Mouse parallax",
       "lightMode": "Light mode (dark dots)",
-      "contourDensity": "Contour Density",
-      "colorScheme": "Color Scheme",
-      "chromaticAberration": "Chromatic Aberration",
+      "contourDensity": "Contour density",
+      "colorScheme": "Color scheme",
+      "chromaticAberration": "Chromatic aberration",
       "custom": "Custom",
       "blob1": "Blob 1",
       "blob2": "Blob 2",
       "blobBg": "Background",
-      "glowIntensity": "Glow Intensity",
-      "beamInterval": "Beam Interval",
-      "cardStyle": "Card Style",
+      "glowIntensity": "Glow intensity",
+      "beamInterval": "Beam interval",
+      "cardStyle": "Card style",
       "mode": "Mode",
-      "timeOfDay": "Time of Day",
+      "timeOfDay": "Time of day",
       "clouds": "Clouds",
-      "windSpeed": "Wind Speed",
+      "windSpeed": "Wind speed",
       "ships": "Ships",
       "zeppelins": "Zeppelins",
       "galleons": "Galleons",
       "castle": "Castle"
     },
     "bodyPanel": {
-      "cardEffect": "Card + Effect",
+      "cardEffect": "Card and effect",
       "presets": "Presets",
       "custom": "Custom",
-      "bgEffect": "Background Effect",
+      "bgEffect": "Background effect",
       "effectNone": "None",
       "effectStarfield": "Starfield",
       "effectTopographic": "Topographic",
       "effectCamouflage": "Camouflage",
-      "effectLava": "Lava Lamp",
+      "effectLava": "Lava lamp",
       "effectPrism": "Prism",
       "effectMondrian": "Mondrian",
-      "effectFilmGrain": "Film Grain",
+      "effectFilmGrain": "Film grain",
       "effectPappi": "Pappi",
-      "cardStyle": "Card Style",
+      "cardStyle": "Card style",
       "paired": "Paired",
-      "showBgThrough": "Show Background Through",
+      "showBgThrough": "Show background through",
       "resetToSaved": "Reset to saved",
-      "bgThroughHint": "When on, the content area becomes transparent so the page background (gradient, image, or effect) shows through.",
       "transparent": "Transparent",
       "opaque": "Opaque",
       "roundedEdges": "Rounded edges",
-      "contentBg": "Content Background",
-      "presetNightSky": "Night Sky",
-      "presetNightSkyDesc": "Starfield + glass card",
+      "contentBg": "Content background",
+      "presetNightSky": "Night sky",
       "presetTopographic": "Topographic",
-      "presetTopographicDesc": "Contour lines + glass card",
-      "presetFilmGrain": "Film Grain",
-      "presetFilmGrainDesc": "Analog texture + frosted card",
+      "presetFilmGrain": "Film grain",
       "presetMondrian": "Mondrian",
-      "presetMondrianDesc": "Geometric blocks + solid card",
       "presetPappi": "Pappi",
-      "presetPappiDesc": "Playful sketch + wobbly card",
       "presetPrism": "Prism",
-      "presetPrismDesc": "Light beams + rainbow CTA",
       "presetLava": "Lava",
-      "presetLavaDesc": "Flowing blobs + rounded card",
-      "presetClean": "Clean",
-      "presetCleanDesc": "No effect + minimal card"
+      "presetClean": "Clean"
     },
     "decorationPanel": {
       "dragToReorder": "Drag to reorder",
-      "filmGrain": "Film Grain",
+      "filmGrain": "Film grain",
       "visBoth": "Both",
       "visLight": "Light",
       "visDark": "Dark",
@@ -2476,23 +2264,22 @@
       "repeatNone": "None",
       "repeatAll": "Repeat",
       "attachment": "Attachment",
-      "filmFilter": "Film Filter",
+      "filmFilter": "Film filter",
       "filmNone": "None",
-      "filmBw": "Black & White",
+      "filmBw": "Black & white",
       "filmDesaturated": "Desaturated",
-      "filmWarm": "Warm Tone",
-      "filmCool": "Cool Tone",
+      "filmWarm": "Warm tone",
+      "filmCool": "Cool tone",
       "filmFaded": "Faded",
       "speed": "Speed",
       "color": "Color",
-      "brightnessGrain": "Brightness Grain",
+      "brightnessGrain": "Brightness grain",
       "brightnessGrainOff": "Off",
       "brightnessGrainShadows": "More in shadows",
       "brightnessGrainHighlights": "More in highlights",
-      "blendMode": "Blend Mode",
+      "blendMode": "Blend mode",
       "visibility": "Visibility",
       "noLayers": "No decoration layers",
-      "noLayersHint": "Add images to overlay on your background — characters, patterns, ornaments.",
       "addImageLayer": "+ Image layer",
       "addGrainLayer": "+ Grain layer"
     },
@@ -2505,10 +2292,10 @@
     },
     "gradientEditor": {
       "direction": "Direction",
-      "dirTopBottom": "Top → Bottom",
-      "dirBottomTop": "Bottom → Top",
-      "dirLeftRight": "Left → Right",
-      "dirRightLeft": "Right → Left",
+      "dirTopBottom": "Top → bottom",
+      "dirBottomTop": "Bottom → top",
+      "dirLeftRight": "Left → right",
+      "dirRightLeft": "Right → left",
       "dirDiagDown": "Diagonal ↘",
       "dirDiagUp": "Diagonal ↗",
       "dirCornerDown": "Corner ↘",
@@ -2529,7 +2316,7 @@
       "subtitleSetup": "First-time setup",
       "subtitleMfa": "Two-factor authentication",
       "subtitleSignIn": "Sign in to continue",
-      "oidcSignInFailed": "OIDC sign-in failed",
+      "oidcSignInFailed": "OIDC sign-in failed. Try again.",
       "oidcError": {
         "registrationClosed": "Registration is not currently open.",
         "tokenExchangeFailed": "Could not verify your identity with the provider.",
@@ -2539,12 +2326,11 @@
         "userError": "Could not create or find your account.",
         "generic": "Sign-in error: {code}"
       },
-      "setupTokenInvalid": "Setup token is invalid, expired, or setup is already complete.",
-      "passkeyFailed": "Passkey authentication failed",
-      "loginFailed": "Login failed",
-      "authFailed": "Authentication failed",
-      "setupFailed": "Setup failed",
-      "setupNote": "Create your admin account to get started.",
+      "setupTokenInvalid": "Setup token is invalid, expired, or setup is already complete. Check the token printed by the server, or sign in.",
+      "passkeyFailed": "Passkey authentication failed. Try again.",
+      "loginFailed": "Login failed. Check your username and password and try again.",
+      "authFailed": "Authentication failed. Try again.",
+      "setupFailed": "Setup failed. Try again.",
       "username": "Username",
       "password": "Password",
       "creatingAccount": "Creating account…",
@@ -2570,22 +2356,20 @@
       "createAccount": "Create account",
       "alreadyHaveAccount": "Already have an account?",
       "signIn": "Sign in",
-      "registrationFailed": "Registration failed"
+      "registrationFailed": "Registration failed. Try again."
     },
     "mfaSetupPage": {
       "heading": "Secure your account",
       "subheading": "Add a second factor before you start.",
       "passkeyTitle": "Set up a passkey",
-      "passkeyDesc": "Use biometrics or a hardware key — no password needed",
       "passkeyNamePlaceholder": "Passkey name (e.g. MacBook Touch ID)",
       "register": "Register",
       "cancel": "Cancel",
       "addPasskey": "Add passkey",
-      "passkeyRegistrationFailed": "Registration failed",
+      "passkeyRegistrationFailed": "Could not register the passkey. Try again.",
       "totpTitle": "Set up an authenticator app",
-      "totpDesc": "Use Google Authenticator, Aegis, or any TOTP app",
-      "totpStartFailed": "Failed to start setup",
-      "totpInvalidCode": "Invalid code",
+      "totpStartFailed": "Could not start setup. Try again.",
+      "totpInvalidCode": "Invalid code. Check the code and try again.",
       "generating": "Generating…",
       "setUpAuthenticator": "Set up authenticator",
       "totpConfirmNote": "Add this account to your authenticator app using the key below, then enter the 6-digit code to confirm.",
@@ -2615,19 +2399,18 @@
     },
     "dashboardPage": {
       "title": "Dashboard",
-      "newPost": "New Post"
+      "newPost": "New post"
     },
     "addonsPage": {
       "crumbAdmin": "Admin",
       "crumbAddons": "Addons",
       "heading": "Addons",
-      "scopeSiteWide": "Site-wide · all pages",
+      "scopeSiteWide": "All pages",
       "scopeHomepage": "Homepage",
       "allRegions": "All regions",
-      "lede": "Drop discrete visual effects onto a theme's regions. Every addon is validated and scoped on save — it can only style its slot, never reach the CMS, and is checked for performance. The preview updates live as you adjust.",
       "loading": "Loading addons…",
       "placedEffects": "Placed effects",
-      "noEffects": "No effects on this scope yet — add one below.",
+      "noEffects": "No effects yet.",
       "on": "on",
       "scanClean": "Clean",
       "scanWarnings": "{n} warning | {n} warnings",
@@ -2641,27 +2424,26 @@
       "reportClean": "No issues — scoped, no external resources.",
       "addEffect": "Add an effect",
       "effectCount": "{n} effect | {n} effects",
-      "nothingAvailable": "Nothing available for this region — every compatible effect is already placed.",
+      "nothingAvailable": "No effects available for this region.",
       "add": "Add",
-      "previewNote": "Live preview · effects re-resolve from the scanner as you edit.",
-      "loadFailed": "Failed to load addons"
+      "previewNote": "Live preview",
+      "loadFailed": "Could not load addons. Reload the page to try again."
     },
     "componentsPage": {
       "heading": "Components",
-      "subheading": "Configure interactive components used in your content.",
       "searchPlaceholder": "Search components...",
       "noMatch": "No components match your search."
     },
     "pagesPage": {
       "title": "Pages",
-      "newPage": "New Page",
-      "empty": "No pages yet. Create one to get started.",
+      "newPage": "New page",
+      "empty": "No pages yet.",
       "deletePage": "Delete page",
       "newPageModal": {
-        "title": "New Page",
+        "title": "New page",
         "labelTitle": "Title",
-        "placeholderTitle": "About Us",
-        "labelUrlPath": "URL Path",
+        "placeholderTitle": "About us",
+        "labelUrlPath": "URL path",
         "placeholderSlug": "about",
         "labelTemplate": "Template",
         "cancel": "Cancel",
@@ -2669,7 +2451,7 @@
         "creating": "Creating..."
       },
       "deleteModal": {
-        "title": "Delete Page",
+        "title": "Delete page",
         "message": "Permanently delete /{slug}? This cannot be undone.",
         "confirm": "Delete"
       }
@@ -2678,7 +2460,7 @@
       "title": "Spaces",
       "count": "{n} spaces",
       "cancel": "Cancel",
-      "newSpace": "New Space",
+      "newSpace": "New space",
       "loading": "Loading spaces...",
       "siteDefault": "Site default ({theme})",
       "empty": "No spaces yet.",
@@ -2700,7 +2482,7 @@
       "title": "Themes",
       "count": "{n} themes",
       "cancel": "Cancel",
-      "newTheme": "New Theme",
+      "newTheme": "New theme",
       "import": "Import",
       "importing": "Importing...",
       "loading": "Loading themes...",
@@ -2712,20 +2494,19 @@
       "previewUnavailable": "Colors unavailable",
       "badgeBuiltin": "Built-in",
       "templateCount": "{n} templates",
-      "spaceCount": "{n} spaces | {n} space | {n} spaces",
+      "spaceCount": "used by {n} spaces | used by {n} space | used by {n} spaces",
       "spacesByDefault": "{n} spaces, by default | {n} space, by default | {n} spaces, by default",
       "spacesPartlyByDefault": "{total} spaces, {n} by default",
       "homepageTheme": "Homepage theme",
       "noSpaces": "No spaces",
       "siteDefault": "Site default",
-      "assignToScopes": "Assign to scopes",
+      "assignToScopes": "Assign theme",
       "duplicate": "Duplicate",
       "export": "Export",
       "delete": "Delete",
       "deleting": "Deleting...",
       "noMatch": "No themes matching \"{search}\"",
       "noThemesYet": "No themes yet",
-      "noThemesHint": "Create your first theme to get started.",
       "createModal": {
         "title": "Create new theme",
         "labelName": "Name",
@@ -2739,7 +2520,7 @@
     "themeDetailPage": {
       "loading": "Loading theme...",
       "breadcrumbThemes": "Themes",
-      "badgeToken": "Token theme",
+      "badgeToken": "Visual theme",
       "badgeBuiltin": "Built-in",
       "badgeSiteDefault": "Site default",
       "inherits": "Inherits",
@@ -2750,16 +2531,14 @@
       "actionDuplicate": "Duplicate",
       "actionExport": "Export",
       "actionDelete": "Delete",
-      "chromeOverrides": "chrome {n} overrides hide this theme's defaults | chrome {n} override hides this theme's defaults | chrome {n} overrides hide this theme's defaults",
+      "chromeOverrides": "{n} header and footer overrides | {n} header and footer override | {n} header and footer overrides",
       "reset": "Reset",
       "appliedToSection": "Applied to",
-      "appliedToHint": "— every surface that renders with this theme, and how each is tuned",
       "assignBtn": "Assign theme",
-      "baseForEvery": "base for every use",
-      "noGlobalOverrides": "No global overrides",
+      "baseForEvery": "All pages",
+      "noGlobalOverrides": "No overrides for all pages",
       "inheritsDefaults": "Inherits the theme defaults",
       "edit": "Edit",
-      "fileThemeNote": "This theme is edited as files (it doesn't expose token customization). Open the editor to change its stylesheet and templates.",
       "openEditor": "Open editor"
     },
     "trashPage": {
@@ -2794,7 +2573,7 @@
       "loading": "Loading snippets...",
       "saved": "Saved",
       "saving": "Saving...",
-      "saveAndBuild": "Save & Build",
+      "saveAndBuild": "Save & build",
       "jsWarningTitle": "JavaScript enabled.",
       "jsWarningBody": "Custom JS runs on every page. Only add code you trust.",
       "tabAll": "All",
@@ -2803,15 +2582,12 @@
       "delete": "Delete",
       "emptyAll": "No snippets yet",
       "emptyType": "No {type} snippets yet",
-      "emptyHint": "Add custom CSS or JavaScript that gets injected into your site.",
       "addSnippet": "+ Add snippet",
       "addCss": "+ Add CSS snippet",
       "addJs": "+ Add JS snippet",
       "editModal": {
-        "title": "Edit Snippet",
+        "title": "Edit snippet",
         "namePlaceholder": "Snippet name...",
-        "hintCss": "Appended to style.css after build",
-        "hintJs": "Injected as a script tag on every page after build",
         "cancel": "Cancel",
         "save": "Save"
       }
@@ -2820,21 +2596,21 @@
       "title": "Library",
       "moduleCount": "{n} modules",
       "cancel": "Cancel",
-      "newModule": "New Module",
+      "newModule": "New module",
       "loading": "Loading library...",
-      "tabModules": "My Modules",
-      "tabBrowse": "Browse & Install",
+      "tabModules": "My modules",
+      "tabBrowse": "Browse & install",
       "statModules": "Modules",
-      "statExports": "Total Exports",
+      "statExports": "Total exports",
       "newModuleLabel": "Module name",
       "newModulePlaceholder": "e.g. callout",
       "create": "Create",
-      "empty": "No library modules yet. Create one to share reusable Typst functions across posts.",
+      "empty": "No library modules yet.",
       "noExports": "No exports",
       "exportCount": "{n} exports | {n} export | {n} exports",
       "deleteModule": "Delete module",
       "importHint": "Import in posts:",
-      "recommendedTitle": "Recommended for Blogs",
+      "recommendedTitle": "Recommended for blogs",
       "curatedCount": "{n} curated packages",
       "universeTitle": "Typst Universe",
       "packageCount": "{n} packages",
@@ -2852,7 +2628,6 @@
     },
     "firewallPage": {
       "title": "Firewall",
-      "subtitle": "Decides which visitors reach your site.",
       "loading": "Loading firewall status...",
       "tabDashboard": "Dashboard",
       "tabRules": "Rules",
@@ -2863,34 +2638,26 @@
         "notProtecting": "Not protecting",
         "degraded": "Partly protecting"
       },
-      "heroSubProtected": "Automated protection judging every visitor · enforced in-app",
-      "heroSubOff": "Automated protection paused · your {n} rule remains enforced | Automated protection paused · your {n} rules remain enforced",
-      "heroSubNotProtecting": "Automated blocking is on, but no list or provider is set up yet · your {n} rule remains enforced | Automated blocking is on, but no list or provider is set up yet · your {n} rules remain enforced",
-      "heroSubDegraded": "{n} layer is on but its list is empty, retrying · the rest still judge every visitor | {n} layers are on but their lists are empty, retrying · the rest still judge every visitor",
-      "heroSubListsUnavailable": "Automated blocking is on, but no list has loaded yet, retrying · your {n} rule remains enforced | Automated blocking is on, but no list has loaded yet, retrying · your {n} rules remain enforced",
+      "heroSubProtected": "Automated protection is judging every visitor",
+      "heroSubOff": "Automated protection paused. Your {n} rule remains enforced. | Automated protection paused. Your {n} rules remain enforced.",
+      "heroSubNotProtecting": "Automated blocking is on, but no list or provider is set up yet. Your {n} rule remains enforced. | Automated blocking is on, but no list or provider is set up yet. Your {n} rules remain enforced.",
+      "heroSubDegraded": "{n} layer is on but its list is empty, retrying. The rest still judge every visitor. | {n} layers are on but their lists are empty, retrying. The rest still judge every visitor.",
+      "heroSubListsUnavailable": "Automated blocking is on, but no list has loaded yet, retrying. Your {n} rule remains enforced. | Automated blocking is on, but no list has loaded yet, retrying. Your {n} rules remain enforced.",
       "masterTitle": "Automated blocking",
       "masterSwitchAriaLabel": "Automated blocking",
-      "masterSwitchHint": "Judges each visitor by reputation score, Tor and VPN exit lists, and country. Manual rules are always enforced and unaffected by this switch.",
       "levelGroupLabel": "Reputation blocking level",
-      "levelRelaxedHint": "Block only near-certain abuse. Fewest false positives; borderline attackers get through.",
-      "levelStandardHint": "Block visitors your providers report as abusive with high confidence. The default.",
-      "levelStrictHint": "Also block moderately-reported visitors. Catches more; some legitimate visitors will be blocked.",
-      "levelCustomHint": "Set the exact score threshold yourself.",
+      "levelStrictHint": "Some legitimate visitors may be blocked.",
       "levelScoreValue": "score ≥ {n}",
       "levelScoreValuePlaceholder": "score ≥ …",
-      "levelGroupFoot": "Applies to the reputation layer only — Tor, VPN and country rules are the separate switches below. Score = abuse confidence (0–100) reported by your intelligence providers; a visitor at or above the threshold is blocked.",
       "levelSetupHintPrefix": "Reputation blocking needs an intelligence provider.",
       "levelSetupHintLink": "Add AbuseIPDB, CrowdSec, or GetIPIntel in Settings › Integrations",
       "torTitle": "Tor exit nodes",
-      "torHint": "Public Tor exit list (torproject.org), refreshed periodically.",
       "vpnTitle": "VPN & datacenter IPs",
-      "vpnHint": "Community VPN and datacenter list (X4BNet), refreshed periodically.",
       "categoriesGroupLabel": "Block categories",
       "countriesTitle": "Countries",
       "countriesBlockedSummary": "{list} blocked",
       "countriesAllowedSummary": "Allowed only: {list}",
       "countriesNotConfigured": "Set up in Settings › Integrations",
-      "countriesSheetSub": "Judged per visitor via the GeoIP database.",
       "countriesBlockedLabel": "Blocked countries",
       "countriesBlockedHint": "ISO 3166-1 alpha-2 codes",
       "countriesBlockedPlaceholder": "Add country code…",
@@ -2902,27 +2669,25 @@
       "countriesInvalidCode": "Enter a valid 2-letter country code",
       "countriesRemoveLabel": "Remove {code}",
       "countriesDone": "Done",
-      "automatedFootnote": "Provider keys and the GeoIP database are configured in",
-      "actionErrorMaster": "Failed to update automated blocking",
-      "actionErrorLevel": "Failed to update the blocking level",
-      "actionErrorTor": "Failed to update Tor blocking",
-      "actionErrorVpn": "Failed to update VPN blocking",
-      "actionErrorBlockedCountries": "Failed to update blocked countries",
-      "actionErrorAllowedCountries": "Failed to update allowed countries",
+      "actionErrorMaster": "Could not update automated blocking. Try again.",
+      "actionErrorLevel": "Could not update the blocking level. Try again.",
+      "actionErrorTor": "Could not update Tor blocking. Try again.",
+      "actionErrorVpn": "Could not update VPN blocking. Try again.",
+      "actionErrorBlockedCountries": "Could not update blocked countries. Try again.",
+      "actionErrorAllowedCountries": "Could not update allowed countries. Try again.",
       "graphAxisStart": "-24h",
       "graphAxisMid": "-12h",
       "graphAxisNow": "now",
-      "blocked24h": "blocked · 24h",
-      "barTitle": "{time} — {n} blocked",
+      "blocked24h": "blocked in 24 hours",
+      "barTitle": "{time}: {n} blocked",
       "barTooltipTotal": "{n} blocked",
-      "tickerTor": "TOR",
-      "tickerRep": "REP",
-      "tickerGeo": "GEO",
+      "tickerTor": "Tor",
+      "tickerRep": "Reputation",
+      "tickerGeo": "Country",
       "tickerVpn": "VPN",
       "liveNone": "No blocks recorded yet",
-      "liveLine": "{ip} · {reason} · {time}",
+      "liveLine": "{ip}, {reason}, {time}",
       "openLogs": "Open logs",
-      "footEnforced": "Enforced by Sakka at the application layer.",
       "layersTitle": "Layers",
       "layerManual": "Manual",
       "layerReputation": "Reputation",
@@ -2932,7 +2697,7 @@
       "manualAlwaysEnforced": "always enforced",
       "manualRulesCount": "{n} rule | {n} rules",
       "layerBlocking": "Blocking",
-      "layerBlockingWithLabel": "Blocking · {label}",
+      "layerBlockingWithLabel": "Blocking: {label}",
       "layerOff": "Off",
       "layerNotConfigured": "Not configured",
       "layerNotBlocking": "Not blocking",
@@ -2940,8 +2705,8 @@
       "subNoGeoDatabase": "no GeoIP database",
       "subListUnavailable": "list unavailable, retrying",
       "subProviders": "{n} provider | {n} providers",
-      "subProvidersCache": "{n} provider · {cache}% cache | {n} providers · {cache}% cache",
-      "subProvidersSomeIdle": "{n} provider · {idle} not answering | {n} providers · {idle} not answering",
+      "subProvidersCache": "{n} provider, {cache}% cache | {n} providers, {cache}% cache",
+      "subProvidersSomeIdle": "{n} provider, {idle} not answering | {n} providers, {idle} not answering",
       "subNoProviderAnswering": "no provider answering, retrying",
       "quotaSpent": "Call allowance spent",
       "providerPaused": "Paused, retrying",
@@ -2950,7 +2715,7 @@
       "reasonTor": "tor exit",
       "reasonVpn": "VPN exit",
       "reasonGeo": "blocked country",
-      "reasonGeoCountry": "blocked · {country}",
+      "reasonGeoCountry": "blocked: {country}",
       "reasonReputation": "reputation",
       "reasonReputationScore": "score {score}",
       "secondsAgo": "{n}s ago",
@@ -2959,8 +2724,7 @@
       "daysAgo": "{n}d ago",
       "connected": "Connected",
       "notConfigured": "Not configured",
-      "dataSources": "Data sources: AbuseIPDB — {abuseipdb} · CrowdSec — {crowdsec} · GetIPIntel — {getipintel}.",
-      "dataSourcesLinkPrefix": "Keys and the GeoIP database live in",
+      "dataSources": "Data sources: AbuseIPDB {abuseipdb}, CrowdSec {crowdsec}, GetIPIntel {getipintel}.",
       "settingsIntegrationsLink": "Settings › Integrations",
       "level": {
         "relaxed": "Relaxed",
@@ -2969,7 +2733,7 @@
         "custom": "Custom"
       },
       "rules": {
-        "groupLabel": "Rules · always enforced · {n}",
+        "groupLabel": "Rules ({n})",
         "loading": "Loading rules...",
         "addButton": "Add rule",
         "searchPlaceholder": "Search rules",
@@ -2982,16 +2746,13 @@
         "verdictBlock": "Block",
         "verdictAriaLabel": "Verdict: {verdict}. Click to flip.",
         "removeLabel": "Remove rule",
-        "loadedCount": "Scrolling loads more · {loaded} of {total} loaded",
-        "footnote": "Rules override automated protection. Allow always wins over Block.",
+        "loadedCount": "{loaded} of {total} loaded",
+        "footnote": "Allow always wins over Block.",
         "empty": "No rules yet",
         "emptyFiltered": "No rules match this filter",
         "emptySearch": "No rules match your search",
         "modalTitle": "Add firewall rule",
-        "modalScope": "Applies to the entire site, including all spaces.",
         "modalIpHint": "Enter an IPv4 or IPv6 address. Use CIDR notation for a network range.",
-        "modalBlockHint": "Reject matching IPs unless an Allow rule applies.",
-        "modalAllowHint": "Bypass IP firewall checks for matching IPs.",
         "modalOptional": "optional",
         "modalApplyHint": "Changes can take up to one minute to apply.",
         "modalCommitBlock": "Add block rule",
@@ -3006,10 +2767,10 @@
         "modalCancel": "Cancel",
         "modalCommit": "Add rule",
         "modalCommitting": "Adding…",
-        "actionErrorFlip": "Failed to update the rule",
+        "actionErrorFlip": "Could not update the rule. Try again.",
         "actionErrorFlipRevertFailed": "{ip} could not be moved or restored — it is now in neither list. Re-add it manually.",
-        "actionErrorRemove": "Failed to remove the rule",
-        "actionErrorAdd": "Failed to add the rule"
+        "actionErrorRemove": "Could not remove the rule. Try again.",
+        "actionErrorAdd": "Could not add the rule. Try again."
       }
     },
     "logsPage": {
@@ -3041,11 +2802,11 @@
         "encode": "Encode"
       },
       "summary": {
-        "firewallBlocked": "Blocked — {reason}",
+        "firewallBlocked": "Blocked: {reason}",
         "honeypotTripped": "Bot tripped honeypot",
         "encodeJob": "Encode job #{id} {status}",
-        "viewInEncoder": "View in Encoder Queue",
-        "hits": "· {n} hits"
+        "viewInEncoder": "View in encoder queue",
+        "hits": "{n} hits"
       },
       "observation": {
         "thresholdExceeded": "Threshold exceeded for {scope}: {count} (limit {limit} in {minutes} minutes; observation only)",
@@ -3077,25 +2838,23 @@
           "instance": "site"
         }
       },
-      "honeypotLoadFailed": "Failed to load honeypot activity",
+      "honeypotLoadFailed": "Could not load honeypot activity. Reload the page to try again.",
       "loadingHoneypot": "Loading honeypot activity…"
     },
     "homeSectionsPage": {
       "title": "Portal",
-      "subtitle": "Editing the portal page for the default theme.",
       "saved": "Saved",
       "saving": "Saving...",
       "save": "Save",
       "loading": "Loading...",
       "toggleHeaderTitle": "Toggle header in preview",
       "toggleFooterTitle": "Toggle footer in preview",
-      "serverPreviewTitle": "Full server-side render — shows exactly what visitors see",
+      "serverPreviewTitle": "Server preview",
       "openInNewTabTitle": "Open in new tab",
       "tabHeader": "Header",
       "tabContent": "Content",
       "tabFooter": "Footer",
       "navigation": "Navigation",
-      "navigationHint": "Custom links added to the site navigation bar, alongside auto-generated space links.",
       "iconPlaceholder": "🔗",
       "iconTitle": "Emoji icon (optional)",
       "labelPlaceholder": "Label",
@@ -3108,13 +2867,13 @@
     "layoutPage": {
       "loading": "Loading...",
       "loadingSettings": "Loading layout settings...",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "backLabel": "Appearance",
       "title": "Layout",
-      "stickyNav": "Sticky Navigation",
+      "stickyNav": "Sticky navigation",
       "reset": "Reset",
-      "readingWidth": "Body width",
-      "tableOfContents": "Table of Contents",
+      "readingWidth": "Content width",
+      "tableOfContents": "Table of contents",
       "tocFloating": "Floating sidebar",
       "tocHidden": "Hidden",
       "postMetadata": "Post metadata",
@@ -3128,14 +2887,13 @@
       "chipDefault": "Default",
       "valOn": "on",
       "valOff": "off",
-      "groupSiteWide": "Site-wide",
+      "groupSiteWide": "All pages",
       "groupPosts": "Posts",
-      "cardWidthHelp": "Minimum per card · shrinks to fit",
       "pageGroup": "Page",
-      "readingGroup": "Body",
+      "readingGroup": "Content",
       "cardsGroup": "Space cards",
-      "pageHint": "Maximum width · all sizes",
-      "readingHint": "Article body · maximum width",
+      "pageHint": "Maximum width at all sizes",
+      "readingHint": "Maximum width of the article",
       "behavior": "Navigation & post details",
       "guides": "Show regions",
       "sample": "Preview {name}",
@@ -3148,7 +2906,6 @@
       "tablet": "768px",
       "desktop": "1280px",
       "overflow": "Content overflows this viewport by {px}px.",
-      "allSizes": "Applies at all screen sizes",
       "layoutSection": "Layout section",
       "cardsSection": "Cards",
       "screenRegion": "Screen",
@@ -3157,18 +2914,14 @@
       "cardScope": "Space card grids",
       "maximumColumns": "Maximum columns",
       "automatic": "Automatic",
-      "fewerColumns": "Fewer columns when space is tight.",
-      "specialLayouts": "List, masonry and magazine layouts are controlled in Portal.",
       "details": "Details",
       "minimumSummary": "{width}rem minimum",
-      "bodyFollowsPage": "Body follows page",
+      "bodyFollowsPage": "Content follows page",
       "previewColumns": "{count} columns in preview",
       "limitSummary": "Limit {count}",
       "autoShort": "Auto",
       "cardWidth": "Card width",
       "widthPixels": "{px}px",
-      "fluidWidthHint": "Fits smaller screens automatically.",
-      "spaceCardsOnly": "For space card grids.",
       "unsaved": "Unsaved"
     },
     "pageEditorPage": {
@@ -3176,7 +2929,7 @@
       "titlePlaceholder": "Page title",
       "saving": "Saving...",
       "saved": "Saved",
-      "saveAndBuild": "Save & Build",
+      "saveAndBuild": "Save & build",
       "blockText": "Text",
       "blockImage": "Image",
       "blockLinks": "Links",
@@ -3201,8 +2954,8 @@
       "modeBlock": "Block",
       "modeCode": "Code",
       "layoutLabel": "Layout",
-      "layoutDefault": "Default (themed)",
-      "layoutBlank": "Blank (no wrapper)",
+      "layoutDefault": "Default",
+      "layoutBlank": "Blank",
       "showInNav": "Show in nav",
       "navOrder": "Nav order",
       "switchToCodeTitle": "Switch to code?",
@@ -3215,7 +2968,7 @@
     "editorPage": {
       "loading": "Loading...",
       "loadingPost": "Loading post...",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "draftRecoveryMsg": "You have unsaved changes from {time}. The server version has changed since then.",
       "restoreDraft": "Restore my draft",
       "discard": "Discard",
@@ -3227,18 +2980,18 @@
       "compiling": "Compiling...",
       "previewError": "Error",
       "exitPanMode": "Exit pan mode",
-      "panMode": "Pan (grab to scroll)",
+      "panMode": "Pan",
       "exitBlockEditing": "Exit block editing",
-      "blockMode": "Block mode (edit elements)",
+      "blockMode": "Block mode",
       "unlockSplit": "Unlock split ratio",
       "lockSplit": "Lock split ratio",
       "focusPreview": "Focus preview",
       "splitLocked": "Split locked",
       "splitDragHint": "Drag to resize, double-click to reset",
       "dropToUpload": "Drop to upload & insert",
-      "publishSettingsTitle": "Publish Settings",
+      "publishSettingsTitle": "Publish settings",
       "licenseTitle": "License",
-      "coverImageTitle": "Cover Image",
+      "coverImageTitle": "Cover image",
       "renameSlugPrompt": "Rename slug:",
       "deleteConfirm": "Delete this post? It moves to trash."
     },
@@ -3261,31 +3014,27 @@
       "placeholderSelectType": "Select type...",
       "sectionVisibility": "Visibility",
       "labelSpaceVisibility": "Space visibility",
-      "visibilityPublic": "Public — listed everywhere, visible to all",
-      "visibilityUnlisted": "Unlisted — accessible by URL, hidden from listings",
-      "visibilityPrivate": "Private — completely hidden from visitors",
+      "visibilityPublic": "Public",
+      "visibilityUnlisted": "Unlisted",
+      "visibilityPrivate": "Private",
       "privateWarning": "All posts in this space will be invisible to visitors.",
       "labelDefaultPostVisibility": "Default post visibility",
       "defaultVisibilityPublic": "Public (default)",
       "defaultVisibilityUnlisted": "Unlisted",
-      "defaultVisibilityHint": "New posts inherit this visibility unless overridden.",
       "sectionLicense": "License",
       "labelDefaultLicense": "Default license for posts",
       "placeholderSiteDefault": "Site default",
-      "licenseHint": "Posts in this space use this license unless overridden per-post.",
       "sectionMedia": "Media",
       "labelStorageBackend": "Storage backend",
-      "mediaBackendHint": "Media URLs in this space use the selected backend's public URL. Requires a site rebuild to take effect.",
-      "sectionGitRemote": "Git Remote",
+      "mediaBackendHint": "Requires a site rebuild to take effect.",
+      "sectionGitRemote": "Git remote",
       "labelPushContentTo": "Push content to",
       "gitRemoteNone": "None (local only)",
-      "gitRemoteHint": "Assign this space to a named remote. Content changes are tracked in its repo.",
       "sectionAppearance": "Appearance",
       "labelTheme": "Theme",
       "edit": "Edit",
       "assign": "Assign",
-      "appearanceHint": "Layout, cover, and card display are edited in the space's own",
-      "settingsTab": "Settings tab",
+      "settingsTab": "Open space settings",
       "editTheme": "Edit theme",
       "sectionCategories": "Categories",
       "cancel": "Cancel",
@@ -3301,12 +3050,11 @@
       "postCount": "{n} post | {n} posts",
       "titleDeleteCategory": "Delete category",
       "sectionPermissions": "Permissions",
-      "permissionsHint": "Grant specific users access to this space. Admins always have full access.",
       "selectUser": "Select user...",
       "roleEditor": "Editor",
       "roleAuthor": "Author",
       "grant": "Grant",
-      "noPermissions": "No explicit permissions. Only admins and users with matching site-level roles can access this space.",
+      "noPermissions": "No explicit permissions.",
       "revoke": "Revoke",
       "deleteCategoryEmptyMsg": "This category is empty. It will be permanently deleted.",
       "delete": "Delete",
@@ -3316,14 +3064,14 @@
     "remixEditorPage": {
       "topBarTitle": "Remix: {filename}",
       "backToMedia": "Back to media",
-      "newRemix": "New Remix",
+      "newRemix": "New remix",
       "defaultLabel": "New remix",
       "saving": "Saving...",
       "saved": "Saved",
       "save": "Save",
-      "loadFailed": "Failed to load remixes",
-      "saveFailed": "Failed to save",
-      "createFailed": "Failed to create",
+      "loadFailed": "Could not load remixes. Reload the page to try again.",
+      "saveFailed": "Could not save the remix. Try again.",
+      "createFailed": "Could not create the remix. Try again.",
       "noRemixesYet": "No remixes yet.",
       "createFirstRemix": "Create first remix",
       "remixesTitle": "Remixes",
@@ -3336,7 +3084,7 @@
       "resetToCenter": "Reset to center",
       "usedByTitle": "Used by",
       "notUsedByAnySpace": "Not used by any space.",
-      "deleteRemixTitle": "Delete Remix",
+      "deleteRemixTitle": "Delete remix",
       "deleteRemixMsg": "Delete this remix? Spaces using it will fall back to center positioning.",
       "delete": "Delete"
     },
@@ -3344,37 +3092,32 @@
       "loading": "Loading...",
       "loadingSection": "Loading section...",
       "builtInReadOnly": "Built-in theme is read-only — duplicate it to a custom theme to edit.",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "builtInBadge": "Built-in",
       "breadcrumbSections": "Sections",
       "ariaLabelSectionKey": "Section key",
       "placeholderSectionKey": "my-section",
-      "structureAnno": "Each zone surfaces one post field — the source stays the safety gate (a section can only show fields Sakka ships), but you pick from plain-language options, not raw field names.",
       "iframeTitle": "Section preview",
       "renderingPreview": "Rendering preview…",
-      "prevNoteLive": "live preview",
-      "prevNoteVisitor": "live — the section as a visitor sees it"
+      "prevNoteLive": "Live preview"
     },
     "cardEditorPage": {
       "loading": "Loading...",
       "loadingCard": "Loading card...",
       "builtInReadOnly": "Built-in theme is read-only — duplicate it to a custom theme to edit.",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "builtInBadge": "Built-in",
       "breadcrumbCards": "Cards",
       "ariaLabelCardKey": "Card key",
       "placeholderCardKey": "my-card",
-      "structureAnno": "The source stays the safety gate — a card can only surface fields Sakka ships — but you pick from plain-language options, not raw field names.",
-      "sizeAnno": "Shape (ratio) + density (a min-width floor) keep the card responsive — a fixed width can't flex with the grid. These compose into a managed CSS block, separate from your Style CSS.",
       "iframeTitle": "Card preview",
       "renderingPreview": "Rendering preview…",
-      "prevNoteLive": "live preview",
-      "prevNoteConstrained": "live — constrained to a real card width"
+      "prevNoteLive": "Live preview"
     },
     "componentEditorPage": {
       "loading": "Loading...",
       "loadingComponent": "Loading component...",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "backLabelComponents": "Components",
       "previewMedia": "Preview media",
       "image": "Image",
@@ -3389,8 +3132,8 @@
     },
     "libraryEditorPage": {
       "backToLibrary": "Library",
-      "unsaved": "unsaved",
-      "saved": "saved",
+      "unsaved": "Unsaved",
+      "saved": "Saved",
       "exportsLabel": "Exports:",
       "saving": "Saving...",
       "save": "Save",
@@ -3400,11 +3143,11 @@
       "loading": "Loading...",
       "loadingTheme": "Loading theme...",
       "readOnlyBanner": "Default theme is read-only. Create a new theme to customize.",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "builtInBadge": "Built-in",
       "light": "Light",
       "dark": "Dark",
-      "placeholderSiteWide": "Site-wide",
+      "placeholderSiteWide": "All pages",
       "tabSelect": "Select",
       "tabUpload": "Upload",
       "labelFontFamily": "Font family",
@@ -3414,15 +3157,13 @@
       "fontPreviewAlpha": "ABCDEFGHIJKLM abcdefghijklm 0123456789",
       "bold": "Bold",
       "italic": "Italic",
-      "boldItalic": "Bold Italic",
-      "seedHeading": "Seed",
-      "seedHint": "Pick a base color to auto-generate a matching palette.",
+      "boldItalic": "Bold italic",
+      "seedHeading": "Base color",
       "generate": "Generate",
       "colorsHeading": "Colors",
       "scopeOverride": "{scope} override",
       "clear": "Clear",
-      "inheritingFromSiteWide": "Inheriting from site-wide",
-      "structureDesc": "Structural gestures this theme defines. Toggle them on or off — the theme owns the underlying markup and CSS.",
+      "inheritingFromSiteWide": "Inheriting from all pages",
       "customizedHere": "Customized here",
       "on": "On",
       "off": "Off",
@@ -3435,14 +3176,12 @@
         "allTypes": "All types",
         "checking": "Checking encoder…",
         "statusUnavailable": "Status unavailable",
-        "availabilityHint": "Based on encoder activity in the last two minutes.",
         "refreshing": "Refreshing…",
         "stale": "Could not refresh the queue. Showing the last available information; try Refresh.",
         "offlineHelp": "Jobs can still be queued. They will start when an encoder connects.",
         "reconnecting": "Instant updates are reconnecting. Checking the queue every 15 seconds.",
         "loadFailed": "The encoding queue could not be loaded. Try Refresh.",
         "emptyTitle": "No encoding jobs yet",
-        "emptyHelp": "Choose files in Media, then select Encode to create your first job.",
         "openMedia": "Open media",
         "forMedia": "Jobs for",
         "clear": "Clear",
@@ -3508,24 +3247,23 @@
       "detailCompleted": "Completed",
       "detailElapsed": "Elapsed",
       "encodeSettings": "Encode settings",
-      "imageEncodeNoParams": "Image encoding uses the options saved when the job was queued.",
-      "attemptsOf": "Attempts · {n} of {n}",
+      "attemptsOf": "Attempts: {n} of {n}",
       "exhausted": "(exhausted)",
       "attemptN": "Attempt {n}",
       "whyItFailed": "Why it failed",
-      "exitCodeStage": "exit {code} · stage: {stage}",
+      "exitCodeStage": "exit {code}, stage: {stage}",
       "fullLog": "Full log (latest attempt)",
       "attemptsExhausted": "{n} attempt(s) exhausted",
       "retrying": "Retrying…",
       "retryJob": "↻ Retry job",
-      "retryFailed": "Retry failed",
+      "retryFailed": "Could not retry the job. Try again.",
       "jobCanceled": "Job was canceled.",
       "jobDone": "Job completed successfully.",
       "jobProcessing": "Job is currently being processed.",
       "jobQueued": "Job is queued and waiting for a worker.",
       "canceling": "Canceling…",
       "cancelJob": "Cancel job",
-      "cancelFailed": "Cancel failed",
+      "cancelFailed": "Could not cancel the job. Try again.",
       "secondsAgo": "{n}s ago",
       "minutesAgo": "{n}m ago",
       "hoursAgo": "{n}h ago",
@@ -3552,7 +3290,7 @@
       "remainingMovedToGeneral": "0 remaining posts will be moved to General. | {n} remaining post will be moved to General. | {n} remaining posts will be moved to General.",
       "cancel": "Cancel",
       "deleting": "Deleting...",
-      "moveAndDelete": "Move & Delete"
+      "moveAndDelete": "Move & delete"
     },
     "fieldRenderer": {
       "slugsPlaceholder": "space/category/post (one per line)",
@@ -3569,14 +3307,14 @@
       "empty": "No hero styles in this theme's catalog."
     },
     "mediaPickerModal": {
-      "title": "Select Image"
+      "title": "Select image"
     },
     "sectionStyleGallery": {
       "previewTitle": "{key} section preview",
       "empty": "No section styles in this theme's catalog."
     },
     "tagFilterModal": {
-      "title": "Filter by Tags",
+      "title": "Filter by tags",
       "clearAll": "Clear all",
       "searchPlaceholder": "Search tags...",
       "noTagsFound": "No tags found.",
@@ -3588,12 +3326,12 @@
   "dashboard": {
     "dashboardBody": {
       "loading": "Loading...",
-      "totalPosts": "Total Posts",
+      "totalPosts": "Total posts",
       "published": "Published",
       "scheduled": "Scheduled",
       "drafts": "Drafts",
       "spaces": "Spaces",
-      "recentPosts": "Recent Posts",
+      "recentPosts": "Recent posts",
       "viewAll": "View all",
       "noPostsYet": "No posts yet.",
       "draft": "Draft"
@@ -3628,12 +3366,8 @@
       "done": "Done"
     },
     "licensePicker": {
-      "noLicenseDesc": "No license displayed on posts",
-      "inheritDesc": "Uses the license set in {scope}",
-      "siteSettings": "site settings",
-      "parentScope": "a parent scope",
       "customLicense": "Custom license",
-      "customLicenseLabel": "Custom License",
+      "customLicenseLabel": "Custom license",
       "customLicensePlaceholder": "e.g. MIT, Apache-2.0",
       "useCustom": "Use a custom license instead"
     },
@@ -3656,7 +3390,7 @@
       "move": "Move"
     },
     "newPostModal": {
-      "title": "New Post",
+      "title": "New post",
       "noSpaces": "No spaces yet.",
       "createSpace": "Create a space",
       "first": "first.",
@@ -3752,7 +3486,7 @@
       "confirm": "Confirm"
     },
     "errorBanner": {
-      "dismiss": "dismiss"
+      "dismiss": "Dismiss"
     },
     "filterBar": {
       "searchPlaceholder": "Search...",
@@ -3785,9 +3519,9 @@
     "previewViewport": {
       "presets": "Preview viewport",
       "fit": "Fit available space",
-      "mobile": "Mobile · 375px",
-      "tablet": "Tablet · 768px",
-      "desktop": "Desktop · 1280px",
+      "mobile": "Mobile (375px)",
+      "tablet": "Tablet (768px)",
+      "desktop": "Desktop (1280px)",
       "width": "Preview width",
       "scaled": "Scaled to {percent}% to fit",
       "actualSize": "Actual size",

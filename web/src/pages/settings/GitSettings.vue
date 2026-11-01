@@ -70,7 +70,7 @@ async function handleCreateRemote() {
     newToken.value = ''
     showNewForm.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create remote')
+    error.value = toErrorMessage(e, 'Could not create remote. Try again.')
   } finally {
     creating.value = false
   }
@@ -97,7 +97,7 @@ async function saveEditRemote() {
     if (idx !== -1) remotes.value[idx] = updated
     editingCodename.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update remote')
+    error.value = toErrorMessage(e, 'Could not update remote. Try again.')
   }
 }
 
@@ -113,7 +113,7 @@ async function executeDeleteRemote() {
       await deleteGitRemote(codename)
       remotes.value = remotes.value.filter(r => r.codename !== codename)
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to delete remote')
+      error.value = toErrorMessage(e, 'Could not delete remote. Try again.')
       throw e
     }
   })
@@ -209,7 +209,6 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
             :scope="INSTANCE_SCOPE"
             :initial-value="config?.enabled ?? false"
             :label="t('settings.gitSettings.versionHistory.autoSaveLabel')"
-            :description="t('settings.gitSettings.versionHistory.autoSaveHint')"
             :commit-fn="next => commitGitField({ enabled: next === true })"
             @committed="refreshGitStatus"
           />
@@ -224,7 +223,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       </SectionCard>
 
       <!-- Content Remotes -->
-      <SectionCard data-setting-id="git-remotes" :title="t('settings.gitSettings.remotes.title')" :description="t('settings.gitSettings.remotes.description')">
+      <SectionCard data-setting-id="git-remotes" :title="t('settings.gitSettings.remotes.title')">
         <div v-if="remotes.length" class="space-y-3">
           <div v-for="remote in remotes" :key="remote.codename" class="border border-admin-border rounded-lg p-4">
             <template v-if="editingCodename === remote.codename">
@@ -256,10 +255,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
                   <div class="font-medium text-sm">{{ remote.codename }}</div>
                   <div class="text-xs text-admin-muted font-mono truncate">{{ remote.remote_url }}</div>
                   <div class="text-xs text-admin-muted mt-0.5">
-                    {{ remote.assigned_spaces }} {{ remote.assigned_spaces === 1 ? t('settings.gitSettings.remotes.space') : t('settings.gitSettings.remotes.spaces') }}
-                    <template v-if="getRemoteStatus(remote.codename)?.unpushed_count">
-                      &middot; {{ getRemoteStatus(remote.codename)!.unpushed_count }} {{ t('settings.gitSettings.remotes.unpushed') }}
-                    </template>
+                    {{ remote.assigned_spaces }} {{ remote.assigned_spaces === 1 ? t('settings.gitSettings.remotes.space') : t('settings.gitSettings.remotes.spaces') }}<template v-if="getRemoteStatus(remote.codename)?.unpushed_count">, {{ getRemoteStatus(remote.codename)!.unpushed_count }} {{ t('settings.gitSettings.remotes.unpushed') }}</template>
                   </div>
                 </div>
                 <div class="flex gap-1.5 shrink-0">

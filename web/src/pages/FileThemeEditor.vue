@@ -40,6 +40,7 @@ import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
 import { colorToHex, varLabel } from '@/utils/css-vars'
+import { optionLabel } from '@/utils/option-label'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
@@ -274,8 +275,8 @@ const colorDrillGroup = ref<string | null>(null)
 /** Known component color fields — matches the Rust KeyDef registry. */
 const COMPONENT_COLOR_FIELDS: Record<string, { label: string; fields: { key: string; label: string }[] }> = {
   spoiler: { label: 'Spoiler', fields: [
-    { key: 'placeholder_bg', label: 'Placeholder BG' },
-    { key: 'placeholder_fg', label: 'Placeholder FG' },
+    { key: 'placeholder_bg', label: 'Placeholder background' },
+    { key: 'placeholder_fg', label: 'Placeholder text' },
   ]},
   compare: { label: 'Compare', fields: [
     { key: 'handle_color', label: 'Handle' },
@@ -703,8 +704,8 @@ function resetAll() {
                 <div class="text-base mb-1 text-admin-fg">{{ t('pages.fileThemeEditor.fontPreviewSentence') }}</div>
                 <div class="text-sm text-admin-muted mb-2">{{ t('pages.fileThemeEditor.fontPreviewAlpha') }}</div>
                 <div class="text-xs text-admin-muted">
-                  <span class="font-bold">{{ t('pages.fileThemeEditor.bold') }}</span> &middot;
-                  <span class="italic">{{ t('pages.fileThemeEditor.italic') }}</span> &middot;
+                  <span class="font-bold">{{ t('pages.fileThemeEditor.bold') }}</span>,
+                  <span class="italic">{{ t('pages.fileThemeEditor.italic') }}</span>,
                   <span class="font-bold italic">{{ t('pages.fileThemeEditor.boldItalic') }}</span>
                 </div>
               </div>
@@ -805,7 +806,6 @@ function resetAll() {
             <!-- Seed section -->
             <template v-if="!isReadOnly">
               <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">{{ t('pages.fileThemeEditor.seedHeading') }}</h3>
-              <p class="text-[10px] text-admin-muted mb-2">{{ t('pages.fileThemeEditor.seedHint') }}</p>
               <div class="flex items-center gap-2 mb-3">
                 <ColorSeedInput
                   :model-value="tv.seedColor.value"
@@ -861,9 +861,6 @@ function resetAll() {
         <!-- Structure variants (token mode only): structural gestures the theme
              owns; toggled live via `data-<key>` on the preview body. -->
         <template v-if="activeGroup === 'structure'">
-          <p class="text-[10px] text-admin-muted mb-3">
-            {{ t('pages.fileThemeEditor.structureDesc') }}
-          </p>
           <div v-for="[key, variant] in structureEntries" :key="key" class="mb-3">
             <div class="flex items-center gap-2 mb-1.5">
               <span class="text-xs text-admin-fg font-medium">{{ variant.label || key }}</span>
@@ -878,7 +875,7 @@ function resetAll() {
               :value="structureSelectValue(key, variant)"
               @change="onEditStructure(key, ($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="o in (variant.options || [])" :key="o" :value="o">{{ o }}</option>
+              <option v-for="o in (variant.options || [])" :key="o" :value="o">{{ optionLabel(o) }}</option>
             </select>
 
             <!-- toggle variant (on/off) -->

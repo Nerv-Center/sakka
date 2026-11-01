@@ -372,7 +372,7 @@ export async function fetchContributors(
     `${API_BASE}/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`,
     { credentials: 'include' },
   )
-  if (!res.ok) throw new Error(`fetchContributors failed: ${res.status}`)
+  if (!res.ok) throw new Error('Could not load contributors. Try again.')
   const json = await res.json()
   return validateResponse<ContributorsResponse>(ContributorsResponseSchema, json,
     `/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`)
@@ -386,7 +386,7 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
     { credentials: 'include' },
   )
   if (res.status === 404) throw new Error('not-found')
-  if (!res.ok) throw new Error(`fetchUserProfile failed: ${res.status}`)
+  if (!res.ok) throw new Error('Could not load the profile. Try again.')
   const json = await res.json()
   return validateResponse<UserProfileResponse>(UserProfileResponseSchema, json, `/users/${e(identity)}`)
 }
@@ -399,7 +399,7 @@ export async function patchProfilePublicContributions(value: boolean): Promise<v
     headers:     { 'Content-Type': 'application/json' },
     body:        JSON.stringify({ public_contributions: value }),
   })
-  if (!res.ok) throw new Error(`patchProfilePublicContributions failed: ${res.status}`)
+  if (!res.ok) throw new Error('Could not save the setting. Try again.')
 }
 
 /** Update the caller's display name. `value` should already be trimmed —
@@ -537,7 +537,7 @@ export async function uploadMedia(
   if (!res.ok) {
     if (res.status === 401) {
       removeToken()
-      throw new Error('Authentication required')
+      throw new Error('Your session has ended. Sign in again.')
     }
 
     const body: ApiError = await res.json().catch(() => ({
@@ -589,8 +589,8 @@ export async function downloadMediaZip(filenames: string[]): Promise<void> {
     body: JSON.stringify({ filenames }),
   })
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Download failed' }))
-    throw new Error(err.error || 'Download failed')
+    const err = await res.json().catch(() => ({ error: 'Could not download the file. Try again.' }))
+    throw new Error(err.error || 'Could not download the file. Try again.')
   }
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
@@ -1866,7 +1866,7 @@ export async function cardPreview(
     if (res.status === 401) {
       removeToken()
       import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Authentication required')
+      throw new Error('Your session has ended. Sign in again.')
     }
     const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
     throw new Error(err.error)
@@ -1911,7 +1911,7 @@ export async function sectionPreview(
     if (res.status === 401) {
       removeToken()
       import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Authentication required')
+      throw new Error('Your session has ended. Sign in again.')
     }
     const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
     throw new Error(err.error)

@@ -243,7 +243,7 @@ export function useStyleEditor<Spec extends StyleSpec<Slot>, Slot>(
     try {
       await load()
     } catch (e) {
-      loadError.value = toErrorMessage(e, `Failed to load ${config.noun}`)
+      loadError.value = toErrorMessage(e, `Could not load ${config.noun}. Reload the page to try again.`)
     }
   })
 

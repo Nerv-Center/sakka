@@ -1,4 +1,4 @@
-name = "Header Accent"
+name = "Header accent"
 
 slots = ["site-header"]
 
@@ -19,4 +19,3 @@ step = "1px"
 [meta]
 author = "Sakka"
 version = "1.0.0"
-description = "A coloured accent rule under the site header."

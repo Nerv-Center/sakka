@@ -199,10 +199,14 @@ impl RequestHost for SakkaWebHost {
         }
         let result: Result<(), ApiError> = async {
             let Some(level) = policy::lookup(&target.method, &target.pattern) else {
-                return Err(ApiError::forbidden(format!(
-                    "no policy for {} {}",
-                    target.method, target.pattern
-                )));
+                tracing::warn!(
+                    method = %target.method,
+                    pattern = %target.pattern,
+                    "route has no access policy"
+                );
+                return Err(ApiError::forbidden(
+                    "You do not have access to this. If you should, ask a site admin.",
+                ));
             };
             use policy::AuthLevel;
             match level {
@@ -223,13 +227,16 @@ impl RequestHost for SakkaWebHost {
                     }
                 }
                 level @ (AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite | AuthLevel::SpaceRead) => {
-                    let params = target
-                        .params
-                        .as_ref()
-                        .ok_or_else(|| ApiError::forbidden("could not extract path params"))?;
-                    let space = params
-                        .get("space")
-                        .ok_or_else(|| ApiError::forbidden("missing {space} path param"))?;
+                    let params = target.params.as_ref().ok_or_else(|| {
+                        ApiError::forbidden(
+                            "You do not have access to this. If you should, ask a site admin.",
+                        )
+                    })?;
+                    let space = params.get("space").ok_or_else(|| {
+                        ApiError::forbidden(
+                            "You do not have access to this. If you should, ask a site admin.",
+                        )
+                    })?;
                     match level {
                         AuthLevel::SpaceAdmin => {
                             require_space_admin(&self.state.pool, user, space).await

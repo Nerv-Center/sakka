@@ -167,6 +167,7 @@ interface PaletteItem {
   description?: string
   icon: string
   kindBadge?: string
+  kind?: SpaceKind
   action: () => void
 }
 
@@ -260,6 +261,7 @@ function noteToItem(n: PaletteNote): PaletteItem {
     description: categoryLabel ? `${n.spaceName} / ${categoryLabel}` : n.spaceName,
     icon: 'i-carbon-document',
     kindBadge: kindBadgeLabel(n.spaceType),
+    kind: n.spaceType,
     action: () => {
       router.push(noteRoute(n.spaceSlug, n.category_slug, n.slug))
       emit('close')
@@ -522,7 +524,7 @@ onMounted(() => {
             :class="scopeLocked
               ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
               : 'bg-admin-surface border-admin-border text-admin-muted hover:text-admin-muted'"
-            :title="scopeLocked ? 'Unlock scope (Ctrl+L)' : 'Lock to current kind (Ctrl+L)'"
+            :title="scopeLocked ? 'Search all types (Ctrl+L)' : 'Search only this type (Ctrl+L)'"
             @mousedown.prevent="toggleScopeLock"
           >
             {{ scopeLockLabel }}
@@ -565,9 +567,9 @@ onMounted(() => {
                   v-if="item.kindBadge"
                   class="kind-badge shrink-0 ml-1 px-1.5 py-px rounded text-[0.6rem] font-mono tracking-wide"
                   :class="{
-                    'bg-blue-50 text-blue-400':   item.kindBadge === 'NOTE', /* theme-token-allow: kind badge palette */
-                    'bg-amber-50 text-amber-500': item.kindBadge === 'POST',
-                    'bg-emerald-50 text-emerald-500': item.kindBadge === 'PAGE',
+                    'bg-blue-50 text-blue-400':   item.kind === 'notes', /* theme-token-allow: kind badge palette */
+                    'bg-amber-50 text-amber-500': item.kind === 'blog',
+                    'bg-emerald-50 text-emerald-500': item.kind === 'wiki',
                   }"
                 >{{ item.kindBadge }}</span>
               </button>

@@ -82,7 +82,7 @@ async function handleCreate() {
     newModuleName.value = ''
     showNewModule.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create module')
+    error.value = toErrorMessage(e, 'Could not create module. Try again.')
   } finally {
     creating.value = false
   }
@@ -96,7 +96,7 @@ async function handleDelete(name: string) {
     await deleteLibModule(name)
     modules.value = modules.value.filter(m => m.name !== name)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete module')
+    error.value = toErrorMessage(e, 'Could not delete module. Try again.')
   } finally {
     deleting.value = ''
   }
@@ -120,7 +120,7 @@ async function loadBrowse() {
     packagePage.value = p.page
     browseLoaded.value = true
   } catch (e: unknown) {
-    browseError.value = toErrorMessage(e, 'Failed to load packages')
+    browseError.value = toErrorMessage(e, 'Could not load packages. Reload the page to try again.')
   } finally {
     browseLoading.value = false
   }
@@ -160,7 +160,7 @@ async function fetchPackages() {
     packageTotal.value = res.total
     packagePage.value = res.page
   } catch (e: unknown) {
-    browseError.value = toErrorMessage(e, 'Failed to search packages')
+    browseError.value = toErrorMessage(e, 'Could not search packages. Reload the page to try again.')
   } finally {
     browseLoading.value = false
   }
@@ -206,7 +206,7 @@ async function installBundle(bundle: BundleInfo) {
       b.update_available = false
     }
   } catch (e: unknown) {
-    browseError.value = toErrorMessage(e, 'Failed to install bundle')
+    browseError.value = toErrorMessage(e, 'Could not install bundle. Try again.')
   } finally {
     installingSlug.value = ''
   }
@@ -219,7 +219,7 @@ async function handleFreeze(bundle: BundleInfo, frozen: boolean) {
     const b = bundles.value.find(b => b.slug === bundle.slug)
     if (b) b.frozen = frozen
   } catch (e: unknown) {
-    browseError.value = toErrorMessage(e, 'Failed to update freeze status')
+    browseError.value = toErrorMessage(e, 'Could not update freeze status. Try again.')
   }
 }
 
@@ -237,7 +237,7 @@ async function installPackage(pkg: PackageInfo) {
     modules.value.sort((a, b) => a.name.localeCompare(b.name))
     pkg.installed = true
   } catch (e: unknown) {
-    browseError.value = toErrorMessage(e, 'Failed to install package')
+    browseError.value = toErrorMessage(e, 'Could not install package. Try again.')
   } finally {
     installingSlug.value = ''
   }

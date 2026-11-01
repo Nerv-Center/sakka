@@ -70,12 +70,7 @@ onMounted(loadStatus)
   <section data-setting-id="crawler-observation">
     <SectionCard
       :title="t('settings.crawlerObservation.title')"
-      :description="t('settings.crawlerObservation.description')"
     >
-      <p class="observation-notice text-xs rounded-md px-3 py-2 mb-3">
-        {{ t('settings.crawlerObservation.accessUnchanged') }}
-      </p>
-
       <SettingRow
         key-name="crawler.observation_mode"
         :scope="INSTANCE_SCOPE"
@@ -108,9 +103,7 @@ onMounted(loadStatus)
           </p>
           <ul v-if="status.providers.length" class="flex flex-wrap gap-x-4 gap-y-1 list-none m-0 p-0" :aria-label="t('settings.crawlerObservation.identitySources')">
             <li v-for="provider in status.providers" :key="provider.provider">
-              <span class="text-admin-fg">{{ providerLabel(provider.provider) }}</span>
-              · {{ t(`settings.crawlerObservation.availability.${provider.availability}`) }}
-              <span v-if="provider.entry_count"> · {{ t('settings.crawlerObservation.addressCount', { count: provider.entry_count }) }}</span>
+              <span class="text-admin-fg">{{ providerLabel(provider.provider) }}</span>: {{ t(`settings.crawlerObservation.availability.${provider.availability}`) }}<span v-if="provider.entry_count">, {{ t('settings.crawlerObservation.addressCount', { count: provider.entry_count }) }}</span>
             </li>
           </ul>
         </div>
@@ -144,18 +137,12 @@ onMounted(loadStatus)
           :commit-fn="next => commitSetting(limit.key, next)"
           undoable
         />
-        <p class="text-xs text-admin-muted mt-3">{{ t('settings.crawlerObservation.scaling') }}</p>
-        <p class="text-xs text-admin-muted mt-1">{{ t('settings.crawlerObservation.documentsScope') }}</p>
       </DisclosureSection>
     </SectionCard>
   </section>
 </template>
 
 <style scoped>
-.observation-notice {
-  color: var(--admin-accent);
-  background: var(--admin-accent-soft);
-}
 .link-inline {
   color: var(--admin-accent);
   text-decoration: underline;

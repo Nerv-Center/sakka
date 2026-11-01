@@ -44,7 +44,7 @@ describe('DashboardBody post counts', () => {
       w.findAllComponents(StatCard).map(card => [card.props('label'), card.props('value')]),
     )
     expect(cards).toEqual({
-      'Total Posts': 5,
+      'Total posts': 5,
       Published: 3,
       Scheduled: 1,
       Drafts: 1,

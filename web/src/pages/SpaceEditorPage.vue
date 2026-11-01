@@ -98,7 +98,7 @@ async function handleGrantPermission() {
     newPermUserId.value = null
     newPermRole.value = 'editor'
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to grant permission')
+    error.value = toErrorMessage(e, 'Could not grant permission. Try again.')
   }
 }
 
@@ -107,7 +107,7 @@ async function handleRevokePermission(userId: number) {
     await deleteSpacePermission(slug, userId)
     permissions.value = permissions.value.filter(p => p.user_id !== userId)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to revoke permission')
+    error.value = toErrorMessage(e, 'Could not revoke permission. Try again.')
   }
 }
 
@@ -242,7 +242,7 @@ async function handleCreateCategory() {
     newCategoryName.value = ''
     showNewCategory.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create category')
+    error.value = toErrorMessage(e, 'Could not create category. Try again.')
   } finally {
     creatingCategory.value = false
   }
@@ -264,7 +264,7 @@ async function finishRename(cat: CategoryInfo) {
     const idx = categories.value.findIndex(c => c.slug === cat.slug)
     if (idx !== -1) categories.value[idx] = updated
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to rename category')
+    error.value = toErrorMessage(e, 'Could not rename category. Try again.')
   }
 }
 
@@ -275,7 +275,7 @@ async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value:
     const idx = categories.value.findIndex(c => c.slug === cat.slug)
     if (idx !== -1) categories.value[idx] = updated
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, `Failed to update category ${field}`)
+    error.value = toErrorMessage(e, `Could not update category ${field}. Try again.`)
   }
 }
 
@@ -289,7 +289,7 @@ async function startDelete(cat: CategoryInfo) {
       deletingPosts.value = posts
       deletingCategory.value = cat
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to load posts')
+      error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
     }
   }
 }
@@ -305,7 +305,7 @@ async function handleDeleteEmpty() {
     )
     confirmDeleteEmpty.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete category')
+    error.value = toErrorMessage(e, 'Could not delete category. Try again.')
   } finally {
     deleteLoading.value = false
   }
@@ -343,7 +343,7 @@ async function handleDeleteCategory(
     deletingCategory.value = null
     deletingPosts.value = []
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete category')
+    error.value = toErrorMessage(e, 'Could not delete category. Try again.')
   } finally {
     deleteLoading.value = false
   }
@@ -427,9 +427,6 @@ async function handleDeleteCategory(
                 <option value="">{{ t('pages.spaceEditorPage.defaultVisibilityPublic') }}</option>
                 <option value="unlisted">{{ t('pages.spaceEditorPage.defaultVisibilityUnlisted') }}</option>
               </select>
-              <p class="text-xs text-admin-muted mt-1">
-                {{ t('pages.spaceEditorPage.defaultVisibilityHint') }}
-              </p>
             </div>
           </div>
         </SectionCard>
@@ -439,9 +436,6 @@ async function handleDeleteCategory(
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelDefaultLicense') }}</label>
             <LicensePicker v-model="spaceDefaultLicense" size="small" :placeholder="t('pages.spaceEditorPage.placeholderSiteDefault')" />
-            <p class="text-xs text-admin-muted mt-1">
-              {{ t('pages.spaceEditorPage.licenseHint') }}
-            </p>
           </div>
         </SectionCard>
 
@@ -466,9 +460,6 @@ async function handleDeleteCategory(
                 {{ r.codename }}
               </option>
             </select>
-            <p class="text-xs text-admin-muted mt-1">
-              {{ t('pages.spaceEditorPage.gitRemoteHint') }}
-            </p>
           </div>
         </SectionCard>
 
@@ -484,8 +475,7 @@ async function handleDeleteCategory(
               </div>
             </div>
             <p class="text-xs text-admin-muted">
-              {{ t('pages.spaceEditorPage.appearanceHint') }}
-              <router-link :to="`/s/${slug}/settings`" class="text-admin-accent hover:text-admin-accent">{{ t('pages.spaceEditorPage.settingsTab') }}</router-link>.
+              <router-link :to="`/s/${slug}/settings`" class="text-admin-accent hover:text-admin-accent">{{ t('pages.spaceEditorPage.settingsTab') }}</router-link>
             </p>
             <div class="flex items-center gap-2 pt-1">
               <button
@@ -613,10 +603,6 @@ async function handleDeleteCategory(
         <!-- Permissions -->
         <SectionCard>
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionPermissions') }}</h3>
-          <p class="text-xs text-admin-muted mb-3">
-            {{ t('pages.spaceEditorPage.permissionsHint') }}
-          </p>
-
           <!-- Grant form -->
           <div class="flex gap-2 mb-3">
             <select v-model.number="newPermUserId" class="flex-1 text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface">

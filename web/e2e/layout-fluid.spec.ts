@@ -20,7 +20,7 @@ test('column cap fits the real grid, saves, and returns to Automatic', async ({ 
   await page.getByTestId('card-details').click()
   const min = page.getByRole('spinbutton', { name: 'Minimum card width', exact: true })
   await min.fill('10'); await min.press('Tab')
-  await page.getByRole('button', { name: 'Desktop · 1280px', exact: true }).click()
+  await page.getByRole('button', { name: 'Desktop (1280px)', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
   const grid = () => frame.contentFrame().locator('.space-grid')
   const columns = () => grid().evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
@@ -40,7 +40,7 @@ test('column cap fits the real grid, saves, and returns to Automatic', async ({ 
   await page.reload()
   await page.getByRole('button', { name: 'Cards', exact: true }).click()
   await expect(page.getByRole('radio', { name: '3', exact: true })).toBeChecked()
-  await page.getByRole('button', { name: 'Desktop · 1280px', exact: true }).click()
+  await page.getByRole('button', { name: 'Desktop (1280px)', exact: true }).click()
   await expect.poll(columns).toBe(3)
   // Verify the published stylesheet, independently of the editor's injected
   // preview rules. A later edit must then recreate the live preview layer.
@@ -65,7 +65,7 @@ test('large minimums yield one fitting column on a phone', async ({ page }) => {
   await page.getByTestId('card-details').click()
   const min = page.getByRole('spinbutton', { name: 'Minimum card width', exact: true })
   await min.fill('28'); await min.press('Tab')
-  await page.getByRole('button', { name: 'Mobile · 375px', exact: true }).click()
+  await page.getByRole('button', { name: 'Mobile (375px)', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => {
     const doc = document
@@ -77,13 +77,13 @@ test('large minimums yield one fitting column on a phone', async ({ page }) => {
 test('body linking survives reload and regions never change geometry', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.goto('/_kanri/admin/layout')
-  const body = page.getByRole('spinbutton', { name: 'Body width', exact: true })
+  const body = page.getByRole('spinbutton', { name: 'Content width', exact: true })
   await body.fill('30'); await body.press('Tab')
   const pageWidth = page.getByRole('spinbutton', { name: 'Page width', exact: true })
   await pageWidth.fill('60'); await pageWidth.press('Tab')
-  await page.getByRole('checkbox', { name: 'Body follows page' }).check()
+  await page.getByRole('checkbox', { name: 'Content follows page' }).check()
   await expect(body).toBeHidden()
-  await page.getByRole('button', { name: 'Desktop · 1280px', exact: true }).click()
+  await page.getByRole('button', { name: 'Desktop (1280px)', exact: true }).click()
   const frame = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
   const measure = () => frame.contentFrame().locator('html').evaluate(() => {
     const doc = document, win = window
@@ -105,8 +105,8 @@ test('body linking survives reload and regions never change geometry', async ({ 
   expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.reload()
-  await expect(page.getByRole('checkbox', { name: 'Body follows page' })).toBeChecked()
-  await page.getByRole('checkbox', { name: 'Body follows page' }).uncheck()
+  await expect(page.getByRole('checkbox', { name: 'Content follows page' })).toBeChecked()
+  await page.getByRole('checkbox', { name: 'Content follows page' }).uncheck()
   await expect(body).toHaveValue('30')
   await expect(frame.contentFrame().locator('.post-body')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('page-desktop.png') })

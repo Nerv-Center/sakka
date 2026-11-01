@@ -335,7 +335,7 @@ function setHighlight(setting: PreviewHighlight | null) {
           <p v-if="invalidFields.size" role="alert" class="draft-error">{{ t('pages.layoutPage.invalidWidths') }}</p>
           <div class="sizing-controls" :class="{ 'separate-body': section === 'page' && !postFollowsPage }">
             <section v-show="section === 'cards'" class="card-controls" @focusin="setHighlight('grid-min-width')" @mouseenter="setHighlight('grid-min-width')">
-              <fieldset class="column-choices" aria-describedby="column-help">
+              <fieldset class="column-choices">
                 <legend>{{ t('pages.layoutPage.maximumColumns') }}</legend>
                 <div class="column-segments">
                   <label v-for="count in [0, 1, 2, 3, 4, 5, 6]" :key="count">
@@ -345,7 +345,6 @@ function setHighlight(setting: PreviewHighlight | null) {
                 </div>
               </fieldset>
               <div class="width-meta">
-                <span id="column-help">{{ t('pages.layoutPage.fewerColumns') }}</span>
                 <span class="field-source">{{ chipLabel('grid_max_columns') }}</span>
                 <button v-if="isOverridden('grid_max_columns')" type="button" class="src-reset" @click="resetField('grid_max_columns')">{{ t('pages.layoutPage.reset') }}</button>
               </div>
@@ -376,7 +375,6 @@ function setHighlight(setting: PreviewHighlight | null) {
               </div>
               <p v-if="control.field === 'post_width' && postWidth * rootRem > maxWidth * rootRem - 2 * rootRem" class="width-hint">{{ t('pages.layoutPage.pageLimitsReading') }}</p>
             </section>
-            <p class="sizing-note">{{ t(section === 'page' ? 'pages.layoutPage.fluidWidthHint' : 'pages.layoutPage.spaceCardsOnly') }}</p>
           </div>
           <DisclosureSection v-show="section === 'page'" v-model:open="behaviorOpen" :title="t('pages.layoutPage.behavior')" flush size="sm">
             <div class="behavior-controls">
@@ -462,8 +460,7 @@ function setHighlight(setting: PreviewHighlight | null) {
 .disclosure-chevron { width: 6px; height: 6px; flex-shrink: 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin: 0 .25rem 0 auto; }
 .details-value + .disclosure-chevron { margin-left: 0; }
 .disclosure-chevron.expanded { transform: rotate(45deg); }
-.width-hint, .sizing-note { margin: 0; color: var(--admin-muted); font-size: .75rem; line-height: 1.5; }
-.sizing-note { margin-top: .75rem; }
+.width-hint { margin: 0; color: var(--admin-muted); font-size: .75rem; line-height: 1.5; }
 .layout-config :deep(.rs-header) { flex-wrap: wrap; gap: .5rem; }
 .layout-config :deep(.rs-label) { font-size: .875rem; text-transform: none; letter-spacing: normal; }
 .layout-config :deep(.rs-number) { min-height: 36px; width: 4rem; font-size: 1rem; font-weight: 500; border-radius: 6px; }
@@ -489,7 +486,6 @@ button:focus-visible, input[type="checkbox"]:focus-visible, .field-select:focus-
 @container (min-width: 40rem) {
   .separate-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; align-items: start; }
   .separate-body .body-width-control { padding-top: 0; }
-  .separate-body .sizing-note { grid-column: 1 / -1; }
 }
 @media (max-width: 380px) {
   .column-segments { padding: 2px; gap: 0; }

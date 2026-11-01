@@ -14,7 +14,7 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 
 const props = defineProps<{ space: string }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const policy = ref<Awaited<ReturnType<typeof getSpaceCustomizationPolicy>> | null>(null)
 const ceiling = ref<SpaceRole | null>(null)
 const error = ref('')
@@ -24,7 +24,7 @@ const { loading } = usePageLoad(load, error)
 const roleOptions = computed(() => SPACE_ROLE_ORDER.map(role => ({
   slug: role,
   name: t(`settings.spacePermissions.roles.${role}.name`),
-  description: t(`settings.spacePermissions.roles.${role}.description`),
+  description: te(`settings.spacePermissions.roles.${role}.description`) ? t(`settings.spacePermissions.roles.${role}.description`) : undefined,
 })))
 function assignableRoles(value: unknown) {
   if (!isSpaceRole(value)) return ''
@@ -44,7 +44,7 @@ async function load() {
     if (isSpaceRole(invitation.value.role_ceiling)) ceiling.value = invitation.value.role_ceiling
     else errors.push(t('settings.spacePermissions.unsupportedRole'))
   } else errors.push(toErrorMessage(invitation.reason, t('settings.spacePermissions.loadError')))
-  error.value = errors.join(' · ')
+  error.value = errors.map(message => (/[.!?]$/.test(message) ? message : `${message}.`)).join(' ')
 }
 async function _handleReload() {
   if (retrying.value) return
@@ -77,7 +77,6 @@ async function _handleCeiling(next: unknown) {
         undoable
         control="toggle"
         :label="t('settings.spacePermissions.customizationLabel')"
-        :description="t('settings.spacePermissions.customizationDescription')"
         :commit-fn="_handleCustomization"
       >
         <template #default="{ value, commit, disabled, controlAttrs }">
@@ -101,7 +100,6 @@ async function _handleCeiling(next: unknown) {
         commit-mode="atomic"
         multiline
         :label="t('settings.spacePermissions.ceilingLabel')"
-        :description="t('settings.spacePermissions.ceilingDescription')"
         :commit-fn="_handleCeiling"
       >
         <template #default="{ value, commit, disabled, controlAttrs }">
@@ -127,7 +125,7 @@ async function _handleCeiling(next: unknown) {
       <dl class="role-guide" data-testid="space-role-guide">
         <div v-for="role in roleOptions" :key="role.slug" class="role-guide-row">
           <dt>{{ role.name }}</dt>
-          <dd>{{ role.description }}</dd>
+          <dd v-if="role.description">{{ role.description }}</dd>
         </div>
       </dl>
       <p class="policy-footnote">{{ t('settings.spacePermissions.existingUnchanged') }}</p>

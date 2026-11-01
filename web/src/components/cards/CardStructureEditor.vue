@@ -3,7 +3,7 @@ import { ref, computed, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CARD_REGIONS, CARD_SOURCES, type CardRegion, type CardEffectName } from '@/api/client'
 import {
-  regionBadge, regionDesc, sourceLabel, sourcesForRegion,
+  regionBadge, sourceLabel, sourcesForRegion,
   REGION_SOURCES, SECTION_REGION_SOURCES, type EditorSource,
 } from './cardFriendly'
 
@@ -203,7 +203,6 @@ function addZone(region: CardRegion) {
           </button>
         </div>
       </div>
-      <div class="zdesc">{{ regionDesc(slot.region) }}</div>
 
       <!-- Inline config: pick what the zone shows (plain-language pills) -->
       <div v-if="selected === i" class="zconfig" @click.stop>
@@ -243,7 +242,6 @@ function addZone(region: CardRegion) {
           @click="addZone(region)"
         >
           <span class="zbadge">{{ regionBadge(region) }}</span>
-          <span class="add-opt-desc">{{ regionDesc(region) }}</span>
         </button>
       </div>
     </div>
@@ -281,11 +279,6 @@ function addZone(region: CardRegion) {
   font-size: 13px;
   font-weight: 600;
   color: var(--admin-fg);
-}
-.zdesc {
-  font-size: 11.5px;
-  color: var(--admin-muted);
-  margin-top: 3px;
 }
 .zconfig {
   margin-top: 0.6rem;
@@ -369,10 +362,6 @@ function addZone(region: CardRegion) {
 }
 .add-opt:hover {
   background: var(--admin-accent-soft);
-}
-.add-opt-desc {
-  font-size: 11.5px;
-  color: var(--admin-muted);
 }
 .icon-btn {
   width: 26px;

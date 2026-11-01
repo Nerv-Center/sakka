@@ -19,12 +19,7 @@ import { Value } from "@sinclair/typebox/value";
 
 export type ComponentInfo = Static<typeof ComponentInfo>;
 export const ComponentInfo = /* @__PURE__ */ (() => (Type.Object(
-  {
-    description: Type.String(),
-    icon: Type.String(),
-    label: Type.String(),
-    name: Type.String(),
-  },
+  { icon: Type.String(), label: Type.String(), name: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "ComponentInfo",

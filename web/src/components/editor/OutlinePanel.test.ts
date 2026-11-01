@@ -72,14 +72,11 @@ describe('OutlinePanel — active path emphasis', () => {
 })
 
 describe('OutlinePanel — empty state', () => {
-  it('shows the syntax-hint nudge when there are no headings', () => {
+  it('shows the empty title and no hint when there are no headings', () => {
     const w = makeWrapper('just text\nno headings here')
     expect(w.find('.empty').exists()).toBe(true)
     expect(w.find('.empty-title').text()).toContain('No headings')
-    // The hint includes a code-styled example so users see the heading syntax.
-    const code = w.find('.empty-code')
-    expect(code.exists()).toBe(true)
-    expect(code.text()).toMatch(/^=\s/)
+    expect(w.find('.empty-hint').exists()).toBe(false)
   })
 })
 

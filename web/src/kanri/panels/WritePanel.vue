@@ -58,7 +58,7 @@ function handleNewPostConfirm(space: string, category: string) {
       <button v-for="p in drafts" :key="`d-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
         <span class="row-main">
           <span class="row-title">{{ p.title || p.slug }}</span>
-          <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
+          <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
         </span>
         <span class="draft-tag">{{ t('kanri.panels.writePanel.draftTag') }}</span>
       </button>
@@ -71,7 +71,7 @@ function handleNewPostConfirm(space: string, category: string) {
       <button v-for="p in recent" :key="`r-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
         <span class="row-main">
           <span class="row-title">{{ p.title || p.slug }}</span>
-          <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
+          <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
         </span>
         <span class="i-carbon-edit row-edit"></span>
       </button>

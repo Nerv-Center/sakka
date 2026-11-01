@@ -138,33 +138,33 @@ const VAR_LABELS: Record<string, string> = {
   'bg': 'Background',
   'fg': 'Foreground',
   'accent': 'Accent',
-  'muted': 'Muted Text',
+  'muted': 'Muted text',
   'border': 'Border',
-  'card-bg': 'Card Background',
+  'card-bg': 'Card background',
   'font-family': 'Font',
-  'bg-image': 'Background Image',
-  'bg-size': 'Background Size',
-  'bg-position': 'Background Position',
-  'bg-repeat': 'Background Repeat',
-  'bg-attachment': 'Background Attachment',
-  'bg-opacity': 'Background Opacity',
-  'bg-blend': 'Background Blend',
-  'bg-film': 'Film Filter',
-  'bg-crush': 'Crush Blacks',
-  'deco-image': 'Decoration Image',
+  'bg-image': 'Background image',
+  'bg-size': 'Background size',
+  'bg-position': 'Background position',
+  'bg-repeat': 'Background repeat',
+  'bg-attachment': 'Background attachment',
+  'bg-opacity': 'Background opacity',
+  'bg-blend': 'Background blend',
+  'bg-film': 'Film filter',
+  'bg-crush': 'Crush blacks',
+  'deco-image': 'Decoration image',
   'deco-x': 'Decoration X',
   'deco-y': 'Decoration Y',
-  'deco-width': 'Decoration Width',
-  'deco-scale': 'Decoration Scale',
-  'deco-rotate': 'Decoration Rotate',
-  'deco-opacity': 'Decoration Opacity',
-  'nav-bg': 'Header Background',
-  'content-bg': 'Content Background',
-  'footer-bg': 'Footer Background',
+  'deco-width': 'Decoration width',
+  'deco-scale': 'Decoration scale',
+  'deco-rotate': 'Decoration rotate',
+  'deco-opacity': 'Decoration opacity',
+  'nav-bg': 'Header background',
+  'content-bg': 'Content background',
+  'footer-bg': 'Footer background',
 }
 
 export function varLabel(name: string): string {
-  return VAR_LABELS[name] ?? name.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  return VAR_LABELS[name] ?? name.replace(/-/g, ' ').replace(/^\w/, c => c.toUpperCase())
 }
 
 export function colorToHex(value: string): string {
@@ -212,7 +212,7 @@ export const VAR_GROUPS: VarGroup[] = [
   },
   {
     key: 'body',
-    label: 'Body',
+    label: 'Content',
     icon: 'i-sakka-body',
     vars: ['content-bg', 'content-radius'], // Rendered by BodyPanel, not VarFieldList
   },

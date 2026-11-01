@@ -165,7 +165,8 @@ pub async fn delete(
     })();
     if let Err(error) = file_result {
         rollback(&source, &config, config_bytes.as_deref(), &moves[..applied]).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
                 "Category deletion failed: {error}; restoration failed: {undo}"
             ))
         })?;
@@ -173,7 +174,8 @@ pub async fn delete(
     }
     if let Err(error) = tx.commit().await {
         rollback(&source, &config, config_bytes.as_deref(), &moves).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
                 "Category commit failed: {error}; restoration failed: {undo}"
             ))
         })?;

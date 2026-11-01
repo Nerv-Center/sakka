@@ -60,7 +60,7 @@ async function _handleSave() {
 </script>
 
 <template>
-  <SectionCard data-setting-id="nav-links" class="navigation-settings" :title="t(copy + 'title')" :subtitle="t(copy + 'hint')">
+  <SectionCard data-setting-id="nav-links" class="navigation-settings" :title="t(copy + 'title')">
     <ErrorBanner v-if="loadError" :message="t(copy + 'loadError')" :dismissible="false" />
     <form v-else @submit.prevent="_handleSave">
       <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="clear" />

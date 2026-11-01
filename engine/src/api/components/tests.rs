@@ -363,6 +363,18 @@ fn test_list_components_includes_all() {
     assert!(names.contains(&"figure"), "must list figure");
 }
 
+/// The admin page shows only the name, label and icon of each component.
+#[test]
+fn component_list_carries_only_name_label_and_icon() {
+    let Json(list) = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(list_components());
+    let first = serde_json::to_value(&list[0]).unwrap();
+    let mut keys: Vec<_> = first.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["icon", "label", "name"]);
+}
+
 /// No public element uses the Buttons settings yet, so the admin doesn't offer
 /// them: the list leaves Buttons out and its config can't be read or saved.
 #[test]

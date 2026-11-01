@@ -78,7 +78,7 @@ describe('addons scope selector', () => {
     const wrapper = mountPage()
     await flushPromises()
     const scope = wrapper.get('.scope-sel')
-    expect(scope.text()).toContain('Site-wide')
+    expect(scope.text()).toContain('All pages')
     expect(scope.find('button[aria-label="Clear"]').exists()).toBe(false)
   })
 })

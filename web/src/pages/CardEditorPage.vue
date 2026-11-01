@@ -175,23 +175,11 @@ const {
             @update:slots="updateSlots"
             @update:selected="v => { selectedZone = v }"
           />
-          <div class="anno">
-            <div class="i-carbon-information text-base text-admin-accent shrink-0 mt-px"></div>
-            <span>
-              {{ t('pages.cardEditorPage.structureAnno') }}
-            </span>
-          </div>
         </template>
 
         <!-- Size: aspect ratio + density -->
         <template v-else-if="activeGroup === 'size'">
           <CardDimensions v-model="dimensions" />
-          <div class="anno">
-            <div class="i-carbon-information text-base text-admin-accent shrink-0 mt-px"></div>
-            <span>
-              {{ t('pages.cardEditorPage.sizeAnno') }}
-            </span>
-          </div>
         </template>
 
         <!-- Effects: pick-and-see gallery applied per zone -->
@@ -243,7 +231,6 @@ const {
               <span class="region-label">{{ regionBadge(spec.slots[selectedZone]!.region) }}</span>
             </div>
           </div>
-          <div class="prev-note"><span class="live-dot"></span>{{ t('pages.cardEditorPage.prevNoteConstrained') }}</div>
         </div>
       </template>
     </UiEditor>
@@ -251,26 +238,6 @@ const {
 </template>
 
 <style scoped>
-/* Inline annotation note used under the Structure / Size panels. */
-.anno {
-  display: flex;
-  gap: 0.55rem;
-  align-items: flex-start;
-  margin-top: 0.85rem;
-  padding: 0.65rem 0.75rem;
-  background: var(--admin-surface);
-  border: 1px solid var(--admin-border);
-  border-left: 3px solid var(--admin-accent);
-  border-radius: 8px;
-  font-size: 12px;
-  color: var(--admin-muted);
-  line-height: 1.45;
-}
-.anno b {
-  color: var(--admin-fg);
-  font-weight: 650;
-}
-
 /* ── Preview canvas: checkerboard, with a CONSTRAINED card (the sizing fix) ── */
 .preview-canvas {
   flex: 1;

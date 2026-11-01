@@ -1,7 +1,7 @@
 {
   "spaces": "Spaces",
   "searchSpaces": "Search spaces…",
-  "spaceError": "Could not load spaces",
+  "spaceError": "Could not load spaces. Try again.",
   "noSpaces": "No spaces yet",
   "noSpacesFound": "No spaces found",
   "manageSpaces": "Manage spaces",

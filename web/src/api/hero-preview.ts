@@ -13,7 +13,7 @@ export async function heroPreview(theme: string, props: Record<string, unknown>,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(props),
   })
-  if (!res.ok) throw new Error(`Hero preview failed: ${res.status}`)
+  if (!res.ok) throw new Error('Could not load the preview. Try again.')
   const data: unknown = await res.json()
   const r = validateResponse<Static<typeof HtmlFragmentSchema>>(HtmlFragmentSchema, data, path)
   // Production contract validation logs drift instead of throwing.

@@ -12,7 +12,7 @@ export function usePageLoad(fetcher: () => Promise<void>, error: Ref<string> = r
     try {
       await fetcher()
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to load')
+      error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
     } finally {
       loading.value = false
     }

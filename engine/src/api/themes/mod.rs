@@ -24,6 +24,15 @@ use crate::serve::AppState;
 
 use super::{ApiError, validate_slug, validate_style_key};
 
+/// Turn a preview render failure into a plain message. The cause goes to the
+/// server log; it names internal paths and render stages the reader cannot act on.
+fn preview_unavailable(error: impl std::fmt::Display) -> ApiError {
+    tracing::warn!(%error, "theme preview could not be rendered");
+    ApiError::not_found(
+        "The preview could not be rendered. Try again; if it repeats, check the server log.",
+    )
+}
+
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
 pub use fonts::{delete_font, list_fonts, upload_font};
 // Per-scope token customization handlers.
@@ -75,7 +84,7 @@ pub async fn card_style_preview(
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_card_style_preview(&themes_dir, &name, &style)
-        .map_err(|e| ApiError::not_found(format!("card style preview unavailable: {e}")))?;
+        .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, true))
 }
 
@@ -98,7 +107,7 @@ pub async fn home_spaces_preview(
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_home_spaces_preview(&themes_dir, &name)
-        .map_err(|e| ApiError::not_found(format!("home-spaces preview unavailable: {e}")))?;
+        .map_err(preview_unavailable)?;
     Ok(Json(HomeSpacesPreview { html }))
 }
 
@@ -157,7 +166,7 @@ pub async fn put_card(
 
     if sakka_content::render::card_blocks::has_card_marker(&body.css) {
         return Err(ApiError::bad_request(
-            "card CSS must not contain editor markers (lines with 'sakka-card:')",
+            "Remove the lines that start with sakka-card: from the CSS.",
         ));
     }
 
@@ -335,7 +344,7 @@ pub async fn card_preview(
         &body.spec,
         &body.css,
     )
-    .map_err(|e| ApiError::not_found(format!("card preview unavailable: {e}")))?;
+    .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, false))
 }
 
@@ -370,7 +379,7 @@ pub async fn section_style_preview(
     let themes_dir = state.project_dir.join("themes");
     let html =
         sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
-            .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
+            .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, true))
 }
 
@@ -412,7 +421,7 @@ pub async fn hero_style_preview(
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_hero_style_preview(&themes_dir, &name, &style)
-        .map_err(|e| ApiError::not_found(format!("hero style preview unavailable: {e}")))?;
+        .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, true))
 }
 
@@ -426,7 +435,7 @@ pub async fn hero_decorator_preview(
     let themes_dir = state.project_dir.join("themes");
     let html =
         sakka_content::render::pages::render_hero_decorator_preview(&themes_dir, &name, &key)
-            .map_err(|e| ApiError::not_found(format!("hero decorator preview unavailable: {e}")))?;
+            .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, true))
 }
 
@@ -454,7 +463,7 @@ pub async fn hero_preview(
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_hero_fragment(&themes_dir, &name, &body.props)
-        .map_err(|e| ApiError::not_found(format!("hero preview unavailable: {e}")))?;
+        .map_err(preview_unavailable)?;
     Ok(Json(HtmlFragment { html }))
 }
 
@@ -533,7 +542,7 @@ pub async fn put_section(
 
     if card_blocks::has_card_marker(&body.css) || card_blocks::has_section_marker(&body.css) {
         return Err(ApiError::bad_request(
-            "section CSS must not contain editor markers (lines with 'sakka-card:' or 'sakka-section:')",
+            "Remove the lines that start with sakka-card: or sakka-section: from the CSS.",
         ));
     }
 
@@ -667,7 +676,7 @@ pub async fn section_preview(
         &body.spec,
         &body.css,
     )
-    .map_err(|e| ApiError::not_found(format!("section preview unavailable: {e}")))?;
+    .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, false))
 }
 

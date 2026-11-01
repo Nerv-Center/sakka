@@ -73,7 +73,7 @@ pub(super) async fn validate_parent_assignment(
             Ok(())
         }
         _ => Err(ApiError::bad_request(
-            "parent_category and parent_slug must be set together (or both null)",
+            "Choose both a parent category and a parent page, or neither.",
         )),
     }
 }
@@ -232,7 +232,8 @@ pub async fn create(
     .await;
     if let Err(error) = committed {
         std::fs::remove_file(&path).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not create the post. The changes may be incomplete. Check the server log for details.", format!(
                 "Post create failed: {error}; source cleanup failed: {undo}"
             ))
         })?;
@@ -578,7 +579,7 @@ pub async fn update(
         write_new_source(&new_path, content.as_bytes())?;
         if let Err(error) = std::fs::remove_file(&path) {
             std::fs::remove_file(&new_path).map_err(|undo| {
-                ApiError::internal(format!("Rename failed: {error}; cleanup failed: {undo}"))
+                ApiError::internal_logged("Could not rename the post. The changes may be incomplete. Check the server log for details.", format!("Rename failed: {error}; cleanup failed: {undo}"))
             })?;
             return Err(error.into());
         }
@@ -600,12 +601,14 @@ pub async fn update(
         .await;
         if let Err(error) = committed {
             write_new_source(&path, raw.as_bytes()).map_err(|undo| {
-                ApiError::internal(format!(
+                ApiError::internal_logged(
+                    "Could not rename the post. The changes may be incomplete. Check the server log for details.", format!(
                     "Rename commit failed: {error}; source restoration failed: {undo:?}"
                 ))
             })?;
             std::fs::remove_file(&new_path).map_err(|undo| {
-                ApiError::internal(format!(
+                ApiError::internal_logged(
+                    "Could not rename the post. The changes may be incomplete. Check the server log for details.", format!(
                     "Rename commit failed: {error}; cleanup failed: {undo}"
                 ))
             })?;
@@ -620,7 +623,8 @@ pub async fn update(
         .await?;
         if let Err(error) = std::fs::write(&path, &content) {
             std::fs::write(&path, &raw).map_err(|undo| {
-                ApiError::internal(format!(
+                ApiError::internal_logged(
+                    "Could not save the post. The changes may be incomplete. Check the server log for details.", format!(
                     "Save failed: {error}; source restoration failed: {undo}"
                 ))
             })?;
@@ -644,7 +648,8 @@ pub async fn update(
         .await;
         if let Err(error) = committed {
             std::fs::write(&path, &raw).map_err(|undo| {
-                ApiError::internal(format!(
+                ApiError::internal_logged(
+                    "Could not save the post. The changes may be incomplete. Check the server log for details.", format!(
                     "Save commit failed: {error}; source restoration failed: {undo}"
                 ))
             })?;
@@ -782,7 +787,7 @@ pub(crate) fn write_new_source(path: &std::path::Path, bytes: &[u8]) -> Result<(
     drop(file);
     if let Err(error) = result {
         std::fs::remove_file(path).map_err(|undo| {
-            ApiError::internal(format!("Write failed: {error}; cleanup failed: {undo}"))
+            ApiError::internal_logged("Could not save the post. The changes may be incomplete. Check the server log for details.", format!("Write failed: {error}; cleanup failed: {undo}"))
         })?;
         return Err(error.into());
     }

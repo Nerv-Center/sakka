@@ -123,7 +123,7 @@ describe('section composer', () => {
     expect(navigation.update?.()).toBe(false)
     await flushPromises()
     expect(wrapper.text()).toContain('Save your changes before leaving.')
-    await button(wrapper, 'dismiss').trigger('click')
+    await button(wrapper, 'Dismiss').trigger('click')
     expect(wrapper.text()).not.toContain('Save your changes before leaving.')
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)

@@ -110,8 +110,7 @@ function removeTag(tag: string) {
     >{{ title || t('editor.head.untitled') }}</h1>
 
     <div data-testid="notehead-meta" class="meta">
-      <span class="edited">{{ editedLabel }}</span>
-      <span class="sep">·</span>
+      <span class="edited">{{ editedLabel }},</span>
       <span class="words">{{ t('editor.notehead.words', { n: wordCount }) }}</span>
       <span class="tags" data-testid="notehead-tags">
         <span
@@ -192,13 +191,12 @@ function removeTag(tag: string) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px 5px;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 11.5px;
   color: var(--admin-muted);
 }
 .edited { font-variant-numeric: tabular-nums; }
-.sep { color: var(--admin-border); }
 .words { font-variant-numeric: tabular-nums; }
 .tags {
   display: inline-flex;

@@ -183,7 +183,7 @@ pub async fn delete(
     }
     if !places.is_empty() {
         return Err(ApiError::conflict(format!(
-            "Theme '{}' is in use by {}",
+            "Theme '{}' is in use by {}. Assign another theme there, then delete it.",
             name,
             places.join(", ")
         )));
@@ -201,7 +201,7 @@ pub async fn delete(
                     toml::from_str(&content)?;
                 if space_config.theme.as_deref() == Some(&name) {
                     return Err(ApiError::conflict(format!(
-                        "Theme '{}' is in use by space '{}'",
+                        "Theme '{}' is in use by space '{}'. Assign another theme there, then delete it.",
                         name, space_config.name
                     )));
                 }

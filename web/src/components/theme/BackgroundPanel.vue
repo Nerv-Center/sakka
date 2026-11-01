@@ -330,7 +330,6 @@ const MODES = computed(() =>
       <button
         class="bg-toolbar-btn"
         :class="{ 'bg-toolbar-active': layerMode }"
-        :title="layerMode ? t('theme.backgroundPanel.layerModeTitle') : t('theme.backgroundPanel.singleModeTitle')"
         @click="layerMode = !layerMode"
       >
         <div class="i-carbon-layers" style="font-size:11px;"></div>
@@ -578,7 +577,6 @@ const MODES = computed(() =>
           @update:model-value="patchBackdrop({ visible: $event })"
         />
       </div>
-      <p class="text-[10px] leading-snug text-admin-muted mb-3">{{ t('theme.backgroundPanel.backdropHint') }}</p>
 
       <template v-if="backdrop?.visible">
         <!-- image slot -->
@@ -606,7 +604,6 @@ const MODES = computed(() =>
             data-testid="backdrop-remove-video"
             @click="patchBackdrop({ video: '' })">{{ t('common.remove') }}</button>
         </div>
-        <p class="text-[10px] text-admin-muted mb-3">{{ t('theme.backgroundPanel.backdropVideoHint') }}</p>
 
         <div class="flex items-center gap-2 mb-2">
           <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropMode') }}</span>

@@ -134,7 +134,7 @@ describe('Large space inventory', () => {
 describe('HybridShell', () => {
   it('retains named navigation groups for Settings', async () => {
     const wrapper = await mountShell('/admin/settings/general', 'settings')
-    const groups = wrapper.get('[aria-label="Views"]').findAll('[role="group"]')
+    const groups = wrapper.get('[aria-label="Section navigation"]').findAll('[role="group"]')
     expect(groups.map(group => group.attributes('aria-label'))).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
     expect(wrapper.findAll('.kanri-subnav-sec').map(heading => heading.text())).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
   })
@@ -254,7 +254,7 @@ describe('HybridShell', () => {
 describe('scoped settings shell', () => {
   it('does not repeat a single group title beside the same navigation choices', async () => {
     const wrapper = await mountShell('/admin/settings/appearance', 'settings')
-    expect(wrapper.get('[aria-label="Views"]').text().match(/Appearance/g)).toHaveLength(1)
+    expect(wrapper.get('[aria-label="Section navigation"]').text().match(/Appearance/g)).toHaveLength(1)
     expect(wrapper.get('[data-testid="kanri-view-appearance"]').attributes('aria-current')).toBe('page')
   })
 
@@ -286,7 +286,7 @@ describe('unified shell search', () => {
     await wrapper.get('[data-testid="kanri-launcher-input"]').setValue('base url')
     const result = wrapper.get('.kanri-launcher-row')
     expect(result.text()).toContain('Base URL')
-    expect(result.text()).toContain('Instance · Settings · General')
+    expect(result.text()).toContain('Instance › Settings › General')
     const push = vi.spyOn(wrapper.vm.$router, 'push')
     await result.trigger('click')
     expect(push).toHaveBeenCalledWith('/admin/settings/general#base_url')
@@ -312,8 +312,8 @@ describe('unified shell search', () => {
     await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
     const input = wrapper.get('[data-testid="kanri-launcher-input"]')
     await input.setValue('theme')
-    expect(wrapper.findAll('.kanri-launcher-row')[0]!.text()).toContain('Alpha · Customize')
-    expect(wrapper.get('.kanri-launcher-list').text()).toContain('Instance · Customize')
+    expect(wrapper.findAll('.kanri-launcher-row')[0]!.text()).toContain('Alpha › Customize')
+    expect(wrapper.get('.kanri-launcher-list').text()).toContain('Instance › Customize')
     await input.setValue('base url')
     expect(wrapper.get('.kanri-launcher-list').text()).toContain('Base URL')
   })

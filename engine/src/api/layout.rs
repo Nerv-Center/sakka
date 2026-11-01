@@ -90,7 +90,9 @@ pub async fn update_layout(
         .as_ref()
         .is_some_and(|v| !["floating", "none"].contains(&v.as_str()))
     {
-        return Err(ApiError::bad_request("toc must be 'floating' or 'none'"));
+        return Err(ApiError::bad_request(
+            "Choose Floating sidebar or Hidden for the table of contents.",
+        ));
     }
     for name in &body.reset {
         if ![
@@ -107,9 +109,9 @@ pub async fn update_layout(
         ]
         .contains(&name.as_str())
         {
-            return Err(ApiError::bad_request(format!(
-                "unknown layout field `{name}`"
-            )));
+            return Err(ApiError::bad_request(
+                "This layout setting is not recognised. Reload the page.",
+            ));
         }
     }
     let mut writer =
@@ -173,10 +175,10 @@ pub async fn update_layout(
             "show_tags" => s::LAYOUT_SHOW_TAGS,
             "show_date" => s::LAYOUT_SHOW_DATE,
             "show_author" => s::LAYOUT_SHOW_AUTHOR,
-            other => {
-                return Err(ApiError::bad_request(format!(
-                    "unknown layout field `{other}`"
-                )));
+            _ => {
+                return Err(ApiError::bad_request(
+                    "This layout setting is not recognised. Reload the page.",
+                ));
             }
         };
         writer.delete(key).await?;

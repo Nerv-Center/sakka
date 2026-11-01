@@ -261,7 +261,7 @@ describe('ProfilePage — display name', () => {
     // client.ts's patchProfileDisplayName surfaces the server's actual
     // `{"error": "..."}` body (see client.test.ts for the fetch-level
     // regression test) — this confirms the component renders that message
-    // verbatim rather than replacing it with displayNameErrorGeneric.
+    // verbatim rather than replacing it with a generic fallback.
     patchProfileDisplayName.mockRejectedValueOnce(new Error('Display name must be 64 characters or fewer'))
     const w = mountProfile()
     await flushPromises()

@@ -92,7 +92,7 @@ async function loadCatalog() {
     const first = firstCompatible ?? sourceOptions.value[0]
     if (first) selectSource(String(first.slug))
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load encoding presets')
+    error.value = toErrorMessage(e, 'Could not load encoding presets. Reload the page to try again.')
   } finally {
     loading.value = false
   }
@@ -116,7 +116,7 @@ async function submit(toSubmit = filenames.value) {
     }
     emit('queued', response.results)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to queue encoding jobs')
+    error.value = toErrorMessage(e, 'Could not queue encoding jobs. Try again.')
   } finally {
     submitting.value = false
   }
@@ -143,7 +143,7 @@ async function savePreset() {
     presetName.value = ''
     emit('catalogChanged')
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to save preset')
+    error.value = toErrorMessage(e, 'Could not save preset. Try again.')
   } finally {
     saving.value = false
   }

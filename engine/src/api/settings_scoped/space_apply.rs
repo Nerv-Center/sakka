@@ -43,12 +43,12 @@ pub(super) fn apply_space_fields(
             "name" => {
                 row.name = value
                     .clone()
-                    .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?
+                    .ok_or_else(|| ApiError::bad_request("Enter a name."))?
             }
             "visibility" => {
                 row.visibility = value
                     .as_deref()
-                    .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?
+                    .ok_or_else(|| ApiError::bad_request("Choose a visibility."))?
                     .parse()
                     .map_err(ApiError::bad_request)?;
             }
@@ -62,7 +62,7 @@ pub(super) fn apply_space_fields(
                 row.cover_remix_id = match value {
                     Some(v) => {
                         let rid = v.parse::<i64>().map_err(|_| {
-                            ApiError::bad_request("'cover_remix_id': not a valid integer")
+                            ApiError::bad_request("Choose a focal point remix from the list.")
                         })?;
                         // 0-or-negative = clear, matching the legacy wire contract
                         // (`spaces.rs`'s `update_settings`: `rid <= 0 => None`).

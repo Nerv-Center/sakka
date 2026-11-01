@@ -80,7 +80,7 @@ export function validateResponse<T = unknown>(schema: TSchema, json: unknown, pa
   if (!Value.Check(schema, json)) {
     reportMismatch(schema, json, path)
     if (contractMode.throwOnMismatch) {
-      throw new Error(`Unexpected response shape from ${path}`)
+      throw new Error('The server sent a response this page could not read. Reload the page; if it repeats, check the server log.')
     }
   }
   return Value.Clean(schema, json) as T

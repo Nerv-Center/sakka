@@ -17,6 +17,6 @@ describe('home server preview', () => {
   it('rejects a missing token instead of treating the response as an ignored acknowledgement', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }))))
-    await expect(previewHomeSections([])).rejects.toThrow('Unexpected response shape from /home-sections/preview')
+    await expect(previewHomeSections([])).rejects.toThrow('The server sent a response this page could not read')
   })
 })

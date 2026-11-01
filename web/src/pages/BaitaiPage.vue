@@ -15,7 +15,7 @@ import { useBaitaiQueue } from '@/composables/useBaitaiQueue'
 import { retryBaitaiJob, cancelBaitaiJob } from '@/api/client'
 import type { BaitaiJobView, BaitaiErrorLogEntry } from '@/api/types'
 import EncodingPresets from '@/components/encoding/EncodingPresets.vue'
-import { editableParams, encodingLabel } from '@/encoding/recipe'
+import { editableParams, encodingLabel, paramLabel } from '@/encoding/recipe'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -322,12 +322,12 @@ function formatDuration(secs: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-/** Format source_specs as a single readable line: "h264 * 1920x1080 * 29.97fps * 1:23" */
+/** Format source_specs as a single readable line: "h264, 1920x1080, 29.97fps, 1:23" */
 function sourceSpecsLine(job: BaitaiJobView): string | null {
   const s = job.source_specs
   if (!s) return null
   const fps = s.fps % 1 === 0 ? `${s.fps}fps` : `${s.fps.toFixed(2)}fps`
-  return `${s.codec} · ${s.width}×${s.height} · ${fps} · ${formatDuration(s.duration_secs)}`
+  return `${s.codec}, ${s.width}×${s.height}, ${fps}, ${formatDuration(s.duration_secs)}`
 }
 
 function visibleParams(job: BaitaiJobView): [string, unknown][] {
@@ -343,8 +343,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
   <PageHeader :title="t('pages.baitaiPage.title')" class="encoding-header">
     <template #actions>
       <div v-if="activeTab === 'jobs'" class="flex items-center gap-3 flex-wrap">
-        <span class="inline-flex items-center gap-2 text-xs text-admin-muted" role="status"
-          :title="t('pages.baitaiPage.ux.availabilityHint')">
+        <span class="inline-flex items-center gap-2 text-xs text-admin-muted" role="status">
           <span class="w-2 h-2 rounded-full" :class="!loading && !statusUnavailable && encoderOnline ? 'bg-admin-accent' : 'bg-admin-muted'" aria-hidden="true" />
           {{ encoderLabel }}
         </span>
@@ -385,7 +384,6 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
         <EmptyState v-if="!lastSyncedAt" icon="i-carbon-warning-alt">{{ t('pages.baitaiPage.ux.loadFailed') }}</EmptyState>
         <EmptyState v-else-if="jobs.length === 0" icon="i-carbon-media-library" class="rounded-xl border border-admin-border bg-admin-surface px-5">
           <h2 class="text-base font-semibold text-admin-fg">{{ t('pages.baitaiPage.ux.emptyTitle') }}</h2>
-          <p class="max-w-sm leading-relaxed">{{ t('pages.baitaiPage.ux.emptyHelp') }}</p>
           <RouterLink to="/admin/media" class="encoding-button mt-3 text-admin-accent">{{ t('pages.baitaiPage.ux.openMedia') }}</RouterLink>
         </EmptyState>
         <template v-else>
@@ -418,7 +416,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                 <template #row="{ row: job }">
                   <td class="px-4 py-3">
                     <button class="encoding-file font-mono text-xs text-admin-fg text-left break-all" :aria-expanded="selectedJobId === job.id" aria-controls="encoding-job-detail" @click.stop="selectJobAndResetVideo(job)">{{ job.media_filename }}</button>
-                    <p class="mt-1 text-xs text-admin-muted">{{ kindLabel(job.kind) }}<span v-if="job.space"> · {{ job.space }}</span></p>
+                    <p class="mt-1 text-xs text-admin-muted">{{ kindLabel(job.kind) }}<span v-if="job.space">, {{ job.space }}</span></p>
                   </td>
                   <td class="px-4 py-3"><Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge></td>
                   <td class="px-4 py-3"><EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" /></td>
@@ -553,7 +551,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                 <div>
                   <div class="font-mono text-[13px] font-semibold text-admin-fg break-all">{{ selectedJob.media_filename }}</div>
                   <div class="text-xs text-admin-muted mt-0.5">
-                    {{ [selectedJob.space, kindLabel(selectedJob.kind)].filter(Boolean).join(' · ') }}
+                    {{ [selectedJob.space, kindLabel(selectedJob.kind)].filter(Boolean).join(', ') }}
                     {{ selectedJob.kind === 'video' ? t('pages.baitaiPage.jobTypeTranscode') : selectedJob.kind === 'blender' ? t('pages.baitaiPage.jobTypeRender') : t('pages.baitaiPage.jobTypeEncode') }}
                   </div>
                 </div>
@@ -589,7 +587,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                      params is a Record<string, unknown> whose shape varies by kind:
                      video → {normalize, optimize, crf, av1, max_height}
                      blender → {frame, format, engine}
-                     Image kinds (avif/jxl) carry no params and show a note instead. -->
+                     Image kinds (avif/jxl) carry no params and show no chips. -->
                 <div v-if="manualEncodingLabel(selectedJob)" class="rounded-lg border border-admin-border bg-admin-bg px-3 py-2 text-xs text-admin-fg">
                   Recipe: <strong>{{ manualEncodingLabel(selectedJob) }}</strong>
                 </div>
@@ -601,10 +599,9 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                       :key="key"
                       class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium"
                       :class="val === false || val === null ? 'line-through opacity-50' : ''"
-                    >{{ key }}: {{ val === null ? '—' : String(val) }}</span>
+                    >{{ paramLabel(key) }}: {{ val === null ? '—' : String(val) }}</span>
                   </div>
                 </div>
-                <div v-else-if="selectedJob.kind === 'avif' || selectedJob.kind === 'jxl'" class="text-xs text-admin-muted italic">{{ t('pages.baitaiPage.imageEncodeNoParams') }}</div>
 
                 <div v-if="selectedJob.status === 'done' && selectedJob.outputs?.length">
                   <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">Outputs</div>
@@ -645,8 +642,8 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                       <span class="w-4 h-4 rounded-full flex-none bg-red-500 flex items-center justify-center text-white text-[9px] mt-0.5">&#x2715;</span>
                       <div>
                         <span class="font-medium text-admin-fg">{{ t('pages.baitaiPage.attemptN', { n: entry.attempt }) }}</span>
-                        <span class="text-admin-muted"> · {{ entry.summary }}</span>
-                        <div class="text-admin-muted mt-0.5">{{ relativeTime(entry.at) }} · {{ formatTs(entry.at) }}</div>
+                        <span class="text-admin-muted">: {{ entry.summary }}</span>
+                        <div class="text-admin-muted mt-0.5">{{ relativeTime(entry.at) }}, {{ formatTs(entry.at) }}</div>
                       </div>
                     </div>
                   </div>

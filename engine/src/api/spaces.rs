@@ -111,7 +111,7 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
         && l.chars().count() > 40
     {
         return Err(ApiError::bad_request(
-            "card_label must be 40 characters or fewer",
+            "Line above title must be 40 characters or fewer",
         ));
     }
     if let Some(a) = accent {
@@ -132,7 +132,7 @@ fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<()
         && !CARD_SOURCES.contains(&s)
     {
         return Err(ApiError::bad_request(
-            "card_source must be one of: auto, og, video, animation",
+            "Choose Auto, Identity card, Video or Animation as the card source.",
         ));
     }
     if let Some(a) = animation
@@ -140,7 +140,7 @@ fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<()
         && !CARD_ANIMATIONS.contains(&a)
     {
         return Err(ApiError::bad_request(
-            "card_animation is not a known animation",
+            "Choose one of the listed animations.",
         ));
     }
     Ok(())

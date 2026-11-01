@@ -17,15 +17,15 @@ const emit = defineEmits<{
 }>()
 
 const DEPTHS = computed(() => [
-  { value: 'flat', label: t('componentEditors.cardsConfig.depthFlatLabel'), desc: t('componentEditors.cardsConfig.depthFlatDesc') },
-  { value: 'subtle', label: t('componentEditors.cardsConfig.depthSubtleLabel'), desc: t('componentEditors.cardsConfig.depthSubtleDesc') },
-  { value: 'elevated', label: t('componentEditors.cardsConfig.depthElevatedLabel'), desc: t('componentEditors.cardsConfig.depthElevatedDesc') },
+  { value: 'flat', label: t('componentEditors.cardsConfig.depthFlatLabel') },
+  { value: 'subtle', label: t('componentEditors.cardsConfig.depthSubtleLabel') },
+  { value: 'elevated', label: t('componentEditors.cardsConfig.depthElevatedLabel') },
 ])
 
 const BORDERS = computed(() => [
-  { value: 'none', label: t('componentEditors.cardsConfig.borderNoneLabel'), desc: t('componentEditors.cardsConfig.borderNoneDesc') },
-  { value: 'hairline', label: t('componentEditors.cardsConfig.borderHairlineLabel'), desc: t('componentEditors.cardsConfig.borderHairlineDesc') },
-  { value: 'visible', label: t('componentEditors.cardsConfig.borderVisibleLabel'), desc: t('componentEditors.cardsConfig.borderVisibleDesc') },
+  { value: 'none', label: t('componentEditors.cardsConfig.borderNoneLabel') },
+  { value: 'hairline', label: t('componentEditors.cardsConfig.borderHairlineLabel') },
+  { value: 'visible', label: t('componentEditors.cardsConfig.borderVisibleLabel') },
 ])
 
 const imageStyles = ref<CardStyleInfo[]>([])
@@ -60,7 +60,6 @@ watch(() => props.theme, loadStyles, { immediate: true })
         @click="emit('update', 'depth', d.value)"
       >
         <span class="text-xs font-medium">{{ d.label }}</span>
-        <span class="text-[10px] opacity-70">{{ d.desc }}</span>
       </button>
     </div>
 
@@ -77,14 +76,12 @@ watch(() => props.theme, loadStyles, { immediate: true })
         @click="emit('update', 'borders', b.value)"
       >
         <span class="text-xs font-medium">{{ b.label }}</span>
-        <span class="text-[10px] opacity-70">{{ b.desc }}</span>
       </button>
     </div>
   </template>
 
   <template v-if="activeGroup === 'image'">
     <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.imageStyleLabel') }}</label>
-    <p class="text-[10px] text-admin-muted mb-3">{{ t('componentEditors.cardsConfig.imageStyleHint') }}</p>
     <div v-if="imageStyles.length" class="flex flex-col gap-1.5">
       <button
         v-for="s in imageStyles"

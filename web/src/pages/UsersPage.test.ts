@@ -29,8 +29,8 @@ afterEach(() => vi.restoreAllMocks())
 
 const Stub = defineComponent({ template: '<div />' })
 
-async function mountOnPhone() {
-  vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList)
+async function mountOnPhone(phone = true) {
+  vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -73,5 +73,26 @@ describe('UsersPage on a phone', () => {
     const card = wrapper.get('.data-card')
     const actions = card.findAll('button').find(b => b.text() === 'Delete')!.element.parentElement!
     expect(actions.classList).toContain('flex-wrap')
+  })
+})
+
+describe('UsersPage wording', () => {
+  it('shows a dash, not the entity text, when a user has no email', async () => {
+    const wrapper = await mountOnPhone(false)
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).not.toContain('&mdash;')
+    expect(row.text()).toContain('—')
+  })
+
+  it('writes the origin and the invite button in sentence case', async () => {
+    const wrapper = await mountOnPhone(false)
+    expect(wrapper.get('tbody tr').text()).toContain('Local')
+    expect(wrapper.text()).toContain('Invite user')
+  })
+
+  it('names roles in the card view the same way as the table view', async () => {
+    const wrapper = await mountOnPhone()
+    const options = wrapper.get('.data-card select').findAll('option').map(option => option.text())
+    expect(options).toEqual(['Admin', 'User'])
   })
 })

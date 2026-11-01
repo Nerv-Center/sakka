@@ -56,13 +56,20 @@ pub struct TotpSetupResponse {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/// The authenticator setup failed. The cause goes to the server log; the
+/// secret and library errors it names mean nothing to the person.
+fn totp_setup_failed(detail: impl std::fmt::Display) -> ApiError {
+    tracing::warn!(%detail, "authenticator app setup failed");
+    ApiError::bad_request("Could not set up the authenticator app. Try again.")
+}
+
 /// Build a TOTP instance from a base32-encoded secret.
 fn totp_from_base32(base32: &str) -> Result<TOTP, ApiError> {
     let secret_bytes = Secret::Encoded(base32.to_string())
         .to_bytes()
-        .map_err(|e| ApiError::bad_request(format!("Invalid TOTP secret: {e}")))?;
+        .map_err(|e| totp_setup_failed(format!("Invalid TOTP secret: {e}")))?;
     TOTP::new(Algorithm::SHA1, 6, 1, 30, secret_bytes, None, String::new())
-        .map_err(|e| ApiError::bad_request(format!("TOTP init error: {e}")))
+        .map_err(|e| totp_setup_failed(format!("TOTP init error: {e}")))
 }
 
 /// Constant-time TOTP code verification.
@@ -75,7 +82,7 @@ fn ct_check_totp(totp: &TOTP, code: &str) -> Result<bool, ApiError> {
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| ApiError::bad_request(format!("Time error: {e}")))?
+        .map_err(|e| totp_setup_failed(format!("Time error: {e}")))?
         .as_secs();
 
     let step = totp.step;
@@ -276,7 +283,7 @@ pub async fn setup_start(
         Some(issuer),
         auth_user.username.clone(),
     )
-    .map_err(|e| ApiError::bad_request(format!("TOTP setup error: {e}")))?;
+    .map_err(|e| totp_setup_failed(format!("TOTP setup error: {e}")))?;
 
     let otpauth_uri = totp.get_url();
 

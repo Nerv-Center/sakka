@@ -224,7 +224,7 @@ describe('block page editor leave guard', () => {
       await flushPromises()
       const dialog = wrapper.get('[role="dialog"]')
       expect(dialog.text()).toContain('Leave without saving?')
-      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Save & Build'])
+      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Save & build'])
 
       await wrapper.get('[data-testid="leave-stay"]').trigger('click')
       expect(await result).toBe(false)
@@ -249,7 +249,7 @@ describe('block page editor leave guard', () => {
     }
   })
 
-  it('saves and builds, then leaves, on Save & Build', async () => {
+  it('saves and builds, then leaves, on Save & build', async () => {
     const wrapper = await render()
     try {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
@@ -268,7 +268,7 @@ describe('block page editor leave guard', () => {
     }
   })
 
-  it('stays when Save & Build fails', async () => {
+  it('stays when Save & build fails', async () => {
     const wrapper = await render()
     try {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')

@@ -57,7 +57,6 @@ describe('Encoding jobs and presets page', () => {
     const { wrapper } = await render('?tab=presets')
     expect(wrapper.text()).toContain('Encoding presets')
     expect(wrapper.text()).toContain('No saved presets')
-    expect(wrapper.text()).toContain('Create a preset')
     expect(wrapper.find('table').exists()).toBe(false)
   })
 

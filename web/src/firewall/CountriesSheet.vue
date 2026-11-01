@@ -123,8 +123,6 @@ function removeAllowed(code: string) {
 <template>
   <BaseModal :title="t('pages.firewallPage.countriesTitle')" width="440px" @close="emit('close')">
     <div data-testid="fw-countries-sheet" class="cs-body">
-      <p class="cs-sub">{{ t('pages.firewallPage.countriesSheetSub') }}</p>
-
       <ErrorBanner
         v-if="errorMessage"
         data-testid="fw-action-error"
@@ -204,11 +202,6 @@ function removeAllowed(code: string) {
   padding: 18px 22px 20px;
   display: flex;
   flex-direction: column;
-}
-.cs-sub {
-  font-size: 0.74rem;
-  color: var(--admin-muted);
-  margin-bottom: 14px;
 }
 .cf-label {
   font-size: 0.7rem;

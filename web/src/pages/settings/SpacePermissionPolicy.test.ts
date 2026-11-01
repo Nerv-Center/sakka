@@ -75,9 +75,12 @@ describe('space role explanations and limits', () => {
     const w = mount(SpacePermissionPolicy, { props: { space: 'alpha' } })
     await flushPromises()
     expect(w.findAll('[data-testid=space-role-guide] dt').map(r => r.text())).toEqual(['Reader', 'Author', 'Editor', 'Space admin'])
-    expect(w.text()).toContain('Same writing permissions as Author today.')
+    expect(w.findAll('[data-testid=space-role-guide] dd').map(r => r.text())).toEqual([
+      'Read content available to space members.',
+      'Create posts and manage their own posts.',
+      'Manage members and space settings.',
+    ])
     expect(w.text()).toContain('Existing member roles and previously issued invitations stay unchanged.')
-    expect(w.text()).toContain('including those made by site admins')
     expect(w.get('[data-testid=assignable-roles]').text()).toContain('Reader, Author, Editor')
     expect(w.get('[data-testid=assignable-roles]').text()).not.toContain('Space admin')
   })
@@ -119,4 +122,14 @@ describe('space role explanations and limits', () => {
     expect(w.text()).toContain('keeps the current appearance')
     expect(w.get('[role=switch]').attributes('aria-checked')).toBe('false')
   })
+})
+
+it('ends every load error with what to do and separates several with a full stop', async () => {
+  vi.mocked(getSpaceCustomizationPolicy).mockRejectedValueOnce(new Error(''))
+  vi.mocked(getSpaceInvitePolicy).mockRejectedValueOnce(new Error(''))
+  const w = mount(SpacePermissionPolicy, { props: { space: 'alpha' } })
+  await flushPromises()
+  const text = w.get('[role=alert]').text()
+  expect(text).toBe('Could not load space permissions. Reload the page to try again. Could not load space permissions. Reload the page to try again.')
+  expect(text).not.toContain('·')
 })

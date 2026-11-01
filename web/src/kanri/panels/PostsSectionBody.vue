@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
- * Row-head summary for a posts section — "· newest {n}, {space}" (recent) or
- * "· {n} picked" (featured). Exported as a plain function (not a component
+ * Row-head summary for a posts section — "Newest {n}, {space}" (recent) or
+ * "{n} picked" (featured). Exported as a plain function (not a component
  * method) so SectionsEditor's row-head can compute it without mounting this
  * component, and so it is unit-testable without a full mount.
  *
@@ -107,8 +107,8 @@ function emitUpdate(next: SpaceSection) {
 const source = computed<'recent' | 'featured'>(() => props.modelValue.source === 'featured' ? 'featured' : 'recent')
 
 const modeOptions = computed(() => [
-  { value: 'recent' as const, label: t('kanri.panels.postsSectionBody.modeRecentLabel'), desc: t('kanri.panels.postsSectionBody.modeRecentDesc') },
-  { value: 'featured' as const, label: t('kanri.panels.postsSectionBody.modeFeaturedLabel'), desc: t('kanri.panels.postsSectionBody.modeFeaturedDesc') },
+  { value: 'recent' as const, label: t('kanri.panels.postsSectionBody.modeRecentLabel') },
+  { value: 'featured' as const, label: t('kanri.panels.postsSectionBody.modeFeaturedLabel') },
 ])
 
 function setSource(value: 'recent' | 'featured') {
@@ -219,7 +219,7 @@ const pickerHits = computed<PickerHit[]>(() => {
     .filter(p => !already.has(postPath(p)))
     .map(p => {
       const space = spaceLabel(p.space)
-      return { path: postPath(p), title: p.title, meta: `${space} · ${p.category}`, blob: `${p.title} ${space} ${p.category}`.toLowerCase() }
+      return { path: postPath(p), title: p.title, meta: `${space}, ${p.category}`, blob: `${p.title} ${space} ${p.category}`.toLowerCase() }
     })
   const q = pickerQuery.value.trim().toLowerCase()
   const filtered = q ? candidates.filter(c => c.blob.includes(q)) : candidates
@@ -315,7 +315,6 @@ function onTitleChange(raw: string) {
         @click="setSource(opt.value)"
       >
         <span class="m-title"><span class="m-dot"></span>{{ opt.label }}</span>
-        <span class="m-desc">{{ opt.desc }}</span>
       </button>
     </div>
 
@@ -351,7 +350,6 @@ function onTitleChange(raw: string) {
         <div class="ghost-card"><div class="g-bar"></div><div class="g-bar short"></div></div>
         <div class="ghost-card"><div class="g-bar"></div><div class="g-bar short"></div></div>
       </div>
-      <p class="auto-note"><span class="pulse" aria-hidden="true"></span>{{ t('kanri.panels.postsSectionBody.autoNote') }}</p>
     </div>
 
     <div v-else class="body-pane" data-testid="posts-picked-body">
@@ -361,7 +359,7 @@ function onTitleChange(raw: string) {
           <span class="p-thumb" aria-hidden="true"></span>
           <div v-if="row.post" class="p-info">
             <div class="p-title">{{ row.post.title }}</div>
-            <div class="p-meta">{{ spaceLabel(row.post.space) }} · {{ row.post.category }}</div>
+            <div class="p-meta">{{ spaceLabel(row.post.space) }}, {{ row.post.category }}</div>
           </div>
           <div v-else class="p-info">
             <div class="p-title">{{ row.slug }}</div>
@@ -402,7 +400,6 @@ function onTitleChange(raw: string) {
           <div v-if="pickerHits.length === 0" class="hit-empty">{{ t('kanri.panels.postsSectionBody.noResults') }}</div>
         </div>
       </div>
-      <p class="order-note">{{ t('kanri.panels.postsSectionBody.shownInOrder') }}</p>
     </div>
 
     <div v-if="!selectionOnly" class="shared">
@@ -444,7 +441,6 @@ function onTitleChange(raw: string) {
   width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--admin-muted);
   display: inline-block; flex-shrink: 0;
 }
-.mode .m-desc { font-size: 11.5px; color: var(--admin-muted); margin-top: 3px; padding-left: 20px; }
 .mode.on { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
 .mode.on .m-dot { border-color: var(--admin-accent); box-shadow: inset 0 0 0 3.5px var(--admin-accent); }
 
@@ -465,15 +461,6 @@ function onTitleChange(raw: string) {
 .ghost-card { border: 1px dashed var(--admin-border); border-radius: 7px; padding: 9px 10px; background: var(--admin-bg); }
 .ghost-card .g-bar { height: 7px; border-radius: 4px; background: var(--admin-border); margin-bottom: 6px; }
 .ghost-card .g-bar.short { width: 55%; margin-bottom: 0; }
-.auto-note { font-size: 11.5px; color: var(--admin-muted); margin-top: 8px; display: flex; align-items: center; gap: 6px; }
-.pulse {
-  width: 7px; height: 7px; border-radius: 50%; background: var(--admin-accent); flex-shrink: 0;
-  animation: posts-pulse 2.4s ease-in-out infinite;
-}
-@keyframes posts-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .pulse { animation: none; opacity: .7; }
-}
 
 /* ── Hand-picked: curation tray + picker ────────────────────────────── */
 .tray { display: flex; flex-direction: column; gap: 6px; }
@@ -507,7 +494,6 @@ function onTitleChange(raw: string) {
   text-align: center; transition: color .15s, border-color .15s; font: inherit;
 }
 .add-pick:hover { color: var(--admin-accent); border-color: var(--admin-accent); }
-.order-note { font-size: 11.5px; color: var(--admin-muted); margin-top: 8px; }
 
 .picker {
   margin-top: 8px; border: 1px solid var(--admin-accent); border-radius: 8px;

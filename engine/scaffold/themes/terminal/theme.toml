@@ -6,11 +6,11 @@ inherits = "vanilla-base"
 # structural gestures (see [structure]) on/off — but never *author* structure;
 # the window chrome, prompts and `#` headings live in the theme's own CSS.
 [editable]
-"color.accent" = { control = "color", label = "Phosphor" }
-"color.paper" = { control = "color", label = "Screen" }
+"color.accent" = { control = "color", label = "Accent" }
+"color.paper" = { control = "color", label = "Background" }
 "color.ink" = { control = "color", label = "Text" }
 "type.font-body" = { control = "select", label = "Body font", options = ["Space Grotesk", "Inter", "IBM Plex Sans"] }
-"ornament.glyph" = { control = "text", label = "Prompt glyph" }
+"ornament.glyph" = { control = "text", label = "Prompt symbol" }
 "dimension.radius" = { control = "range", label = "Corner radius", min = "0", max = "16px", step = "1px" }
 
 # Structural gestures the editor may toggle. The theme owns the CSS for each; the
@@ -18,7 +18,7 @@ inherits = "vanilla-base"
 # is default-on (the gesture is part of terminal's identity); turning one off
 # drops it to a barer screen.
 [structure]
-"chrome" = { control = "toggle", label = "Window chrome", default = "on" }
+"chrome" = { control = "toggle", label = "Window frame", default = "on" }
 "prompts" = { control = "toggle", label = "Shell prompts", default = "on" }
 "scanlines" = { control = "toggle", label = "CRT scanlines", default = "on" }
 

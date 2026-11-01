@@ -101,7 +101,7 @@ test('remix editor top bar keeps its buttons whole on a phone', async ({ page },
   const stored = await openRemixEditor(page, `2026-10-21-autumn-market-stall-front-view-${process.pid}.png`)
   const title = page.getByText(`Remix: ${stored}`, { exact: true })
   const back = page.getByRole('link', { name: 'Back to media', exact: true })
-  const buttons = [page.getByRole('button', { name: 'New Remix', exact: true }), page.getByRole('button', { name: 'Save', exact: true })]
+  const buttons = [page.getByRole('button', { name: 'New remix', exact: true }), page.getByRole('button', { name: 'Save', exact: true })]
 
   for (const width of [1280, 390, 320]) {
     await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })

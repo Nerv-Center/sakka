@@ -32,7 +32,7 @@ export function buildShellSearch({ nav, isAdmin, isOperator = false, spaces }: S
       for (const group of domain.groups)
         for (const view of group.views)
           items.push({ id: `page:${view.path}`, kind: 'page', label: t(view.labelKey),
-            location: `${owner} · ${t(domain.labelKey)}`, path: view.path, scope, domain: domain.id })
+            location: `${owner} › ${t(domain.labelKey)}`, path: view.path, scope, domain: domain.id })
   }
   if (isAdmin) {
     addPages(HOUSE_DOMAINS.map(d => ({ ...d, groups: d.groups.map(g => ({ ...g, views: g.views.filter(v => isOperator || !requiresOperator(v.path)) })) })), 'instance', instance)
@@ -44,7 +44,7 @@ export function buildShellSearch({ nav, isAdmin, isOperator = false, spaces }: S
       const owner = items.filter(item => item.kind === 'page' && (pagePath === item.path || pagePath.startsWith(`${item.path}/`)))
         .sort((a, b) => b.path.length - a.path.length)[0]
       items.push({ id: `setting:instance:${entry.id}`, kind: 'setting', label: entry.label,
-        location: owner ? `${owner.location} · ${owner.label}` : instance,
+        location: owner ? `${owner.location} › ${owner.label}` : instance,
         path, scope: 'instance', domain: owner?.domain,
         keywords: [entry.id, entry.description ?? '', ...entry.keywords ?? [], ...entry.covers] })
     }
@@ -67,7 +67,7 @@ export function buildShellSearch({ nav, isAdmin, isOperator = false, spaces }: S
       if (!page || (field.key === 'sections' && space?.space_type !== 'blog')) continue
       items.push({ id: `setting:${scope}:${field.key}`, kind: 'setting',
         label: field.key === 'sections' ? t('kanri.shell.hybridShell.launcherPortalSections') : t(`settings.fields.${field.key}.label`),
-        location: `${page.location} · ${page.label}`, path, scope, domain: page.domain,
+        location: `${page.location} › ${page.label}`, path, scope, domain: page.domain,
         keywords: field.key === 'sections' ? ['sections', 'layout'] : [field.key] })
     }
   }

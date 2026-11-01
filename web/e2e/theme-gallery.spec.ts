@@ -226,7 +226,7 @@ test('a card opens its theme from anywhere outside its footer links and buttons'
   await page.goBack()
 
   // The footer's own link and buttons keep their actions.
-  await defaultCard.getByTitle('Assign to scopes').click()
+  await defaultCard.getByTitle('Assign theme').click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page).toHaveURL(/\/admin\/themes$/)
   await page.keyboard.press('Escape')

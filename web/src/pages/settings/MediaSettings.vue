@@ -115,7 +115,7 @@ async function saveBackend(name: string) {
       }
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to save backend')
+    error.value = toErrorMessage(e, 'Could not save backend. Try again.')
   } finally {
     saving.value = false
   }
@@ -134,7 +134,7 @@ async function executeRemoveBackend() {
       config.value = await deleteBackendConfig({ name })
       delete editing.value[name]
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to remove backend')
+      error.value = toErrorMessage(e, 'Could not remove backend. Try again.')
       throw e
     } finally {
       saving.value = false
@@ -167,7 +167,7 @@ async function addBackend() {
     newName.value = ''
     showNewForm.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to add backend')
+    error.value = toErrorMessage(e, 'Could not add backend. Try again.')
   } finally {
     saving.value = false
   }
@@ -239,7 +239,7 @@ async function runMigration() {
       <EncodingDefaults @defaults-changed="onEncodingDefaultsChanged" />
 
       <!-- Image Conversion -->
-      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')" :description="t('settings.mediaSettings.imageConversion.hint')">
+      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')">
         <SettingRow key-name="media.convert.webp" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.webp']" />
         <SettingRow key-name="media.convert.avif" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.avif']" />
         <SettingRow key-name="media.convert.jxl" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.jxl']" />
@@ -248,7 +248,7 @@ async function runMigration() {
           :scope="INSTANCE_SCOPE"
           :initial-value="values['media.convert.quality']"
           :label="encodingDefaults.avif == null ? undefined : 'WebP quality'"
-          :description="encodingDefaults.avif == null ? undefined : 'Controls WebP conversion quality. AVIF uses the selected encoding preset.'"
+          :description="encodingDefaults.avif == null ? undefined : 'AVIF uses the selected encoding preset.'"
           commit-mode="atomic"
           multiline
         >
@@ -307,7 +307,7 @@ async function runMigration() {
           </FormField>
 
           <template v-if="editing[b.name]!.type === 's3'">
-            <FormField :label="t('settings.mediaSettings.backends.endpointLabel')" :hint="t('settings.mediaSettings.backends.endpointHint')">
+            <FormField :label="t('settings.mediaSettings.backends.endpointLabel')">
               <input
                 v-model="editing[b.name]!.endpoint"
                 type="text"
@@ -334,7 +334,7 @@ async function runMigration() {
               >
             </FormField>
 
-            <FormField :label="t('settings.mediaSettings.backends.publicUrlLabel')" :hint="t('settings.mediaSettings.backends.publicUrlHint')">
+            <FormField :label="t('settings.mediaSettings.backends.publicUrlLabel')">
               <input
                 v-model="editing[b.name]!.publicUrl"
                 type="text"
@@ -434,7 +434,7 @@ async function runMigration() {
       </SectionCard>
 
       <!-- Migration -->
-      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')" :description="t('settings.mediaSettings.migration.hint')">
+      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
@@ -453,10 +453,7 @@ async function runMigration() {
           </div>
 
           <div class="flex items-center justify-between">
-            <div>
-              <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
-              <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.migration.deleteSourceHint') }}</p>
-            </div>
+            <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
             <ToggleSwitch v-model="migrateDeleteSource" :aria-label="t('settings.mediaSettings.migration.deleteSourceLabel')" />
           </div>
 
@@ -490,10 +487,7 @@ async function runMigration() {
           <!-- Result -->
           <div v-if="migrateResult" class="rounded-lg p-3 text-sm" :class="migrateResult.failed.length ? 'bg-amber-50 border border-amber-200' : 'bg-green-50 border border-green-200'">
             <p :class="migrateResult.failed.length ? 'text-amber-800' : 'text-green-800'">
-              {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}
-              <template v-if="migrateResult.failed.length">
-                · {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}
-              </template>
+              {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}<template v-if="migrateResult.failed.length">, {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}</template>
             </p>
             <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
               <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-amber-700">

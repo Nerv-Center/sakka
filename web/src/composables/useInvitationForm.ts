@@ -102,7 +102,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
       allInvitations.value = listResp.invitations
       counts.value = listResp.counts
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to create invitation')
+      error.value = toErrorMessage(e, 'Could not create invitation. Try again.')
     } finally {
       creating.value = false
     }
@@ -145,7 +145,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
       selectedInvitation.value = updated
       editing.value = false
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to update invitation')
+      error.value = toErrorMessage(e, 'Could not update invitation. Try again.')
     } finally {
       editSaving.value = false
     }

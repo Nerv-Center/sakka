@@ -187,12 +187,8 @@ function handleDelete() {
     >{{ summary || t('editor.head.addSummary') }}</p>
 
     <div data-testid="head-dateline" class="dateline">
-      <template v-if="formattedDate">
-        <span>{{ formattedDate }}</span>
-        <span class="sep">·</span>
-      </template>
-      <span>{{ formattedWordCount }} {{ t('editor.head.words') }}</span>
-      <span class="sep">·</span>
+      <span v-if="formattedDate">{{ formattedDate }},</span>
+      <span>{{ formattedWordCount }} {{ t('editor.head.words') }},</span>
       <span class="status" :style="{ color: statusColor }">{{ statusLabel }}</span>
     </div>
 
@@ -317,11 +313,9 @@ function handleDelete() {
   color: var(--admin-muted);
   letter-spacing: 0.08em;
   display: flex;
-  gap: 10px;
+  gap: 0 6px;
   flex-wrap: wrap;
-  text-transform: uppercase;
 }
-.dateline .sep { color: var(--admin-border); }
 .dateline .status { font-weight: 600; }
 .chips {
   display: flex;

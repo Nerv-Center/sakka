@@ -65,7 +65,11 @@ pub async fn get_structure(
     }
 
     let manifest = ThemeManifest::load(&theme_dir)
-        .map_err(|e| ApiError::bad_request(format!("invalid theme manifest: {e:#}")))?
+        .map_err(|e| {
+            ApiError::bad_request(format!(
+                "The theme file theme.toml is invalid: {e:#}. Fix it and reload the theme."
+            ))
+        })?
         .unwrap_or_default();
     let mut values = manifest.structure_defaults();
 
@@ -110,7 +114,11 @@ pub async fn put_structure(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
     let manifest = ThemeManifest::load(&theme_dir)
-        .map_err(|e| ApiError::bad_request(format!("invalid theme manifest: {e:#}")))?
+        .map_err(|e| {
+            ApiError::bad_request(format!(
+                "The theme file theme.toml is invalid: {e:#}. Fix it and reload the theme."
+            ))
+        })?
         .unwrap_or_default();
 
     validate_structure_overrides(&manifest, &overrides).map_err(ApiError::bad_request)?;

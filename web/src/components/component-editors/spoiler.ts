@@ -49,7 +49,7 @@ export const PRESETS: PresetDef[] = [
     },
   },
   {
-    key: 'content_warning', label: 'Content Warning', icon: '🛡️',
+    key: 'content_warning', label: 'Content warning', icon: '🛡️',
     translations: {
       en: '🛡️ Content Warning — click to reveal',
       ja: '🛡️ コンテンツ警告 — クリックで表示',

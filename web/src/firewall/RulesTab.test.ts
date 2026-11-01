@@ -530,7 +530,7 @@ describe('RulesTab — add dialog usability', () => {
     expect(document.activeElement).toBe(cancel)
   })
 
-  it('describes Allow and submits that choice using a semantic form', async () => {
+  it('submits the Allow choice using a semantic form', async () => {
     vi.mocked(client.addAllowlist).mockResolvedValue(allowEntry({ ip: '2001:db8::/32' }))
     const w = await mountTab()
     await w.get('[data-testid="fw-rule-add"]').trigger('click')
@@ -538,7 +538,6 @@ describe('RulesTab — add dialog usability', () => {
     q('input[name="firewall-rule-verdict"][value="allow"]')!.click()
     await flushPromises()
     expect(q('[data-testid="fw-rule-modal-commit"]')?.textContent).toContain('Add allow rule')
-    expect(q('[data-testid="fw-rule-modal-verdict"]')?.textContent).toContain('Bypass IP firewall checks')
     q('[data-testid="fw-rule-modal-form"]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await flushPromises()
     expect(client.addAllowlist).toHaveBeenCalledWith('2001:db8::/32', '')

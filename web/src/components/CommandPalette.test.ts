@@ -316,7 +316,7 @@ describe('CommandPalette', () => {
 
   // ── Kind badges ──────────────────────────────────────────────────────────
 
-  it('renders NOTE badge on notes-kind results', async () => {
+  it('renders Note badge on notes-kind results', async () => {
     mockListPostsLight.mockImplementation((slug: string) => {
       if (slug === 'journal') return Promise.resolve([makeNote('n', 'Note Title')])
       return Promise.resolve([])
@@ -326,10 +326,12 @@ describe('CommandPalette', () => {
     await flushPromises()
 
     const badges = wrapper.findAll('span.kind-badge')
-    expect(badges.some(b => b.text() === 'NOTE')).toBe(true)
+    const badge = badges.find(b => b.text() === 'Note')
+    expect(badge).toBeDefined()
+    expect(badge!.classes()).toContain('text-blue-400')
   })
 
-  it('renders POST badge on blog-kind results', async () => {
+  it('renders Post badge on blog-kind results', async () => {
     mockListPostsLight.mockImplementation((slug: string) => {
       if (slug === 'blog') return Promise.resolve([makeNote('p', 'Post Title')])
       return Promise.resolve([])
@@ -339,10 +341,12 @@ describe('CommandPalette', () => {
     await flushPromises()
 
     const badges = wrapper.findAll('span.kind-badge')
-    expect(badges.some(b => b.text() === 'POST')).toBe(true)
+    const badge = badges.find(b => b.text() === 'Post')
+    expect(badge).toBeDefined()
+    expect(badge!.classes()).toContain('text-amber-500')
   })
 
-  it('renders PAGE badge on wiki-kind results', async () => {
+  it('renders Page badge on wiki-kind results', async () => {
     mockListPostsLight.mockImplementation((slug: string) => {
       if (slug === 'wiki') return Promise.resolve([makeNote('w', 'Wiki Page')])
       return Promise.resolve([])
@@ -352,7 +356,9 @@ describe('CommandPalette', () => {
     await flushPromises()
 
     const badges = wrapper.findAll('span.kind-badge')
-    expect(badges.some(b => b.text() === 'PAGE')).toBe(true)
+    const badge = badges.find(b => b.text() === 'Page')
+    expect(badge).toBeDefined()
+    expect(badge!.classes()).toContain('text-emerald-500')
   })
 
   // ── Scope-lock ───────────────────────────────────────────────────────────

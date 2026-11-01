@@ -540,8 +540,8 @@ async fn v2_import_rejects_toml_backed_key_inside_settings_and_writes_nothing() 
         err.1
     );
     assert!(
-        err.1.contains("infra"),
-        "error should point the caller at infra: {}",
+        err.1.contains("wrong part of the file"),
+        "error should say the key is in the wrong part of the file: {}",
         err.1
     );
 

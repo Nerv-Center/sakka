@@ -205,19 +205,17 @@ function onAuthorClick() {
 
     <!-- Meta row -->
     <div data-testid="wikihead-meta" class="meta">
-      <span class="edited">{{ editedLabel }}</span>
+      <span class="edited">{{ editedLabel }},</span>
       <template v-if="editedBy">
-        <span class="sep">·</span>
         <span>
           <a
             data-testid="wikihead-edited-by"
             class="edited-by"
             href="#"
             @click.prevent="onAuthorClick"
-          >{{ t('editor.wikihead.editedBy', { author: editedByLabel }) }}</a>
+          >{{ t('editor.wikihead.editedBy', { author: editedByLabel }) }}</a>,
         </span>
       </template>
-      <span class="sep">·</span>
       <span class="words">{{ t('editor.wikihead.words', { n: wordCount }) }}</span>
       <span class="tags" data-testid="wikihead-tags">
         <span
@@ -393,7 +391,7 @@ button.contrib:hover, button.contrib:focus-visible {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px 5px;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 11.5px;
   color: var(--admin-muted);

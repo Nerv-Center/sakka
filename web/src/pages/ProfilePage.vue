@@ -352,17 +352,13 @@ onMounted(() => {
         :scope="USER_SCOPE"
         :initial-value="user?.public_contributions ?? false"
         :label="t('profile.publicContributionsToggle')"
-        :description="t('profile.publicContributionsHelp')"
         control="toggle"
         :commit-fn="commitPublicContributions"
       />
-      <p class="text-xs text-admin-muted mt-2">
-        {{ t('profile.publicContributionsNote') }}
-      </p>
     </SectionCard>
 
     <!-- Passkeys -->
-    <SectionCard :title="t('profile.passkeys.title')" :subtitle="t('profile.passkeys.subtitle')" class="mt-5">
+    <SectionCard :title="t('profile.passkeys.title')" class="mt-5">
       <template #actions>
         <button
           class="btn-secondary flex items-center gap-1.5"
@@ -422,12 +418,8 @@ onMounted(() => {
           <div class="i-carbon-fingerprint text-xl text-admin-muted shrink-0"></div>
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-admin-fg truncate">{{ pk.name }}</div>
-            <div class="text-xs text-admin-muted">
-              {{ t('profile.passkeys.addedOn', { date: formatDate(pk.created_at) }) }}
-              <template v-if="pk.last_used_at">
-                · {{ t('profile.passkeys.lastUsedOn', { date: formatDate(pk.last_used_at) }) }}
-              </template>
-            </div>
+            <div class="text-xs text-admin-muted">{{ t('profile.passkeys.addedOn', { date: formatDate(pk.created_at) }) }}</div>
+            <div v-if="pk.last_used_at" class="text-xs text-admin-muted">{{ t('profile.passkeys.lastUsedOn', { date: formatDate(pk.last_used_at) }) }}</div>
           </div>
           <button
             class="btn-danger"
@@ -553,7 +545,6 @@ onMounted(() => {
         :scope="USER_SCOPE"
         :initial-value="fabVisible"
         :label="t('profile.preferences.fabLabel')"
-        :description="t('profile.preferences.fabHint')"
         :disabled="prefsLoading"
         :commit-fn="next => setFabVisible(Boolean(next))"
       />
