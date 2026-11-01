@@ -148,7 +148,6 @@ async fn revoked_session_cannot_start_creation() {
     ));
 }
 
-#[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn duplicate_and_late_failure_leave_no_partial_space() {
     let pool = crate::test_support::pool().await;
@@ -176,8 +175,13 @@ async fn duplicate_and_late_failure_leave_no_partial_space() {
 
     let mut row = row_from_seed(&pool, "late-failure").await;
     row.description = Some("rollback proof".into());
-    sqlx::query("CREATE TRIGGER deny_general BEFORE INSERT ON categories WHEN NEW.space='late-failure' BEGIN SELECT RAISE(FAIL, 'synthetic category failure'); END")
-        .execute(&pool).await.unwrap();
+    crate::test_support::reject_write_when(
+        &pool,
+        "categories",
+        "INSERT",
+        "NEW.space = 'late-failure'",
+    )
+    .await;
     let BeginSpaceCreate::Granted(mut writer) = begin(
         &pool,
         GrantActor::Personal {

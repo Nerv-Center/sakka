@@ -262,7 +262,6 @@ async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings()
 }
 
 /// When the rows can't be deleted, the moved folder is put back.
-#[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
     use crate::api::settings::tests_support::admin_auth;
@@ -270,13 +269,7 @@ async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
     theme_with_a_setting(&state).await;
-    sqlx::query(
-        "CREATE TRIGGER refuse_delete BEFORE DELETE ON theme_configs \
-         BEGIN SELECT RAISE(ABORT, 'refused'); END",
-    )
-    .execute(&state.pool)
-    .await
-    .unwrap();
+    sakka_db::test_support::reject_write(&state.pool, "theme_configs", "DELETE").await;
 
     let result = delete(
         State(state.clone()),
