@@ -120,13 +120,7 @@ pub(super) fn copy_theme_static_assets(
         for out in &outputs {
             match &bundled {
                 Some(css) if font_css.is_empty() => std::fs::write(out.join("style.css"), css)?,
-                Some(css) => std::fs::write(
-                    out.join("style.css"),
-                    format!(
-                        "{css}
-{font_css}"
-                    ),
-                )?,
+                Some(css) => std::fs::write(out.join("style.css"), format!("{css}\n{font_css}"))?,
                 None => inject_font_faces(out)?,
             }
             inject_theme_identity(themes_dir, theme_name, out)?;
