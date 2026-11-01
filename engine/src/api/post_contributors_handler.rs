@@ -54,14 +54,12 @@ pub async fn list_for_post(
         .join(&category)
         .join(format!("{}.typ", slug));
 
-    if !path.exists() {
-        return Err(ApiError::not_found(format!(
-            "Post not found: {}/{}/{}",
-            space, category, slug
-        )));
-    }
-
-    let raw = std::fs::read_to_string(&path)?;
+    let raw =
+        tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::read_to_string(&path)))
+            .await?
+            .ok_or_else(|| {
+                ApiError::not_found(format!("Post not found: {}/{}/{}", space, category, slug))
+            })??;
     let (fm, _body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
 
     // Post-level RBAC: same draft + private-post bitfield gate as `get_one`.
@@ -171,6 +169,36 @@ mod tests {
         create_post_in_db, create_post_on_disk, create_public_space_in_db, make_state,
     };
     use tempfile::TempDir;
+
+    /// The contributor list reads the post source without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn contributor_list_reads_the_source_off_the_runtime_thread() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "held-contributors").await;
+        create_post_on_disk(tmp.path(), "held-contributors", "general", "held");
+        let path = Path((
+            "held-contributors".to_string(),
+            "general".to_string(),
+            "held".to_string(),
+        ));
+        let request = list_for_post(
+            State(state),
+            path,
+            HeaderMap::new(),
+            Query(PostAccessQuery::default()),
+        );
+        let response = crate::test_fifo::assert_reads_off_runtime(
+            &tmp.path()
+                .join("content/held-contributors/general/held.typ"),
+            b"---\ntitle = \"Held\"\ndate = \"2026-01-01\"\n---\n= Held\n",
+            request,
+        )
+        .await
+        .unwrap();
+        assert!(response.contributors.is_empty());
+    }
 
     #[tokio::test]
     async fn returns_visible_contributors_for_public_post() {
