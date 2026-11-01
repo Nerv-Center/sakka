@@ -597,10 +597,7 @@
     "todaysNoteIn": "Today's note in {name}"
   },
   "contentPage": {
-    "newPost": "New Post",
-    "newNote": "New Note",
     "loadingPosts": "Loading posts…",
-    "noPostsYet": "No posts yet. Create your first one!",
     "noMatchingPosts": "No posts match your filters."
   },
   "content": {
@@ -622,7 +619,7 @@
       "empty": "No notes yet.",
       "draft": "Draft",
       "moveTitle": "Move",
-      "trashTitle": "Move to Trash"
+      "trashTitle": "Move to trash"
     },
     "postTable": {
       "move": "Move",
@@ -648,7 +645,7 @@
       "private": "Private",
       "quickEditTitle": "Quick edit",
       "moveTitle": "Move",
-      "trashTitle": "Move to Trash",
+      "trashTitle": "Move to trash",
       "columns": "Columns",
       "columnCategory": "Category",
       "selectedActions": "Selected posts",
@@ -2489,7 +2486,7 @@
     },
     "dashboardPage": {
       "title": "Dashboard",
-      "newPost": "New Post"
+      "newPost": "New post"
     },
     "addonsPage": {
       "crumbAdmin": "Admin",
@@ -3436,12 +3433,12 @@
   "dashboard": {
     "dashboardBody": {
       "loading": "Loading...",
-      "totalPosts": "Total Posts",
+      "totalPosts": "Total posts",
       "published": "Published",
       "scheduled": "Scheduled",
       "drafts": "Drafts",
       "spaces": "Spaces",
-      "recentPosts": "Recent Posts",
+      "recentPosts": "Recent posts",
       "viewAll": "View all",
       "noPostsYet": "No posts yet.",
       "draft": "Draft"
