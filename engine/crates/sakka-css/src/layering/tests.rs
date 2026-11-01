@@ -20,7 +20,7 @@ fn wraps_each_run_between_layer_blocks() {
 
 #[test]
 fn a_sheet_with_every_rule_layered_is_unchanged() {
-    let css = "@layer theme, other;\n@layer theme { .a {} }\n@layer { .b {} }\n";
+    let css = "@layer theme, other;\n@layer theme { .a {} }\n@layer other { .b {} }\n";
     assert_eq!(wrap_loose_rules(css, "theme"), css);
 }
 
@@ -75,4 +75,35 @@ fn the_result_parses_cleanly() {
     let css = "@layer theme;\n@import url(\"a.css\") layer(theme);\n@layer theme { .a { color: red; } }\n:root { --radius: 4px; }\n@font-face { font-family: X; src: url(x.woff2); }\n";
     let result = crate::minify(&wrap_loose_rules(css, "theme"));
     assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+}
+
+/// No order statement can name an anonymous layer, so left at the top level it
+/// would outrank the tokens and settings.
+#[test]
+fn an_anonymous_layer_block_goes_into_the_theme_layer() {
+    assert_eq!(
+        wrap_loose_rules("@layer { :root { --accent: #222 } }\n", "theme"),
+        "@layer theme {\n@layer { :root { --accent: #222 } }\n}\n"
+    );
+    assert_eq!(
+        wrap_loose_rules(".a {}\n@layer { .b {} }\n.c {}\n", "theme"),
+        "@layer theme {\n.a {}\n@layer { .b {} }\n.c {}\n}\n"
+    );
+    assert_eq!(
+        wrap_loose_rules("@layer /* no name */ { .b {} }\n", "theme"),
+        "@layer theme {\n@layer /* no name */ { .b {} }\n}\n"
+    );
+}
+
+/// The engine's statement first, with a layer of the child after it.
+#[test]
+fn a_layer_named_after_the_engine_order_stays_below_the_engine_layers() {
+    let engine = LAYER_ORDER.join(", ");
+    let css = format!("@layer {engine};\n@layer mine {{ .a {{}} }}\n");
+    assert_eq!(
+        declare_layer_order(&css),
+        format!("@layer theme, mine, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
+    );
+    let unchanged = format!("@layer {engine};\n@layer theme.base {{ .a {{}} }}\n");
+    assert_eq!(declare_layer_order(&unchanged), unchanged);
 }

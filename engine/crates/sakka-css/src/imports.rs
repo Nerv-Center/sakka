@@ -9,17 +9,18 @@
 //! against the importing file's directory, inside a root the loader serves;
 //! a path that climbs out of that root is reported missing, never loaded.
 //!
-//! An import with no layer of its own ranks with the file that holds it. So
-//! in an imported file its rules join the enclosing block, and in the entry
-//! stylesheet they go into the default layer the caller names: rules outside
-//! every layer would beat all the layered sheets of a page.
+//! An import with no layer of its own, or with the bare `layer` keyword, ranks
+//! with the file that holds it. So in an imported file its rules join the
+//! enclosing block, and in the entry stylesheet they go into the default layer
+//! the caller names: rules outside every layer would beat all the layered sheets
+//! of a page, and so would an anonymous layer, which no order statement can name.
 //!
 //! Left as imports, because a block cannot carry them: remote, rooted and
 //! `data:` URLs, imports with a media or supports condition, and a local import
 //! that comes before one of those (inlining it would put a block ahead of an
 //! `@import`, which browsers then ignore). A file that holds such an import is
 //! itself left as an import, since a block cannot contain an `@import`. Those
-//! left in the entry stylesheet with no layer get the default layer added, and
+//! left in the entry stylesheet with no layer name get the default layer, and
 //! the browser ranks what they load with it.
 //!
 //! The rewrite is textual: everything else keeps its bytes, comments
@@ -244,6 +245,8 @@ struct ImportPrelude<'a> {
     target: &'a str,
     /// Where the target ends, from the start of the statement.
     target_end: usize,
+    /// Where the layer ends, from the start of the statement.
+    layer_end: usize,
     layer: ImportLayer<'a>,
     /// Whether a media or supports condition follows.
     conditional: bool,
@@ -252,7 +255,9 @@ struct ImportPrelude<'a> {
 enum ImportLayer<'a> {
     None,
     Named(&'a str),
-    /// The bare `layer` keyword, or `layer()` with a name not understood.
+    /// The bare `layer` keyword.
+    Anonymous,
+    /// `layer()` with a name not understood.
     Other,
 }
 
@@ -278,32 +283,32 @@ impl Statement<'_> {
             return None;
         }
         match prelude.layer {
-            ImportLayer::None => Some((prelude.target, None)),
+            ImportLayer::None | ImportLayer::Anonymous => Some((prelude.target, None)),
             ImportLayer::Named(layer) => Some((prelude.target, Some(layer))),
             ImportLayer::Other => None,
         }
     }
 
-    /// The text of this statement, part of `css`, with `layer(<layer>)` added
-    /// after its target. None when it is no import, or already has a layer.
+    /// The text of this statement, part of `css`, with `layer(<layer>)` after
+    /// its target, in place of a bare `layer`. None when it is no import, or
+    /// already names a layer.
     fn with_layer(&self, css: &str, layer: &str) -> Option<String> {
         let Self::Import {
             span,
-            prelude:
-                Some(ImportPrelude {
-                    target_end,
-                    layer: ImportLayer::None,
-                    ..
-                }),
+            prelude: Some(prelude),
         } = self
         else {
             return None;
         };
-        let middle = span.start + target_end;
+        let resume = match prelude.layer {
+            ImportLayer::None => prelude.target_end,
+            ImportLayer::Anonymous => prelude.layer_end,
+            ImportLayer::Named(_) | ImportLayer::Other => return None,
+        };
         Some(format!(
             "{} layer({layer}){}",
-            &css[span.start..middle],
-            &css[middle..span.end]
+            &css[span.start..span.start + prelude.target_end],
+            &css[span.start + resume..span.end]
         ))
     }
 }
@@ -414,7 +419,7 @@ fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
         return None;
     }
     let target_end = offset + prelude.len() - rest.len();
-    let rest = rest.trim_matches(is_whitespace_char);
+    let rest = rest.trim_start_matches(is_whitespace_char);
     let (layer, conditions) = if let Some(named) = strip_prefix_ignore_case(rest, "layer(") {
         let (name, conditions) = named.split_once(')')?;
         let name = name.trim_matches(is_whitespace_char);
@@ -427,13 +432,14 @@ fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
     } else if let Some(conditions) = strip_prefix_ignore_case(rest, "layer")
         .filter(|after| !after.bytes().next().is_some_and(is_name))
     {
-        (ImportLayer::Other, conditions)
+        (ImportLayer::Anonymous, conditions)
     } else {
         (ImportLayer::None, rest)
     };
     Some(ImportPrelude {
         target,
         target_end,
+        layer_end: offset + prelude.len() - conditions.len(),
         layer,
         conditional: !conditions.trim_matches(is_whitespace_char).is_empty(),
     })

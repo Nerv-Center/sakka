@@ -517,6 +517,22 @@ fn the_layer_order_follows_a_charset_and_precedes_imports() {
 /// A layer the child names itself ranks below tokens and settings today.
 /// Naming the fixed order ahead of it would lift it above them all.
 #[test]
+fn anonymous_layers_of_the_child_stay_below_tokens_and_settings() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(
+        &tmp,
+        "@import \"p.css\" layer;\n@layer { :root { --from-block: 1 } }\n",
+    );
+    fs::write(child.join("static/p.css"), ":root { --from-import: 1 }\n").unwrap();
+
+    let css = build_on_small_stack(tmp.path());
+    let order = "@layer theme,sakka-tokens,sakka-settings,sakka-reader;";
+    assert!(css.starts_with(order), "{}", &css[..120]);
+    assert!(css.contains("@layer theme{:root{--from-import:1}}"), "{css}");
+    assert!(css.contains("@layer theme{@layer{:root{--from-block:1}}}"), "{css}");
+}
+
+#[test]
 fn a_layer_of_the_child_stays_below_tokens_and_settings() {
     const REST: [&str; 3] = ["sakka-tokens", "sakka-settings", "sakka-reader"];
     let order = |first: &str, second: &str| {

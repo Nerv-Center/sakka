@@ -109,6 +109,28 @@ fn an_unlayered_local_import_takes_the_default_layer() {
 /// A nested import with no layer ranks with the file that holds it, as in a
 /// browser. Wrapping it again would make a sublayer that ranks below its parent.
 #[test]
+fn an_anonymous_import_takes_the_default_layer() {
+    assert_eq!(
+        bundle("@import \"a.css\" layer;\n", &[("a.css", ".a {}")]).unwrap(),
+        "@layer theme {\n.a {}\n}\n"
+    );
+    // Left as an import, the bare keyword gives way to the layer.
+    for (css, layered) in [
+        (
+            "@import \"https://x.example/a.css\" layer;",
+            "@import \"https://x.example/a.css\" layer(theme);",
+        ),
+        (
+            "@import \"a.css\" LAYER print;",
+            "@import \"a.css\" layer(theme) print;",
+        ),
+    ] {
+        assert_eq!(bundle(css, &[]).unwrap(), layered);
+        assert_eq!(layer_unlayered_imports(css, "theme"), layered);
+    }
+}
+
+#[test]
 fn a_nested_unlayered_import_joins_the_enclosing_layer() {
     let files = [("a.css", "@import \"b.css\";\n.a{}"), ("b.css", ".b{}")];
     assert_eq!(
@@ -154,11 +176,6 @@ fn a_kept_import_with_no_layer_gets_the_default_layer_before_its_conditions() {
             "@import url(\"https://x.example/a.css\") LAYER(y) print;",
             "@import url(\"https://x.example/a.css\") LAYER(y) print;",
         ),
-        (
-            "@import url(\"https://x.example/a.css\") layer;",
-            "@import url(\"https://x.example/a.css\") layer;",
-        ),
-        ("@import \"a.css\" layer;", "@import \"a.css\" layer;"),
         (
             "@import url(a.css) /* c */ layer(y);",
             "@import url(a.css) /* c */ layer(y);",

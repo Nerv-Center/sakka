@@ -7,8 +7,9 @@
 //! rules would beat them all, whatever their order. [`wrap_loose_rules`]
 //! wraps each run of top-level statements outside a layer in
 //! `@layer <name> { }` and leaves everything else as written: `@layer`
-//! statements and blocks, and the `@charset`, `@import` and `@namespace`
-//! statements a block cannot hold.
+//! statements and named blocks, and the `@charset`, `@import` and `@namespace`
+//! statements a block cannot hold. An anonymous `@layer { }` is wrapped too: no
+//! order statement can name it, so at the top level it would outrank them all.
 //!
 //! The scan is token-aware: comments, strings (including one a newline ends
 //! early, as browsers end it), escapes and nested brackets are skipped, so
@@ -31,13 +32,14 @@ pub const LAYER_ORDER: [&str; 4] = [
 /// What a top-level statement is, for wrapping.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// `@layer a, b;` or `@layer a { }`: already in a layer.
+    /// `@layer a, b;` or `@layer a { }`: already in a named layer.
     Layer,
     /// `@charset`, `@import` or `@namespace`: must stay outside any block.
     Statement,
     /// A `}` with no block open: copied as written, outside any wrapper.
     Stray,
-    /// Any other rule: a style rule, `@media`, `@font-face`, `@keyframes`...
+    /// Any other rule: a style rule, `@media`, `@font-face`, `@keyframes`, or
+    /// `@layer { }` with no name.
     Loose,
 }
 
@@ -81,8 +83,8 @@ pub fn wrap_loose_rules(css: &str, layer: &str) -> String {
 /// `theme` layer would leave it to rank above the settings named before it.
 ///
 /// A layer the stylesheet names itself keeps its place among the stylesheet's
-/// layers, all of them below the engine's: named after [`LAYER_ORDER`] it would
-/// outrank the tokens and settings instead.
+/// layers and `theme`, all of them below the tokens, settings and reader layers:
+/// named after [`LAYER_ORDER`] it would outrank those instead.
 pub fn declare_layer_order(css: &str) -> String {
     let statements = top_level_statements(css);
     let text = |statement: &(std::ops::Range<usize>, Kind)| &css[statement.0.clone()];
@@ -95,25 +97,25 @@ pub fn declare_layer_order(css: &str) -> String {
         .last()
         .map_or(0, |charset| charset.0.end);
 
+    let above_theme = &LAYER_ORDER[1..];
     let mut order: Vec<&str> = Vec::new();
     for statement in &statements {
         for name in top_level_layers(text(statement)) {
-            if !order.contains(&name) {
+            if !order.contains(&name) && !above_theme.contains(&name) {
                 order.push(name);
             }
         }
     }
-    for name in LAYER_ORDER {
-        if !order.contains(&name) {
-            order.push(name);
-        }
+    if !order.contains(&THEME_LAYER) {
+        order.push(THEME_LAYER);
     }
+    order.extend(above_theme);
 
     let first_names = statements
         .get(after_charset)
         .filter(|first| at_keyword(text(first), "layer").is_some_and(|rest| !rest.contains('{')))
         .map(|first| layer_names(at_keyword(text(first), "layer").unwrap_or_default()));
-    if first_names.is_some_and(|names| names == LAYER_ORDER || names == order) {
+    if first_names.is_some_and(|names| names == order) {
         return css.to_owned();
     }
     let separator = if at == 0 { "" } else { "\n" };
@@ -164,8 +166,11 @@ fn top_level_statements(css: &str) -> Vec<(std::ops::Range<usize>, Kind)> {
         } else {
             i = statement_end(bytes, i);
             let text = &css[start..i];
-            if at_keyword(text, "layer").is_some() {
-                Kind::Layer
+            if let Some(rest) = at_keyword(text, "layer") {
+                let anonymous = rest
+                    .split_once('{')
+                    .is_some_and(|(prelude, _)| layer_names(prelude).is_empty());
+                if anonymous { Kind::Loose } else { Kind::Layer }
             } else if ["charset", "import", "namespace"]
                 .iter()
                 .any(|keyword| at_keyword(text, keyword).is_some())
