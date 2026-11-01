@@ -21,10 +21,10 @@ const { t } = useI18n()
 
 type ZoneName = 'local' | 'lan' | 'wan'
 
-const ZONES: { key: ZoneName; label: string; desc: string; icon: string }[] = [
-  { key: 'local', label: t('settings.securitySettings.zones.local'), desc: t('settings.securitySettings.zones.localDesc'), icon: 'i-carbon-laptop' },
-  { key: 'lan', label: t('settings.securitySettings.zones.lan'), desc: t('settings.securitySettings.zones.lanDesc'), icon: 'i-carbon-network-2' },
-  { key: 'wan', label: t('settings.securitySettings.zones.wan'), desc: t('settings.securitySettings.zones.wanDesc'), icon: 'i-carbon-earth' },
+const ZONES: { key: ZoneName; label: string; icon: string }[] = [
+  { key: 'local', label: t('settings.securitySettings.zones.local'), icon: 'i-carbon-laptop' },
+  { key: 'lan', label: t('settings.securitySettings.zones.lan'), icon: 'i-carbon-network-2' },
+  { key: 'wan', label: t('settings.securitySettings.zones.wan'), icon: 'i-carbon-earth' },
 ]
 
 // System tier is binary after the 5→2-tier migration: every account is either
@@ -268,8 +268,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
       <button class="btn-secondary" data-testid="security-load-retry" @click="_handleReload">{{ t('settings.row.retry') }}</button>
     </div>
     <template v-else>
-      <SectionCard data-setting-id="mac-config" :title="t('settings.securitySettings.acp.title')" :description="t('settings.securitySettings.acp.hint')">
-        <p class="save-status" role="status" aria-live="polite">{{ blob.busy.value ? t('settings.row.saving') : saved ? t('settings.row.saved') : t('settings.securitySettings.autoSave') }}</p>
+      <SectionCard data-setting-id="mac-config" :title="t('settings.securitySettings.acp.title')">
+        <p class="save-status" role="status" aria-live="polite">{{ blob.busy.value ? t('settings.row.saving') : saved ? t('settings.row.saved') : '' }}</p>
         <div v-if="blob.error.value" data-testid="security-policy-error">
           <ErrorBanner role="alert" :message="blob.error.value" @dismiss="dismissPolicyError" />
           <button class="btn-secondary text-xs mb-4" data-testid="security-policy-retry" :disabled="blob.busy.value" @click="retryFailedChange">{{ t('settings.row.retry') }}</button>
@@ -286,7 +286,6 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
               :policy="rolePolicies[role]![zone.key]"
               :subject="t(`roles.${role}`)"
               :label="zone.label"
-              :description="zone.desc"
               :icon="zone.icon"
               :enforced-mfa="hasEnforcedMfa(role, zone.key)"
               :disabled="pageBusy"
@@ -313,7 +312,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           <SecurityZonePolicy
             v-for="zone in ZONES" :key="zone.key" :data-zone="zone.key"
             :policy="override.policies[zone.key]" :subject="accountLabel(override.userId)"
-            :label="zone.label" :description="zone.desc" :icon="zone.icon"
+            :label="zone.label" :icon="zone.icon"
             :enforced-mfa="hasEnforcedMfa(accountRole(override.userId), zone.key)" :disabled="pageBusy"
             @change="changeUserZone(override.userId, zone.key, $event)"
           />

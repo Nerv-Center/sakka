@@ -187,7 +187,7 @@ describe('LogsPage', () => {
 
     expect(wrapper.findAll('[data-row-key]')).toHaveLength(3)
     const loadError = wrapper.get('[data-testid="honeypot-load-error"]')
-    expect(loadError.text()).toContain('Failed to load honeypot activity')
+    expect(loadError.text()).toContain('Could not load honeypot activity. Reload the page to try again.')
     expect(loadError.text()).toContain('honeypot unavailable')
 
     await wrapper.get('[data-testid="honeypot-retry"]').trigger('click')

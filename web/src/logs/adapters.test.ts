@@ -96,7 +96,7 @@ describe('connectionLogToLogEntries', () => {
     expect(e.at).toBe(Date.parse('2026-07-21T14:29:00Z'))
     expect(e.severity).toBe('error')      // tor
     expect(e.actor).toBe('203.0.113.5')
-    expect(e.summary).toBe('Blocked — tor · 47 hits')
+    expect(e.summary).toBe('Blocked: tor, 47 hits')
     expect(e.actions).toEqual([{ type: 'move-to-allowlist', ip: '203.0.113.5' }])
     expect(e.detail.some(d => d.key === 'score' && d.value === '92')).toBe(true)
   })
@@ -119,7 +119,7 @@ describe('honeypotToLogEntries', () => {
   it('is warning severity with an unblock-linked IP actor', () => {
     const [e] = honeypotToLogEntries({ entries: [{ ip: '185.220.101.44', user_agent: 'curl/8', hits: 12, first_seen: 1_700_000_000, last_seen: 1_700_000_500 }], total: 1 }, t) as [LogEntry]
     expect(e.category).toBe('honeypot'); expect(e.severity).toBe('warning')
-    expect(e.summary).toBe('Bot tripped honeypot · 12 hits')
+    expect(e.summary).toBe('Bot tripped honeypot, 12 hits')
     expect(e.at).toBe(1_700_000_500_000); expect(e.actor).toBe('185.220.101.44')
     expect(e.detail.some(d => d.key === 'user_agent')).toBe(true)
     // first_seen renders as a readable UTC datetime (matching the firewall
@@ -143,7 +143,7 @@ describe('encodeToLogEntries', () => {
     const [e] = encodeToLogEntries(res, t) as [LogEntry]
     expect(e.severity).toBe('error'); expect(e.at).toBe(1_700_000_000_000)  // fell back to created_at
     expect(e.summary).toBe('Encode job #4 failed')
-    expect(e.actions).toEqual([{ type: 'link', label: 'View in Encoder Queue', to: '/admin/baitai' }])
+    expect(e.actions).toEqual([{ type: 'link', label: 'View in encoder queue', to: '/admin/baitai' }])
   })
 })
 

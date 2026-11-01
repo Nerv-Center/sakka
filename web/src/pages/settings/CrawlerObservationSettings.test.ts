@@ -59,11 +59,10 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 
 describe('crawler observation settings', () => {
-  it('states that observation changes no access and exposes no enforcement control', async () => {
+  it('exposes no enforcement control', async () => {
     mountSettings()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('No requests are blocked by observation')
     expect(wrapper.find('[data-setting-id="crawler.observation_mode"]').exists()).toBe(true)
     expect(wrapper.find('[data-setting-id="crawler.observation_enforcement"]').exists()).toBe(false)
     expect(wrapper.findAll('button').some(button => /enforce/i.test(button.text()))).toBe(false)
@@ -93,8 +92,7 @@ describe('crawler observation settings', () => {
       expect(row.findComponent(NumberStepper).props()).toMatchObject({ min, max })
     }
     expect(wrapper.text()).toContain('10-minute window')
-    expect(wrapper.text()).toContain('IP totals use 4×')
-    expect(wrapper.text()).toContain('Distinct documents use the same threshold per client and account, and 4× for IP totals')
+    expect(wrapper.text()).toContain('Changing thresholds starts a new observation window.')
   })
 
   it('keeps a failed status load visible and retryable', async () => {

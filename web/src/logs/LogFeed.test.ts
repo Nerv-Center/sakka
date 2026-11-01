@@ -8,7 +8,7 @@ import type { LogEntry } from './logEntry'
 
 const entry: LogEntry = {
   id: 'firewall:9', at: Date.now(), category: 'firewall', severity: 'error',
-  actor: '203.0.113.5', summary: 'Blocked — tor · 47 hits',
+  actor: '203.0.113.5', summary: 'Blocked: tor, 47 hits',
   detail: [{ key: 'score', value: '92' }, { key: 'country', value: 'DE' }],
   actions: [{ type: 'move-to-allowlist', ip: '203.0.113.5' }],
 }
@@ -17,7 +17,7 @@ describe('LogFeed', () => {
   it('renders a row per entry with actor and summary', () => {
     const w = mount(LogFeed, { props: { entries: [entry] } })
     expect(w.text()).toContain('203.0.113.5')
-    expect(w.text()).toContain('Blocked — tor')
+    expect(w.text()).toContain('Blocked: tor')
   })
   it('hides detail until the row is expanded, then shows the typed fields', async () => {
     const w = mount(LogFeed, { props: { entries: [entry] } })

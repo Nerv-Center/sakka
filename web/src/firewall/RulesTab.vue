@@ -359,7 +359,6 @@ async function commitAdd() {
       @close="closeAddModal"
     >
       <form :id="addFormId" class="rule-form" data-testid="fw-rule-modal-form" :aria-busy="adding" @submit.prevent="commitAdd">
-        <p class="rule-scope">{{ t('pages.firewallPage.rules.modalScope') }}</p>
         <div v-if="addError" ref="addErrorRef" class="rule-error" role="alert" tabindex="-1" data-testid="fw-rule-modal-error">
           {{ addError }}
         </div>
@@ -394,11 +393,9 @@ async function commitAdd() {
                 name="firewall-rule-verdict"
                 :value="verdict"
                 :aria-label="verdictLabel(verdict)"
-                :aria-describedby="`${addFormId}-${verdict}-hint`"
               >
               <span class="rule-choice-copy">
                 <span class="rule-choice-title">{{ verdictLabel(verdict) }}</span>
-                <span :id="`${addFormId}-${verdict}-hint`" class="rule-choice-hint">{{ t(verdict === 'block' ? 'pages.firewallPage.rules.modalBlockHint' : 'pages.firewallPage.rules.modalAllowHint') }}</span>
               </span>
             </label>
           </div>
@@ -442,7 +439,7 @@ async function commitAdd() {
   min-height: 0;
   overflow-y: auto;
 }
-.rule-scope, .rule-hint { margin: 0; color: var(--admin-muted); font-size: 0.75rem; line-height: 1.5; }
+.rule-hint { margin: 0; color: var(--admin-muted); font-size: 0.75rem; line-height: 1.5; }
 .rule-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .rule-field > label, .rule-action > legend { font-size: 0.8125rem; font-weight: 600; color: var(--admin-fg); }
 .rule-input { box-sizing: border-box; min-width: 0; min-height: 40px; }
@@ -459,7 +456,6 @@ async function commitAdd() {
 .rule-choice input { flex: none; margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--admin-accent); }
 .rule-choice-copy { display: flex; flex-direction: column; gap: 6px; }
 .rule-choice-title { font-size: 0.8125rem; font-weight: 600; }
-.rule-choice-hint { font-size: 0.75rem; line-height: 1.5; color: var(--admin-muted); }
 .rule-action:disabled .rule-choice { cursor: wait; opacity: 0.65; }
 .rule-error { padding: 12px; border: 1px solid var(--admin-danger); border-radius: 6px; background: color-mix(in srgb, var(--admin-danger) 10%, var(--admin-surface)); color: var(--admin-fg); font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; }
 .rule-error:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }

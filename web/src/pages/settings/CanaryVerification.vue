@@ -85,9 +85,6 @@ onBeforeUnmount(() => { requestVersion += 1 })
       >
         {{ embeddingCopy }}
       </p>
-      <p class="text-xs text-admin-muted">
-        {{ t('settings.botProtectionSettings.canary.hint') }}
-      </p>
 
       <div>
         <label :for="textId" class="mb-1 block text-xs font-medium text-admin-muted">

@@ -201,7 +201,7 @@ describe('DashboardTab — layers grid', () => {
     expect(cell.text()).toContain('no providers')
   })
 
-  it('reputation cell reads "Blocking · Standard" with provider count + cache when configured', async () => {
+  it('reputation cell reads "Blocking: Standard" with provider count + cache when configured', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ cache_hit_rate: 94.4 }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({
       'security.ip_reputation_enabled': 'true',
@@ -215,8 +215,8 @@ describe('DashboardTab — layers grid', () => {
 
     const wrapper = await mountTab()
     const cell = wrapper.find('[data-testid="fw-layer-reputation"]')
-    expect(cell.text()).toContain('Blocking · Standard')
-    expect(cell.text()).toContain('2 providers · 94% cache')
+    expect(cell.text()).toContain('Blocking: Standard')
+    expect(cell.text()).toContain('2 providers, 94% cache')
   })
 
   it('geo cell reads "Not configured" / "no GeoIP database" when no mmdb path is set', async () => {
@@ -258,7 +258,7 @@ describe('DashboardTab — layers grid', () => {
   it('reputation cell reads "Not blocking" when every configured provider is paused or over its allowance', async () => {
     // `reputation_enabled` is true and both keys are set, so nothing in the
     // configured-only view could see this — the cell read a confident
-    // "Blocking · Standard" while no visitor was being scored at all.
+    // "Blocking: Standard" while no visitor was being scored at all.
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
       providers: [{ name: 'abuseipdb', state: 'quota-spent' }, { name: 'crowdsec', state: 'paused' }],
     }))
@@ -433,9 +433,9 @@ describe('DashboardTab — cockpit telemetry', () => {
     const tooltip = lastBar!.find('.bar-tooltip')
     expect(tooltip.exists()).toBe(true)
     expect(tooltip.text()).toContain('6 blocked')
-    expect(tooltip.text()).toContain('TOR 1')
-    expect(tooltip.text()).toContain('REP 3')
-    expect(tooltip.text()).toContain('GEO 2')
+    expect(tooltip.text()).toContain('Tor 1')
+    expect(tooltip.text()).toContain('Reputation 3')
+    expect(tooltip.text()).toContain('Country 2')
     expect(tooltip.text()).toContain('VPN 0')
   })
 
@@ -450,9 +450,9 @@ describe('DashboardTab — cockpit telemetry', () => {
 
     const wrapper = await mountTab()
     const sources = wrapper.find('[data-testid="fw-sources"]').text()
-    expect(sources).toContain('AbuseIPDB — Connected')
-    expect(sources).toContain('CrowdSec — Connected')
-    expect(sources).toContain('GetIPIntel — Not configured')
+    expect(sources).toContain('AbuseIPDB Connected')
+    expect(sources).toContain('CrowdSec Connected')
+    expect(sources).toContain('GetIPIntel Not configured')
   })
 })
 

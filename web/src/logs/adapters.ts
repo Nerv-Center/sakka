@@ -164,10 +164,10 @@ function firewallSeverity(reason: string): LogSeverity {
   return 'warning'
 }
 
-/** " · N hits" suffix shared by the firewall + honeypot summaries, appended
+/** ", N hits" suffix shared by the firewall + honeypot summaries, appended
  *  only when a row rolled up more than one hit. */
 function hitsSuffix(hits: number, t: TranslateFn): string {
-  return hits > 1 ? ` ${t('pages.logsPage.summary.hits', { n: hits })}` : ''
+  return hits > 1 ? `, ${t('pages.logsPage.summary.hits', { n: hits })}` : ''
 }
 
 export function connectionLogToLogEntries(res: ConnectionLogResponse, t: TranslateFn): LogEntry[] {

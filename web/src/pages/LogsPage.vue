@@ -60,7 +60,7 @@ async function loadHoneypot(): Promise<void> {
   } catch (e: unknown) {
     const prefix = t('pages.logsPage.honeypotLoadFailed')
     const detail = toErrorMessage(e, '')
-    honeypotError.value = detail ? `${prefix}: ${detail}` : prefix
+    honeypotError.value = detail ? `${prefix} ${detail}` : prefix
   } finally {
     honeypotLoading.value = false
   }

@@ -46,7 +46,6 @@ const busy = computed(() => writing.value || previewLoading.value)
 const writesBlocked = computed(() => busy.value || previewMismatch.value)
 const effective = computed(() => preview.value?.effective ?? null)
 const embeddingActive = computed(() => effective.value ? effective.value.ai_robots || effective.value.ai_403 || effective.value.ai_x_robots || effective.value.honeypot : null)
-const challengeActive = computed(() => effective.value?.honeypot || effective.value?.tarpit)
 let previewSequence = 0
 onBeforeUnmount(() => { previewSequence++ })
 
@@ -150,7 +149,6 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
           </fieldset>
         </template>
       </SettingRow>
-      <p class="text-xs text-admin-muted mt-3 mb-5">{{ t(`settings.botProtectionSettings.tiers.${policy}.desc`) }}</p>
       <div v-if="previewLoading" role="status" class="text-xs text-admin-muted py-2">{{ t('settings.botProtectionSettings.loadingEffects') }}</div>
       <div v-else-if="previewError" role="alert" data-testid="effective-error" class="text-sm text-admin-danger py-2">
         <p>{{ t('settings.botProtectionSettings.previewFailed') }} {{ previewError }}</p>
@@ -159,7 +157,6 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
       <div data-setting-id="bot-protection-flags">
         <section v-for="group in groups" :key="group.id" class="border-t border-admin-border pt-4 mt-3" :data-setting-id="group.id === 'active' ? 'bot-protection-honeypot' : undefined" :aria-labelledby="`${radioName}-${group.id}`">
           <h3 :id="`${radioName}-${group.id}`" class="text-xs font-semibold text-admin-muted mb-3">{{ t(`settings.botProtectionSettings.groups.${group.id}`) }}</h3>
-          <p v-if="group.id === 'active' && challengeActive" class="text-xs text-admin-muted mb-3">{{ t('settings.botProtectionSettings.challengeHint') }}</p>
           <template v-for="field in group.fields" :key="field.key">
             <SettingRow :key-name="field.key" :scope="INSTANCE_SCOPE" :initial-value="customValue(field.key, field.flag)" :disabled="writesBlocked || policy !== 'custom' || customValue(field.key, field.flag) === undefined" :commit-fn="flagCommitters[field.key]" :confirm-when="field.flag === 'seo_index' ? confirmIndexingOff : undefined" undoable>
               <template #default="{ value, commit, disabled, controlAttrs }">
@@ -181,7 +178,6 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
     <section class="space-y-3" :aria-labelledby="`${radioName}-tools`">
       <h2 :id="`${radioName}-tools`" class="text-sm font-semibold">{{ t('settings.botProtectionSettings.tools') }}</h2>
       <DisclosureSection v-model:open="robotsOpen" :title="t('settings.botProtectionSettings.robotsPreview.title')">
-        <p class="text-xs text-admin-muted mb-3">{{ t('settings.botProtectionSettings.robotsPreview.hint') }}</p>
         <p v-if="previewLoading" role="status" class="text-sm text-admin-muted">{{ t('settings.botProtectionSettings.robotsPreview.loading') }}</p>
         <p v-else-if="previewError" role="alert" class="text-sm text-admin-danger">{{ t('settings.botProtectionSettings.robotsPreview.unavailable') }}</p>
         <pre v-else class="text-xs font-mono text-admin-muted leading-relaxed whitespace-pre-wrap break-words">{{ preview?.robots_txt }}</pre>

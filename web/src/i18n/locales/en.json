@@ -1325,32 +1325,26 @@
     },
     "botProtectionSettings": {
       "loadingSettings": "Loading settings...",
-      "title": "Bot Protection",
-      "subtitle": "Control how search engines and AI scrapers interact with your site.",
+      "title": "Bot protection",
       "tiers": {
         "open": {
           "label": "Open",
-          "desc": "Allow recognized crawlers. No AI opt-out signals or active traps.",
           "hint": "No crawler limits"
         },
         "standard": {
           "label": "Standard",
-          "desc": "Allow search engines. Ask AI crawlers not to collect content; requests are not blocked.",
           "hint": "Ask AI to stay out"
         },
         "restrictive": {
           "label": "Restrictive",
-          "desc": "Allow search engines. Block known AI crawlers. The honeypot also enables a JavaScript check for public-page visitors.",
           "hint": "Block known AI bots"
         },
         "lockdown": {
           "label": "Lockdown",
-          "desc": "Block known search and AI crawlers. Enable the honeypot, delayed responses, and a JavaScript check for public-page visitors.",
           "hint": "Block known crawlers"
         },
         "custom": {
           "label": "Custom",
-          "desc": "Use your saved rules. Switching to a preset keeps this combination for later.",
           "hint": "Choose each rule"
         }
       },
@@ -1380,14 +1374,12 @@
       },
       "robotsPreview": {
         "title": "robots.txt",
-        "hint": "Generated from the saved crawler settings. Crawlers choose whether to follow these directives.",
         "loading": "Loading robots.txt…",
         "unavailable": "The generated preview is unavailable. Retry the effective rules above."
       },
       "canary": {
         "title": "Canary token verification",
         "subtitle": "",
-        "hint": "Check copied text for this site's invisible marker. Provide its source page path to verify a match.",
         "placeholder": "Paste scraped HTML or text here...",
         "pagePathLabel": "Page path (optional)",
         "pagePathPlaceholder": "/blog/my-post",
@@ -1407,8 +1399,8 @@
         "verifyError": "Could not verify the canary marker. Try again."
       },
       "individualProtections": "Custom protections",
-      "loadFailed": "Could not load crawler settings.",
-      "previewFailed": "Could not refresh effective rules and robots.txt.",
+      "loadFailed": "Could not load crawler settings. Reload the page to try again.",
+      "previewFailed": "Could not refresh effective rules and robots.txt. Try again.",
       "loadingEffects": "Loading effective rules…",
       "waitForSave": "Wait for the current change to finish.",
       "groups": {
@@ -1425,7 +1417,6 @@
         "notBlocked": "Not blocked",
         "unknown": "Unavailable"
       },
-      "challengeHint": "The JavaScript check runs on initial public-page visits, with exceptions for feeds and assets. A pass lasts one day.",
       "searchWarning": "Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.",
       "lockdownConfirm": {
         "title": "Turn on Lockdown?",
@@ -1442,12 +1433,10 @@
     },
     "crawlerObservation": {
       "title": "Crawler observation",
-      "description": "Measure verified crawler identity and content collection against bounded budgets.",
-      "accessUnchanged": "No requests are blocked by observation. Existing crawler policy and permissions continue to decide access.",
       "loadingStatus": "Loading observation status…",
-      "statusLoadFailed": "Could not load crawler observation status.",
-      "statusSummary": "{responses} responses observed since server start · {buckets} tracking buckets · {queued} audit events queued",
-      "capacitySummary": "{dropped} audit events dropped · {untracked} buckets could not be tracked",
+      "statusLoadFailed": "Could not load crawler observation status. Reload the page to try again.",
+      "statusSummary": "{responses} responses observed since server start, {buckets} tracking buckets, {queued} audit events queued",
+      "capacitySummary": "{dropped} audit events dropped, {untracked} buckets could not be tracked",
       "identitySources": "Crawler identity sources",
       "addressCount": "{count} published ranges",
       "availability": {
@@ -1464,9 +1453,7 @@
       "viewFindings": "View observation findings in Logs",
       "limitsTitle": "Observation thresholds",
       "window": "10-minute window",
-      "limitScope": "These thresholds apply to each client or account. Changing them starts a new observation window.",
-      "scaling": "IP totals use 4×, network totals 16×, and site totals 128× for requests, bytes, and concurrency.",
-      "documentsScope": "Distinct documents use the same threshold per client and account, and 4× for IP totals."
+      "limitScope": "Changing thresholds starts a new observation window."
     },
     "brandingSettings": {
       "loadingSettings": "Loading settings...",
@@ -1761,12 +1748,9 @@
       "loadingSettings": "Loading security settings...",
       "zones": {
         "local": "Local",
-        "lan": "LAN",
-        "wan": "WAN",
-        "wanDesc": "Public internet addresses.",
+        "lan": "Local network",
+        "wan": "Internet",
         "blocked": "Blocked",
-        "localDesc": "Connections from the server itself (loopback).",
-        "lanDesc": "Private network addresses.",
         "allowed": "Allowed",
         "blockedHelp": "Sign-in is blocked from this network."
       },
@@ -1784,9 +1768,7 @@
         "mfaRequired": "MFA required"
       },
       "acp": {
-        "title": "Sign-in policies",
-        "hint": "Set network access and multi-factor authentication (MFA) for site account roles. Space membership does not change these rules.",
-        "scope": "These are site account roles. Space roles do not change these sign-in policies."
+        "title": "Sign-in policies"
       },
       "wanWarning": {
         "optional": "Internet sign-in does not require MFA. Accounts without MFA can sign in with a password alone.",
@@ -1795,7 +1777,7 @@
       },
       "userOverrides": {
         "title": "Account overrides",
-        "hint": "Replace the role policy for one account across all three networks. Site admins still require MFA on LAN and WAN.",
+        "hint": "Site admins still require MFA on LAN and WAN.",
         "remove": "Remove",
         "none": "All accounts use their role policy.",
         "placeholder": "User ID",
@@ -1819,13 +1801,7 @@
         "removeMessage": "Remove the override for user #{userId} and use the account role policy again?"
       },
       "invalidUserId": "Enter a valid numeric user ID.",
-      "mfaHelp": {
-        "optional": "Ask for MFA when the account has it set up.",
-        "required": "Password sign-in is blocked until MFA is set up.",
-        "exempt": "Skip MFA even when the account has it set up."
-      },
       "accessLabel": "{subject} — allow {zone} sign-in",
-      "autoSave": "Changes save automatically.",
       "invalidPolicy": "The saved authentication policy could not be read. No changes have been made. Retry loading it before editing."
     },
     "fields": {
@@ -2746,7 +2722,6 @@
     },
     "firewallPage": {
       "title": "Firewall",
-      "subtitle": "Decides which visitors reach your site.",
       "loading": "Loading firewall status...",
       "tabDashboard": "Dashboard",
       "tabRules": "Rules",
@@ -2757,34 +2732,26 @@
         "notProtecting": "Not protecting",
         "degraded": "Partly protecting"
       },
-      "heroSubProtected": "Automated protection judging every visitor · enforced in-app",
-      "heroSubOff": "Automated protection paused · your {n} rule remains enforced | Automated protection paused · your {n} rules remain enforced",
-      "heroSubNotProtecting": "Automated blocking is on, but no list or provider is set up yet · your {n} rule remains enforced | Automated blocking is on, but no list or provider is set up yet · your {n} rules remain enforced",
-      "heroSubDegraded": "{n} layer is on but its list is empty, retrying · the rest still judge every visitor | {n} layers are on but their lists are empty, retrying · the rest still judge every visitor",
-      "heroSubListsUnavailable": "Automated blocking is on, but no list has loaded yet, retrying · your {n} rule remains enforced | Automated blocking is on, but no list has loaded yet, retrying · your {n} rules remain enforced",
+      "heroSubProtected": "Automated protection is judging every visitor",
+      "heroSubOff": "Automated protection paused. Your {n} rule remains enforced. | Automated protection paused. Your {n} rules remain enforced.",
+      "heroSubNotProtecting": "Automated blocking is on, but no list or provider is set up yet. Your {n} rule remains enforced. | Automated blocking is on, but no list or provider is set up yet. Your {n} rules remain enforced.",
+      "heroSubDegraded": "{n} layer is on but its list is empty, retrying. The rest still judge every visitor. | {n} layers are on but their lists are empty, retrying. The rest still judge every visitor.",
+      "heroSubListsUnavailable": "Automated blocking is on, but no list has loaded yet, retrying. Your {n} rule remains enforced. | Automated blocking is on, but no list has loaded yet, retrying. Your {n} rules remain enforced.",
       "masterTitle": "Automated blocking",
       "masterSwitchAriaLabel": "Automated blocking",
-      "masterSwitchHint": "Judges each visitor by reputation score, Tor and VPN exit lists, and country. Manual rules are always enforced and unaffected by this switch.",
       "levelGroupLabel": "Reputation blocking level",
-      "levelRelaxedHint": "Block only near-certain abuse. Fewest false positives; borderline attackers get through.",
-      "levelStandardHint": "Block visitors your providers report as abusive with high confidence. The default.",
-      "levelStrictHint": "Also block moderately-reported visitors. Catches more; some legitimate visitors will be blocked.",
-      "levelCustomHint": "Set the exact score threshold yourself.",
+      "levelStrictHint": "Some legitimate visitors may be blocked.",
       "levelScoreValue": "score ≥ {n}",
       "levelScoreValuePlaceholder": "score ≥ …",
-      "levelGroupFoot": "Applies to the reputation layer only — Tor, VPN and country rules are the separate switches below. Score = abuse confidence (0–100) reported by your intelligence providers; a visitor at or above the threshold is blocked.",
       "levelSetupHintPrefix": "Reputation blocking needs an intelligence provider.",
       "levelSetupHintLink": "Add AbuseIPDB, CrowdSec, or GetIPIntel in Settings › Integrations",
       "torTitle": "Tor exit nodes",
-      "torHint": "Public Tor exit list (torproject.org), refreshed periodically.",
       "vpnTitle": "VPN & datacenter IPs",
-      "vpnHint": "Community VPN and datacenter list (X4BNet), refreshed periodically.",
       "categoriesGroupLabel": "Block categories",
       "countriesTitle": "Countries",
       "countriesBlockedSummary": "{list} blocked",
       "countriesAllowedSummary": "Allowed only: {list}",
       "countriesNotConfigured": "Set up in Settings › Integrations",
-      "countriesSheetSub": "Judged per visitor via the GeoIP database.",
       "countriesBlockedLabel": "Blocked countries",
       "countriesBlockedHint": "ISO 3166-1 alpha-2 codes",
       "countriesBlockedPlaceholder": "Add country code…",
@@ -2796,27 +2763,25 @@
       "countriesInvalidCode": "Enter a valid 2-letter country code",
       "countriesRemoveLabel": "Remove {code}",
       "countriesDone": "Done",
-      "automatedFootnote": "Provider keys and the GeoIP database are configured in",
-      "actionErrorMaster": "Failed to update automated blocking",
-      "actionErrorLevel": "Failed to update the blocking level",
-      "actionErrorTor": "Failed to update Tor blocking",
-      "actionErrorVpn": "Failed to update VPN blocking",
-      "actionErrorBlockedCountries": "Failed to update blocked countries",
-      "actionErrorAllowedCountries": "Failed to update allowed countries",
+      "actionErrorMaster": "Could not update automated blocking. Try again.",
+      "actionErrorLevel": "Could not update the blocking level. Try again.",
+      "actionErrorTor": "Could not update Tor blocking. Try again.",
+      "actionErrorVpn": "Could not update VPN blocking. Try again.",
+      "actionErrorBlockedCountries": "Could not update blocked countries. Try again.",
+      "actionErrorAllowedCountries": "Could not update allowed countries. Try again.",
       "graphAxisStart": "-24h",
       "graphAxisMid": "-12h",
       "graphAxisNow": "now",
-      "blocked24h": "blocked · 24h",
-      "barTitle": "{time} — {n} blocked",
+      "blocked24h": "blocked in 24 hours",
+      "barTitle": "{time}: {n} blocked",
       "barTooltipTotal": "{n} blocked",
-      "tickerTor": "TOR",
-      "tickerRep": "REP",
-      "tickerGeo": "GEO",
+      "tickerTor": "Tor",
+      "tickerRep": "Reputation",
+      "tickerGeo": "Country",
       "tickerVpn": "VPN",
       "liveNone": "No blocks recorded yet",
-      "liveLine": "{ip} · {reason} · {time}",
+      "liveLine": "{ip}, {reason}, {time}",
       "openLogs": "Open logs",
-      "footEnforced": "Enforced by Sakka at the application layer.",
       "layersTitle": "Layers",
       "layerManual": "Manual",
       "layerReputation": "Reputation",
@@ -2826,7 +2791,7 @@
       "manualAlwaysEnforced": "always enforced",
       "manualRulesCount": "{n} rule | {n} rules",
       "layerBlocking": "Blocking",
-      "layerBlockingWithLabel": "Blocking · {label}",
+      "layerBlockingWithLabel": "Blocking: {label}",
       "layerOff": "Off",
       "layerNotConfigured": "Not configured",
       "layerNotBlocking": "Not blocking",
@@ -2834,8 +2799,8 @@
       "subNoGeoDatabase": "no GeoIP database",
       "subListUnavailable": "list unavailable, retrying",
       "subProviders": "{n} provider | {n} providers",
-      "subProvidersCache": "{n} provider · {cache}% cache | {n} providers · {cache}% cache",
-      "subProvidersSomeIdle": "{n} provider · {idle} not answering | {n} providers · {idle} not answering",
+      "subProvidersCache": "{n} provider, {cache}% cache | {n} providers, {cache}% cache",
+      "subProvidersSomeIdle": "{n} provider, {idle} not answering | {n} providers, {idle} not answering",
       "subNoProviderAnswering": "no provider answering, retrying",
       "quotaSpent": "Call allowance spent",
       "providerPaused": "Paused, retrying",
@@ -2844,7 +2809,7 @@
       "reasonTor": "tor exit",
       "reasonVpn": "VPN exit",
       "reasonGeo": "blocked country",
-      "reasonGeoCountry": "blocked · {country}",
+      "reasonGeoCountry": "blocked: {country}",
       "reasonReputation": "reputation",
       "reasonReputationScore": "score {score}",
       "secondsAgo": "{n}s ago",
@@ -2853,8 +2818,7 @@
       "daysAgo": "{n}d ago",
       "connected": "Connected",
       "notConfigured": "Not configured",
-      "dataSources": "Data sources: AbuseIPDB — {abuseipdb} · CrowdSec — {crowdsec} · GetIPIntel — {getipintel}.",
-      "dataSourcesLinkPrefix": "Keys and the GeoIP database live in",
+      "dataSources": "Data sources: AbuseIPDB {abuseipdb}, CrowdSec {crowdsec}, GetIPIntel {getipintel}.",
       "settingsIntegrationsLink": "Settings › Integrations",
       "level": {
         "relaxed": "Relaxed",
@@ -2863,7 +2827,7 @@
         "custom": "Custom"
       },
       "rules": {
-        "groupLabel": "Rules · always enforced · {n}",
+        "groupLabel": "Rules ({n})",
         "loading": "Loading rules...",
         "addButton": "Add rule",
         "searchPlaceholder": "Search rules",
@@ -2876,16 +2840,13 @@
         "verdictBlock": "Block",
         "verdictAriaLabel": "Verdict: {verdict}. Click to flip.",
         "removeLabel": "Remove rule",
-        "loadedCount": "Scrolling loads more · {loaded} of {total} loaded",
-        "footnote": "Rules override automated protection. Allow always wins over Block.",
+        "loadedCount": "{loaded} of {total} loaded",
+        "footnote": "Allow always wins over Block.",
         "empty": "No rules yet",
         "emptyFiltered": "No rules match this filter",
         "emptySearch": "No rules match your search",
         "modalTitle": "Add firewall rule",
-        "modalScope": "Applies to the entire site, including all spaces.",
         "modalIpHint": "Enter an IPv4 or IPv6 address. Use CIDR notation for a network range.",
-        "modalBlockHint": "Reject matching IPs unless an Allow rule applies.",
-        "modalAllowHint": "Bypass IP firewall checks for matching IPs.",
         "modalOptional": "optional",
         "modalApplyHint": "Changes can take up to one minute to apply.",
         "modalCommitBlock": "Add block rule",
@@ -2900,10 +2861,10 @@
         "modalCancel": "Cancel",
         "modalCommit": "Add rule",
         "modalCommitting": "Adding…",
-        "actionErrorFlip": "Failed to update the rule",
+        "actionErrorFlip": "Could not update the rule. Try again.",
         "actionErrorFlipRevertFailed": "{ip} could not be moved or restored — it is now in neither list. Re-add it manually.",
-        "actionErrorRemove": "Failed to remove the rule",
-        "actionErrorAdd": "Failed to add the rule"
+        "actionErrorRemove": "Could not remove the rule. Try again.",
+        "actionErrorAdd": "Could not add the rule. Try again."
       }
     },
     "logsPage": {
@@ -2935,11 +2896,11 @@
         "encode": "Encode"
       },
       "summary": {
-        "firewallBlocked": "Blocked — {reason}",
+        "firewallBlocked": "Blocked: {reason}",
         "honeypotTripped": "Bot tripped honeypot",
         "encodeJob": "Encode job #{id} {status}",
-        "viewInEncoder": "View in Encoder Queue",
-        "hits": "· {n} hits"
+        "viewInEncoder": "View in encoder queue",
+        "hits": "{n} hits"
       },
       "observation": {
         "thresholdExceeded": "Threshold exceeded for {scope}: {count} (limit {limit} in {minutes} minutes; observation only)",
@@ -2971,7 +2932,7 @@
           "instance": "site"
         }
       },
-      "honeypotLoadFailed": "Failed to load honeypot activity",
+      "honeypotLoadFailed": "Could not load honeypot activity. Reload the page to try again.",
       "loadingHoneypot": "Loading honeypot activity…"
     },
     "homeSectionsPage": {

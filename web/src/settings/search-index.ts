@@ -170,20 +170,20 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', keywords: ['api url', 'bouncer key', 'threat intelligence', 'reputation', 'firewall', 'blocking'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
     { id: 'geoip.mmdb_path', sectionId: 'integrations', label: t('settings.fields.geoip.mmdb_path.label'), keywords: ['mmdb', 'maxmind', 'geoip database', 'geolocation', 'country', 'firewall'], covers: ['geoip.mmdb_path'] },
     { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', keywords: ['proxy', 'vpn detection', 'email', 'free', 'no api key', 'probability'], covers: ['security.getipintel_email'] },
-    { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.masterSwitchAriaLabel'), description: t('pages.firewallPage.masterSwitchHint'), typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
+    { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.masterSwitchAriaLabel'), keywords: ['automated blocking', 'reputation score', 'tor exit list', 'vpn', 'country', 'manual rules'], typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
     { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.levelGroupLabel'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), route: '/admin/firewall/automated', covers: ['security.ip_reputation_threshold'] },
-    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), description: t('pages.firewallPage.torHint'), typeChip: chipFor('security.block_tor'), route: '/admin/firewall/automated', covers: ['security.block_tor'] },
-    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), description: t('pages.firewallPage.vpnHint'), typeChip: chipFor('security.block_vpn'), route: '/admin/firewall/automated', covers: ['security.block_vpn'] },
+    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), keywords: ['tor exit list', 'torproject', 'anonymous'], typeChip: chipFor('security.block_tor'), route: '/admin/firewall/automated', covers: ['security.block_tor'] },
+    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), keywords: ['vpn list', 'datacenter', 'x4bnet', 'proxy'], typeChip: chipFor('security.block_vpn'), route: '/admin/firewall/automated', covers: ['security.block_vpn'] },
     { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), keywords: ['iso code', 'allowlist', 'blocklist', 'allow', 'block', 'visitors', 'country codes'], route: '/admin/firewall/automated', covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
 
     { id: 'security.abuseipdb_daily_quota', sectionId: 'integrations', label: t('settings.fields.security.abuseipdb_daily_quota.label'), keywords: ['abuseipdb', 'checks per day', 'limit'], covers: ['security.abuseipdb_daily_quota'] },
     { id: 'security.getipintel_minute_quota', sectionId: 'integrations', label: t('settings.fields.security.getipintel_minute_quota.label'), keywords: ['getipintel', 'checks per minute', 'limit'], covers: ['security.getipintel_minute_quota'] },
 
     // ── Security (pages/settings/SecuritySettings.vue) ─────────────────
-    { id: 'mac-config', sectionId: 'security', label: t('settings.securitySettings.acp.title'), description: t('settings.securitySettings.acp.hint'), keywords: ['zones', 'wan', 'lan', 'local', 'mfa', 'role policy'], covers: ['security.mac_config'] },
+    { id: 'mac-config', sectionId: 'security', label: t('settings.securitySettings.acp.title'), keywords: ['zones', 'wan', 'lan', 'internet', 'local network', 'local', 'mfa', 'role policy', 'network access', 'multi-factor authentication', 'site account roles'], covers: ['security.mac_config'] },
 
     // ── Bot Protection (pages/settings/BotProtectionSettings.vue) ──────
-    { id: 'crawler.policy', sectionId: 'bot-protection', label: t('settings.botProtectionSettings.title'), description: t('settings.botProtectionSettings.subtitle'), keywords: ['open', 'standard', 'restrictive', 'lockdown', 'custom', 'tier', 'crawler'], typeChip: chipFor('crawler.policy'), covers: ['crawler.policy'] },
+    { id: 'crawler.policy', sectionId: 'bot-protection', label: t('settings.botProtectionSettings.title'), keywords: ['open', 'standard', 'restrictive', 'lockdown', 'custom', 'tier', 'crawler', 'search engines', 'ai scrapers'], typeChip: chipFor('crawler.policy'), covers: ['crawler.policy'] },
     {
       id: 'bot-protection-flags',
       sectionId: 'bot-protection',
@@ -220,8 +220,7 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
       id: 'crawler-observation',
       sectionId: 'bot-protection',
       label: t('settings.crawlerObservation.title'),
-      description: t('settings.crawlerObservation.description'),
-      keywords: ['crawler', 'observation', 'requests', 'documents', 'bandwidth', 'concurrency', 'identity'],
+      keywords: ['crawler', 'observation', 'requests', 'documents', 'bandwidth', 'concurrency', 'identity', 'verified crawler', 'budgets'],
       typeChip: chipFor('crawler.observation_mode'),
       covers: [
         'crawler.observation_mode',
