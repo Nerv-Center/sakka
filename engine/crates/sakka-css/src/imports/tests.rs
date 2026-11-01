@@ -181,17 +181,20 @@ fn rebases_urls_in_files_from_a_subfolder() {
     assert!(out.contains("url(img/a.png)"), "{out}");
 }
 
-/// Thirty files that each import the next one twice would expand to 2^30
-/// copies; the bundle stops at its size limit instead of exhausting memory.
+/// Files that each import the next one twice expand to 2^15 copies within the
+/// depth limit; the bundle stops at its size limit instead of exhausting memory.
 #[test]
 fn rejects_an_import_chain_that_expands_past_the_limit() {
-    const CHAIN: usize = 30;
+    const CHAIN: usize = MAX_IMPORT_DEPTH - 1;
+    let padding = "/* padding */".repeat(64);
     let files: Vec<(String, String)> = (0..CHAIN)
         .map(|i| {
             let next = format!("f{}.css", i + 1);
             (
                 format!("f{i}.css"),
-                format!("@import \"{next}\" layer(a);\n@import \"{next}\" layer(a);\n.r{i} {{ color: red; }}"),
+                format!(
+                    "@import \"{next}\" layer(a);\n@import \"{next}\" layer(a);\n{padding}.r{i} {{ color: red; }}"
+                ),
             )
         })
         .chain(std::iter::once((format!("f{CHAIN}.css"), ".end {}".to_owned())))
@@ -210,6 +213,59 @@ fn rejects_an_import_chain_that_expands_past_the_limit() {
         "took {:?}",
         start.elapsed()
     );
+}
+
+/// Each imported file adds a stack frame here and a block around its rules,
+/// which the CSS parser recurses into; a chain only a little longer than any
+/// theme needs is refused before either can exhaust the stack. A stack
+/// overflow cannot be caught and would take the whole server down.
+#[test]
+fn refuses_an_import_chain_too_deep_for_the_stack() {
+    let chain = |length: usize| -> HashMap<String, String> {
+        (0..length)
+            .map(|i| {
+                (
+                    format!("f{i}.css"),
+                    format!(
+                        "@import \"f{}.css\" layer(a);\n.r{i} {{ color: red; }}",
+                        i + 1
+                    ),
+                )
+            })
+            .chain(std::iter::once((
+                format!("f{length}.css"),
+                ".end {}".to_owned(),
+            )))
+            .collect()
+    };
+    let entry = "@import \"f0.css\" layer(a);";
+
+    let files = chain(300);
+    let refused =
+        on_small_stack(move || inline_local_imports(entry, &|path| files.get(path).cloned()));
+    assert_eq!(refused, Err(ImportError::TooDeep(MAX_IMPORT_DEPTH)));
+
+    // The deepest chain allowed bundles, and its result parses and minifies
+    // without tripping the nesting limit.
+    let files = chain(MAX_IMPORT_DEPTH - 1);
+    let result = on_small_stack(move || {
+        let css = inline_local_imports(entry, &|path| files.get(path).cloned()).unwrap();
+        crate::minify(&css)
+    });
+    assert_eq!(result.warnings, Vec::<String>::new());
+    assert!(result.css.contains(".end"), "{}", result.css);
+}
+
+/// Run `work` on a thread with the 1 MiB stack a Windows main thread has, so a
+/// recursion that outgrows it aborts the test run instead of passing unnoticed
+/// on a larger stack.
+fn on_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(work)
+        .unwrap()
+        .join()
+        .unwrap()
 }
 
 #[test]

@@ -20,7 +20,8 @@
 //! included. Relative `url()`s in a file from a subfolder are rewritten
 //! against the root (see [`crate::urls::rebase`]), so they still name the
 //! file the author meant once the rules sit in the entry stylesheet. A bundle
-//! larger than [`MAX_BUNDLE_BYTES`] is refused.
+//! larger than [`MAX_BUNDLE_BYTES`], or imports nested deeper than
+//! [`MAX_IMPORT_DEPTH`], are refused.
 
 /// Why a stylesheet could not be bundled.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub enum ImportError {
     Missing(String),
     /// The bundle would grow past this many bytes.
     TooLarge(usize),
+    /// Files import each other more than this many levels deep.
+    TooDeep(usize),
 }
 
 impl std::fmt::Display for ImportError {
@@ -39,6 +42,7 @@ impl std::fmt::Display for ImportError {
             Self::Cycle(path) => write!(f, "CSS import cycle at {path}"),
             Self::Missing(path) => write!(f, "imported CSS file not found: {path}"),
             Self::TooLarge(limit) => write!(f, "bundled CSS would exceed {limit} bytes"),
+            Self::TooDeep(limit) => write!(f, "CSS imports nest more than {limit} levels deep"),
         }
     }
 }
@@ -50,6 +54,12 @@ impl std::error::Error for ImportError {}
 /// import each other repeatedly could otherwise grow exponentially and
 /// exhaust memory during a build or a preview.
 pub const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
+
+/// How many files deep imports may nest. Theme stylesheets split one or two
+/// levels; each level is another stack frame while bundling and a block around
+/// the imported rules, so the limit stays well inside the nesting the CSS parser
+/// is allowed of the CSS parser.
+pub const MAX_IMPORT_DEPTH: usize = 16;
 
 /// Replace each leading local layered `@import` of `css` with the imported
 /// file wrapped in `@layer <name> { ... }`, recursively. `load` returns the
@@ -119,6 +129,9 @@ impl Bundler<'_> {
             let path = resolve(target).ok_or_else(|| ImportError::Missing((*target).to_owned()))?;
             if self.stack.contains(&path) {
                 return Err(ImportError::Cycle(path));
+            }
+            if self.stack.len() == MAX_IMPORT_DEPTH {
+                return Err(ImportError::TooDeep(MAX_IMPORT_DEPTH));
             }
             let text = self.text(&path)?;
             self.size += text.len()
