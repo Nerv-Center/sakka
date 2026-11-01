@@ -740,23 +740,25 @@ pub(super) async fn resolve_structure_by_theme(
     use sakka_content::render::manifest::ThemeManifest;
 
     let themes_dir = project_dir.join("themes");
-    let mut theme_names = Vec::new();
-    for entry in std::fs::read_dir(&themes_dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir()
-            && let Ok(name) = entry.file_name().into_string()
-        {
-            theme_names.push(name);
+    // The theme folders and their manifests are read off the runtime. A
+    // missing / malformed manifest → no editable surface → no structure.
+    let manifests = tokio::task::spawn_blocking(move || -> Result<Vec<(String, ThemeManifest)>> {
+        let mut manifests = Vec::new();
+        for entry in std::fs::read_dir(&themes_dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && let Ok(name) = entry.file_name().into_string()
+                && let Ok(Some(manifest)) = ThemeManifest::load(&themes_dir.join(&name))
+            {
+                manifests.push((name, manifest));
+            }
         }
-    }
+        Ok(manifests)
+    })
+    .await??;
 
     let mut out = HashMap::new();
-    for theme in theme_names {
-        // A missing / malformed manifest → no editable surface → no structure.
-        let manifest = match ThemeManifest::load(&themes_dir.join(&theme)) {
-            Ok(Some(m)) => m,
-            _ => continue,
-        };
+    for (theme, manifest) in manifests {
         let mut values = manifest.structure_defaults();
 
         // Overlay the site-wide ("default" scope) override; absent / malformed

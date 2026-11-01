@@ -691,3 +691,23 @@ async fn resolve_space_theme_reads_the_card_default_off_the_runtime_thread() {
     assert_eq!(card_default.as_deref(), Some("banner"));
     assert!(notice.is_none());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn structure_resolution_reads_manifests_off_the_runtime_thread() {
+    let tmp = TempDir::new().unwrap();
+    let project_dir = tmp.path().to_path_buf();
+    write_theme_with_structure(&project_dir.join("themes"), "termo");
+    let manifest = project_dir.join("themes/termo/theme.toml");
+    let contents = fs::read(&manifest).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = {
+        let pool = pool.clone();
+        async move { resolve_structure_by_theme(&project_dir, &pool).await }
+    };
+    let resolved = crate::test_fifo::assert_reads_off_runtime(&manifest, &contents, request)
+        .await
+        .unwrap();
+    let termo = resolved.get("termo").expect("structured theme present");
+    assert_eq!(termo.get("chrome").map(String::as_str), Some("on"));
+}
