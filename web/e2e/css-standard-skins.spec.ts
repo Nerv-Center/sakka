@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, type APIRequestContext, type Page } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
-import { removePortalSpace, seedPortalSpace } from './_portal'
+import { removePortalPosts, seedPortalSpace } from './_portal'
 
 // The built-in skins select every element by its old name and its standard
 // name. On post and index pages, where the base theme's rules also carry both
@@ -189,8 +189,7 @@ test.describe('Built-in skins', () => {
       ...SECTION_STYLES.map((style) => ({ id: style, name: style, type: 'posts', presentation: { kind: 'section', style } })),
       { id: 'saved', name: 'Saved', type: 'text', body: SAVED_BODY, css: SAVED_CSS, css_enabled: true },
     ]
-    // A worker that restarts keeps its server, so the name is new each time.
-    space = await seedPortalSpace(request, `CSS standard skins ${crypto.randomUUID().slice(0, 8)}`, POSTS, sections, 'Sample')
+    space = await seedPortalSpace(request, 'CSS standard skins', POSTS, sections, 'Sample')
     const response = await request.get('/api/settings/instance')
     const { values } = await response.json() as { values: Record<string, unknown> }
     const value = values['site.default_theme']
@@ -210,7 +209,7 @@ test.describe('Built-in skins', () => {
 
   test.afterAll(async ({ request }) => {
     await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
-    await removePortalSpace(request, space, POSTS)
+    await removePortalPosts(space, POSTS)
     await request.delete(`/api/admin/pages/${TEXT_PAGE}`)
   })
 

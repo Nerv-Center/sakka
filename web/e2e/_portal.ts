@@ -1,5 +1,5 @@
 import { expect, type Page, type APIRequestContext } from './fixtures'
-import { deletePost, seedPost } from './_helpers'
+import { purgePost, seedPost } from './_helpers'
 import type { SpacePortalEditorState } from '../src/api/generated'
 
 export async function portalState(request: APIRequestContext, space = 'example'): Promise<SpacePortalEditorState> {
@@ -54,20 +54,32 @@ export async function publishPortalSections(request: APIRequestContext, space: s
   }, { timeout: 60_000 }).toBe('succeeded')
 }
 
-/** Create a public blog with the given posts and publish the sections as its portal. */
-export async function seedPortalSpace(request: APIRequestContext, name: string, posts: string[], sections: Record<string, unknown>[], description = '') {
-  const created = await request.post('/api/spaces', { data: { name, description, space_type: 'blog', visibility: 'public' } })
+/**
+ * Create a public space, or return the one that already has this name. The API
+ * cannot delete a space, so one seeded earlier stays on the worker's server for
+ * the life of the server.
+ */
+export async function ensureSpace(request: APIRequestContext, data: { name: string; space_type: string; description?: string }) {
+  const listed = await request.get('/api/spaces')
+  expect(listed.ok(), await listed.text()).toBe(true)
+  const existing = (await listed.json() as { name: string; slug: string }[]).find(space => space.name === data.name)
+  if (existing) return existing.slug
+  const created = await request.post('/api/spaces', { data: { ...data, visibility: 'public' } })
   expect(created.ok(), await created.text()).toBe(true)
-  const { slug } = await created.json() as { slug: string }
+  return (await created.json() as { slug: string }).slug
+}
+
+/** Make sure a public blog exists with the given posts, and publish the sections as its portal. */
+export async function seedPortalSpace(request: APIRequestContext, name: string, posts: string[], sections: Record<string, unknown>[], description = '') {
+  const slug = await ensureSpace(request, { name, description, space_type: 'blog' })
   for (const post of posts) await seedPost(post, post, { space: slug })
   await publishPortalSections(request, slug, sections)
   return slug
 }
 
-/** Delete a space seedPortalSpace made, if it is there. */
-export async function removePortalSpace(request: APIRequestContext, slug: string, posts: string[]) {
-  for (const post of posts) await deletePost(post, { space: slug })
-  await request.delete(`/api/spaces/${slug}`)
+/** Delete the posts seedPortalSpace made in a space. The space itself stays. */
+export async function removePortalPosts(slug: string, posts: string[]) {
+  for (const post of posts) await purgePost(post, { space: slug })
 }
 
 export const heroSection = (hero: Record<string, unknown>) => ({ id: 'hero', name: 'Hero', type: 'featured_posts', ...hero })

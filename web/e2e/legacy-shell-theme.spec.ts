@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, type APIRequestContext } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
-import { heroSection, removePortalSpace, seedPortalSpace } from './_portal'
+import { heroSection, removePortalPosts, seedPortalSpace } from './_portal'
 
 // A child theme made before the shell moved onto the CSS standard keeps its
 // own base.html, which has only the old class names, while it still gets the
@@ -166,14 +166,13 @@ test.describe('A child theme with a hero.html from before the CSS standard', () 
     const settings = await request.get('/api/settings/instance')
     const value = (await settings.json() as { values: Record<string, unknown> }).values['site.default_theme']
     previousTheme = typeof value === 'string' && value !== HERO_THEME ? value : ''
-    await removePortalSpace(request, HERO_SPACE, HERO_POSTS)
     expect(await seedPortalSpace(request, 'Legacy hero space', HERO_POSTS, [heroSection({ hero_style: 'carousel' })])).toBe(HERO_SPACE)
   })
 
   test.afterAll(async ({ request }) => {
     await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previousTheme } }))
     await request.delete(`/api/themes/${HERO_THEME}`)
-    await removePortalSpace(request, HERO_SPACE, HERO_POSTS)
+    await removePortalPosts(HERO_SPACE, HERO_POSTS)
   })
 
   test('its carousel looks like a current one and advances', async ({ page, request }) => {

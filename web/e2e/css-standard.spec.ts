@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, workerServer, type APIRequestContext, type Page } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
-import { heroSection, removePortalSpace, seedPortalSpace } from './_portal'
-import { deletePost, seedPost } from './_helpers'
+import { ensureSpace, heroSection, removePortalPosts, seedPortalSpace } from './_portal'
+import { purgePost, seedPost } from './_helpers'
 
 // Checks public pages against the CSS standard exported by
 // `cargo test -p sakka-css export_standard -- --ignored`.
@@ -230,10 +230,15 @@ export const REQUIRED_OBJECTS: { page: string; objects: string[]; parts?: string
   },
 ]
 
+async function removePlainPage(request: APIRequestContext) {
+  const removed = await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
+  expect(removed.ok() || removed.status() === 404, await removed.text()).toBe(true)
+}
+
 test.beforeAll(async ({ request }) => {
-  // A worker that restarts after a failure keeps its server.
-  await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
-  await removePortalSpace(request, FOCUS_HERO, HERO_POSTS)
+  // Playwright splits this file into one group of tests per worker, each with
+  // its own run of these hooks, and a worker can take a second group on the
+  // server it already has. Every step here has to work on a server already seeded.
   const hero = { decorator: 'rune', top_bar: true, hero_image: 'mascot.png' }
   expect(await seedPortalSpace(request, 'CSS standard carousel hero', HERO_POSTS, [
     heroSection({ ...hero, hero_style: 'carousel' }),
@@ -258,12 +263,10 @@ test.beforeAll(async ({ request }) => {
     'tags = ["alpha", "beta"]', 'series = "css-standard"', 'episode = 2', 'cover = "cover.png"',
     'license = "All rights reserved"',
   ], FULL_POST_BODY)
-  await removePortalSpace(request, PROSE_SPACE, [])
   expect(await seedPortalSpace(request, 'CSS standard prose', [], [
     { id: 'prose', name: 'Prose', type: 'text', body: PROSE_HTML },
     { id: 'sized', name: 'Sized', type: 'text', body: '<p>Sized</p>', css: '& { font-size: 2rem }', css_enabled: true },
   ])).toBe(PROSE_SPACE)
-  await removePortalSpace(request, COMPONENTS_SPACE, [])
   expect(await seedPortalSpace(request, 'CSS standard components', [], [
     {
       id: 'gallery', name: 'Gallery', type: 'gallery',
@@ -282,23 +285,17 @@ test.beforeAll(async ({ request }) => {
     },
     { id: 'buttons', name: 'Buttons', type: 'buttons', body: '<p>Go</p>', items: [{ label: 'Play', url: 'https://example.com/' }] },
   ])).toBe(COMPONENTS_SPACE)
-  await removePortalSpace(request, INDEX_SPACE, INDEX_POSTS)
   // A space without a published page renders the space index template.
-  const indexSpace = await request.post('/api/spaces', {
-    data: { name: 'CSS standard index', description: 'A space with two categories', space_type: 'blog', visibility: 'public' },
-  })
-  expect(indexSpace.ok(), await indexSpace.text()).toBe(true)
-  expect((await indexSpace.json() as { slug: string }).slug).toBe(INDEX_SPACE)
+  expect(await ensureSpace(request, {
+    name: 'CSS standard index', description: 'A space with two categories', space_type: 'blog',
+  })).toBe(INDEX_SPACE)
   for (const post of INDEX_POSTS) await seedPost(post, post, { space: INDEX_SPACE })
   const category = await request.post(`/api/spaces/${INDEX_SPACE}/categories`, { data: { name: 'Extra' } })
-  expect(category.ok(), await category.text()).toBe(true)
+  expect(category.ok() || category.status() === 409, await category.text()).toBe(true)
   for (const [slug, type] of [[WIKI_SPACE, 'wiki'], [NOTES_SPACE, 'notes']]) {
-    await request.delete(`/api/spaces/${slug}`)
-    const typed = await request.post('/api/spaces', { data: { name: `CSS standard ${type}`, space_type: type, visibility: 'public' } })
-    expect(typed.ok(), await typed.text()).toBe(true)
-    expect((await typed.json() as { slug: string }).slug).toBe(slug)
+    expect(await ensureSpace(request, { name: `CSS standard ${type}`, space_type: type })).toBe(slug)
   }
-  await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
+  await removePlainPage(request)
   const created = await request.post('/api/admin/pages', {
     data: { slug: PLAIN_PAGE, title: 'CSS standard plain page', template: 'blank-block' },
   })
@@ -317,17 +314,11 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await request.delete(`/api/admin/pages/${PLAIN_PAGE}`)
-  await removePortalSpace(request, PROSE_SPACE, [])
-  await removePortalSpace(request, COMPONENTS_SPACE, [])
-  await removePortalSpace(request, INDEX_SPACE, INDEX_POSTS)
-  await request.delete(`/api/spaces/${WIKI_SPACE}`)
-  await request.delete(`/api/spaces/${NOTES_SPACE}`)
-  for (const post of [FIRST_POST, FULL_POST, LAST_POST]) await deletePost(post)
-  await deletePost(CAROUSEL_POST)
-  await deletePost(COMPONENT_POST)
-  await removePortalSpace(request, CAROUSEL_HERO, HERO_POSTS)
-  await removePortalSpace(request, FOCUS_HERO, HERO_POSTS)
+  await removePlainPage(request)
+  await removePortalPosts(INDEX_SPACE, INDEX_POSTS)
+  for (const post of [FIRST_POST, FULL_POST, LAST_POST, CAROUSEL_POST, COMPONENT_POST]) await purgePost(post)
+  await removePortalPosts(CAROUSEL_HERO, HERO_POSTS)
+  await removePortalPosts(FOCUS_HERO, HERO_POSTS)
 })
 
 // Parts the page's scripts add beside the object, not inside it: the backdrop
