@@ -16,7 +16,8 @@ pub(super) async fn reconcile(
     generation: &BuildGeneration,
     project: &std::path::Path,
 ) -> Result<()> {
-    let active = generation.active_id()?;
+    let probe = generation.activation_probe();
+    let active = tokio::task::spawn_blocking(move || probe.active_id()).await??;
     if let Some(active) = active.as_deref() {
         post_exports::finalize(pool, active, project).await?;
         owned_exports::finalize(pool, active, project).await?;
@@ -140,7 +141,12 @@ async fn abandon_failed_generation(
     probe: &crate::publication::ActivationProbe,
     id: &str,
 ) -> Result<bool> {
-    if probe.active_id()?.as_deref() == Some(id) {
+    let probe = probe.clone();
+    if tokio::task::spawn_blocking(move || probe.active_id())
+        .await??
+        .as_deref()
+        == Some(id)
+    {
         return Ok(false);
     }
     sakka_db::post_exports::abandon(pool, id).await?;

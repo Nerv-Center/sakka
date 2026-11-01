@@ -381,9 +381,11 @@ fn copy_legacy(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Reads the exact output store after a worker consumes its generation.
+/// Reads the exact output store without borrowing its generation, so the read
+/// can run in spawn_blocking, including after a worker consumes the generation.
 /// The caller retains that generation's writer throughout recovery decisions.
 #[cfg(feature = "serve")]
+#[derive(Clone)]
 pub(crate) struct ActivationProbe {
     root: PathBuf,
 }
@@ -449,13 +451,7 @@ impl BuildGeneration {
         &self.id
     }
 
-    /// Read the active identity while this generation owns the build writer.
-    #[cfg(feature = "serve")]
-    pub(crate) fn active_id(&self) -> Result<Option<String>> {
-        Ok(self.store.manifest()?.map(|m| m.current))
-    }
-
-    /// Keep an exact store reader for post-worker activation checks.
+    /// Keep an exact store reader for activation checks.
     #[cfg(feature = "serve")]
     pub(crate) fn activation_probe(&self) -> ActivationProbe {
         ActivationProbe {
