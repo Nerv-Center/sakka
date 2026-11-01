@@ -55,12 +55,12 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
           <div class="meta">
             <span v-if="profile.is_local">{{ t('profile.userProfile.localUser') }}</span>
             <span v-else>
-              {{ t('profile.userProfile.externalContributor') }} ·
+              {{ t('profile.userProfile.externalContributor') }},
               {{ t('profile.userProfile.notLocalAccount') }}
             </span>
-            <template v-if="profile.is_local && profile.member_since">
-              · {{ t('profile.userProfile.memberSince') }} {{ memberSinceLabel(profile.member_since) }}
-            </template>
+            <span v-if="profile.is_local && profile.member_since">
+              {{ t('profile.userProfile.memberSince') }} {{ memberSinceLabel(profile.member_since) }}
+            </span>
           </div>
         </div>
       </header>
@@ -79,7 +79,7 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
             <div class="post-title">{{ p.title }}</div>
             <div class="post-path">{{ p.space }} / {{ p.category }} / {{ p.slug }}</div>
             <div class="post-meta">
-              {{ t('profile.userProfile.edited') }} {{ lastSeenLabel(p.last_seen) }} ·
+              {{ t('profile.userProfile.edited') }} {{ lastSeenLabel(p.last_seen) }},
               {{ p.edit_count }} {{ t('profile.userProfile.edits') }}
             </div>
           </li>
@@ -107,7 +107,7 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
 }
 .display-name { margin: 0; font-size: 1.5em; }
 .identity-string { font-family: ui-monospace, monospace; font-size: 0.9em; color: var(--admin-muted); }
-.meta { font-size: 0.85em; color: var(--admin-muted); margin-top: 4px; }
+.meta { display: flex; flex-wrap: wrap; column-gap: 12px; font-size: 0.85em; color: var(--admin-muted); margin-top: 4px; }
 .section-title { font-size: 1.1em; margin-top: 24px; margin-bottom: 12px; }
 .count { color: var(--admin-muted); font-weight: normal; margin-left: 4px; }
 .contributions-list { list-style: none; padding: 0; margin: 0; }

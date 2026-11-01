@@ -64,7 +64,6 @@ const {
           <div class="i-carbon-fingerprint text-2xl text-admin-accent shrink-0"></div>
           <div>
             <div class="text-sm font-semibold text-admin-fg">{{ t('pages.mfaSetupPage.passkeyTitle') }}</div>
-            <div class="text-xs text-admin-muted">{{ t('pages.mfaSetupPage.passkeyDesc') }}</div>
           </div>
         </div>
 
@@ -117,7 +116,6 @@ const {
           <div class="i-carbon-two-factor-authentication text-2xl text-admin-accent shrink-0"></div>
           <div>
             <div class="text-sm font-semibold text-admin-fg">{{ t('pages.mfaSetupPage.totpTitle') }}</div>
-            <div class="text-xs text-admin-muted">{{ t('pages.mfaSetupPage.totpDesc') }}</div>
           </div>
         </div>
 

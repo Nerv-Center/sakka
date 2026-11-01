@@ -55,7 +55,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
   const columns: ColumnDef[] = [
     { key: 'identity_value', label: 'Recipient', sortable: true },
     { key: 'role', label: 'Role', sortable: true },
-    { key: 'scope_type', label: 'Scope', sortable: true },
+    { key: 'scope_type', label: 'Access', sortable: true },
     { key: 'status', label: 'Status', sortable: false },
     { key: 'use_count', label: 'Uses', sortable: true },
     { key: 'expires_at', label: 'Expires', sortable: true },

@@ -39,7 +39,7 @@ const roleOptions = computed(() => [
 const filterOrigin = ref('')
 const originOptions = computed(() => {
   const providers = new Set(users.value.flatMap(u => u.providers))
-  const opts = [{ value: 'local', label: 'local' }]
+  const opts = [{ value: 'local', label: 'Local' }]
   for (const p of [...providers].sort()) opts.push({ value: p, label: p })
   return opts
 })
@@ -98,8 +98,6 @@ const table = useDataTable<UserEntry>({
   defaultSort: { column: 'created_at', direction: 'desc' },
   pageSize: 25,
 })
-
-const ROLES = ['admin', 'user']
 
 const pendingDelete = ref<UserEntry | null>(null)
 const deleting = ref(false)
@@ -194,7 +192,7 @@ function formatDate(ts: number): string {
             </template>
             <template #actions>
               <router-link :to="{ name: 'admin-invitations' }" class="btn-primary text-xs">
-                <i class="i-carbon-send-alt mr-1" />Invite User
+                <i class="i-carbon-send-alt mr-1" />Invite user
               </router-link>
             </template>
           </DataTableToolbar>
@@ -208,10 +206,10 @@ function formatDate(ts: number): string {
           <td class="px-4 py-2.5">
             <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
           </td>
-          <td class="px-4 py-2.5 text-admin-muted">{{ row.email ?? '&mdash;' }}</td>
+          <td class="px-4 py-2.5 text-admin-muted">{{ row.email ?? '—' }}</td>
           <td class="px-4 py-2.5">
             <div class="flex items-center gap-1">
-              <Badge variant="gray" size="xs">local</Badge>
+              <Badge variant="gray" size="xs">Local</Badge>
               <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
             </div>
           </td>
@@ -249,7 +247,7 @@ function formatDate(ts: number): string {
             <span class="data-card-label">Origin</span>
             <span class="data-card-value">
               <span class="flex items-center gap-1">
-                <Badge variant="gray" size="xs">local</Badge>
+                <Badge variant="gray" size="xs">Local</Badge>
                 <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
               </span>
             </span>
@@ -263,7 +261,7 @@ function formatDate(ts: number): string {
               @click.stop
               @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+              <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
             </select>
             <button
               class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
