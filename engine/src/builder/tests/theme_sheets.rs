@@ -508,3 +508,56 @@ fn a_layer_of_the_child_stays_below_tokens_and_settings() {
         assert!(css.starts_with(&expected), "{written}:\n{css}");
     }
 }
+
+/// A byte order mark, as some Windows editors write, is not CSS. Left in place
+/// it became part of the first selector, and the minifier dropped all the rules.
+#[test]
+fn a_byte_order_mark_does_not_lose_the_rules_of_a_theme() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(
+        &tmp,
+        "\u{feff}@import url(\"part.css\") layer(theme);\n.mine-rule { color: red; }\n",
+    );
+    fs::write(
+        child.join("static/part.css"),
+        "\u{feff}.part-rule { color: red; }\n",
+    )
+    .unwrap();
+    fs::write(
+        child.join("identity.css"),
+        "\u{feff}.skin-rule { color: red; }\n",
+    )
+    .unwrap();
+
+    let css = build_on_small_stack(tmp.path());
+    assert!(!css.contains('\u{feff}'), "{css}");
+    for rule in [
+        ".mine-rule{color:red}",
+        ".part-rule{color:red}",
+        ".skin-rule{color:red}",
+    ] {
+        assert!(css.contains(rule), "{rule}");
+    }
+}
+
+#[tokio::test]
+async fn a_byte_order_mark_does_not_reach_a_custom_snippet() {
+    let pool = sakka_db::test_support::pool().await;
+    let snippets = serde_json::json!([{
+        "id": "bom", "name": "Bom", "type": "css", "enabled": true, "sort_order": 0,
+        "code": "\u{feff}.snippet-rule { color: red; }",
+    }]);
+    sakka_db::settings::set(
+        &pool,
+        sakka_db::settings::SITE_CUSTOM_SNIPPETS,
+        &snippets.to_string(),
+    )
+    .await
+    .unwrap();
+
+    let (css, _) = crate::builder::enrichment::resolve_custom_snippets(&pool, false)
+        .await
+        .unwrap();
+    assert!(css.contains(".snippet-rule"), "{css}");
+    assert!(!css.contains('\u{feff}'), "{css}");
+}

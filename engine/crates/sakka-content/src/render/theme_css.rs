@@ -52,7 +52,8 @@ pub fn read_from_chain(chain: &[PathBuf], path: &str) -> Option<String> {
         .find_map(|folder| read_inside(folder, path).ok())
 }
 
-/// The text of `folder/path`, which must resolve to a file inside `folder`.
+/// The text of `folder/path`, which must resolve to a file inside `folder`,
+/// without a UTF-8 byte order mark: left in place it joins the first selector.
 pub fn read_inside(folder: &Path, path: &str) -> std::io::Result<String> {
     let root = folder.canonicalize()?;
     let file = folder.join(path).canonicalize()?;
@@ -62,7 +63,11 @@ pub fn read_inside(folder: &Path, path: &str) -> std::io::Result<String> {
             "the file resolves outside the theme folder",
         ));
     }
-    std::fs::read_to_string(file)
+    let mut text = std::fs::read_to_string(file)?;
+    if text.starts_with('\u{feff}') {
+        text.drain(..'\u{feff}'.len_utf8());
+    }
+    Ok(text)
 }
 
 /// A theme's structural skin as one text: `identity.css`, then each `.css` file
