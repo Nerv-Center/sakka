@@ -9,6 +9,100 @@ import yaml
 from _ci_pipeline import CHECKS, local_pipeline, verify_results, assembly_step
 
 
+def dependencies(step: dict) -> list:
+    """(name, optional) for each item of a step's depends_on."""
+    return [(dep['name'], dep.get('optional', False)) if isinstance(dep, dict) else (dep, False)
+            for dep in step.get('depends_on', [])]
+
+
+def required_steps(steps: dict, name: str) -> set:
+    """Every step that must succeed before `name`. An optional dependency does not count."""
+    required = set()
+    pending = [name]
+    while pending:
+        for dep, optional in dependencies(steps[pending.pop()]):
+            if not optional and dep not in required:
+                required.add(dep)
+                pending.append(dep)
+    return required
+
+
+def stages(config: dict, event: str) -> list:
+    """Group an event's steps as Woodpecker does: one stage after the step's latest dependency.
+
+    A stage starts only when the whole previous stage has finished. An optional
+    dependency on a step the event does not run is dropped; a required one is an error.
+    """
+    steps = {name: step for name, step in config['steps'].items()
+             if any(event in ([rule['event']] if isinstance(rule['event'], str) else rule['event'])
+                    for rule in step['when'])}
+    levels = {}
+
+    def level(name):
+        if name not in levels:
+            present = []
+            for dep, optional in dependencies(steps[name]):
+                if dep in steps:
+                    present.append(dep)
+                elif not optional:
+                    raise ValueError(f'{name} requires {dep}, which a {event} does not run')
+            levels[name] = 1 + max(map(level, present), default=-1)
+        return levels[name]
+
+    grouped = [set() for _ in range(1 + max(map(level, steps)))]
+    for name in steps:
+        grouped[level(name)].add(name)
+    return grouped
+
+
+class ReleaseOrderTests(unittest.TestCase):
+    def setUp(self):
+        self.config = yaml.safe_load((Path(__file__).parents[1] / '.woodpecker.yml').read_text())
+        self.steps = self.config['steps']
+
+    def test_sign_cannot_run_without_every_check(self):
+        required = required_steps(self.steps, 'sign')
+        for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-web', 'test-browser',
+                      'build-amd64', 'build-arm64'):
+            with self.subTest(check=check):
+                self.assertIn(check, required)
+                self.assertNotEqual('ignore', self.steps[check].get('failure'))
+        self.assertFalse([rule for rule in self.steps['sign']['when'] if 'status' in rule])
+
+    def test_tag_runs_checks_and_builds_in_one_stage(self):
+        self.assertEqual([{'build-editor-syntax'}, {'build-web'},
+                          {'audit-deps', 'test-engine', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64'},
+                          {'test-browser'}, {'sign'}, {'release'}, {'publish-image'}],
+                         stages(self.config, 'tag'))
+
+    def test_push_starts_its_checks_together(self):
+        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-web'}],
+                         stages(self.config, 'push'))
+
+    def test_frontend_steps_wait_for_the_parser_assets(self):
+        for step in ('build-web', 'test-web'):
+            self.assertIn('build-editor-syntax', required_steps(self.steps, step))
+
+    def test_binaries_embed_a_finished_frontend(self):
+        for build in ('build-amd64', 'build-arm64'):
+            self.assertIn('build-web', required_steps(self.steps, build))
+        self.assertIn('pnpm run build', self.steps['build-web']['commands'])
+        self.assertEqual(['if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi'],
+                         [command for command in self.steps['test-web']['commands'] if 'pnpm run build' in command])
+
+    def test_release_builds_do_not_share_a_cargo_target_directory(self):
+        outputs = {'build-amd64': 'release/sakka dist/sakka-linux-x86_64',
+                   'build-arm64': 'aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64'}
+        directories = set()
+        for build, output in outputs.items():
+            directory = self.steps[build]['environment']['CARGO_TARGET_DIR']
+            directories.add(directory)
+            self.assertIn(f'cp {directory}/{output}', self.steps[build]['commands'])
+        self.assertEqual(2, len(directories))
+        self.assertNotIn('target', directories)
+        self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
+
+
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.config = yaml.safe_load((Path(__file__).parents[1] / '.woodpecker.yml').read_text())

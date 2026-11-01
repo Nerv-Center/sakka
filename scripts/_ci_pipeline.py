@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shlex
 
-CHECKS = ('audit-deps', 'test-engine', 'build-editor-syntax', 'test-web', 'build-amd64',
+CHECKS = ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
           'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-image'}
 REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
@@ -39,6 +39,11 @@ def _has_secret(value) -> bool:
     return isinstance(value, list) and any(_has_secret(v) for v in value)
 
 
+def dependency_names(step: dict) -> list:
+    """Names in depends_on, whose items are step names or {name, optional} objects."""
+    return [dep['name'] if isinstance(dep, dict) else dep for dep in step.get('depends_on', [])]
+
+
 def local_pipeline(config: dict) -> dict:
     steps = config['steps']
     unknown = set(steps) - set(CHECKS[:-1]) - PUBLICATION - REPAIR
@@ -55,7 +60,7 @@ def local_pipeline(config: dict) -> dict:
         step = assembly_step(steps['publish-image']) if name == 'assemble-image' else deepcopy(steps[name])
         if _has_secret(step) or 'settings' in step:
             raise ValueError('Local checks cannot use secrets or publishing plugins: ' + name)
-        if any(dep not in selected for dep in step.get('depends_on', [])):
+        if any(dep not in selected for dep in dependency_names(step)):
             raise ValueError('Invalid local check dependency order: ' + name)
         step.pop('when', None)
         step['depends_on'] = [previous] if previous else []

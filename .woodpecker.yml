@@ -1,9 +1,17 @@
 # Sakka CI — test on every push, build + sign + release on tags.
 #
 # Pipeline strategy (test pyramid):
-#   Every push:         web tests and audit, schema checks, frontend build
+#   Every push:         parser build; then web tests and audit, schema checks,
+#                       frontend build
 #   Rust-side changes:  Rust tests and cargo audits (paths under variables)
-#   Tags only:          binary builds, full browser suite, sign and release
+#   Tags only:          parser and frontend builds; then all checks and binary
+#                       builds side by side; then full browser suite, sign and
+#                       release
+#
+# Woodpecker runs steps in stages. A step's stage comes after its latest
+# depends_on, and a stage starts only when the whole previous stage has finished,
+# so a step that depends on one long step of a stage waits for all of that stage.
+# Tag runs must fit in the repository's 60-minute limit on Codeberg.
 
 when:
   - event: push
@@ -48,9 +56,43 @@ variables:
         ignore_message: '[ALL]'
 
 steps:
+  # ── Parser assets (push + tag) ─────────────────────────────────────────
+  # The frontend build, the web tests and the browser tests read
+  # target/editor-syntax.
+
+  build-editor-syntax:
+    image: rust:1.94-bookworm
+    when:
+      - event: [push, tag]
+    commands:
+      - apt-get update -qq && apt-get install -yqq python3
+      - rustup target add wasm32-unknown-unknown
+      - cargo install wasm-bindgen-cli --version 0.2.126 --locked --root target/tools/wasm-bindgen
+      - SAKKA_WASM_BINDGEN=target/tools/wasm-bindgen/bin/wasm-bindgen python3 scripts/_editor_syntax.py
+    depends_on: []
+
+  # ── Frontend for the release binaries (tags) ───────────────────────────
+  # Cargo embeds web/dist while it compiles the sakka crate. If web/dist is
+  # missing, engine/build.rs writes a placeholder page and the build still
+  # succeeds, so no binary build may start before this step has finished.
+
+  build-web:
+    image: node:22
+    when:
+      - event: tag
+    commands:
+      - corepack enable
+      - cd web
+      - pnpm install --frozen-lockfile --config.engine-strict=true
+      - pnpm run build
+    depends_on: [build-editor-syntax]
+
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
-  # depends_on: [] starts each check at once. A push has no other step with
-  # depends_on, so without it Woodpecker would run the checks one by one.
+  # Only test-web reads the parser assets. audit-deps and test-engine wait for
+  # them as well so that all three share a stage: a check in an earlier stage
+  # would delay everything after it until the check had finished. On a tag the
+  # same applies to build-web and the binary builds. build-web does not exist on
+  # a push, so that dependency is optional and drops away there.
 
   audit-deps:
     image: rust:1.94-bookworm
@@ -62,7 +104,7 @@ steps:
       - cargo deny check
       - cargo audit
       - cargo vet --locked
-    depends_on: []
+    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
   test-engine:
     image: rust:1.94-bookworm
@@ -80,18 +122,7 @@ steps:
       - cargo test --workspace --locked export_ -- --ignored
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
-    depends_on: []
-
-  build-editor-syntax:
-    image: rust:1.94-bookworm
-    when:
-      - event: [push, tag]
-    commands:
-      - apt-get update -qq && apt-get install -yqq python3
-      - rustup target add wasm32-unknown-unknown
-      - cargo install wasm-bindgen-cli --version 0.2.126 --locked --root target/tools/wasm-bindgen
-      - SAKKA_WASM_BINDGEN=target/tools/wasm-bindgen/bin/wasm-bindgen python3 scripts/_editor_syntax.py
-    depends_on: []
+    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
   test-web:
     image: node:22
@@ -113,24 +144,33 @@ steps:
       # CSS health metrics for the project's theme CSS (Project Wallace).
       # Report-only — surfaces specificity/complexity/size, never fails the build.
       - pnpm analyze:css
-      # Build web/dist for downstream cargo build steps (RustEmbed picks it up).
       # Building on every push catches frontend-side breakage before tag time.
-      - pnpm run build
-    depends_on: [build-editor-syntax]
+      # On a tag, build-web has already run this build, and writing web/dist
+      # again would change what the binary builds embed while they compile.
+      - if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi
+    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+
+  # ── Release builds (tags) ──────────────────────────────────────────────
+  # Each build has its own Cargo target directory, because a cross build locks
+  # the host's release directory as well as its target's, and the other build
+  # would wait for that lock. test-engine uses the default target/, and
+  # scripts/_tinymist.py sets its own directory under target/tools/.
 
   build-amd64:
     image: rust:1.94-bookworm
     when:
       - event: tag
+    environment:
+      CARGO_TARGET_DIR: target/amd64
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
       - sh scripts/cargo-cyclonedx/install.sh
       - cargo build --release --locked --features s3,analytics,monitor
       - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
       - mkdir -p dist
-      - cp target/release/sakka dist/sakka-linux-x86_64
+      - cp target/amd64/release/sakka dist/sakka-linux-x86_64
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
-    depends_on: [test-engine, test-web]
+    depends_on: [build-web]
 
   build-tinymist:
     image: rust:1.94-bookworm
@@ -141,12 +181,15 @@ steps:
       - python3 -W error -m unittest discover -s scripts -p 'test_tinymist.py'
       - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64
       - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64 --check
-    depends_on: [test-engine]
+    # Tinymist does not read web/dist; this keeps it in the other builds' stage.
+    depends_on: [build-web]
 
   build-arm64:
     image: rust:1.94-bookworm
     when:
       - event: tag
+    environment:
+      CARGO_TARGET_DIR: target/arm64
     commands:
       - dpkg --add-architecture arm64
       - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu pkg-config libssl-dev libssl-dev:arm64
@@ -161,8 +204,8 @@ steps:
       - export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
       - cargo build --release --locked --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
       - mkdir -p dist
-      - cp target/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
-    depends_on: [test-engine, test-web]
+      - cp target/arm64/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
+    depends_on: [build-web]
 
   test-browser:
     image: node:22
@@ -211,7 +254,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, build-amd64, build-arm64, test-browser]
+    depends_on: [audit-deps, test-engine, test-web, build-amd64, build-arm64, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 
