@@ -804,35 +804,35 @@ pub(super) fn merge_component_cfg(
 
 /// Append user-supplied custom CSS to all output style.css files.
 /// Called after component vars so custom CSS has highest specificity.
+/// The stylesheets are listed and appended in one blocking task.
 pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
-    use tokio::io::AsyncWriteExt;
+    use std::io::Write;
 
     let block = format!("\n/* custom css */\n{}\n", custom_css);
-
-    let style_path = output_dir.join("static").join("style.css");
-    if style_path.exists() {
-        let mut file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .open(&style_path)
-            .await?;
-        file.write_all(block.as_bytes()).await?;
-    }
-
-    let themes_static = output_dir.join("static").join("themes");
-    if themes_static.try_exists()? {
-        for entry in std::fs::read_dir(&themes_static)? {
-            let entry = entry?;
-            let theme_style = entry.path().join("style.css");
-            if theme_style.exists() {
-                let mut file = tokio::fs::OpenOptions::new()
-                    .append(true)
-                    .open(&theme_style)
-                    .await?;
-                file.write_all(block.as_bytes()).await?;
+    let static_dir = output_dir.join("static");
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let append = |path: &Path| {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(path)?
+                .write_all(block.as_bytes())
+        };
+        let style_path = static_dir.join("style.css");
+        if style_path.exists() {
+            append(&style_path)?;
+        }
+        let themes_static = static_dir.join("themes");
+        if themes_static.try_exists()? {
+            for entry in std::fs::read_dir(&themes_static)? {
+                let theme_style = entry?.path().join("style.css");
+                if theme_style.exists() {
+                    append(&theme_style)?;
+                }
             }
         }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await?
 }
 
 /// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.

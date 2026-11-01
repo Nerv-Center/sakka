@@ -186,6 +186,60 @@ async fn refresh_appended_static_variants_updates_style_css() {
     );
 }
 
+/// Built theme stylesheets take the same refresh as the site stylesheet.
+#[tokio::test]
+async fn refresh_appended_static_variants_updates_theme_styles() {
+    use std::io::Read;
+
+    let tmp = TempDir::new().unwrap();
+    let style = tmp.path().join("static/themes/editorial/style.css");
+    fs::create_dir_all(style.parent().unwrap()).unwrap();
+    fs::create_dir_all(tmp.path().join("static/themes/bare")).unwrap();
+    let before = format!("body{{color:#000}}{}", "/* pad */".repeat(200));
+    fs::write(&style, &before).unwrap();
+    write_precompressed_variants(&style, before.as_bytes()).unwrap();
+    fs::write(&style, format!("{before}\n/* custom */\n")).unwrap();
+
+    refresh_appended_static_variants(tmp.path()).await.unwrap();
+
+    let gz = fs::read(style.with_extension("css.gz")).unwrap();
+    let mut out = String::new();
+    flate2::read::GzDecoder::new(&gz[..])
+        .read_to_string(&mut out)
+        .unwrap();
+    assert!(out.ends_with("/* custom */\n"), "{out}");
+    assert!(!tmp.path().join("static/themes/bare/style.css").exists());
+}
+
+/// Custom CSS reaches the site stylesheet and every built theme stylesheet,
+/// and creates none where a theme built no stylesheet.
+#[tokio::test]
+async fn custom_css_reaches_every_built_style() {
+    let tmp = TempDir::new().unwrap();
+    let styles = [
+        tmp.path().join("static/style.css"),
+        tmp.path().join("static/themes/editorial/style.css"),
+        tmp.path().join("static/themes/terminal/style.css"),
+    ];
+    for style in &styles {
+        fs::create_dir_all(style.parent().unwrap()).unwrap();
+        fs::write(style, "body {}\n").unwrap();
+    }
+    fs::create_dir_all(tmp.path().join("static/themes/bare")).unwrap();
+
+    crate::builder::enrichment::append_custom_css(tmp.path(), ".x { color: red }")
+        .await
+        .unwrap();
+
+    for style in &styles {
+        assert_eq!(
+            fs::read_to_string(style).unwrap(),
+            "body {}\n\n/* custom css */\n.x { color: red }\n"
+        );
+    }
+    assert!(!tmp.path().join("static/themes/bare/style.css").exists());
+}
+
 // ── copy_dir_recursive: symlink skipping ──────────────────────────
 
 #[cfg(unix)]
