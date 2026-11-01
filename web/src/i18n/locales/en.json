@@ -114,8 +114,6 @@
         "renameBody": "Changing the slug from \"{from}\" to \"{to}\" will change this post's URL. Existing links will break. Continue?",
         "renameConfirm": "Yes, rename",
         "location": "Space / Category",
-        "move": "Move…",
-        "moveTitle": "Move post",
         "parentLabel": "Parent page",
         "noParent": "Top-level page (no parent)",
         "changeParent": "Change parent…",
