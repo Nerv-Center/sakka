@@ -334,3 +334,14 @@ fn long_flat_input_takes_one_pass() {
         });
     }
 }
+
+/// The walk has to read what lightningcss reads. This stops compiling when the
+/// two crates use different versions of the tokenizer.
+#[test]
+fn lightningcss_parses_with_the_tokenizer_this_check_walks() {
+    use lightningcss::traits::Parse;
+
+    let mut input = ParserInput::new("red");
+    let mut parser = Parser::new(&mut input);
+    assert!(lightningcss::values::color::CssColor::parse(&mut parser).is_ok());
+}
