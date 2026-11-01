@@ -227,6 +227,24 @@ upstream suites were not run. The historically exempted baseline is not audited
 by this entry. Companion dependency reviews are recorded separately.
 """
 
+[[audits.maxminddb]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.29.0 -> 0.32.0"
+notes = """
+Reviewed the complete production source delta and relevant changed tests.
+Cached registry archive SHA256 hashes match the initial and current lockfiles.
+Changes add decoder value/payload budgets, pointer-cycle/work accounting,
+stricter verification and subdivision limits, raw-string adapters and parser
+optimizations. No new deployment-blocking defect found in the delta. The
+resolved deployment enables only default features, uses Reader<Vec<u8>> on
+operator-selected local files and retains normal UTF-8 validation. Pre-existing
+generic AsRef sources can violate cached unchecked decoder bounds if they
+return a shorter slice after construction; the owned Vec source avoids this.
+No mmap, unsafe-str-decode or fuzzing feature is enabled. Tests were reviewed,
+not executed upstream. The exempted baseline is not a whole-crate audit.
+"""
+
 [[audits.parcel_selectors]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -325,6 +343,99 @@ test covers distrusted leaf, intermediate and root certificates, an unused
 distrusted intermediate and cross-signed paths; it was read, not executed. The
 embedded SPKI files were not compared with CCADB records. The registry archive
 checksum matches the lockfile. Fixes RUSTSEC-2026-0382."""
+
+[[audits.sentry]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.48.4 -> 0.49.5"
+notes = """
+Reviewed the complete production delta: manifests/build script, feature and
+TLS changes, transport capacity propagation, worker queues and curl header
+parsing. Cached registry archive hashes match the locked versions. Default
+queue capacity remains 30; event enqueue remains nonblocking. Existing flush
+and drop can block on a full queue or stalled HTTP worker before their timeout;
+response bodies remain unbounded. No bounded live-SDK shutdown is asserted.
+This deployment explicitly disables SDK default features and selects only
+backtrace, contexts, reqwest and rustls; logs, metrics, tracing integrations
+and minidump are absent. The embedded-svc-http/desktop transport combination
+has inconsistent capacity-constant guards and was not built. No new blocker
+for the verified host feature set. Upstream transport suites were not run;
+the exempted baseline is not retrospectively audited.
+"""
+
+[[audits.sentry-backtrace]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.48.4 -> 0.49.5"
+notes = """
+Reviewed the complete production delta. Backtrace collection, parsing,
+filtering and integration implementations are unchanged. Changes concern
+dependency declarations/default-feature propagation, MSRV and lint placement.
+Cached registry archive hashes match locked versions. No new blocker found.
+Upstream suites were not run; the exempted baseline remains an exemption.
+"""
+
+[[audits.sentry-contexts]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.48.4 -> 0.49.5"
+notes = """
+Reviewed the complete production delta. Runtime context collection is
+unchanged. Build-script platform detection now uses CARGO_CFG_TARGET_OS and
+emits its platform constant only for Windows; existing generated-output and
+rustc-version behavior remain. Other changes concern manifests, default
+feature propagation, MSRV and lints. Archive hashes match locked versions.
+No new external input or network behavior. Upstream suites were not run;
+the exempted baseline is not a retrospective whole-crate audit.
+"""
+
+[[audits.sentry-core]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.48.4 -> 0.49.5"
+notes = """
+Reviewed the complete production delta, normalizing the performance-file move:
+sampling strategies/state, header and baggage parsing, organization policy,
+transaction/client ownership, scope propagation, transport options and TLS
+teardown. Locked archive hashes match cached registry archives. Manual logs
+and metrics no longer obey their former global disable switches; those
+features are absent from the verified deployment. Strict continuation still
+accepts both organization IDs absent despite broader option documentation;
+this host does not continue incoming traces. Finished/discarded transactions
+release client ownership and submit outside the transaction mutex. No new
+blocker for the selected feature set. Upstream tests were inspected, not run.
+The 0.48.4 baseline remains an exemption rather than a whole-crate audit.
+"""
+
+[[audits.sentry-tracing]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.48.4 -> 0.49.5"
+notes = """
+Reviewed the complete production delta: independent capture layers, legacy
+adapter dispatch, converters and move-normalized span lifecycle. Parent-span
+attributes remain opt-in; automatic logs honor enable_logs. Independent event
+layers require explicit filtering. Legacy and new span layers must not be
+combined; balanced same-thread enter/exit remains required. Floating-point
+fields retain numeric values. This host installs none of these SDK layers,
+and its resolved SDK graph does not enable this integration. Cached archive
+hashes match locked versions. No upstream suite or other target was run;
+the exempted baseline is not retrospectively certified.
+"""
+
+[[audits.sentry-types]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.48.4 -> 0.49.5"
+notes = """
+Reviewed the complete production delta: dependency declarations, bounded
+numeric organization extraction from exact SaaS DSN hostname shapes, boxed
+event/transaction envelope variants, accessors and error/API annotations.
+Malformed and overflowing organization IDs return None; destination URLs and
+authentication are unchanged. No new I/O or unsafe code. Cached registry
+archive hashes match locked versions. Changed dependencies require their own
+coverage. No upstream suite was run, and the exempted baseline is not audited.
+"""
 
 [[audits.tempfile]]
 who = "Codex (AI reviewer)"

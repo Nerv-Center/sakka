@@ -71,12 +71,14 @@ fn page_cache_policy_preserves_private_handlers_and_api_boundaries() {
     }
 }
 
-fn site_default_headers() -> Vec<(HeaderName, HeaderValue)> {
+fn site_default_headers() -> axum::http::HeaderMap {
     // A stand-in for the resolved site headers: the weaker, script-allowing CSP.
     vec![(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'self'; script-src 'self'"),
     )]
+    .into_iter()
+    .collect()
 }
 
 #[test]
@@ -109,7 +111,9 @@ fn preview_no_referrer_survives_site_default_headers() {
         &[(
             name.clone(),
             HeaderValue::from_static("strict-origin-when-cross-origin"),
-        )],
+        )]
+        .into_iter()
+        .collect(),
     );
     assert_eq!(res.headers().get(name).unwrap(), "no-referrer");
 }

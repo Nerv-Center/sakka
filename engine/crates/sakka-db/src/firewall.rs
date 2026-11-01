@@ -181,25 +181,8 @@ pub async fn revision(pool: &Pool) -> Result<i64> {
     )
 }
 
-/// Parse a list of IP/CIDR strings into exact addresses and CIDR ranges.
-///
-/// Shared by the firewall snapshot and the trusted-proxy resolver: both need to
-/// turn a list of `"1.2.3.4"` / `"10.0.0.0/8"` strings into a fast exact set +
-/// pre-parsed CIDR ranges. Unparseable entries are dropped.
-pub fn parse_ip_list(rows: &[String]) -> (std::collections::HashSet<IpAddr>, Vec<(IpAddr, u32)>) {
-    let mut exact = std::collections::HashSet::new();
-    let mut cidrs = Vec::new();
-    for s in rows {
-        if let Some((ip_str, prefix_str)) = s.split_once('/') {
-            if let (Ok(ip), Ok(prefix)) = (ip_str.parse::<IpAddr>(), prefix_str.parse::<u32>()) {
-                cidrs.push((ip, prefix));
-            }
-        } else if let Ok(ip) = s.parse::<IpAddr>() {
-            exact.insert(ip);
-        }
-    }
-    (exact, cidrs)
-}
+// Keep the database-facing utility paths stable for existing callers.
+pub use mamori::network::{cidr_match, parse_ip_list};
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -528,35 +511,6 @@ fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
         return false;
     };
     cidr_match(network, prefix, addr)
-}
-
-/// Check if `addr` falls within the CIDR range defined by `network`/`prefix`.
-pub fn cidr_match(network: IpAddr, prefix: u32, addr: IpAddr) -> bool {
-    match (network, addr) {
-        (IpAddr::V4(net), IpAddr::V4(ip)) => {
-            if prefix > 32 {
-                return false;
-            }
-            if prefix == 0 {
-                return true;
-            }
-            let mask = !0u32 << (32 - prefix);
-            (u32::from(net) & mask) == (u32::from(ip) & mask)
-        }
-        (IpAddr::V6(net), IpAddr::V6(ip)) => {
-            if prefix > 128 {
-                return false;
-            }
-            if prefix == 0 {
-                return true;
-            }
-            let net_bits = u128::from(net);
-            let ip_bits = u128::from(ip);
-            let mask = !0u128 << (128 - prefix);
-            (net_bits & mask) == (ip_bits & mask)
-        }
-        _ => false, // v4 vs v6 mismatch
-    }
 }
 
 #[cfg(test)]

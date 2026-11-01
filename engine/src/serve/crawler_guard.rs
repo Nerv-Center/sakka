@@ -7,17 +7,17 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use sakka_security::crawlers::{self, CrawlerFlags};
+use mamori::crawlers::{self, CrawlerFlags};
 
 use super::AppState;
 
-fn client_ip(req: &Request) -> String {
+fn client_ip(state: &AppState, req: &Request) -> String {
     let peer = req
         .extensions()
         .get::<ConnectInfo<std::net::SocketAddr>>()
         .map(|info| info.0.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    crate::api::client_ip::resolve(peer, req.headers()).to_string()
+    crate::api::client_ip::resolve(peer, req.headers(), &state.trusted_proxies).to_string()
 }
 
 fn user_agent(req: &Request) -> &str {
@@ -58,7 +58,7 @@ pub(crate) async fn api_middleware(
     req: Request,
     next: Next,
 ) -> Response {
-    let ip = client_ip(&req);
+    let ip = client_ip(&state, &req);
     let ua = user_agent(&req).to_owned();
     let (flags, blocked) = decision(&state, &ip, &ua).await;
     if blocked
@@ -107,7 +107,7 @@ pub(crate) async fn reader_middleware(
         return next.run(req).await;
     }
 
-    let ip = client_ip(&req);
+    let ip = client_ip(&state, &req);
     let ua = user_agent(&req).to_owned();
     let (flags, blocked) = decision(&state, &ip, &ua).await;
     if blocked {
@@ -126,7 +126,7 @@ pub(crate) async fn reader_middleware(
             .is_some_and(|bot| bot.category == crawlers::BotCategory::SearchEngine);
     let challenge = crawlers::js_challenge_active(&flags)
         && !allowed_search
-        && !crawlers::js_challenge_exempt(path);
+        && !crawlers::js_challenge_exempt(path, crate::CRAWLER_TRAP_PATH);
     if challenge {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -185,7 +185,7 @@ pub(crate) async fn reader_middleware(
 mod tests {
     use super::*;
     use axum::{Router, body::Body, http::Request as HttpRequest};
-    use sakka_security::crawlers::CrawlerPolicy;
+    use mamori::crawlers::CrawlerPolicy;
     use tower::ServiceExt;
 
     async fn state(path: &std::path::Path) -> Arc<AppState> {
@@ -200,7 +200,7 @@ mod tests {
                 axum::routing::get(super::super::serve_robots_txt),
             )
             .route(
-                crawlers::HONEYPOT_PATH,
+                crate::CRAWLER_TRAP_PATH,
                 axum::routing::get(super::super::honeypot_trap),
             )
             .route("/", axum::routing::get(|| async { "public content" }))
@@ -256,6 +256,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn crawler_trap_url_stays_fixed_for_cached_robots_files() {
+        assert_eq!(crate::CRAWLER_TRAP_PATH, "/_sakka/crawler-trap");
+        let page =
+            crawlers::inject_honeypot("<html><body></body></html>", crate::CRAWLER_TRAP_PATH);
+        assert!(page.contains(r#"<a id="mamori-crawler-trap" href="/_sakka/crawler-trap""#));
+        let flags = CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
+        let robots =
+            crawlers::generate_robots_txt(&flags, "https://example.com", crate::CRAWLER_TRAP_PATH);
+        assert!(
+            robots.contains("Disallow: /_sakka/crawler-trap\n"),
+            "{robots}"
+        );
+        assert_eq!(crawlers::JS_CHALLENGE_COOKIE, "mamori_crawler_clearance");
+    }
+
     #[tokio::test]
     async fn forged_cookie_is_challenged_and_valid_clearance_is_not_cacheable() {
         let tmp = tempfile::tempdir().unwrap();
@@ -267,7 +283,7 @@ mod tests {
             None,
             Some("_sk=0"),
             Some("unrelated_sk_suffix=anything"),
-            Some("sakka_crawler_clearance=forged"),
+            Some("mamori_crawler_clearance=forged"),
         ] {
             let response = app
                 .clone()
@@ -341,7 +357,7 @@ mod tests {
         assert_eq!(sakka_db::honeypot::count(&state.pool).await.unwrap(), 0);
         assert_eq!(
             app.clone()
-                .oneshot(request(crawlers::HONEYPOT_PATH, "Mozilla/5.0", None))
+                .oneshot(request(crate::CRAWLER_TRAP_PATH, "Mozilla/5.0", None))
                 .await
                 .unwrap()
                 .status(),
@@ -402,8 +418,9 @@ mod tests {
                 "public content"
             );
         }
-        let robots = crawlers::generate_robots_txt(&flags, "https://example.com");
-        assert!(robots.contains(&format!("Disallow: {}\n", crawlers::HONEYPOT_PATH)));
+        let robots =
+            crawlers::generate_robots_txt(&flags, "https://example.com", crate::CRAWLER_TRAP_PATH);
+        assert!(robots.contains(&format!("Disallow: {}\n", crate::CRAWLER_TRAP_PATH)));
         state
             .crawler_cache
             .write()
@@ -431,7 +448,7 @@ mod tests {
         state.pool.close().await;
         assert_eq!(
             app(state.clone())
-                .oneshot(request(crawlers::HONEYPOT_PATH, "Mozilla/5.0", None))
+                .oneshot(request(crate::CRAWLER_TRAP_PATH, "Mozilla/5.0", None))
                 .await
                 .unwrap()
                 .status(),

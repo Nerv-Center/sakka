@@ -10,13 +10,12 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use axum::Router;
 use axum::extract::Request;
-use axum::http::{HeaderName, HeaderValue, StatusCode, Uri, header};
+#[cfg(test)]
+use axum::http::HeaderName;
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use rust_embed::Embed;
-use tower_http::compression::CompressionLayer;
-use tower_http::timeout::TimeoutLayer;
-use tower_http::trace::TraceLayer;
 
 use std::collections::HashMap;
 
@@ -26,13 +25,13 @@ use crate::api;
 use crate::api::packages::PackageCache;
 #[cfg(test)]
 use crate::builder;
+use mamori::crawlers::{self, CrawlerFlags, CrawlerPolicy};
+use mamori::login_backoff::LoginBackoff;
+use mamori::rate_limit::{RateLimiter, TokenBucket};
 use sakka_content::config::SiteConfig;
 use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
-use sakka_security::crawlers::{self, CrawlerFlags, CrawlerPolicy};
-use sakka_security::login_backoff::LoginBackoff;
-use sakka_security::rate_limit::{RateLimiter, TokenBucket};
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
@@ -74,6 +73,7 @@ mod cors;
 mod handlers;
 mod policy;
 mod state;
+pub(crate) mod web_config;
 
 pub use bootstrap::run;
 #[cfg(test)]
@@ -81,11 +81,14 @@ use bootstrap::{check_dev_mode_consent, downgrade_bind_for_dev, is_loopback_bind
 use handlers::{
     honeypot_trap, serve_cms, serve_media, serve_robots_txt, shutdown_signal, tarpit_response,
 };
+use policy::apply_cache_headers;
+#[cfg(test)]
+use policy::apply_security_headers;
 #[cfg(test)]
 pub(crate) use policy::build_ip_reputation_config;
+use policy::security_header_map;
 #[cfg(test)]
 use policy::static_cache_control;
-use policy::{apply_cache_headers, apply_security_headers};
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
 #[cfg(test)]
 pub(crate) use state::test_app_state;
@@ -97,3 +100,6 @@ pub use state::{
 mod serve_media_gate_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod web_foundation_tests;

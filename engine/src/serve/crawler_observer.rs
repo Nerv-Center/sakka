@@ -5,11 +5,12 @@ use axum::{
     http::{HeaderMap, Method, header},
     response::Response,
 };
-use sakka_security::crawlers::{
+use mamori::crawlers::{
     identity::IdentityVerdict,
     observation::{CollectionLease, ObservationConfig, ObservationMode},
 };
 use std::{
+    collections::HashMap,
     net::IpAddr,
     pin::Pin,
     sync::Arc,
@@ -42,7 +43,7 @@ fn eligible(path: &str, surface: Surface) -> bool {
         || path.starts_with("/api/")
         || path.starts_with("/invite/")
         || path.starts_with("/.well-known/")
-        || path == sakka_security::crawlers::HONEYPOT_PATH
+        || path == crate::CRAWLER_TRAP_PATH
         || matches!(path, "/robots.txt" | "/sitemap.xml" | "/favicon.ico")
     {
         return false;
@@ -186,11 +187,37 @@ impl Stream for MeteredStream {
     }
 }
 
+/// Read Sakka's `crawler.observation_*` settings. A missing, unparsable, zero
+/// or out-of-range value keeps the default for that limit.
+fn observation_config(values: &HashMap<String, String>) -> ObservationConfig {
+    const MIB: u64 = 1024 * 1024;
+    let mut config = ObservationConfig::default();
+    if values
+        .get("crawler.observation_mode")
+        .is_some_and(|mode| mode == "off")
+    {
+        config.mode = ObservationMode::Off;
+    }
+    let number = |key: &str, default: u64, max: u64| {
+        values
+            .get(key)
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value > 0 && *value <= max)
+            .unwrap_or(default)
+    };
+    let limits = &mut config.limits;
+    limits.requests = number("crawler.observation_requests", limits.requests, 100_000);
+    limits.documents = number("crawler.observation_documents", limits.documents, 500);
+    limits.bytes = number("crawler.observation_mib", limits.bytes / MIB, 1024) * MIB;
+    limits.concurrent = number("crawler.observation_concurrent", limits.concurrent, 128);
+    config
+}
+
 pub(crate) async fn refresh_config(state: &AppState) -> anyhow::Result<()> {
     let values = sakka_db::settings::get_all(&state.pool).await?;
     state
         .collection_observer
-        .configure(ObservationConfig::from_settings(&values));
+        .configure(observation_config(&values));
     Ok(())
 }
 
@@ -273,6 +300,52 @@ pub(crate) fn spawn_workers(state: &Arc<AppState>) {
 mod tests {
     use super::*;
     use axum::response::IntoResponse;
+    fn settings(values: &[(&str, &str)]) -> ObservationConfig {
+        observation_config(
+            &values
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn observation_settings_read_every_key_at_its_upper_bound() {
+        let config = settings(&[
+            ("crawler.observation_mode", "off"),
+            ("crawler.observation_requests", "100000"),
+            ("crawler.observation_documents", "500"),
+            ("crawler.observation_mib", "1024"),
+            ("crawler.observation_concurrent", "128"),
+        ]);
+        assert_eq!(config.mode, ObservationMode::Off);
+        assert_eq!(config.limits.requests, 100_000);
+        assert_eq!(config.limits.documents, 500);
+        assert_eq!(config.limits.bytes, 1024 * 1024 * 1024);
+        assert_eq!(config.limits.concurrent, 128);
+    }
+
+    #[test]
+    fn observation_settings_outside_their_bounds_keep_the_defaults() {
+        let defaults = ObservationConfig::default();
+        assert_eq!(settings(&[]), defaults);
+        for (requests, documents, mib, concurrent) in [
+            ("0", "0", "0", "0"),
+            ("100001", "501", "1025", "129"),
+            ("many", "-1", "1.5", ""),
+        ] {
+            assert_eq!(
+                settings(&[
+                    ("crawler.observation_requests", requests),
+                    ("crawler.observation_documents", documents),
+                    ("crawler.observation_mib", mib),
+                    ("crawler.observation_concurrent", concurrent),
+                ]),
+                defaults
+            );
+        }
+    }
+
     #[test]
     fn crawler_observation_normalizes_article_views_and_ignores_assets() {
         let api = document_key(
@@ -333,7 +406,7 @@ mod tests {
         );
         let events = state.collection_observer.drain(128);
         assert!(events.iter().any(|event| event.reason
-            == sakka_security::crawlers::observation::ObservationReason::Bytes
+            == mamori::crawlers::observation::ObservationReason::Bytes
             && event.counts.bytes == 9));
     }
 }

@@ -1,0 +1,112 @@
+//! Translate Sakka's runtime policy inventory into shared route protection.
+//! Worker keys and signed media capabilities retain their own handler proofs.
+use crate::api::{
+    ApiState, auth,
+    policy::{self, AuthLevel},
+    web_host::SakkaWebHost,
+};
+use kiban::{
+    axum::{Router, http::Method},
+    limits::{RateLimit, RouteQuota},
+    policy::{AccessRequirement, RouteSpec},
+    server::{Maintenance, ProtectedApp, WebConfig, WebServices, protect},
+};
+use std::{sync::Arc, time::Duration};
+fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
+    let body_limit = match (method.as_str(), path) {
+        ("POST", "/media") => 55 * 1024 * 1024,
+        ("PUT", "/media-cap/{cap}") => crate::api::media_cap_handler::MAX_CAP_BODY_BYTES,
+        ("PUT", "/v1/baitai/jobs/{id}/variant/{format}") => {
+            crate::api::baitai_handler::MAX_VARIANT_BYTES
+        }
+        ("POST", "/themes/{name}/fonts") => 15 * 1024 * 1024,
+        ("POST", "/themes/import") => 10 * 1024 * 1024,
+        _ => 2 * 1024 * 1024,
+    };
+    RouteSpec {
+        method,
+        pattern: path.into(),
+        access,
+        body_limit,
+        timeout: Duration::from_secs(30),
+    }
+}
+pub(super) fn route_specs() -> Vec<RouteSpec> {
+    let mut specs: Vec<_> = policy::ROUTE_POLICIES
+        .iter()
+        .map(|route| {
+            let access = if route.auth == AuthLevel::Public {
+                AccessRequirement::Public
+            } else {
+                AccessRequirement::HostPolicy("sakka-route".into())
+            };
+            spec(route.method.clone(), route.path, access)
+        })
+        .collect();
+    for route in policy::OTHER_AUTHED_ROUTES {
+        debug_assert!(!route.auth_mechanism.trim().is_empty());
+        // Public at the session boundary; the existing worker/capability guard
+        // still verifies its distinct proof before releasing any data.
+        specs.push(spec(
+            route.method.clone(),
+            route.path,
+            AccessRequirement::Public,
+        ));
+    }
+    let keys: std::collections::HashSet<_> = specs
+        .iter()
+        .map(|route| (route.method.clone(), route.pattern.as_str()))
+        .collect();
+    let heads: Vec<_> = specs
+        .iter()
+        .filter(|route| {
+            route.method == Method::GET && !keys.contains(&(Method::HEAD, route.pattern.as_str()))
+        })
+        .map(|route| spec(Method::HEAD, &route.pattern, route.access.clone()))
+        .collect();
+    specs.extend(heads);
+    specs
+}
+pub(super) fn protect_api(
+    routes: Router,
+    state: ApiState,
+    maintenance: Vec<Maintenance>,
+    write_limit: Option<RateLimit>,
+) -> ProtectedApp {
+    let specs = route_specs();
+    let mut services = services(state);
+    services.maintenance = maintenance;
+    if let Some(limit) = write_limit {
+        let routes = specs
+            .iter()
+            .filter(|route| route.access != AccessRequirement::Public)
+            .map(|route| (route.method.clone(), route.pattern.clone()))
+            .collect();
+        services.route_limits.push(RouteQuota { limit, routes });
+    }
+    protect(routes, &specs, services).expect("static Sakka route policy and limits")
+}
+
+pub(super) fn services(state: ApiState) -> WebServices<SakkaWebHost> {
+    let config = WebConfig {
+        cookie_name: Some(auth::session_cookie_name(state.is_https).into()),
+        route_prefix: "/api".into(),
+        network_checks: false,
+        compression: false,
+        ..WebConfig::default()
+    };
+    WebServices::new(Arc::new(SakkaWebHost::new(state)), config)
+}
+
+pub(crate) fn general_limit(state: &ApiState) -> RateLimit {
+    RateLimit::new(
+        state.trusted_proxies.clone(),
+        Duration::from_millis(100),
+        crate::api::network_boundary::effective_burst(
+            state.dev_mode,
+            crate::api::network_boundary::GENERAL_BURST,
+        ),
+        None,
+    )
+    .expect("nonzero general quota")
+}

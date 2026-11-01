@@ -44,7 +44,7 @@ pub(super) async fn serve_robots_txt(
         .unwrap_or_default();
     let base_url = base_url.trim_end_matches('/');
 
-    let body = crawlers::generate_robots_txt(&flags, base_url);
+    let body = crawlers::generate_robots_txt(&flags, base_url, crate::CRAWLER_TRAP_PATH);
 
     (
         StatusCode::OK,
@@ -341,7 +341,8 @@ pub(super) async fn honeypot_trap(
 
     // Record the resolved client IP (XFF-aware), not the proxy peer, so the
     // auto-block later matches the real client in the honeypot check.
-    let ip = crate::api::client_ip::resolve(addr.ip(), req.headers()).to_string();
+    let ip = crate::api::client_ip::resolve(addr.ip(), req.headers(), &state.trusted_proxies)
+        .to_string();
     let ua = req
         .headers()
         .get(header::USER_AGENT)

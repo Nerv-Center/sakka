@@ -166,7 +166,6 @@ pub fn run(
                 if config.trusted_proxies.len() == 1 { "y" } else { "ies" },
             );
         }
-        crate::api::client_ip::set_trusted_proxies(trusted_proxies);
 
         let media_backends = media::create_backends(&config.media, &project_dir)?;
         let default_backend = config.media.default_backend_name().to_string();
@@ -497,6 +496,7 @@ pub fn run(
         );
 
         let state = Arc::new(AppState {
+            trusted_proxies: Arc::new(trusted_proxies),
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
@@ -547,8 +547,8 @@ pub fn run(
             startup_settings,
             firewall_pool: firewall_pool.clone(),
             crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
-        collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
-        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
+        collection_observer: Arc::new(mamori::crawlers::observation::CollectionObserver::new(Default::default())),
+        crawler_identity: mamori::crawlers::identity::IdentityStore::new(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
             )),
@@ -624,7 +624,7 @@ pub fn run(
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
         let global_limit_state = state.clone();
-        let api_routes = api::router(state);
+        let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
         let public_output = output_dir.clone();
@@ -639,21 +639,11 @@ pub fn run(
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
-        let security_headers = Arc::new(sakka_security::security_headers::resolve_security_headers(
-            &sakka_security::security_headers::HeadersConfig {
-                content_security_policy: config.headers.content_security_policy.clone(),
-                x_frame_options: config.headers.x_frame_options.clone(),
-                cross_origin_opener_policy: config.headers.cross_origin_opener_policy.clone(),
-                x_content_type_options: config.headers.x_content_type_options.clone(),
-                referrer_policy: config.headers.referrer_policy.clone(),
-                permissions_policy: config.headers.permissions_policy.clone(),
-            },
-            &config.base_url,
-        ));
+        let security_headers = Arc::new(security_header_map(&config.headers, &config.base_url)?);
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))
-            .route(crawlers::HONEYPOT_PATH, axum::routing::get(honeypot_trap))
+            .route(crate::CRAWLER_TRAP_PATH, axum::routing::get(honeypot_trap))
             .with_state(robots_state);
 
         let application = Router::new()
@@ -668,29 +658,24 @@ pub fn run(
             .fallback_service(fallback.clone());
         let app = cors::apply(application, fallback, &config.base_url, bind, port)
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
-                let hdrs = security_headers.clone();
                 let path = req.uri().path().to_owned();
                 async move {
                     let mut res = next.run(req).await;
-                    apply_security_headers(&mut res, &hdrs);
                     apply_cache_headers(&path, &mut res);
                     res
                 }
             }))
-            .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware))
-            .layer(CompressionLayer::new())
-            .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(30)))
-            .layer(TraceLayer::new_for_http());
+            .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware));
 
         // Wrap the whole app (public reader + /media + /api) with the IP firewall
         // + reputation and the general per-IP rate limit, so a blocklisted or
         // geo-blocked IP is denied the public surface too, not only /api. These
         // sit outermost so a blocked IP is rejected before any other work.
-        let app = api::apply_global_limits(app, global_limit_state);
+        let app = web_config::outer(app, global_limit_state, (*security_headers).clone(), maintenance, &config.monitoring);
 
         // When no api_token_hash is configured, the auth middleware injects a
         // synthetic `__dev__` admin user for unauthenticated requests
-        // (see api/mod.rs auth_middleware). That fallback is fine on a
+        // (see the SakkaWebHost authentication adapter). That fallback is fine on a
         // loopback bind, but exposing it on a public interface would silently
         // grant admin access to anyone on the network. Downgrade to 127.0.0.1
         // and shout about it; the operator can fix it by running
@@ -732,12 +717,7 @@ pub fn run(
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+        kiban::server::serve(listener,app,shutdown_signal()).await?;
 
         Ok(())
     })

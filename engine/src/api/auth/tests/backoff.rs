@@ -98,7 +98,7 @@ async fn wrong_password_attempts_cannot_delay_the_victims_correct_login() {
 /// Login backoff max delay must be >= 300s to limit brute-force velocity.
 #[test]
 fn security_backoff_max_delay_is_sufficient() {
-    let backoff = sakka_security::login_backoff::LoginBackoff::new(
+    let backoff = mamori::login_backoff::LoginBackoff::new(
         std::time::Duration::from_secs(crate::serve::BACKOFF_MAX_DELAY_SECS),
         std::time::Duration::from_secs(1800),
         1,

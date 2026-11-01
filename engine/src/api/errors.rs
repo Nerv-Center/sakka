@@ -1,0 +1,98 @@
+//! Preserve the public API error envelope while keeping internal diagnostics private.
+use crate::api::auth_core;
+use axum::{http::StatusCode, response::IntoResponse};
+
+#[derive(Debug)]
+pub struct ApiError(pub(super) StatusCode, pub(super) String);
+
+impl ApiError {
+    /// Status-code accessor — used only by tests to assert error responses.
+    #[cfg(test)]
+    pub fn status(&self) -> StatusCode {
+        self.0
+    }
+
+    pub fn not_found(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::NOT_FOUND, msg.to_string())
+    }
+
+    pub fn conflict(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::CONFLICT, msg.to_string())
+    }
+
+    pub fn forbidden(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::FORBIDDEN, msg.to_string())
+    }
+
+    pub fn bad_request(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::BAD_REQUEST, msg.to_string())
+    }
+
+    pub fn internal(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, msg.to_string())
+    }
+
+    pub fn gateway_timeout(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::GATEWAY_TIMEOUT, msg.to_string())
+    }
+
+    pub fn too_many_requests() -> Self {
+        ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many requests, try again later".to_string(),
+        )
+    }
+
+    pub fn service_unavailable(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::SERVICE_UNAVAILABLE, msg.to_string())
+    }
+
+    /// Convert a portable `AuthError` to the framework-specific `ApiError`
+    /// with the appropriate HTTP status code.
+    pub fn from_auth(e: auth_core::AuthError) -> Self {
+        match e {
+            auth_core::AuthError::InvalidCredentials => {
+                ApiError(StatusCode::UNAUTHORIZED, e.to_string())
+            }
+            auth_core::AuthError::InsufficientRole(_) => {
+                ApiError(StatusCode::FORBIDDEN, e.to_string())
+            }
+            auth_core::AuthError::Validation(_) => ApiError(StatusCode::BAD_REQUEST, e.to_string()),
+            auth_core::AuthError::Internal(_) => {
+                ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            }
+        }
+    }
+
+    pub fn payload_too_large(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::PAYLOAD_TOO_LARGE, msg.to_string())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> axum::response::Response {
+        (self.0, serde_json::json!({ "error": self.1 }).to_string()).into_response()
+    }
+}
+
+impl<E: Into<anyhow::Error>> From<E> for ApiError {
+    fn from(err: E) -> Self {
+        let err = err.into();
+        // Log full error (with paths) server-side for debugging
+        tracing::error!("API error: {:#}", err);
+        // Return generic message — never leak internal paths to clients
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Internal server error".to_string(),
+        )
+    }
+}
+
+/// Preserve the authentication error envelope used by API clients.
+pub(super) fn unauthorized_response() -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        serde_json::json!({ "error": "invalid or missing token" }).to_string(),
+    )
+        .into_response()
+}

@@ -471,15 +471,23 @@ mod global_token_ua {
         })
     }
 
-    /// Build a minimal app with auth middleware protecting a single endpoint.
+    /// Exercise the production shared guard with one synthetic authenticated route.
     fn app(state: Arc<AppState>) -> Router {
-        Router::new()
-            .route("/test", get(|| async { "ok" }))
-            .layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                auth_middleware,
-            ))
-            .with_state(state)
+        use kiban::{
+            policy::{AccessRequirement, RouteSpec},
+            server::protect,
+        };
+        let route = Router::new().route("/test", get(|| async { "ok" }));
+        let spec = RouteSpec {
+            method: axum::http::Method::GET,
+            pattern: "/test".into(),
+            access: AccessRequirement::Authenticated,
+            body_limit: 128,
+            timeout: std::time::Duration::from_secs(30),
+        };
+        protect(route, &[spec], crate::api::web_config::services(state))
+            .unwrap()
+            .into_router()
     }
 
     /// Regression: global API token must be rejected when User-Agent is a browser.

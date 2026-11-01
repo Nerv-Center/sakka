@@ -6,7 +6,7 @@
 //! allowed call consumes one, an empty bucket throttles. This admits a short
 //! burst then settles to the steady refill rate.
 //!
-//! Self-contained on purpose (no `sakka-security` dependency): the hub is a
+//! Self-contained on purpose (no `mamori` dependency): the hub is a
 //! standalone service. The worker fleet is small and steadily-polling, so this
 //! deliberately omits the amortised cleanup sweep of the in-tree bucket — the
 //! key set is bounded by the number of issued worker keys.

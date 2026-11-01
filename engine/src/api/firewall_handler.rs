@@ -12,7 +12,7 @@ use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
-use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
+use mamori::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
 
 #[cfg(test)]
 mod inflight_remove_tests;
@@ -431,7 +431,7 @@ mod tests {
     /// Uses a provider-backed config (`abuseipdb_key`) rather than
     /// `block_tor`/`block_vpn`: `IpReputationChecker::new` runs a
     /// synchronous network fetch when either of those layers is enabled
-    /// (`TorExitList`/`VpnList::refresh()`), which `sakka-security`'s own
+    /// (`TorExitList`/`VpnList::refresh()`), which `mamori`'s own
     /// tests avoid for the same reason. A provider key alone activates the
     /// checker (`has_any_protection`) with no fetch at construction time —
     /// the provider's own network call only happens lazily inside
@@ -444,12 +444,12 @@ mod tests {
         let Json(before) = get_status(State(state.clone())).await.unwrap();
         assert!(!before.enabled);
 
-        let config = sakka_security::ip_reputation::IpReputationConfig {
+        let config = mamori::ip_reputation::IpReputationConfig {
             enabled: true,
             abuseipdb_key: Some("test-key".to_string()),
             ..Default::default()
         };
-        let checker = sakka_security::ip_reputation::IpReputationChecker::new(&config)
+        let checker = mamori::ip_reputation::IpReputationChecker::new(&config)
             .expect("checker must build with a provider configured");
         *state.ip_reputation.write().await = Some(Arc::new(checker));
 
@@ -466,17 +466,17 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let config = sakka_security::ip_reputation::IpReputationConfig {
+        let config = mamori::ip_reputation::IpReputationConfig {
             enabled: true,
             abuseipdb_key: Some("test-key".to_string()),
             ..Default::default()
         };
-        let checker = sakka_security::ip_reputation::IpReputationChecker::new(&config)
+        let checker = mamori::ip_reputation::IpReputationChecker::new(&config)
             .expect("checker must build with a provider configured");
         let ip: std::net::IpAddr = "203.0.113.9".parse().unwrap();
         checker.block_log.record_block(
             ip,
-            sakka_security::ip_reputation::BlockReason::Reputation {
+            mamori::ip_reputation::BlockReason::Reputation {
                 score: 90,
                 provider: "abuseipdb",
             },
@@ -512,17 +512,17 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let config = sakka_security::ip_reputation::IpReputationConfig {
+        let config = mamori::ip_reputation::IpReputationConfig {
             enabled: true,
             block_vpn: true,
             ..Default::default()
         };
-        let carried = sakka_security::ip_reputation::CarriedState {
-            vpn_list: Some(Arc::new(sakka_security::ip_reputation::VpnList::new())),
+        let carried = mamori::ip_reputation::CarriedState {
+            vpn_list: Some(Arc::new(mamori::ip_reputation::VpnList::new())),
             ..Default::default()
         };
         let checker =
-            sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+            mamori::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
                 .expect("vpn blocking alone activates the checker");
         *state.ip_reputation.write().await = Some(Arc::new(checker));
 

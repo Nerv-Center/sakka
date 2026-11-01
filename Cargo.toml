@@ -12,8 +12,6 @@ members = [
     "engine/crates/baitai",
     "engine/crates/baitai-hub",
     "engine/crates/sakka-analytics",
-    "engine/crates/sakka-monitor",
-    "engine/crates/sakka-security",
 ]
 exclude = ["spikes/dioxus-editor", "engine/fuzz"]
 
@@ -26,6 +24,9 @@ license = "AGPL-3.0-or-later"
 # `{ workspace = true }` and layer on crate-specific features (feature sets are
 # additive). Bump a shared version once here and every crate moves together.
 [workspace.dependencies]
+kiban = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
+mamori = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d" }
+banpei = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
 # Serde + schema
 serde        = { version = "1", features = ["derive"] }
 serde_json   = "1"

@@ -462,6 +462,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "banpei"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/kiban?rev=e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d#e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d"
+dependencies = [
+ "sentry",
+ "serde",
+ "tracing",
+]
+
+[[package]]
 name = "base32"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2862,6 +2872,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiban"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/kiban?rev=e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d#e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d"
+dependencies = [
+ "argon2",
+ "axum",
+ "banpei",
+ "governor",
+ "http-body-util",
+ "mamori",
+ "password-hash",
+ "rand 0.10.2",
+ "schemars",
+ "serde",
+ "sha2 0.11.0",
+ "subtle",
+ "tokio",
+ "tower",
+ "tower-http 0.7.0",
+ "tower_governor",
+ "tracing",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3077,6 +3113,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
 
 [[package]]
+name = "mamori"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/kiban?rev=e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d#e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d"
+dependencies = [
+ "chrono",
+ "hmac 0.13.0",
+ "http",
+ "maxminddb",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tracing",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "maplit"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3110,12 +3165,11 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "maxminddb"
-version = "0.29.0"
+version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65e84ef32bcbf18a95548989e880db4af6fafd563463753afb4b9a149fb2782c"
+checksum = "9b43d2458d977b610b04a3858e6504f06133663d303a1a0606601b530bfc9bc6"
 dependencies = [
  "ipnetwork",
- "log",
  "memchr",
  "serde",
  "thiserror 2.0.18",
@@ -4915,7 +4969,6 @@ dependencies = [
  "futures-channel",
  "futures-core",
  "futures-util",
- "h2",
  "http",
  "http-body",
  "http-body-util",
@@ -5315,6 +5368,7 @@ dependencies = [
  "axum",
  "baitai-hub",
  "baitai-types",
+ "banpei",
  "brotli",
  "bs58",
  "bytes",
@@ -5324,12 +5378,13 @@ dependencies = [
  "event-listener",
  "flate2",
  "fs2",
- "governor",
  "h2",
  "http-body-util",
  "include_dir",
+ "kiban",
  "landlock",
  "libc",
+ "mamori",
  "mime_guess",
  "notify",
  "oxc",
@@ -5349,8 +5404,6 @@ dependencies = [
  "sakka-db",
  "sakka-git",
  "sakka-media",
- "sakka-monitor",
- "sakka-security",
  "schemars",
  "serde",
  "serde_json",
@@ -5392,12 +5445,10 @@ dependencies = [
 name = "sakka-auth"
 version = "1.0.0-rc.26"
 dependencies = [
- "argon2",
  "bs58",
  "hmac 0.13.0",
- "password-hash",
+ "kiban",
  "proptest",
- "rand 0.10.2",
  "schemars",
  "serde",
  "serde_json",
@@ -5452,6 +5503,7 @@ dependencies = [
  "baitai-types",
  "chrono",
  "filetime",
+ "mamori",
  "mime_guess",
  "rand 0.10.2",
  "sakka-auth",
@@ -5507,37 +5559,6 @@ dependencies = [
  "webp",
  "zune-core",
  "zune-jpegxl",
-]
-
-[[package]]
-name = "sakka-monitor"
-version = "1.0.0-rc.26"
-dependencies = [
- "sentry",
- "serde",
- "toml 1.1.2+spec-1.1.0",
- "tracing",
-]
-
-[[package]]
-name = "sakka-security"
-version = "1.0.0-rc.26"
-dependencies = [
- "chrono",
- "criterion",
- "hmac 0.13.0",
- "http",
- "maxminddb",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tokio",
- "tracing",
- "ureq",
- "url",
- "zeroize",
 ]
 
 [[package]]
@@ -5626,9 +5647,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sentry"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82719d9cd9d2686541dc49875f7944ab71348edfcc6a5686414b22ea0b6d9b29"
+checksum = "e7c2c887f17023c9462a4202176efc33ca7228f9c30c0141c765ab534ab2d36b"
 dependencies = [
  "cfg_aliases",
  "httpdate",
@@ -5644,9 +5665,9 @@ dependencies = [
 
 [[package]]
 name = "sentry-backtrace"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "317271b821fcca9fc661f66aa8afe93058578d05cca4bd09615fe28a16c8b4cb"
+checksum = "c391d4330f3b37fdddf2b928151244e8c2dc0cfea1740e455cc8942af436f919"
 dependencies = [
  "backtrace",
  "regex",
@@ -5655,9 +5676,9 @@ dependencies = [
 
 [[package]]
 name = "sentry-contexts"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bae5c2f69cd0f7a1543846b4df412ba8ea1aa2ec4eb5333f125332cec8d4868"
+checksum = "654dacb94135c713e1dcbff01314a83d333f0e62f76b91fed5ab87415075530c"
 dependencies = [
  "hostname",
  "libc",
@@ -5669,11 +5690,11 @@ dependencies = [
 
 [[package]]
 name = "sentry-core"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8c44ee52fa3d30581f951b57aec754ef9cd70186df5fb788367804360c48097"
+checksum = "edcb294ca821e5c5624edaf33535eb18b06ef4f8675201d3e4d81ce325741692"
 dependencies = [
- "rand 0.9.5",
+ "rand 0.10.2",
  "sentry-types",
  "serde",
  "serde_json",
@@ -5682,9 +5703,9 @@ dependencies = [
 
 [[package]]
 name = "sentry-tracing"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27bdb405dbdfb1dd8b1cca46db8afe7ddd28dd4a55108b27b893170cc614912c"
+checksum = "ec67c296aadc41d4d41b64738908c51cacddf99edebe7a2b476f9bf40de93ff5"
 dependencies = [
  "bitflags",
  "sentry-backtrace",
@@ -5695,13 +5716,13 @@ dependencies = [
 
 [[package]]
 name = "sentry-types"
-version = "0.48.4"
+version = "0.49.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1be93ef0435a5ab91f88178fb7681249437e875d004f996ecb35be94dc99a0e0"
+checksum = "83d84a36b6bdeeb7813976fb899fca45d94540d2e2b80eac91ba66b4c654d8f0"
 dependencies = [
  "debugid",
  "hex",
- "rand 0.9.5",
+ "rand 0.10.2",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

@@ -8,9 +8,10 @@ publish = false
 workspace = true
 
 [package.metadata.cargo-machete]
-ignored = ["rquickjs", "sakka-monitor"]
+ignored = ["rquickjs"]
 
 [dependencies]
+kiban = { workspace = true, features = ["http"], optional = true }
 # Always present — needed by CLI commands and build pipeline
 sakka-content = { path = "crates/sakka-content" }
 sakka-git     = { path = "crates/sakka-git" }
@@ -24,10 +25,10 @@ baitai-types  = { path = "crates/baitai-types",  optional = true }
 sakka-analytics = { path = "crates/sakka-analytics", optional = true }
 
 # Opt-in error reporting (--features monitor)
-sakka-monitor = { path = "crates/sakka-monitor", optional = true }
+banpei = { workspace = true, optional = true }
 
 # Security: rate limiting, crawlers, IP reputation, headers
-sakka-security = { path = "crates/sakka-security" }
+mamori = { workspace = true }
 
 # Portable auth types, validation, password hashing (argon2id)
 sakka-auth = { path = "crates/sakka-auth" }
@@ -81,7 +82,6 @@ zip                = { version = "9.0.4", default-features = false, features = [
 rquickjs           = { version = "0.12", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
 tempfile           = { workspace = true }
-governor           = { version = "0.10", optional = true }
 tower_governor     = { version = "0.8", optional = true }
 rpassword          = "7"
 
@@ -94,6 +94,7 @@ landlock           = { workspace = true }
 libc               = "0.2.186"
 
 [dev-dependencies]
+kiban = { workspace = true, features = ["http", "test-support"] }
 async-trait      = "0.1"
 tokio            = { workspace = true, features = ["test-util"] }
 sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
@@ -116,6 +117,7 @@ sqlite = ["sakka-db?/sqlite"]
 postgres = ["sakka-db?/postgres"]
 serve = [
     "tracing-subscriber/env-filter",
+    "dep:kiban",
     "dep:sakka-db",
     "dep:sakka-media",
     "dep:baitai-types",
@@ -138,13 +140,12 @@ serve = [
     "dep:qrcode",
     "dep:zip",
     "dep:rquickjs",
-    "dep:governor",
     "dep:tower_governor",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
-monitor = ["dep:sakka-monitor"]
-monitor-sentry = ["monitor", "sakka-monitor/sentry"]
+monitor = ["dep:banpei", "kiban?/monitor"]
+monitor-sentry = ["monitor", "banpei/sentry", "kiban?/monitor-sentry"]
 
 [[bench]]
 name = "compiler_isolation"

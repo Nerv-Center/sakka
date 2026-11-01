@@ -1,74 +1,65 @@
 //! Registers API routes and their authentication and request limits.
 
 use crate::api::{
-    AUTH_BURST, ApiState, RealClientIp, WRITE_BURST, addons, api_tokens_handler, audit_handler,
-    auth, auth_middleware, baitai_admin_handler, baitai_control_handler, baitai_handler,
-    build_handler, bundles, categories, components, crawlers_handler, effective_burst,
-    encoding_handler, enforce_policy, firewall_handler, git_handler, git_remotes_handler,
-    home_sections, honeypot_handler, investigations, invitations_handler, layout, lib_handler, lsp,
-    media, media_cap_handler, media_config, oidc, operator_access, packages, pages_handler,
-    password_handler, permissions_handler, post_access_handler, post_contributors_handler,
-    post_shares_handler, posts, preview_handler, profile_handler, remix_handler, settings,
-    settings_scoped, snippets, space_customization_policy_handler, space_invite_policy_handler,
-    space_role_handler, spaces, stats, tags, theme_assignments_handler, theme_configs_handler,
-    themes, totp_handler, trash, unauthorized_response, user_profile_handler, users_handler,
-    webauthn_handler,
+    AUTH_BURST, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
+    baitai_admin_handler, baitai_control_handler, baitai_handler, build_handler, bundles,
+    categories, components, crawlers_handler, effective_burst, encoding_handler, firewall_handler,
+    git_handler, git_remotes_handler, home_sections, honeypot_handler, investigations,
+    invitations_handler, layout, lib_handler, lsp, media, media_cap_handler, media_config, oidc,
+    operator_access, packages, pages_handler, password_handler, permissions_handler,
+    post_access_handler, post_contributors_handler, post_shares_handler, posts, preview_handler,
+    profile_handler, remix_handler, settings, settings_scoped, snippets,
+    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
+    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
+    unauthorized_response, user_profile_handler, users_handler, webauthn_handler,
 };
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
     http::{HeaderValue, Method, Request, StatusCode, header},
     middleware::{self, Next},
     routing::{get, post},
 };
-use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
+use kiban::{limits::RateLimit, server::ProtectedApp};
+use std::time::Duration;
 
+#[cfg(test)]
 pub fn router(state: ApiState) -> Router {
-    let quota_burst = effective_burst(state.dev_mode, AUTH_BURST);
-    router_with_auth_quota_burst(state, quota_burst)
+    protected_router(state).into_router()
 }
 
+pub(crate) fn protected_router(state: ApiState) -> ProtectedApp {
+    let quota_burst = effective_burst(state.dev_mode, AUTH_BURST);
+    build_api(state, quota_burst)
+}
+#[cfg(test)]
 pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) -> Router {
-    // Per-IP rate limits via tower_governor. GCRA semantics: replenishes one
-    // token every `period`, allows bursts up to `burst_size`. Standard
-    // `retry-after` + `x-ratelimit-after` headers on 429 responses.
-    //
-    // Idle client buckets are reclaimed every ten minutes on the blocking
-    // pool. Each limiter awaits its scan before scheduling another.
-    // Local-dev / e2e (dev_mode) runs the release binary but shares one loopback
-    // bucket across all workers; inflate the burst so legitimate write-heavy
-    // flows aren't throttled. Production (dev_mode off) keeps the base budget.
-    let dev_mode = state.dev_mode;
-    // The firewall + general per-IP rate limit are applied to the WHOLE app (not
-    // just /api) by `apply_global_limits` in serve.rs, so a blocklisted or
-    // rate-limited IP is denied the public reader site and /media too.
-    let auth_governor = std::sync::Arc::new(
-        GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
-            .per_second(90) // 1 token / 90s = ~10 / 15min sustained
-            .burst_size(effective_burst(dev_mode, AUTH_BURST))
-            .finish()
-            .expect("governor auth config: non-zero quota"),
-    );
-    let write_governor = std::sync::Arc::new(
-        GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
-            .per_second(1) // 60/min sustained
-            .burst_size(effective_burst(dev_mode, WRITE_BURST))
-            .methods(vec![
-                Method::POST,
-                Method::PUT,
-                Method::PATCH,
-                Method::DELETE,
-            ])
-            .finish()
-            .expect("governor write config: non-zero quota"),
-    );
+    build_api(state, quota_burst).into_router()
+}
 
-    // Reclaim idle auth and write buckets without resetting active budgets.
-    crate::api::spawn_limiter_eviction(auth_governor.clone());
-    crate::api::spawn_limiter_eviction(write_governor.clone());
-    crate::api::auth_quota::spawn_cleanup(state.pool.clone());
+fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
+    let auth_governor = RateLimit::new(
+        state.trusted_proxies.clone(),
+        Duration::from_secs(90),
+        effective_burst(state.dev_mode, AUTH_BURST),
+        None,
+    )
+    .expect("nonzero authentication quota");
+    let write_governor = RateLimit::new(
+        state.trusted_proxies.clone(),
+        Duration::from_secs(1),
+        effective_burst(state.dev_mode, WRITE_BURST),
+        Some(vec![
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ]),
+    )
+    .expect("nonzero write quota");
+    let maintenance = vec![
+        auth_governor.maintenance(),
+        crate::api::auth_quota::cleanup(state.pool.clone()),
+    ];
 
     // Login and register: strict per-IP rate limit (auth tier, ~10/15min) +
     // Cache-Control: no-store to prevent session tokens from being cached.
@@ -90,7 +81,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
             (state.clone(), quota_burst),
             crate::api::auth_quota::admit,
         ))
-        .layer(GovernorLayer::new(auth_governor.clone()));
+        .layer(auth_governor.layer());
 
     // Passkey authentication: strict rate limit + no-store cache, no auth.
     let passkey_auth = Router::new()
@@ -116,7 +107,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
             (state.clone(), quota_burst),
             crate::api::auth_quota::admit,
         ))
-        .layer(GovernorLayer::new(auth_governor.clone()));
+        .layer(auth_governor.layer());
 
     // OIDC routes: start + callback redirect through the browser so they
     // can't carry Cache-Control; exchange is JSON and must not be cached.
@@ -138,7 +129,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
             (state.clone(), quota_burst),
             crate::api::auth_quota::admit,
         ))
-        .layer(GovernorLayer::new(auth_governor.clone()));
+        .layer(auth_governor.layer());
 
     // Anonymous content routes receive the same UA/IP policy as reader pages.
     // Keep auth, admin and editor-control routes outside this layer.
@@ -232,12 +223,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
         // per-space list above. Same per-post RBAC, aggregated over every space
         // the caller can read (own drafts + joined private spaces included).
         .route("/posts/readable", get(posts::list_readable))
-        .route(
-            "/media",
-            get(media::list)
-                .post(media::upload)
-                .layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
-        )
+        .route("/media", get(media::list).post(media::upload))
         .route("/media/{*filename}", axum::routing::delete(media::delete))
         .route(
             "/media/visibility/{*path}",
@@ -313,9 +299,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
         )
         .route(
             "/themes/{name}/fonts",
-            get(themes::list_fonts)
-                .post(themes::upload_font)
-                .layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+            get(themes::list_fonts).post(themes::upload_font),
         )
         .route("/themes/{name}/card-styles", get(themes::get_card_styles))
         .route(
@@ -358,10 +342,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
         .route("/themes/{name}/export", get(themes::export))
         // Import a theme from an uploaded zip. 10 MB body cap (zip-bomb defense
         // continues inside the handler: uncompressed-size + entry-count caps).
-        .route(
-            "/themes/import",
-            post(themes::import).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
-        )
+        .route("/themes/import", post(themes::import))
         // CSS-extension addon management (admin-gated in-handler) — drives the
         // /admin/addons editor.
         .route("/addon-slots", get(addons::list_slots))
@@ -763,19 +744,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
         .route(
             "/auth/totp",
             axum::routing::delete(totp_handler::delete_totp),
-        )
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            enforce_policy,
-        ))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ))
-        // Write tier: 60/min per IP, restricted to mutation methods only.
-        // The `methods()` filter on the GovernorConfig means GET/HEAD/OPTIONS
-        // pass through without counting toward the burst.
-        .layer(GovernorLayer::new(write_governor.clone()));
+        );
 
     // These sub-routers are merged OUTSIDE `protected`, so the `enforce_policy`
     // + `auth_middleware` layers above do NOT apply to them — each authenticates
@@ -783,7 +752,7 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
     // `all_routes_covered` scan of `fn router()` cannot see them; every route
     // here MUST therefore be declared on `policy::OTHER_AUTHED_ROUTES` (enforced
     // by the `auth_enforcement` tests) so nothing lands silently ungoverned.
-    public
+    let routes = public
         .merge(protected)
         .merge(baitai_handler::baitai_routes(state.clone()))
         .merge(baitai_control_handler::baitai_control_routes(state.clone()))
@@ -800,12 +769,6 @@ pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) ->
         // unaffected (those still return 404).
         .fallback(|| async { unauthorized_response() })
         .method_not_allowed_fallback(|| async { unauthorized_response() })
-        // 2 MB default body limit (media upload overrides to 55 MB above)
-        .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
-        // NOTE: the ClientIp injection + firewall + reputation and the general
-        // per-IP rate limit are NOT applied here — they wrap the whole app via
-        // `apply_global_limits` (serve.rs) so they cover the public reader site
-        // and /media, not only /api. The auth-tier and write-tier governors above
-        // stay route-scoped.
-        .with_state(state)
+        .with_state(state.clone());
+    crate::api::web_config::protect_api(routes, state, maintenance, Some(write_governor))
 }

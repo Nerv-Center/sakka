@@ -4,14 +4,13 @@ use super::*;
 use axum::{
     Router,
     http::StatusCode,
-    middleware,
     routing::{get, patch, post},
 };
 use tempfile::TempDir;
 use tower::ServiceExt;
 
 /// Build a small test app with dummy 200 handlers mounted at REAL policied
-/// paths, protected by enforce_policy + auth_middleware, nested under /api
+/// paths, protected by the production shared guard, nested under /api
 /// like prod.
 async fn enforce_app(state: ApiState) -> Router {
     async fn ok() -> StatusCode {
@@ -30,15 +29,8 @@ async fn enforce_app(state: ApiState) -> Router {
         // SpaceWrite-level: POST /spaces/{space}/categories
         .route("/spaces/{space}/categories", post(ok))
         // SpaceRead-level: GET /spaces/{space}/posts/light
-        .route("/spaces/{space}/posts/light", get(ok))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            enforce_policy,
-        ))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ));
+        .route("/spaces/{space}/posts/light", get(ok));
+    let inner = crate::api::web_config::protect_api(inner, state, Vec::new(), None).into_router();
 
     Router::new().nest("/api", inner)
 }

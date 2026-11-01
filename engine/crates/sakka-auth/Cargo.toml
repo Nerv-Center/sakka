@@ -12,15 +12,13 @@ name = "sakka_auth"
 path = "src/lib.rs"
 
 [dependencies]
+kiban = { workspace = true, features = ["credentials"] }
 serde   = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
-rand    = { workspace = true }
 sha2    = { workspace = true }
 hmac    = { workspace = true }
 bs58    = { workspace = true }
-argon2         = { version = "0.5", features = ["password-hash"] }
-password-hash  = { version = "0.5", features = ["getrandom"] }
 
 [dev-dependencies]
 proptest   = { workspace = true }

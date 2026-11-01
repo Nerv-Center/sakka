@@ -195,7 +195,7 @@ async fn worker_plane_is_rate_limited_per_api_key() {
     let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
     // Deterministic bucket: burst 3, NO refill, so the 4th call on a key is
     // always throttled regardless of wall-clock timing during the test.
-    st.baitai_api_limiter = sakka_security::rate_limit::TokenBucket::new(3, 0.0);
+    st.baitai_api_limiter = mamori::rate_limit::TokenBucket::new(3, 0.0);
     let state = Arc::new(st);
 
     // Two baitai-scoped tokens = two API keys (same owner is irrelevant —

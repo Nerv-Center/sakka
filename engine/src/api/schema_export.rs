@@ -392,7 +392,7 @@ mod export {
             ),
             (
                 "crawler_observation",
-                schema_for_root::<sakka_security::crawlers::observation::CrawlerObservation>(),
+                schema_for_root::<mamori::crawlers::observation::CrawlerObservation>(),
             ),
             (
                 "canary_verify_response",

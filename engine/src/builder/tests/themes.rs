@@ -666,6 +666,12 @@ async fn structure_resolution_overlays_default_scope_override() {
     );
 }
 
+#[test]
+fn base_theme_does_not_link_a_well_known_protocol_path() {
+    let template = include_str!("../../../scaffold/themes/vanilla-base/base.html");
+    assert!(!template.contains("/.well-known/traffic-advice"));
+}
+
 // ── Stylesheet order ──────────────────────────────────────────────────
 
 const LAYER_ORDER: &str = "@layer theme, sakka-tokens, sakka-settings, sakka-reader;";

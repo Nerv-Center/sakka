@@ -22,7 +22,7 @@ use super::ApiError;
 use crate::serve::AppState;
 
 /// Capability body cap (matches the media upload route + the worker variant cap).
-const MAX_CAP_BODY_BYTES: usize = 55 * 1024 * 1024;
+pub(super) const MAX_CAP_BODY_BYTES: usize = 55 * 1024 * 1024;
 
 fn now_ts() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};

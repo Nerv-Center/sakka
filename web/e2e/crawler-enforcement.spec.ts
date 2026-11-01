@@ -26,16 +26,16 @@ test('crawler policy protects content while browser clearance and editor recover
     expect(search.status()).toBe(200)
     expect(await search.text()).not.toContain('<title>Verifying</title>')
 
-    for (const cookie of ['_sk=0', 'unrelated_sk_suffix=anything', 'sakka_crawler_clearance=forged']) {
+    for (const cookie of ['_sk=0', 'unrelated_sk_suffix=anything', 'mamori_crawler_clearance=forged']) {
       const challenge = await visitor.get('/?keep=this', { headers: { Cookie: cookie } })
       expect(await challenge.text()).toContain('<title>Verifying</title>')
       expect(challenge.headers()['cache-control']).toBe('private, no-store')
     }
     await page.goto('/?keep=this')
-    await expect(page.locator('#sakka-crawler-trap')).toHaveAttribute('href', '/_sakka/crawler-trap')
+    await expect(page.locator('#mamori-crawler-trap')).toHaveAttribute('href', '/_sakka/crawler-trap')
     await expect(page).toHaveURL(/\/?\?keep=this$/)
     const cookies = await page.context().cookies()
-    expect(cookies.find(cookie => cookie.name === 'sakka_crawler_clearance')?.value).toMatch(/^v1\.\d+\.[0-9a-f]{64}$/)
+    expect(cookies.find(cookie => cookie.name === 'mamori_crawler_clearance')?.value).toMatch(/^v1\.\d+\.[0-9a-f]{64}$/)
     const cleared = await page.request.get('/?keep=this')
     expect(cleared.headers()['cache-control']).toBe('private, no-store')
     expect(await cleared.text()).not.toContain('<title>Verifying</title>')
@@ -78,7 +78,7 @@ test('crawler policy protects content while browser clearance and editor recover
         || (policy === 'custom' && Boolean(before.values['crawler.honeypot'] || before.values['crawler.tarpit']))
       await expect.poll(async () => {
         const response = await visitor.get('/')
-        return { status: response.status(), challenge: (await response.text()).includes('sakka_crawler_clearance=') }
+        return { status: response.status(), challenge: (await response.text()).includes('mamori_crawler_clearance=') }
       }, { timeout: 70_000, intervals: [1000, 2000, 5000] }).toEqual({ status: 200, challenge })
     } finally {
       await Promise.all([bot.dispose(), visitor.dispose()])

@@ -32,7 +32,7 @@ pub(super) async fn admit(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let ip = match RealClientIp.extract(&request) {
+    let ip = match RealClientIp(state.trusted_proxies.clone()).extract(&request) {
         Ok(ip) => ip,
         Err(error) => {
             tracing::error!(%error, "auth quota client IP resolution failed");
@@ -58,16 +58,17 @@ pub(super) async fn admit(
     }
 }
 
-/// Delete at most one batch of expired IP buckets every ten minutes.
-pub(super) fn spawn_cleanup(pool: sakka_db::Pool) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(CLEANUP_PERIOD).await;
+/// Delete one bounded batch per interval under the server's shutdown owner.
+pub(super) fn cleanup(pool: sakka_db::Pool) -> kiban::server::Maintenance {
+    kiban::server::Maintenance::new(CLEANUP_PERIOD, true, move || {
+        let pool = pool.clone();
+        async move {
             if let Err(error) = sakka_db::auth_quota::prune_idle(&pool, CLEANUP_BATCH).await {
-                tracing::warn!(%error, "auth quota cleanup failed");
+                tracing::warn!(%error,"auth quota cleanup failed");
             }
         }
-    });
+    })
+    .expect("nonzero auth quota cleanup interval")
 }
 
 #[cfg(test)]

@@ -52,13 +52,13 @@ test scope="all":
 check subject="release":
     {{python}} scripts/_check_release.py "{{subject}}"
 
-# Criterion micro-benchmarks include graph loading, reputation and image work.
+# Criterion micro-benchmarks include graph loading and image work.
 # Args pass through to cargo, so selection and baselines
 # work as usual: `just bench --bench graph_cache`,
 # `just bench -- --save-baseline before`, then `just bench -- --baseline before`.
 # For HTTP capacity against an already-running server, use `loadtest` instead.
 bench *args:
-    cargo bench -p sakka -p sakka-content -p sakka-security -p sakka-media {{args}}
+    cargo bench -p sakka -p sakka-content -p sakka-media {{args}}
 
 # Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
 

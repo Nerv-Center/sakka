@@ -44,7 +44,7 @@ pub(crate) const SESSION_COOKIE_NAME: &str = "sakka_session";
 const HTTPS_SESSION_COOKIE_NAME: &str = "__Host-sakka_session";
 const SETUP_TOKEN_HEADER: &str = "x-sakka-setup-token";
 
-fn session_cookie_name(is_https: bool) -> &'static str {
+pub(super) fn session_cookie_name(is_https: bool) -> &'static str {
     if is_https {
         HTTPS_SESSION_COOKIE_NAME
     } else {
@@ -54,44 +54,23 @@ fn session_cookie_name(is_https: bool) -> &'static str {
 
 /// Build a `Set-Cookie` header value for session authentication.
 pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
-    let secure = if is_https { "; Secure" } else { "" };
-    format!(
-        "{}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
+    kiban::credentials::format_session_cookie(
         session_cookie_name(is_https),
         token,
+        is_https,
         SESSION_TTL_SECS,
-        secure
     )
+    .expect("generated session token and configured cookie name are valid")
 }
 
-/// Build a `Set-Cookie` header value that clears the session cookie.
 fn clear_session_cookie(is_https: bool) -> String {
-    let secure = if is_https { "; Secure" } else { "" };
-    format!(
-        "{}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{}",
-        session_cookie_name(is_https),
-        secure
-    )
+    kiban::credentials::format_session_cookie(session_cookie_name(is_https), "", is_https, 0)
+        .expect("configured session cookie name is valid")
 }
 
-/// Extract session token from the `Cookie` header.
+/// Extract the host-isolated cookie while rejecting duplicate names.
 pub(crate) fn extract_cookie_token(headers: &HeaderMap, is_https: bool) -> Option<String> {
-    let expected_name = session_cookie_name(is_https);
-    let mut token = None;
-    for header in headers.get_all(header::COOKIE) {
-        for pair in header.to_str().ok()?.split(';') {
-            let Some((name, value)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            if name == expected_name {
-                if token.is_some() {
-                    return None;
-                }
-                token = Some(value.to_string());
-            }
-        }
-    }
-    token
+    kiban::credentials::cookie_token(headers, session_cookie_name(is_https))
 }
 
 // ---------------------------------------------------------------------------

@@ -7,6 +7,8 @@ mod revocation_tests;
 #[cfg(test)]
 mod session_expiry_tests;
 
+mod session_cache;
+pub use session_cache::SessionCache;
 mod session_mutation;
 
 /// Resolved OIDC / OAuth2 provider ready for use in request handlers.
@@ -115,26 +117,6 @@ impl CrawlerCache {
     }
 }
 
-/// In-memory session cache — avoids a user lookup after verifying the session
-/// in the database. Entries last at most 5 minutes and never outlive the
-/// database session's expiration timestamp. Database verification catches
-/// revocation by another server before a cached identity is used.
-pub struct SessionCache {
-    entries: tokio::sync::RwLock<SessionCacheEntries>,
-}
-
-#[derive(Default)]
-struct SessionCacheEntries {
-    sessions: std::collections::HashMap<String, CachedSession>,
-    generation: u64,
-}
-
-struct CachedSession {
-    user: crate::api::auth::AuthUser,
-    cached_at: std::time::Instant,
-    expires_at: i64,
-}
-
 /// Pending first-factor proof bound to the credential verified at issuance.
 /// A password reset invalidates this proof even after redemption has started.
 pub struct MfaChallenge {
@@ -143,145 +125,9 @@ pub struct MfaChallenge {
     pub created_at: std::time::Instant,
 }
 
-impl SessionCache {
-    const TTL: std::time::Duration = std::time::Duration::from_secs(300);
-
-    pub fn new() -> Self {
-        Self {
-            entries: tokio::sync::RwLock::new(SessionCacheEntries::default()),
-        }
-    }
-
-    /// Look up a session by token hash. Returns `None` if missing or expired.
-    #[cfg(test)]
-    pub async fn get(&self, token_hash: &str) -> Option<crate::api::auth::AuthUser> {
-        self.get_with_generation(token_hash).await.0
-    }
-
-    /// Read cached auth and the revocation generation before a DB lookup.
-    pub async fn get_with_generation(
-        &self,
-        token_hash: &str,
-    ) -> (Option<crate::api::auth::AuthUser>, u64) {
-        let map = self.entries.read().await;
-        Self::lookup_at(&map, token_hash, chrono::Utc::now().timestamp())
-    }
-
-    /// Validate a cached identity against the shared session table. Local
-    /// invalidation alone cannot observe a role or password change elsewhere.
-    pub async fn get_verified_with_generation(
-        &self,
-        pool: &db::Pool,
-        token: &str,
-        token_hash: &str,
-    ) -> (Option<crate::api::auth::AuthUser>, u64) {
-        let (cached, generation) = self.get_with_generation(token_hash).await;
-        let Some(user) = cached else {
-            return (None, generation);
-        };
-        let active = sakka_db::sessions::find_active_for_user(pool, token)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|session| session.user_id == user.id);
-        if active {
-            (Some(user), generation)
-        } else {
-            self.invalidate(token_hash).await;
-            (None, generation)
-        }
-    }
-
-    #[cfg(test)]
-    async fn get_with_generation_at(
-        &self,
-        token_hash: &str,
-        now: i64,
-    ) -> (Option<crate::api::auth::AuthUser>, u64) {
-        let map = self.entries.read().await;
-        Self::lookup_at(&map, token_hash, now)
-    }
-
-    fn lookup_at(
-        map: &SessionCacheEntries,
-        token_hash: &str,
-        now: i64,
-    ) -> (Option<crate::api::auth::AuthUser>, u64) {
-        let user = map
-            .sessions
-            .get(token_hash)
-            .filter(|entry| entry.cached_at.elapsed() <= Self::TTL && entry.expires_at > now)
-            .map(|entry| entry.user.clone());
-        (user, map.generation)
-    }
-
-    /// Cache an identity only if its session is unexpired and no revocation
-    /// occurred during the database lookup.
-    /// False also requires the caller to reject that identity for this request.
-    pub async fn insert_session_if_current(
-        &self,
-        token_hash: String,
-        user: crate::api::auth::AuthUser,
-        generation: u64,
-        expires_at: i64,
-    ) -> bool {
-        let mut map = self.entries.write().await;
-        if generation != map.generation || expires_at <= chrono::Utc::now().timestamp() {
-            return false;
-        }
-        map.sessions.insert(
-            token_hash,
-            CachedSession {
-                user,
-                cached_at: std::time::Instant::now(),
-                expires_at,
-            },
-        );
-        true
-    }
-
-    /// Seed a non-expiring test session while exercising generation checks.
-    #[cfg(test)]
-    pub async fn insert_if_current(
-        &self,
-        token_hash: String,
-        user: crate::api::auth::AuthUser,
-        generation: u64,
-    ) -> bool {
-        self.insert_session_if_current(token_hash, user, generation, i64::MAX)
-            .await
-    }
-
-    /// Seed a cache entry in tests without an intervening database lookup.
-    #[cfg(test)]
-    pub async fn insert(&self, token_hash: String, user: crate::api::auth::AuthUser) {
-        let (_, generation) = self.get_with_generation(&token_hash).await;
-        assert!(self.insert_if_current(token_hash, user, generation).await);
-    }
-
-    /// Remove a specific session (called on logout).
-    pub async fn invalidate(&self, token_hash: &str) {
-        let mut map = self.entries.write().await;
-        map.generation = map.generation.wrapping_add(1);
-        map.sessions.remove(token_hash);
-    }
-
-    /// Remove all cached sessions for a user (called on role change).
-    pub async fn invalidate_user(&self, user_id: i64) {
-        let mut map = self.entries.write().await;
-        map.generation = map.generation.wrapping_add(1);
-        map.sessions.retain(|_, e| e.user.id != user_id);
-    }
-
-    /// Evict expired entries (called by the periodic cleanup loop).
-    pub async fn sweep_expired(&self) {
-        self.entries.write().await.sessions.retain(|_, e| {
-            e.cached_at.elapsed() <= Self::TTL && e.expires_at > chrono::Utc::now().timestamp()
-        });
-    }
-}
-
 pub struct AppState {
+    /// Reverse-proxy trust owned by this server, never shared through a global.
+    pub trusted_proxies: Arc<crate::api::client_ip::TrustedProxies>,
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
@@ -416,12 +262,12 @@ pub struct AppState {
     /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
     /// out and drop the read guard before doing anything else with it —
     /// never hold the lock across `is_allowed` or a provider query. Those
-    /// are plain blocking calls (not `async fn` — `sakka-security` has no
+    /// are plain blocking calls (not `async fn` — `mamori` has no
     /// tokio dependency), so a caller on the async request path must also
     /// run them via `tokio::task::spawn_blocking`, same as any other
     /// blocking work, rather than calling them inline.
     pub ip_reputation:
-        Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
+        Arc<tokio::sync::RwLock<Option<Arc<mamori::ip_reputation::IpReputationChecker>>>>,
     /// Serializes the read -> build -> swap sequence in
     /// `settings_scoped.rs::rebuild_ip_reputation` so two concurrent
     /// settings writes that each trigger a hot-apply rebuild can't
@@ -452,8 +298,8 @@ pub struct AppState {
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Bound sleeping tarpit responses globally; saturation returns a cheap 403.
     pub crawler_tarpit_slots: Arc<tokio::sync::Semaphore>,
-    pub collection_observer: Arc<sakka_security::crawlers::observation::CollectionObserver>,
-    pub crawler_identity: sakka_security::crawlers::identity::IdentityStore,
+    pub collection_observer: Arc<mamori::crawlers::observation::CollectionObserver>,
+    pub crawler_identity: mamori::crawlers::identity::IdentityStore,
     /// The restart-required settings as this process loaded them at
     /// startup. The settings API reports a stored value that differs as
     /// waiting for a restart.
@@ -544,6 +390,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
     };
 
     AppState {
+        trusted_proxies: Arc::new(crate::api::client_ip::TrustedProxies::default()),
         project_dir: project_dir.to_path_buf(),
         output_dir,
         api_token_hash: None,
@@ -591,10 +438,10 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
         rebuild_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
-        collection_observer: Arc::new(
-            sakka_security::crawlers::observation::CollectionObserver::new(Default::default()),
-        ),
-        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
+        collection_observer: Arc::new(mamori::crawlers::observation::CollectionObserver::new(
+            Default::default(),
+        )),
+        crawler_identity: mamori::crawlers::identity::IdentityStore::new(),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
