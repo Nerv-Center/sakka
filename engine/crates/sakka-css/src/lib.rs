@@ -139,7 +139,8 @@ fn parser_options<'a>() -> ParserOptions<'a> {
 
 /// Why [`parse_stylesheet`] returned no stylesheet.
 enum ParseFailure<'i> {
-    /// Past [`nesting::MAX_NESTING_DEPTH`]; never handed to the parser.
+    /// Past [`nesting::MAX_NESTING_DEPTH`] or [`nesting::MAX_PAREN_DEPTH`];
+    /// never handed to the parser.
     TooDeep,
     Invalid(LcssError<ParserError<'i>>),
 }
@@ -149,16 +150,17 @@ impl std::fmt::Debug for ParseFailure<'_> {
         match self {
             Self::TooDeep => write!(
                 f,
-                "nested more than {} levels deep",
-                nesting::MAX_NESTING_DEPTH
+                "nested more than {} levels deep, or parentheses more than {}",
+                nesting::MAX_NESTING_DEPTH,
+                nesting::MAX_PAREN_DEPTH
             ),
             Self::Invalid(error) => error.fmt(f),
         }
     }
 }
 
-/// Parse a stylesheet, unless it nests too deep for the parser's recursion to
-/// be safe. Every stylesheet this crate parses comes through here.
+/// Parse a stylesheet, unless it nests too deep for the parser to be safe or
+/// quick. Every stylesheet this crate parses comes through here.
 fn parse_stylesheet<'i>(
     css: &'i str,
     options: ParserOptions<'i>,

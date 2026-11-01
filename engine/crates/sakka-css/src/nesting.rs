@@ -5,6 +5,10 @@
 //! [`nested_too_deep`] finds such input without recursing, so each caller can
 //! treat it the way it treats a stylesheet that does not parse.
 //!
+//! Parentheses have a lower limit, because they cost time before they cost
+//! stack: a value that fails to parse as `calc()` or `min()`, or holds a `var()`,
+//! is tried again at each level, and the time doubles with each one.
+//!
 //! It reads tokens as the parser does, because anything it mistakes for a
 //! comment or a string is nesting it does not count: an unquoted `url(`, whose
 //! text may hold `/*`, ends at its `)`, and an escape can spell `url` or hide a
@@ -16,11 +20,19 @@
 /// use nest under ten; a bundled import adds one level for each file.
 pub(crate) const MAX_NESTING_DEPTH: usize = 32;
 
-/// Whether brackets in `css` nest deeper than [`MAX_NESTING_DEPTH`], outside
-/// comments, strings and unquoted URLs.
+/// How deep parentheses may nest. One release-build declaration takes 0.8 ms to
+/// fail at 10 levels, 70 ms at 16 and 1.4 s at 20. Of 1,381 stylesheets measured
+/// none went past 4; 10 leaves room for eight levels of `calc()`, `var()` or
+/// `:is()`, one function around them and one `var()` inside.
+pub(crate) const MAX_PAREN_DEPTH: usize = 10;
+
+/// Whether brackets in `css` nest deeper than [`MAX_NESTING_DEPTH`], or
+/// parentheses deeper than [`MAX_PAREN_DEPTH`], outside comments, strings and
+/// unquoted URLs.
 pub(crate) fn nested_too_deep(css: &str) -> bool {
     let bytes = css.as_bytes();
     let mut depth = 0usize;
+    let mut parens = 0usize;
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
@@ -30,13 +42,17 @@ pub(crate) fn nested_too_deep(css: &str) -> bool {
             quote @ (b'"' | b'\'') => i = string_end(bytes, i + 1, quote),
             b'{' | b'(' | b'[' => {
                 depth += 1;
-                if depth > MAX_NESTING_DEPTH {
+                parens += usize::from(bytes[i] == b'(');
+                if depth > MAX_NESTING_DEPTH || parens > MAX_PAREN_DEPTH {
                     return true;
                 }
                 i += 1;
             }
             b'}' | b')' | b']' => {
                 depth = depth.saturating_sub(1);
+                if bytes[i] == b')' {
+                    parens = parens.saturating_sub(1);
+                }
                 i += 1;
             }
             // The name after these is part of their token, so `@url(` opens a

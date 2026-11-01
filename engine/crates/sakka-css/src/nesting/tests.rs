@@ -13,6 +13,15 @@ const LEVELS: &[(&str, &str, &str)] = &[
     ("braces", "{", "}"),
 ];
 
+/// The most levels of `open` allowed.
+fn limit_of(open: &str) -> usize {
+    if open.ends_with('(') {
+        MAX_PAREN_DEPTH
+    } else {
+        MAX_NESTING_DEPTH
+    }
+}
+
 fn nest(open: &str, close: &str, depth: usize) -> String {
     format!("{}x{}", open.repeat(depth), close.repeat(depth))
 }
@@ -36,12 +45,13 @@ fn slot() -> crate::ScanContext {
 #[test]
 fn every_kind_of_bracket_counts_up_to_the_limit() {
     for (name, open, close) in LEVELS {
+        let limit = limit_of(open);
         assert!(
-            !nested_too_deep(&nest(open, close, MAX_NESTING_DEPTH)),
+            !nested_too_deep(&nest(open, close, limit)),
             "{name} at the limit"
         );
         assert!(
-            nested_too_deep(&nest(open, close, MAX_NESTING_DEPTH + 1)),
+            nested_too_deep(&nest(open, close, limit + 1)),
             "{name} past the limit"
         );
     }
@@ -53,15 +63,18 @@ fn every_kind_of_bracket_counts_up_to_the_limit() {
 fn the_deepest_input_allowed_fits_a_small_stack() {
     for (_, open, close) in LEVELS {
         for css in [
-            nest(open, close, MAX_NESTING_DEPTH),
-            format!("b {{ --x: {} }}", nest(open, close, MAX_NESTING_DEPTH - 1)),
+            nest(open, close, limit_of(open)),
+            format!(
+                "b {{ --x: {} }}",
+                nest(open, close, limit_of(open).min(MAX_NESTING_DEPTH - 1))
+            ),
         ] {
             on_small_stack(move || crate::minify(&css));
         }
     }
     let width = format!(
         "b {{ width: {} }}",
-        nest("calc(", ")", MAX_NESTING_DEPTH - 1).replace('x', "1px")
+        nest("calc(", ")", MAX_PAREN_DEPTH).replace('x', "1px")
     );
     on_small_stack(move || crate::minify(&width));
     // One level for the rule, and one for the block the scan scopes it under.
@@ -73,16 +86,20 @@ fn the_deepest_input_allowed_fits_a_small_stack() {
 
 #[test]
 fn comments_strings_and_urls_do_not_count() {
-    let deep = "{".repeat(MAX_NESTING_DEPTH + 1);
-    for css in [
-        format!("/* {deep} */"),
-        format!("a::after {{ content: \"{deep}\"; }}"),
-        format!("a::after {{ content: '{deep}'; }}"),
-        format!("a {{ background: url({deep}); }}"),
-        format!("a {{ background: URL( {deep} ); }}"),
-        format!("a {{ background: u\\72l({deep}); }}"),
+    for deep in [
+        "{".repeat(MAX_NESTING_DEPTH + 1),
+        "(".repeat(MAX_PAREN_DEPTH + 1),
     ] {
-        assert!(!nested_too_deep(&css), "{css}");
+        for css in [
+            format!("/* {deep} */"),
+            format!("a::after {{ content: \"{deep}\"; }}"),
+            format!("a::after {{ content: '{deep}'; }}"),
+            format!("a {{ background: url({deep}); }}"),
+            format!("a {{ background: URL( {deep} ); }}"),
+            format!("a {{ background: u\\72l({deep}); }}"),
+        ] {
+            assert!(!nested_too_deep(&css), "{css}");
+        }
     }
     assert!(!nested_too_deep(&"}".repeat(1000)), "closers alone");
     assert!(
@@ -117,9 +134,23 @@ fn nesting_after_what_looks_like_a_comment_or_string_counts() {
     }
     // These are not URL tokens: a bracket opens and what follows counts.
     for head in ["@url(", "#url(", "myurl(", "url (", "url(\"x\" "] {
-        let css = format!("{head}{}", "(".repeat(MAX_NESTING_DEPTH));
+        let css = format!("{head}{}", "(".repeat(MAX_PAREN_DEPTH));
         assert!(nested_too_deep(&css), "{head:?}");
     }
+}
+
+/// Only `)` closes a parenthesis, and only `(` opens one.
+#[test]
+fn the_parenthesis_count_ignores_other_brackets() {
+    assert!(nested_too_deep(&"(]".repeat(MAX_PAREN_DEPTH + 1)));
+    assert!(nested_too_deep(&"(}".repeat(MAX_PAREN_DEPTH + 1)));
+    assert!(!nested_too_deep(&"[".repeat(MAX_PAREN_DEPTH + 1)));
+    assert!(!nested_too_deep(&"()".repeat(1000)), "siblings do not nest");
+    let around_rules = nest("@media screen {", "}", MAX_NESTING_DEPTH - MAX_PAREN_DEPTH).replace(
+        'x',
+        &format!("a {{ b: {} }}", nest("(", ")", MAX_PAREN_DEPTH - 1)),
+    );
+    assert!(!nested_too_deep(&around_rules));
 }
 
 #[test]
@@ -161,4 +192,82 @@ fn input_past_the_limit_is_treated_as_unparseable() {
         on_small_stack(move || crate::color::parse_srgba(&color)),
         None
     );
+}
+
+/// Run `work` and fail if it takes longer than `limit`, without waiting for it.
+fn within<T: Send + 'static>(
+    limit: std::time::Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    finished
+        .recv_timeout(limit)
+        .unwrap_or_else(|_| panic!("still running after {limit:?}"))
+}
+
+/// `calc(1px + calc(1px + ... inner))`, `depth` levels deep.
+fn calc_sum(depth: usize, inner: &str) -> String {
+    format!(
+        "{}{inner}{}",
+        "calc(1px + ".repeat(depth),
+        ")".repeat(depth)
+    )
+}
+
+/// Time doubles with each level when a value fails to parse as `calc()`, or
+/// holds a `var()` and so has to be tried and kept as tokens.
+#[test]
+fn deep_parentheses_are_kept_from_the_parser_before_they_cost_time() {
+    let limit = std::time::Duration::from_millis(500);
+    for css in [
+        format!("a {{ width: {} }}", nest("calc(", ")", 24)),
+        format!("a {{ width: {}", "calc(".repeat(24)),
+        format!("a {{ width: {} }}", nest("min(1px, ", ")", 24)),
+        format!("a {{ width: {} }}", calc_sum(24, "var(--a)")),
+    ] {
+        assert!(nested_too_deep(&css), "{css}");
+        let copy = css.clone();
+        let minified = within(limit, move || crate::minify(&copy));
+        assert_eq!(minified.css, css, "left as written");
+        assert!(
+            minified.warnings[0].contains("nested"),
+            "{:?}",
+            minified.warnings
+        );
+    }
+}
+
+/// Eight levels of what stylesheets really nest, around what they really hold.
+#[test]
+fn nesting_in_real_use_still_minifies() {
+    let var_chain = (0..8).fold("1px".to_string(), |inner, i| {
+        format!("var(--v{i}, {inner})")
+    });
+    for (css, minified) in [
+        (
+            format!("a {{ width: {var_chain}; }}"),
+            format!("a{{width:{}}}", var_chain.replace(", ", ",")),
+        ),
+        (
+            format!(
+                "{} {{ color: red; }}",
+                nest(":is(:not(:has(:is(", "))))", 2).replace('x', "a")
+            ),
+            ":not(:has(:not(:has(:is(a))))){color:red}".to_string(),
+        ),
+        (
+            format!("a {{ width: {}; }}", calc_sum(8, "1px")),
+            "a{width:9px}".to_string(),
+        ),
+    ] {
+        let result = crate::minify(&css);
+        assert_eq!(result.warnings, Vec::<String>::new(), "{css}");
+        assert_eq!(result.css, minified, "{css}");
+    }
+    // The same depth holding a var() and inside a function that takes it.
+    let held = format!("a {{ transform: translate({}); }}", calc_sum(8, "var(--a)"));
+    let result = crate::minify(&held);
+    assert_eq!(result.warnings, Vec::<String>::new(), "{held}");
+    assert!(result.css.starts_with("a{transform:"), "{}", result.css);
 }

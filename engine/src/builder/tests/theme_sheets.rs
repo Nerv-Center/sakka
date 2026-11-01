@@ -82,6 +82,30 @@ fn nested_media(depth: usize) -> String {
     )
 }
 
+fn nested_calc(depth: usize) -> String {
+    format!(
+        ".deep {{ width: {}x{}; }}",
+        "calc(".repeat(depth),
+        ")".repeat(depth)
+    )
+}
+
+#[test]
+fn a_theme_with_calc_nested_24_deep_builds_and_stays_unminified() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(
+        &tmp,
+        &format!("{}\n.mine-rule {{ color: red; }}\n", nested_calc(24)),
+    );
+
+    let css = build_on_small_stack(tmp.path());
+    assert!(css.contains(&nested_calc(24)), "left as written");
+    assert!(
+        css.contains(".mine-rule { color: red; }"),
+        "left unminified"
+    );
+}
+
 #[test]
 fn a_theme_nested_too_deep_builds_and_stays_unminified() {
     let tmp = TempDir::new().unwrap();
@@ -121,12 +145,18 @@ fn the_deepest_stylesheet_allowed_builds_minified() {
 
 #[tokio::test]
 async fn custom_css_nested_too_deep_builds() {
+    for code in [nested_media(1000), nested_calc(24)] {
+        custom_css_is_published(&code).await;
+    }
+}
+
+async fn custom_css_is_published(code: &str) {
     let tmp = TempDir::new().unwrap();
     project_with_child(&tmp, ".mine-rule { color: red; }\n");
     let pool = sakka_db::test_support::pool().await;
     let snippets = serde_json::json!([{
         "id": "deep", "name": "Deep", "type": "css", "enabled": true, "sort_order": 0,
-        "code": nested_media(1000),
+        "code": code,
     }]);
     sakka_db::settings::set(
         &pool,
@@ -144,10 +174,7 @@ async fn custom_css_nested_too_deep_builds() {
 
     let snapshot = crate::publication::Snapshot::open(&out).unwrap();
     let css = fs::read_to_string(snapshot.path().join("static/style.css")).unwrap();
-    assert!(
-        css.contains(&nested_media(1000)),
-        "the snippet is published"
-    );
+    assert!(css.contains(code), "the snippet is published");
 }
 
 /// Publish `mine` and its parents into a temporary folder.
