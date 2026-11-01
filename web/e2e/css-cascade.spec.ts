@@ -44,6 +44,10 @@ async function computedStyles(browser: Browser, baseURL: string | undefined, mod
   }, mode)
   await page.goto(path, { waitUntil: 'load' })
   const styles = await page.evaluate(({ selectors, properties }) => {
+    // The terminal skin rounds the last block of a post. A post that another
+    // test added on this server gives hello-world a post-nav after its body.
+    const body = document.querySelector('.post-body')
+    while (body?.nextElementSibling) body.nextElementSibling.remove()
     const out: Record<string, Record<string, string> | null> = {}
     for (const selector of selectors) {
       const el = document.querySelector(selector)
