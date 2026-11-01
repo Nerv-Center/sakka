@@ -29,14 +29,14 @@ test.describe('Standalone Pages', () => {
   test('create page from template and verify in list', async ({ page }) => {
     await page.goto('/_kanri/pages')
 
-    // Open new page modal. "New Page" is both the trigger button and the modal
+    // Open new page modal. "New page" is both the trigger button and the modal
     // heading, so scope the visibility check to the heading to avoid a
     // strict-mode match on both.
-    await page.getByRole('button', { name: 'New Page' }).click()
-    await expect(page.getByRole('heading', { name: 'New Page' })).toBeVisible()
+    await page.getByRole('button', { name: 'New page' }).click()
+    await expect(page.getByRole('heading', { name: 'New page' })).toBeVisible()
 
     // Fill the form
-    await page.locator('input[placeholder="About Us"]').fill('E2E About')
+    await page.locator('input[placeholder="About us"]').fill('E2E About')
     await page.locator('input[placeholder="about"]').fill('e2e-about')
 
     // Select blank-block template (should be default)
@@ -98,8 +98,8 @@ test.describe('Standalone Pages', () => {
     const toggle = page.locator('button[role="switch"]')
     await toggle.click()
 
-    // Save — wait for the build to complete (button cycles: Save & Build → Saving... → Saved)
-    await page.getByRole('button', { name: 'Save & Build' }).click()
+    // Save — wait for the build to complete (button cycles: Save & build → Saving... → Saved)
+    await page.getByRole('button', { name: 'Save & build' }).click()
     await expect(page.getByRole('button', { name: /Saved/ })).toBeVisible({ timeout: 15000 })
 
     // Reload and verify persistence
@@ -135,8 +135,8 @@ test.describe('Standalone Pages', () => {
     await page.goto('/_kanri/pages')
 
     // Open new page modal
-    await page.getByRole('button', { name: 'New Page' }).click()
-    await page.locator('input[placeholder="About Us"]').fill('E2E Code Page')
+    await page.getByRole('button', { name: 'New page' }).click()
+    await page.locator('input[placeholder="About us"]').fill('E2E Code Page')
     await page.locator('input[placeholder="about"]').fill('e2e-code')
 
     // Select code template

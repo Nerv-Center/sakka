@@ -96,7 +96,7 @@ test('reading ceiling works inside a smaller page without overwriting either val
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/_kanri/admin/layout')
   const pageWidth = page.getByRole('spinbutton', { name: 'Page width', exact: true })
-  const reading = page.getByRole('spinbutton', { name: 'Body width', exact: true })
+  const reading = page.getByRole('spinbutton', { name: 'Content width', exact: true })
   await pageWidth.fill('60')
   await pageWidth.press('Tab')
   await reading.fill('20')

@@ -77,7 +77,7 @@ test('layout drafts survive pane switches and resizing, then save and reload', a
   await page.setViewportSize({ width: 540, height: 1000 })
   await page.goto('/_kanri/admin/layout')
   const controls = page.getByTestId('editor-controls')
-  const sticky = controls.getByRole('switch', { name: 'Sticky Navigation', exact: true })
+  const sticky = controls.getByRole('switch', { name: 'Sticky navigation', exact: true })
   await page.getByRole('button', { name: 'Navigation & post details', exact: true }).click()
   await expect(sticky).toBeVisible()
   const wasChecked = await sticky.getAttribute('aria-checked')

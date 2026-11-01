@@ -205,10 +205,6 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
           @update:model-value="onScopeChange"
         />
       </div>
-      <p class="lede">
-        {{ t('pages.addonsPage.lede') }}
-      </p>
-
       <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" />
       <LoadingPlaceholder v-if="loading" :text="t('pages.addonsPage.loading')" spinner />
 
@@ -284,7 +280,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
                 <!-- live mini-preview: the addon's hash-scoped CSS on a slot-shaped element -->
                 <div class="tile" :class="[tile.preview_class, `fx-tile--${tile.preview_slot || 'card'}`]">
                   <div class="tile-inner">
-                    <template v-if="tile.preview_slot === 'site-header'"><b>Test Blog</b><span class="tn">Wikis · Notes</span></template>
+                    <template v-if="tile.preview_slot === 'site-header'"><b>Test Blog</b><span class="tn">Wikis, Notes</span></template>
                     <template v-else-if="tile.preview_slot === 'card'"><b>yest</b><span class="tn">8 notes</span></template>
                     <template v-else-if="tile.preview_slot === 'page-background'"><span class="glyph">$ _</span></template>
                     <template v-else-if="tile.preview_slot === 'masthead'"><b>Masthead</b></template>
@@ -296,7 +292,6 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
                   <div class="tile-name">{{ tile.manifest.name || tile.id }}
                     <span class="tile-region">{{ slotLabel(tile.preview_slot || '') }}</span>
                   </div>
-                  <div class="tile-desc">{{ tile.manifest.meta?.description || '' }}</div>
                   <button class="add-btn" :disabled="busy === key(tileSlot(tile), tile.id)" @click="addAddon(tile)">
                     <span class="i-carbon-add"></span> {{ t('pages.addonsPage.add') }}
                   </button>
@@ -324,14 +319,12 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 .crumb { font-size: .78rem; color: var(--admin-muted); margin-bottom: .9rem; display: flex; gap: .45rem; }
 .crumb a { color: var(--admin-muted); text-decoration: none; }
 .crumb b { color: var(--admin-fg); }
-.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: .4rem; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: 1.4rem; }
 .head h1 { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: .55rem; }
 .head h1 span { color: var(--admin-accent); }
 /* Sized by their trigger, so the clear button stays inside it; never wider
    than the row on a phone. */
 .scope-sel, .region-sel { max-width: 100%; }
-.lede { font-size: .85rem; color: var(--admin-muted); max-width: 70ch; line-height: 1.55; margin: .3rem 0 1.4rem; }
-.lede b { color: var(--admin-fg); }
 
 /* Split: controls scroll, preview sticky. */
 .layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.6rem; align-items: start; }
@@ -381,8 +374,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 .tile-meta { padding: .65rem .8rem .8rem; display: flex; flex-direction: column; gap: .25rem; flex: 1; }
 .tile-name { font-weight: 600; font-size: .86rem; display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
 .tile-region { font-size: .68rem; color: var(--admin-muted); background: var(--admin-bg); padding: .03rem .35rem; border-radius: 4px; font-weight: 500; }
-.tile-desc { font-size: .74rem; color: var(--admin-muted); flex: 1; line-height: 1.4; }
-.add-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: .3rem; margin-top: .3rem; font-size: .8rem; font-weight: 600; color: var(--admin-accent); background: #eef0fb; border: 1px solid #c7cbf2; border-radius: 7px; padding: .35rem .7rem; cursor: pointer; }
+.add-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: .3rem; margin-top: auto; font-size: .8rem; font-weight: 600; color: var(--admin-accent); background: #eef0fb; border: 1px solid #c7cbf2; border-radius: 7px; padding: .35rem .7rem; cursor: pointer; }
 .add-btn:hover { background: #e3e6f9; }
 .add-btn:disabled { opacity: .5; cursor: default; }
 

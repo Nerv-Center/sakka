@@ -58,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
             .filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && box.right > right + 1 })
             .map(el => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`), width)
         expect(offscreen, `${width}px: elements past the right edge`).toEqual([])
-        await expect(page.getByRole('button', { name: 'Save & Build', exact: true })).toBeInViewport({ ratio: 1 })
+        await expect(page.getByRole('button', { name: 'Save & build', exact: true })).toBeInViewport({ ratio: 1 })
 
         // Every icon is drawn.
         expect(await blankIcons(page.locator('.legacy-page-editor')), `${width}px: icons with no size`).toEqual([])

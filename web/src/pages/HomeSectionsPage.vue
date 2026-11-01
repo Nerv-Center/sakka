@@ -163,7 +163,6 @@ function save() {
     <div class="portal-head">
       <div>
         <h1 class="portal-title">{{ t('pages.homeSectionsPage.title') }}</h1>
-        <p class="portal-subtitle">{{ t('pages.homeSectionsPage.subtitle') }}</p>
       </div>
       <div class="head-actions">
         <span v-if="saveStatus === 'saved'" class="save-status">{{ t('pages.homeSectionsPage.saved') }}</span>
@@ -262,11 +261,6 @@ function save() {
   letter-spacing: -0.01em;
   margin: 0 0 4px;
   color: var(--admin-fg);
-}
-.portal-subtitle {
-  font-size: 0.72rem;
-  color: var(--admin-muted);
-  margin: 0;
 }
 .head-actions {
   display: flex;

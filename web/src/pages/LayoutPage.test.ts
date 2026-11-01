@@ -76,7 +76,7 @@ describe('LayoutPage independent width ceilings', () => {
 
   it('keeps the reading setting when a narrower page constrains its visible width', async () => {
     const wrapper = await mountWithMaxWidth(24)
-    const slider = wrapper.get('input[type="range"][aria-label="Body width"]')
+    const slider = wrapper.get('input[type="range"][aria-label="Content width"]')
     expect(slider.attributes('max')).toBe('120')
     expect((slider.element as HTMLInputElement).value).toBe('42')
     expect(wrapper.text()).toContain('Limited by page width')
@@ -86,7 +86,7 @@ describe('LayoutPage independent width ceilings', () => {
 
   it('does not show a page constraint when there is room for the reading ceiling', async () => {
     const wrapper = await mountWithMaxWidth(120)
-    const slider = wrapper.get('input[type="range"][aria-label="Body width"]')
+    const slider = wrapper.get('input[type="range"][aria-label="Content width"]')
     expect(slider.attributes('max')).toBe('120')
     expect(wrapper.text()).not.toContain('Limited by page width')
     wrapper.unmount()
@@ -95,12 +95,12 @@ describe('LayoutPage independent width ceilings', () => {
   it('resetting one width leaves another invalid draft intact', async () => {
     const wrapper = await mountWithMaxWidth(48, true)
     const page = wrapper.get('input[type="number"][aria-label="Page width"]')
-    const reading = wrapper.get('input[type="number"][aria-label="Body width"]')
+    const reading = wrapper.get('input[type="number"][aria-label="Content width"]')
     await page.setValue('19')
     await reading.setValue('18')
     await wrapper.get('.width-control .src-reset').trigger('click')
     await flushPromises()
-    const remaining = wrapper.get('input[type="number"][aria-label="Body width"]')
+    const remaining = wrapper.get('input[type="number"][aria-label="Content width"]')
     expect((remaining.element as HTMLInputElement).value).toBe('18')
     expect(remaining.attributes('aria-invalid')).toBe('true')
     const reset = wrapper.get('input[type="number"][aria-label="Page width"]')

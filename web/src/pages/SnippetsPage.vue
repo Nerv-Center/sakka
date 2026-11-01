@@ -252,7 +252,6 @@ function save() {
         <div v-else class="text-center py-10 text-admin-muted">
           <div class="i-carbon-code block text-3xl mx-auto mb-2 opacity-40"></div>
           <p class="text-sm">{{ filterType === 'all' ? t('pages.snippetsPage.emptyAll') : t('pages.snippetsPage.emptyType', { type: filterType.toUpperCase() }) }}</p>
-          <p class="text-xs mt-1">{{ t('pages.snippetsPage.emptyHint') }}</p>
         </div>
 
         <!-- Add button -->
@@ -302,9 +301,6 @@ function save() {
           spellcheck="false"
           class="w-full min-h-[280px] border border-admin-border rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-admin-accent bg-admin-rail-bg text-white"
         ></textarea>
-      </div>
-      <div class="px-5 py-1 text-[11px] text-admin-muted">
-        {{ editType === 'css' ? t('pages.snippetsPage.editModal.hintCss') : t('pages.snippetsPage.editModal.hintJs') }}
       </div>
 
       <template #footer>

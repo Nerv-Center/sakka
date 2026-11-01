@@ -93,7 +93,7 @@ describe('Pages lists', () => {
     vi.mocked(listPages).mockResolvedValue([])
     vi.mocked(listSidebars).mockResolvedValue([])
     const { wrapper } = await render()
-    expect(wrapper.text()).toContain('No pages yet. Create one to get started.')
+    expect(wrapper.text()).toContain('No pages yet.')
     await wrapper.get('[data-testid="sidebars-tab"]').trigger('click')
     expect(wrapper.text()).toContain('No shared sidebars')
     expect(wrapper.findAll('a')).toHaveLength(0)
@@ -154,13 +154,13 @@ describe('New page dialog', () => {
       { id: 'blank-block', name: 'Blank page', mode: 'block', layout: 'default' },
     ])
     const { wrapper } = await render()
-    await wrapper.findAll('button').find(b => b.text() === 'New Page')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'New page')!.trigger('click')
     await flushPromises()
 
     const dialog = document.querySelector('[role="dialog"]')!
-    expect(dialog.querySelector('h2')?.textContent).toBe('New Page')
+    expect(dialog.querySelector('h2')?.textContent).toBe('New page')
     const labels = Array.from(dialog.querySelectorAll('label'))
-    expect(labels.map(label => label.textContent)).toEqual(['Title', 'URL Path', 'Template'])
+    expect(labels.map(label => label.textContent)).toEqual(['Title', 'URL path', 'Template'])
     const prefix = Array.from(dialog.querySelectorAll('span')).find(span => span.textContent === '/')
     expect(prefix, 'path prefix').toBeDefined()
     for (const el of [...labels, prefix!]) {

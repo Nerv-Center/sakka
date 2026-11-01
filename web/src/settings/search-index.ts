@@ -133,7 +133,7 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'header.show_title', sectionId: 'branding', label: t('settings.fields.header.show_title.label'), typeChip: chipFor('header.show_title'), covers: ['header.show_title'] },
     { id: 'nav-links', sectionId: 'branding', label: t('settings.brandingSettings.navigation.title'), keywords: ['header', 'links', 'space links'], covers: ['site.nav_links'] },
     { id: 'site.footer_text', sectionId: 'branding', label: t('settings.fields.site.footer_text.label'), description: t('settings.fields.site.footer_text.description'), covers: ['site.footer_text'] },
-    { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), description: t('pages.snippetsPage.emptyHint'), keywords: ['css', 'javascript', 'js', 'code injection'], covers: ['site.custom_snippets'] },
+    { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), keywords: ['css', 'javascript', 'js', 'script', 'custom code', 'code injection'], covers: ['site.custom_snippets'] },
     { id: 'site.admin_bar_style', sectionId: 'branding', label: t('settings.fields.site.admin_bar_style.label'), keywords: ['toolbar', 'browse'], typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
 
     // ── Versions (pages/settings/GitSettings.vue; not manifest-backed —
