@@ -26,6 +26,7 @@ import {
 } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 import DataTable from '@/components/ui/DataTable.vue'
 import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -34,6 +35,7 @@ import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{ scope: SpaceInfo | null }>()
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 
 // The four per-space roles, low → high. Same list the backend validates.
 const ROLES = ['reader', 'author', 'editor', 'space-admin'] as const
@@ -137,7 +139,7 @@ async function invite() {
         @keydown.enter.prevent="invite"
       />
       <select v-model="inviteRole" data-testid="invite-role" class="invite-select">
-        <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+        <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
       </select>
       <button
         class="invite-btn"
@@ -170,7 +172,7 @@ async function invite() {
             <span class="font-medium text-admin-fg">{{ row.username }}</span>
           </td>
           <td class="px-4 py-2.5">
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">
@@ -180,7 +182,7 @@ async function invite() {
                 class="text-xs border border-admin-border rounded px-1.5 py-0.5 bg-admin-surface"
                 @change="changeRole(row, ($event.target as HTMLSelectElement).value)"
               >
-                <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+                <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
               </select>
               <button
                 class="text-admin-muted hover:text-red-500 text-xs"
@@ -195,7 +197,7 @@ async function invite() {
         <template #card="{ row }">
           <div class="flex items-center justify-between mb-1.5">
             <span class="font-medium text-sm text-admin-fg">{{ row.username }}</span>
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </div>
           <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
             <select
@@ -204,7 +206,7 @@ async function invite() {
               class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
               @change="changeRole(row, ($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+              <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
             </select>
             <button
               class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer"

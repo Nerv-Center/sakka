@@ -12,6 +12,7 @@ import DataTable from '@/components/ui/DataTable.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { listUsers, updateUserRole, deleteUser } from '@/api/client'
@@ -20,6 +21,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 
 const users = ref<UserEntry[]>([])
 const error = ref('')
@@ -204,7 +206,7 @@ function formatDate(ts: number): string {
             <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </td>
           <td class="px-4 py-2.5 text-admin-muted">{{ row.email ?? '—' }}</td>
           <td class="px-4 py-2.5">
@@ -239,7 +241,7 @@ function formatDate(ts: number): string {
               <div class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</div>
               <div v-if="row.display_name" class="text-xs text-admin-muted truncate">{{ row.display_name }}</div>
             </div>
-            <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
+            <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </div>
           <div class="data-card-field">
             <span class="data-card-label">Email</span>

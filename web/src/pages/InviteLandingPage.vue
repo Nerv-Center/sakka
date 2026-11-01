@@ -8,8 +8,10 @@ import { toErrorMessage } from '@/utils/error'
 import { VALID_EFFECTS } from '@/composables/useThemeEffect'
 import AuthShell from '@/components/auth/AuthShell.vue'
 import { useI18n } from 'vue-i18n'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 
 const route = useRoute()
 const token = route.params.token as string
@@ -118,7 +120,7 @@ onMounted(async () => {
       <!-- Role + permissions -->
       <div class="role-section">
         <div class="role-label">{{ t('pages.inviteLandingPage.youreInvitedAs') }}</div>
-        <div class="role-badge">{{ invitation.role }}</div>
+        <div class="role-badge">{{ roleLabel(invitation.role) }}</div>
         <ul class="perms">
           <li v-for="perm in perms" :key="perm">
             <div class="i-carbon-checkmark shrink-0" style="font-size: 0.7rem; color: var(--accent)" />

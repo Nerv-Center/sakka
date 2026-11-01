@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { useRoleLabel } from '@/composables/useRoleLabel'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import { postStatus, type PostStatus } from '@/utils/post-status'
 import StatCard from '@/components/ui/StatCard.vue'
@@ -22,6 +23,7 @@ const emit = defineEmits<{ openTab: [id: string] }>()
 const router = useRouter()
 const { formatDate } = useLocale()
 const { t } = useI18n()
+const roleLabel = useRoleLabel()
 
 const posts = ref<PostEntry[]>([])
 const loading = ref(true)
@@ -66,7 +68,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <div class="stats">
       <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
       <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-amber-600" />
-      <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role || '—'" value-class="capitalize text-admin-fg !text-xl" />
+      <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role ? roleLabel(role) : '—'" value-class="text-admin-fg !text-xl" />
     </div>
 
     <section class="recent">

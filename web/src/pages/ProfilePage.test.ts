@@ -107,7 +107,7 @@ describe('ProfilePage — structure', () => {
     await flushPromises()
     expect(w.text()).toContain('Account')
     expect(w.text()).toContain('flynn')
-    expect(w.text()).toContain('admin')
+    expect(w.text()).toContain('Admin')
     expect(w.text()).toContain('Signed in')
     const input = w.find<HTMLInputElement>('[data-setting-id="display_name"] input')
     expect(input.exists()).toBe(true)
