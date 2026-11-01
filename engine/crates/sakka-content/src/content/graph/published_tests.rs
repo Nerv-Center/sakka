@@ -261,3 +261,62 @@ fn managed_graph_accepts_valid_envelope_with_mixed_delimiter_endings() {
         raw
     );
 }
+#[test]
+fn managed_graph_tolerates_a_suppressed_name_the_filesystem_rejects() {
+    let (tmp, config, mut pre) = fixture();
+    // With no parent folder, Linux reports NotFound before it looks at the name.
+    std::fs::create_dir_all(tmp.path().join("content/news/general")).unwrap();
+    // Linux refuses the long name and Windows refuses the question mark.
+    for slug in ["s".repeat(255), "a?b".to_string()] {
+        Arc::make_mut(pre.post_inputs.as_mut().unwrap())
+            .suppressed
+            .insert(PostLocation {
+                slug,
+                ..location()
+            });
+    }
+    let graph = ContentGraph::load(&tmp.path().join("content"), config, false, Some(&pre)).unwrap();
+    assert_eq!(graph.all_content().len(), 1);
+}
+#[test]
+fn managed_graph_tolerates_a_suppressed_category_equal_to_a_file() {
+    let (tmp, config, mut pre) = fixture();
+    let space = tmp.path().join("content/news");
+    std::fs::create_dir_all(&space).unwrap();
+    std::fs::write(space.join("notes"), "A file, not a category").unwrap();
+    Arc::make_mut(pre.post_inputs.as_mut().unwrap())
+        .suppressed
+        .insert(PostLocation {
+            category: "notes".into(),
+            ..location()
+        });
+    let graph = ContentGraph::load(&tmp.path().join("content"), config, false, Some(&pre)).unwrap();
+    assert_eq!(graph.all_content().len(), 1);
+}
+#[test]
+fn managed_graph_tolerates_a_captured_post_whose_category_is_a_file() {
+    let (tmp, config, mut pre) = fixture();
+    let space = tmp.path().join("content/news");
+    std::fs::create_dir_all(&space).unwrap();
+    std::fs::write(space.join("notes"), "A file, not a category").unwrap();
+    let blocked = PublishedPostInput::new(
+        "22222222-2222-4222-8222-222222222222".into(),
+        "1".into(),
+        PostLocation {
+            category: "notes".into(),
+            ..location()
+        },
+        SourceEnvelope::parse(B.into()).unwrap(),
+    )
+    .unwrap();
+    let overlay = Arc::make_mut(pre.post_inputs.as_mut().unwrap());
+    overlay.suppressed.insert(blocked.location.clone());
+    overlay.posts.push(blocked);
+    let graph = ContentGraph::load(&tmp.path().join("content"), config, false, Some(&pre)).unwrap();
+    assert!(
+        graph
+            .all_content()
+            .iter()
+            .any(|(id, _, _)| graph.content(*id).frontmatter.title == "Public A")
+    );
+}

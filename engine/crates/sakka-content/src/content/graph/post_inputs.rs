@@ -53,6 +53,14 @@ impl InputSelection {
             }
             for (index, post) in overlay.posts.iter().enumerate() {
                 let location = &post.location;
+                // One stored name the renderer refuses costs that post, not the build.
+                if let Err(error) = location.route_key() {
+                    eprintln!(
+                        "WARNING: managed post {} left out of the site: {}/{}/{}: {error:#}",
+                        post.post_id, location.space, location.category, location.slug
+                    );
+                    continue;
+                }
                 selection
                     .categories
                     .entry(location.space.clone())
@@ -153,10 +161,18 @@ impl PostInput {
     }
 }
 
+/// A stored name can be impossible on this filesystem, or have a file for a parent.
+fn no_file_there(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename
+    )
+}
+
 fn canonical_if_present(path: &Path) -> Result<Option<PathBuf>> {
     match path.canonicalize() {
         Ok(canonical) => Ok(Some(canonical)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) if no_file_there(error.kind()) => Ok(None),
         Err(error) => {
             Err(error).with_context(|| format!("Failed to identify path: {}", path.display()))
         }
@@ -168,7 +184,7 @@ fn read_directory(path: &Path, allow_missing: bool) -> Result<Vec<std::fs::DirEn
         Ok(entries) => entries
             .collect::<std::io::Result<Vec<_>>>()
             .map_err(Into::into),
-        Err(error) if allow_missing && error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) if allow_missing && no_file_there(error.kind()) => Ok(Vec::new()),
         Err(error) => {
             Err(error).with_context(|| format!("Failed to read directory: {}", path.display()))
         }

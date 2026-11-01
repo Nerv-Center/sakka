@@ -2,6 +2,8 @@
 use crate::{content::source_envelope::SourceEnvelope, source_error::SourceError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+/// The longest file name, in bytes, that common filesystems accept.
+const MAX_FILE_NAME: usize = 255;
 /// Captured content location; a document UUID is independent of this route.
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
@@ -52,6 +54,19 @@ impl PostLocation {
             }
         }
         Ok(())
+    }
+    /// The portable route key when the renderer and a source file can both use this
+    /// location. Stored rows may fail this; every write must pass it.
+    pub fn route_key(&self) -> anyhow::Result<String> {
+        self.validate()?;
+        anyhow::ensure!(
+            self.slug.len() + ".typ".len() <= MAX_FILE_NAME,
+            "Post source file name is too long"
+        );
+        crate::navigation::routes::output_file(&format!(
+            "/{}/{}/{}/",
+            self.space, self.category, self.slug
+        ))
     }
 }
 impl PublishedPostInput {

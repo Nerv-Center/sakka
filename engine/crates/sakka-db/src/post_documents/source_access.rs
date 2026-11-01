@@ -27,7 +27,7 @@ pub async fn select_source(
     actor: &DocumentActor,
     location: &PostLocation,
 ) -> Result<SourceSelection, DocumentError> {
-    valid_location(location)?;
+    valid_stored_location(location)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     authorize(&mut tx, actor, location, None).await?;
