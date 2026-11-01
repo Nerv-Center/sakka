@@ -172,10 +172,13 @@ pub(in crate::builder) async fn append_component_vars(
     for theme in &themes {
         // The theme's manifest provides both its layout posture and its
         // component-chrome defaults (the middle leg of each cascade).
-        let manifest =
-            sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
-                .ok()
-                .flatten();
+        let theme_dir = themes_dir.join(theme);
+        let manifest = tokio::task::spawn_blocking(move || {
+            sakka_content::render::manifest::ThemeManifest::load(&theme_dir)
+        })
+        .await?
+        .ok()
+        .flatten();
         let mc = manifest
             .as_ref()
             .map(|m| m.components.clone())
@@ -215,7 +218,7 @@ pub(in crate::builder) async fn append_component_vars(
         if *theme == default_theme {
             // Default theme → /static/style.css
             let style_path = output_dir.join("static").join("style.css");
-            if style_path.exists() {
+            if tokio::fs::metadata(&style_path).await.is_ok() {
                 let mut file = tokio::fs::OpenOptions::new()
                     .append(true)
                     .open(&style_path)
@@ -229,7 +232,7 @@ pub(in crate::builder) async fn append_component_vars(
             .join("themes")
             .join(theme)
             .join("style.css");
-        if theme_style.exists() {
+        if tokio::fs::metadata(&theme_style).await.is_ok() {
             let mut file = tokio::fs::OpenOptions::new()
                 .append(true)
                 .open(&theme_style)

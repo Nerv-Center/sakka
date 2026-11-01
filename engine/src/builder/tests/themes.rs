@@ -711,3 +711,31 @@ async fn structure_resolution_reads_manifests_off_the_runtime_thread() {
     let termo = resolved.get("termo").expect("structured theme present");
     assert_eq!(termo.get("chrome").map(String::as_str), Some("on"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn component_vars_read_manifests_off_the_runtime_thread() {
+    const MANIFEST: &str = "name = \"Flat\"\n\n[components.cards]\ndepth = \"flat\"\n";
+    let tmp = TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("flat")).unwrap();
+    let output = tmp.path().join("out");
+    let style = output.join("static/themes/flat/style.css");
+    fs::create_dir_all(style.parent().unwrap()).unwrap();
+    fs::write(&style, "body {}\n").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = {
+        let (pool, themes_dir) = (pool.clone(), themes_dir.clone());
+        async move {
+            crate::builder::enrichment::append_component_vars(&output, &themes_dir, &pool, "flat")
+                .await
+        }
+    };
+    let manifest = themes_dir.join("flat/theme.toml");
+    crate::test_fifo::assert_reads_off_runtime(&manifest, MANIFEST.as_bytes(), request)
+        .await
+        .unwrap();
+    let css = fs::read_to_string(&style).unwrap();
+    assert!(css.starts_with("body {}\n"), "{css}");
+    assert!(css.contains("--shadow: none;"), "{css}");
+}
