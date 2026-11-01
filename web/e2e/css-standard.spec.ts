@@ -38,9 +38,9 @@ const standard: Standard = JSON.parse(
 // entries for the same path would repeat a describe title, which Playwright
 // rejects.
 // The logo, the footer links, the backdrop and the decoration layers are not
-// required: the seeded pages do not render them by default. The backdrop and
-// decoration parts are placed by the page layer of a later step, so checking
-// where they sit is deferred; the logo has its own test below.
+// required: the seeded pages do not render them by default. This test does not
+// check where the backdrop and decoration parts sit; the logo has its own test
+// below.
 const SHELL_PARTS = [
   'site-header-nav', 'site-header-title', 'site-header-links', 'site-header-link',
   'site-header-menu-toggle', 'site-header-theme-toggle', 'site-header-search-trigger',
