@@ -294,11 +294,7 @@ const themeFromOptions = computed(() => [
             <div class="theme-body">
               <div class="theme-name">{{ thm.slug }}</div>
               <div class="theme-meta">
-                <span>{{ t('pages.themesPage.templateCount', { n: thm.templates.length }) }}</span>
-                <template v-if="themeUsage(thm.slug).spaceCount > 0">
-                  <span class="text-admin-muted">&middot;</span>
-                  <span>{{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).spaceCount }) }}</span>
-                </template>
+                <span>{{ t('pages.themesPage.templateCount', { n: thm.templates.length }) }}<template v-if="themeUsage(thm.slug).spaceCount > 0">, {{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).spaceCount }) }}</template></span>
               </div>
             </div>
           </component>
@@ -357,7 +353,6 @@ const themeFromOptions = computed(() => [
 
       <div v-else class="text-center py-12 text-admin-muted">
         <div class="text-3xl mb-2">{{ t('pages.themesPage.noThemesYet') }}</div>
-        <p class="text-sm">{{ t('pages.themesPage.noThemesHint') }}</p>
       </div>
     </template>
   </div>

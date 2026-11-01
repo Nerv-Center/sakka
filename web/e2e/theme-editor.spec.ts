@@ -428,7 +428,7 @@ test.describe('Theme CRUD', () => {
     await expect(page.getByRole('heading', { name: 'Themes' })).toBeVisible()
 
     // Open the new theme form
-    await page.getByRole('button', { name: 'New Theme' }).click()
+    await page.getByRole('button', { name: 'New theme' }).click()
 
     // Create button should be disabled with empty name
     const createBtn = page.getByRole('button', { name: 'Create' })

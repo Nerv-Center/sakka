@@ -17,7 +17,7 @@ test.describe('Theme Assign dialog', () => {
 
     await page.goto('/_kanri/admin/themes')
     const card = page.locator('.theme-card').filter({ has: page.locator('.theme-name', { hasText: new RegExp(`^${THEME}$`) }) })
-    await card.getByTitle('Assign to scopes').click()
+    await card.getByTitle('Assign theme').click()
     const dialog = page.getByRole('dialog')
     await dialog.locator('.assign-row', { hasText: 'Login' }).click()
     // The row turns active once the save and the reload of the assignments
