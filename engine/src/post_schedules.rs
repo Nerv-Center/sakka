@@ -153,6 +153,82 @@ mod tests {
     use sakka_content::content::source_envelope::SourceEnvelope;
     const RAW: &str = "---\r\ntitle = \"Scheduled\" # keep\r\ndate = \"2026-10-27\"\r\npublish_at = \"2020-01-01T00:00:00Z\"\r\ncustom = 7\r\n---\r\nBody\r\n";
     #[tokio::test]
+    async fn post_schedules_refused_schedule_still_runs_legacy_publication() {
+        use sha2::{Digest, Sha256};
+        let p = db::test_support::pool().await;
+        sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+            .execute(&p)
+            .await
+            .unwrap();
+        let actor = DocumentActor::without_credential(
+            db::users::create(&p, "owner", "fake", db::users::Role::User)
+                .await
+                .unwrap(),
+        );
+        db::permissions::set(&p, actor.user_id, "news", "author")
+            .await
+            .unwrap();
+        let managed = post_documents::create_document(
+            &p,
+            &actor,
+            CreateDocumentRequest {
+                space: "news".into(),
+                category: "articles".into(),
+                slug: "managed".into(),
+                document: SourceEnvelope::parse(RAW.into()).unwrap().draft(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+                draft_session_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let unreadable = "no header";
+        let checksum: String = Sha256::digest(unreadable.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        sqlx::query(db::sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,2,'news','articles','managed',$2,$3,$4,0)"))
+            .bind(&managed.post_id)
+            .bind(unreadable)
+            .bind(checksum)
+            .bind(actor.user_id)
+            .execute(&p)
+            .await
+            .unwrap();
+        db::post_schedules::schedule_post(
+            &p,
+            &actor,
+            &managed.post_id,
+            db::post_schedules::ScheduleRequest {
+                expected_revision: "2".into(),
+                expected_schedule_version: None,
+                due_at: "2020-01-01T00:00:00Z".into(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let content = dir.path().join("content/news/articles");
+        std::fs::create_dir_all(&content).unwrap();
+        let legacy = content.join("legacy.typ");
+        std::fs::write(&legacy, RAW).unwrap();
+        let due = collect_due(dir.path(), &p, Utc::now()).await.unwrap();
+        assert_eq!(
+            due,
+            DuePosts {
+                admitted: 0,
+                legacy_changed: 1
+            }
+        );
+        assert!(
+            !std::fs::read_to_string(&legacy)
+                .unwrap()
+                .contains("publish_at")
+        );
+        db::test_support::cleanup(p).await;
+    }
+    #[tokio::test]
     async fn post_schedules_legacy_tick_preserves_managed_case_and_hardlink_aliases() {
         let p = db::test_support::pool().await;
         sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")

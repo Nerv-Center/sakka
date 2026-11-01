@@ -109,6 +109,13 @@ pub enum DocumentError {
     Storage(anyhow::Error),
 }
 impl DocumentError {
+    /// The full reason for a log line, which `Display` keeps generic for API responses.
+    pub fn cause(&self) -> String {
+        match self {
+            Self::Storage(error) => format!("{error:#}"),
+            other => other.to_string(),
+        }
+    }
     /// True when the database itself failed. Every other error belongs to one post or
     /// one file, so a batch may log it and carry on. `Protocol` is how guards in this
     /// crate refuse one row, so it counts as a refusal.

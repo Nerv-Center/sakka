@@ -121,8 +121,9 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             match observed {
                 Err(error) if error.is_database_failure() => return Err(error.into()),
                 Err(error) => eprintln!(
-                    "WARNING: managed source skipped by sync: {}: {error}",
-                    path.display()
+                    "WARNING: managed source skipped by sync: {}: {}",
+                    path.display(),
+                    error.cause()
                 ),
                 Ok(()) => {}
             }
