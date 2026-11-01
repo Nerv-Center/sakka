@@ -460,6 +460,8 @@ Styles apply in this order, later entries overriding earlier ones:
 4. `sakka-reader`
 5. Custom CSS outside any layer: snippets, addons and page-builder CSS
 
+A layer a stylesheet names itself ranks above `theme` and below `sakka-tokens` when it is first named after the engine's `@layer theme, sakka-tokens, sakka-settings, sakka-reader;` statement. Named before that statement, or in a stylesheet without it, it ranks below `theme`.
+
 ## Legacy names
 
 These class names are outside the objects above. CSS may still select them; where an object covers the same element, new CSS should use the object. A name ending in `-*` covers every class that starts with the text before it.

@@ -215,3 +215,19 @@ fn a_rule_after_a_marker_survives_the_minifier_once_wrapped() {
     assert!(result.warnings.is_empty(), "{:?}", result.warnings);
     assert!(result.css.contains(".a{color:red}"), "{}", result.css);
 }
+
+/// A layer named before the engine's statement, or with no such statement, ranks
+/// below `theme`.
+#[test]
+fn a_layer_named_first_stays_below_the_theme() {
+    let statement = format!("@layer {};\n", LAYER_ORDER.join(", "));
+    for css in [
+        "@layer mine { .a {} }\n".to_owned(),
+        format!("@layer mine {{ .a {{}} }}\n{statement}"),
+    ] {
+        assert_eq!(
+            declare_layer_order(&css),
+            format!("@layer mine, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
+        );
+    }
+}

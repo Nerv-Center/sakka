@@ -145,6 +145,7 @@ pub fn to_markdown(s: &Standard) -> String {
     out.push_str("1. `theme`: the base theme's own rules sit in its `theme.base` sublayer; a theme's `identity.css` and `identity/*.css` and rules written directly in `theme` beat them at any specificity\n");
     out.push_str("2. `sakka-tokens`\n3. `sakka-settings`\n4. `sakka-reader`\n");
     out.push_str("5. Custom CSS outside any layer: snippets, addons and page-builder CSS\n");
+    out.push_str("\nA layer a stylesheet names itself ranks above `theme` and below `sakka-tokens` when it is first named after the engine's `@layer theme, sakka-tokens, sakka-settings, sakka-reader;` statement. Named before that statement, or in a stylesheet without it, it ranks below `theme`.\n");
 
     out.push_str("\n## Legacy names\n\n");
     out.push_str("These class names are outside the objects above. CSS may still select them; where an object covers the same element, new CSS should use the object. A name ending in `-*` covers every class that starts with the text before it.\n\n");
