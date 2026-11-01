@@ -150,12 +150,15 @@ pub async fn list(
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
     let space_dir = state.project_dir.join("content").join(&space);
 
+    let dirs: Vec<_> = rows.iter().map(|row| space_dir.join(&row.slug)).collect();
+    let counts = tokio::task::spawn_blocking(move || {
+        dirs.iter().map(|dir| count_posts(dir)).collect::<Vec<_>>()
+    })
+    .await?;
     let categories = rows
         .iter()
-        .map(|row| {
-            let post_count = count_posts(&space_dir.join(&row.slug));
-            info_from_row(row, post_count)
-        })
+        .zip(counts)
+        .map(|(row, post_count)| info_from_row(row, post_count))
         .collect();
 
     Ok(Json(categories))
@@ -220,11 +223,17 @@ pub async fn create(
     // The directory and row become one admitted content mutation. Remove only
     // a newly created empty directory if the database commit fails.
     let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
-    let existed = cat_dir.exists();
-    std::fs::create_dir_all(&cat_dir)?;
+    let existed = tokio::task::spawn_blocking({
+        let cat_dir = cat_dir.clone();
+        move || {
+            let existed = cat_dir.exists();
+            std::fs::create_dir_all(&cat_dir).map(|()| existed)
+        }
+    })
+    .await??;
     if let Err(error) = tx.commit().await {
         if !existed {
-            std::fs::remove_dir(&cat_dir).map_err(|undo| {
+            tokio::fs::remove_dir(&cat_dir).await.map_err(|undo| {
                 ApiError::internal(format!(
                     "Category commit failed: {error}; directory cleanup failed: {undo}"
                 ))
@@ -338,15 +347,17 @@ pub async fn update(
     sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
     let moved = renamed && old_dir.exists();
     if moved {
-        std::fs::rename(&old_dir, &new_dir)?;
+        tokio::fs::rename(&old_dir, &new_dir).await?;
     }
     if let Err(error) = tx.commit().await {
         if moved {
-            std::fs::rename(&new_dir, &old_dir).map_err(|undo| {
-                ApiError::internal(format!(
-                    "Category commit failed: {error}; directory restoration failed: {undo}"
-                ))
-            })?;
+            tokio::fs::rename(&new_dir, &old_dir)
+                .await
+                .map_err(|undo| {
+                    ApiError::internal(format!(
+                        "Category commit failed: {error}; directory restoration failed: {undo}"
+                    ))
+                })?;
         }
         return Err(error.into());
     }
@@ -372,7 +383,7 @@ pub async fn update(
         .join("content")
         .join(&space)
         .join(&final_slug);
-    let post_count = count_posts(&cat_dir);
+    let post_count = tokio::task::spawn_blocking(move || count_posts(&cat_dir)).await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -400,6 +411,54 @@ pub use deletion::delete;
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    /// A space with a `news` category whose `held` post the caller will serve.
+    #[cfg(unix)]
+    async fn held_category(space: &str) -> (TempDir, Arc<AppState>, std::path::PathBuf) {
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+        crate::api::rbac_http_test::seed_space(&pool, tmp.path(), space, "public").await;
+        for slug in ["general", "news"] {
+            sakka_db::categories::insert(
+                &pool,
+                &sakka_db::categories::CategoryRow {
+                    space: space.into(),
+                    slug: slug.into(),
+                    name: slug.into(),
+                    description: None,
+                    icon: None,
+                    color: None,
+                    sort_order: 0,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let news = tmp.path().join("content").join(space).join("news");
+        std::fs::create_dir_all(&news).unwrap();
+        (tmp, state, news.join("held.typ"))
+    }
+
+    #[cfg(unix)]
+    const HELD_POST: &[u8] = b"---\ntitle = \"Held\"\ndate = \"2026-01-01\"\n---\n= Held\n";
+
+    /// Category reads wait for post sources without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn category_listing_counts_posts_off_the_runtime_thread() {
+        let (_tmp, state, post) = held_category("held-list-cats").await;
+        let request = list(
+            State(state),
+            Path("held-list-cats".into()),
+            HeaderMap::new(),
+        );
+        let categories = crate::test_fifo::assert_reads_off_runtime(&post, HELD_POST, request)
+            .await
+            .unwrap();
+        let news = categories.iter().find(|c| c.slug == "news").unwrap();
+        assert_eq!(news.post_count, 1);
+    }
 
     /// Move `.typ` files from `src_dir` matching the given slugs to `dest_dir`.
     fn move_posts_by_slug(
