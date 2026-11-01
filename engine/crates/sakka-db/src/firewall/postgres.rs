@@ -81,8 +81,18 @@ mod tests {
                 .fetch_one(&reopened)
                 .await
                 .unwrap();
-        assert!(content_migrations >= 86);
-        assert_eq!(firewall_migrations, 5);
+        let latest = |migrator: sqlx::migrate::Migrator| {
+            migrator.iter().map(|migration| migration.version).max()
+        };
+        assert_eq!(
+            Some(content_migrations),
+            latest(sqlx::migrate!("./migrations-pg"))
+        );
+        assert_eq!(
+            Some(firewall_migrations),
+            latest(sqlx::migrate!("./firewall-migrations-pg"))
+        );
+        assert_ne!(content_migrations, firewall_migrations);
         test_support::cleanup(reopened).await;
         test_support::cleanup(main).await;
     }
