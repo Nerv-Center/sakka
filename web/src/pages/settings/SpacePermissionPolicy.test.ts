@@ -78,6 +78,7 @@ describe('space role explanations and limits', () => {
     expect(w.findAll('[data-testid=space-role-guide] dd').map(r => r.text())).toEqual([
       'Read content available to space members.',
       'Create posts and manage their own posts.',
+      'Same writing permissions as Author.',
       'Manage members and space settings.',
     ])
     expect(w.text()).toContain('Existing member roles and previously issued invitations stay unchanged.')

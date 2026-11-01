@@ -1235,7 +1235,8 @@
           "description": "Create posts and manage their own posts."
         },
         "editor": {
-          "name": "Editor"
+          "name": "Editor",
+          "description": "Same writing permissions as Author."
         },
         "space-admin": {
           "name": "Space admin",
