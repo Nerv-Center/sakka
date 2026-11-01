@@ -11,7 +11,7 @@ fn files(entries: &[(&str, &str)]) -> HashMap<String, String> {
 
 fn bundle(css: &str, entries: &[(&str, &str)]) -> Result<String, ImportError> {
     let files = files(entries);
-    inline_local_imports(css, &|path| files.get(path).cloned())
+    inline_local_imports(css, "theme", &|path| files.get(path).cloned())
 }
 
 #[test]
@@ -71,38 +71,116 @@ fn inlines_nested_imports_in_order() {
 fn leaves_remote_imports_alone() {
     let remote = "@import url(\"https://fonts.example/inter.css\") layer(theme);\n\
                   @import url(\"/static/root.css\") layer(theme);\n\
-                  @import url(\"plain.css\");\n\
                   @import url(\"print.css\") layer(theme) print;\n\
                   body { color: red; }";
-    let out = bundle(
-        remote,
-        &[
-            ("plain.css", "never { read: 1 }"),
-            ("print.css", "never { read: 2 }"),
-        ],
-    )
-    .unwrap();
-    assert_eq!(
-        out, remote,
-        "remote, rooted, unlayered and media imports stay"
-    );
+    let out = bundle(remote, &[("print.css", "never { read: 2 }")]).unwrap();
+    assert_eq!(out, remote, "remote, rooted and media imports stay");
 
     // A local import before a kept one stays an import too: inlining it would
     // put a block before an @import, which browsers then ignore.
     let mixed = "@import url(\"local.css\") layer(theme);\n\
-                 @import url(\"https://fonts.example/inter.css\");\n\
+                 @import url(\"https://fonts.example/inter.css\") layer(theme);\n\
                  @import url(\"late.css\") layer(theme);\n";
     let out = bundle(mixed, &[("local.css", ".local{}"), ("late.css", ".late{}")]).unwrap();
     assert_eq!(
         out,
         "@import url(\"local.css\") layer(theme);\n\
-         @import url(\"https://fonts.example/inter.css\");\n\
+         @import url(\"https://fonts.example/inter.css\") layer(theme);\n\
          @layer theme {\n.late{}\n}\n"
     );
 
     // Imports after the first rule are not imports at all; leave them.
     let late = "body{}\n@import url(\"x.css\") layer(theme);";
     assert_eq!(bundle(late, &[("x.css", ".x{}")]).unwrap(), late);
+}
+
+/// Rules outside every layer would beat all the layered sheets of a page, so an
+/// import with no layer of its own takes the default one.
+#[test]
+fn an_unlayered_local_import_takes_the_default_layer() {
+    let out = bundle(
+        "@import url(\"over.css\");\n.page{}",
+        &[("over.css", ":root{--a:1}")],
+    )
+    .unwrap();
+    assert_eq!(out, "@layer theme {\n:root{--a:1}\n}\n.page{}");
+}
+
+/// A nested import with no layer ranks with the file that holds it, as in a
+/// browser. Wrapping it again would make a sublayer that ranks below its parent.
+#[test]
+fn a_nested_unlayered_import_joins_the_enclosing_layer() {
+    let files = [("a.css", "@import \"b.css\";\n.a{}"), ("b.css", ".b{}")];
+    assert_eq!(
+        bundle("@import \"a.css\";", &files).unwrap(),
+        "@layer theme {\n.b{}\n.a{}\n}"
+    );
+    assert_eq!(
+        bundle("@import \"a.css\" layer(mine);", &files).unwrap(),
+        "@layer mine {\n.b{}\n.a{}\n}"
+    );
+}
+
+#[test]
+fn a_kept_import_with_no_layer_gets_the_default_layer_before_its_conditions() {
+    for (written, expected) in [
+        (
+            "@import url(\"https://x.example/a.css\");",
+            "@import url(\"https://x.example/a.css\") layer(theme);",
+        ),
+        (
+            "@import \"https://x.example/a.css\" print;",
+            "@import \"https://x.example/a.css\" layer(theme) print;",
+        ),
+        (
+            "@import url(https://x.example/a.css) supports(display: grid) screen and (width > 1px);",
+            "@import url(https://x.example/a.css) layer(theme) supports(display: grid) screen and (width > 1px);",
+        ),
+        (
+            "@import url(/root.css);",
+            "@import url(/root.css) layer(theme);",
+        ),
+        // A local file with a condition stays an import too.
+        (
+            "@import \"a.css\" print;",
+            "@import \"a.css\" layer(theme) print;",
+        ),
+        // These name a layer already, or cannot be read reliably.
+        (
+            "@import url(\"https://x.example/a.css\") layer(y);",
+            "@import url(\"https://x.example/a.css\") layer(y);",
+        ),
+        (
+            "@import url(\"https://x.example/a.css\") LAYER(y) print;",
+            "@import url(\"https://x.example/a.css\") LAYER(y) print;",
+        ),
+        (
+            "@import url(\"https://x.example/a.css\") layer;",
+            "@import url(\"https://x.example/a.css\") layer;",
+        ),
+        ("@import \"a.css\" layer;", "@import \"a.css\" layer;"),
+        (
+            "@import url(a.css) /* c */ layer(y);",
+            "@import url(a.css) /* c */ layer(y);",
+        ),
+    ] {
+        assert_eq!(bundle(written, &[]).unwrap(), expected);
+        assert_eq!(layer_unlayered_imports(written, "theme"), expected);
+        let parses = sanity_parse(&format!("{expected}\n.x{{}}"));
+        assert_eq!(parses, 2, "{expected}");
+    }
+}
+
+/// A file that holds a remote import stays an import, in the default layer. The
+/// browser then ranks all it loads there, so nothing inside it needs rewriting.
+#[test]
+fn a_file_holding_a_kept_import_stays_an_import_in_the_default_layer() {
+    let out = bundle(
+        "@import \"a.css\";\n.page{}",
+        &[("a.css", "@import \"https://x.example/r.css\";\n.a{}")],
+    )
+    .unwrap();
+    assert_eq!(out, "@import \"a.css\" layer(theme);\n.page{}");
 }
 
 #[test]
@@ -201,7 +279,7 @@ fn rejects_an_import_chain_that_expands_past_the_limit() {
         .collect();
     let files: HashMap<String, String> = files.into_iter().collect();
     let start = std::time::Instant::now();
-    let result = inline_local_imports("@import \"f0.css\" layer(a);", &|path| {
+    let result = inline_local_imports("@import \"f0.css\" layer(a);", "theme", &|path| {
         files.get(path).cloned()
     });
     match result {
@@ -242,14 +320,14 @@ fn refuses_an_import_chain_too_deep_for_the_stack() {
 
     let files = chain(300);
     let refused =
-        on_small_stack(move || inline_local_imports(entry, &|path| files.get(path).cloned()));
+        on_small_stack(move || inline_local_imports(entry, "a", &|path| files.get(path).cloned()));
     assert_eq!(refused, Err(ImportError::TooDeep(MAX_IMPORT_DEPTH)));
 
     // The deepest chain allowed bundles, and its result parses and minifies
     // without tripping the nesting limit.
     let files = chain(MAX_IMPORT_DEPTH - 1);
     let result = on_small_stack(move || {
-        let css = inline_local_imports(entry, &|path| files.get(path).cloned()).unwrap();
+        let css = inline_local_imports(entry, "a", &|path| files.get(path).cloned()).unwrap();
         crate::minify(&css)
     });
     assert_eq!(result.warnings, Vec::<String>::new());
@@ -275,7 +353,7 @@ fn lists_local_import_paths_relative_to_the_root() {
                @import \"../top.css\" layer(theme);\n@import url(\"plain.css\");\n.x{}";
     assert_eq!(
         local_import_paths(css, "style/index.css"),
-        ["style/cards.css", "top.css"]
+        ["style/cards.css", "top.css", "style/plain.css"]
     );
     assert_eq!(
         local_import_paths("@import \"../out.css\" layer(theme);", "a.css"),

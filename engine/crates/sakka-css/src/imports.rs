@@ -9,12 +9,18 @@
 //! against the importing file's directory, inside a root the loader serves;
 //! a path that climbs out of that root is reported missing, never loaded.
 //!
-//! Left as written, because a block cannot carry them: remote, rooted and
-//! `data:` URLs, imports without a layer or with a media or supports
-//! condition, and a local import that comes before one of those (inlining it
-//! would put a block ahead of an `@import`, which browsers then ignore). A
-//! file that holds such an import is itself left as an import, since a block
-//! cannot contain an `@import`.
+//! An import with no layer of its own ranks with the file that holds it. So
+//! in an imported file its rules join the enclosing block, and in the entry
+//! stylesheet they go into the default layer the caller names: rules outside
+//! every layer would beat all the layered sheets of a page.
+//!
+//! Left as imports, because a block cannot carry them: remote, rooted and
+//! `data:` URLs, imports with a media or supports condition, and a local import
+//! that comes before one of those (inlining it would put a block ahead of an
+//! `@import`, which browsers then ignore). A file that holds such an import is
+//! itself left as an import, since a block cannot contain an `@import`. Those
+//! left in the entry stylesheet with no layer get the default layer added, and
+//! the browser ranks what they load with it.
 //!
 //! The rewrite is textual: everything else keeps its bytes, comments
 //! included. Relative `url()`s in a file from a subfolder are rewritten
@@ -60,16 +66,19 @@ pub const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 /// inside the nesting the parser is given, which leaves room for the rules.
 pub const MAX_IMPORT_DEPTH: usize = 16;
 
-/// Replace each leading local layered `@import` of `css` with the imported
-/// file wrapped in `@layer <name> { ... }`, recursively. `load` returns the
-/// text of a path relative to the root `css` sits in, such as
-/// `style/cards.css`, or `None` when there is no such file.
+/// Replace each leading local `@import` of `css` with the imported file
+/// wrapped in `@layer <name> { ... }`, recursively, where an import with no
+/// layer takes `default_layer`. `load` returns the text of a path relative to
+/// the root `css` sits in, such as `style/cards.css`, or `None` when there is no
+/// such file.
 pub fn inline_local_imports(
     css: &str,
+    default_layer: &str,
     load: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, ImportError> {
     let mut bundler = Bundler {
         load,
+        default_layer,
         loaded: std::collections::HashMap::new(),
         stack: Vec::new(),
         size: css.len(),
@@ -80,26 +89,43 @@ pub fn inline_local_imports(
         .unwrap_or_else(|| css.to_owned()))
 }
 
-/// The root-relative paths of the local layered imports among the leading
-/// statements of `css`, the text of the file at root-relative `path`, in
-/// import order. These are the imports [`inline_local_imports`] would inline;
-/// a path that climbs out of the root is left out.
+/// `css` with `layer(<default_layer>)` added to each leading `@import` that has
+/// no layer, for a stylesheet published with its imports as written.
+pub fn layer_unlayered_imports(css: &str, default_layer: &str) -> String {
+    let statements = leading_statements(css);
+    let mut out = String::with_capacity(css.len());
+    let mut copied = 0;
+    for statement in &statements {
+        if let Some(layered) = statement.with_layer(css, default_layer) {
+            let span = statement.span();
+            out.push_str(&css[copied..span.start]);
+            out.push_str(&layered);
+            copied = span.end;
+        }
+    }
+    out.push_str(&css[copied..]);
+    out
+}
+
+/// The root-relative paths of the local imports among the leading statements of
+/// `css`, the text of the file at root-relative `path`, in import order. These
+/// are the imports [`inline_local_imports`] would inline; a path that climbs out
+/// of the root is left out.
 pub fn local_import_paths(css: &str, path: &str) -> Vec<String> {
     let directory = parent_dir(path);
     leading_statements(css)
         .iter()
-        .filter_map(|statement| match statement {
-            Statement::Import {
-                local: Some((target, _)),
-                ..
-            } => resolve(&format!("{directory}{target}")),
-            _ => None,
+        .filter_map(|statement| {
+            let (target, _) = statement.inlinable()?;
+            resolve(&format!("{directory}{target}"))
         })
         .collect()
 }
 
 struct Bundler<'a> {
     load: &'a dyn Fn(&str) -> Option<String>,
+    /// The layer of an import in the entry stylesheet that names none.
+    default_layer: &'a str,
     /// Each file's text, rebased to the root, read once however often imported.
     loaded: std::collections::HashMap<String, std::rc::Rc<str>>,
     /// The files being inlined, outermost first.
@@ -117,15 +143,11 @@ impl Bundler<'_> {
         // The inlined text of each import, or None for one that stays as written.
         let mut inlined: Vec<Option<String>> = Vec::with_capacity(statements.len());
         for statement in &statements {
-            let Statement::Import { local, .. } = statement else {
+            let Some((target, layer)) = statement.inlinable() else {
                 inlined.push(None);
                 continue;
             };
-            let Some((target, layer)) = local else {
-                inlined.push(None);
-                continue;
-            };
-            let path = resolve(target).ok_or_else(|| ImportError::Missing((*target).to_owned()))?;
+            let path = resolve(target).ok_or_else(|| ImportError::Missing(target.to_owned()))?;
             if self.stack.contains(&path) {
                 return Err(ImportError::Cycle(path));
             }
@@ -133,24 +155,18 @@ impl Bundler<'_> {
                 return Err(ImportError::TooDeep(MAX_IMPORT_DEPTH));
             }
             let text = self.text(&path)?;
-            self.size += text.len()
-                + layer.len()
-                + "@layer  {
-
-}"
-                .len();
+            // In a block, an import with no layer stays in the block's layer.
+            let layer = layer.or((!nested).then_some(self.default_layer));
+            self.size += text.len() + layer.map_or(0, |layer| layer.len()) + "@layer  {\n\n}".len();
             if self.size > MAX_BUNDLE_BYTES {
                 return Err(ImportError::TooLarge(MAX_BUNDLE_BYTES));
             }
             self.stack.push(path);
             let inner = self.bundle(&text, true)?;
             self.stack.pop();
-            inlined.push(inner.map(|inner| {
-                format!(
-                    "@layer {layer} {{
-{inner}
-}}"
-                )
+            inlined.push(inner.map(|inner| match layer {
+                Some(layer) => format!("@layer {layer} {{\n{inner}\n}}"),
+                None => inner,
             }));
         }
 
@@ -173,7 +189,10 @@ impl Bundler<'_> {
             let replacement = match statement {
                 // An imported file's @charset means nothing inside a block.
                 Statement::Charset { .. } if nested => Some(String::new()),
-                Statement::Import { .. } if index >= first_inlined => inlined[index].clone(),
+                Statement::Import { .. } if index >= first_inlined && inlined[index].is_some() => {
+                    inlined[index].clone()
+                }
+                Statement::Import { .. } => statement.with_layer(css, self.default_layer),
                 _ => None,
             };
             if let Some(replacement) = replacement {
@@ -215,9 +234,26 @@ enum Statement<'a> {
     },
     Import {
         span: std::ops::Range<usize>,
-        /// `(relative path, layer name)` when the import can be inlined.
-        local: Option<(&'a str, &'a str)>,
+        /// None when the prelude is not one this module can read.
+        prelude: Option<ImportPrelude<'a>>,
     },
+}
+
+/// What an `@import` asks for.
+struct ImportPrelude<'a> {
+    target: &'a str,
+    /// Where the target ends, from the start of the statement.
+    target_end: usize,
+    layer: ImportLayer<'a>,
+    /// Whether a media or supports condition follows.
+    conditional: bool,
+}
+
+enum ImportLayer<'a> {
+    None,
+    Named(&'a str),
+    /// The bare `layer` keyword, or `layer()` with a name not understood.
+    Other,
 }
 
 impl Statement<'_> {
@@ -227,6 +263,48 @@ impl Statement<'_> {
                 span.clone()
             }
         }
+    }
+
+    /// `(relative path, layer name if any)` when this import can be inlined.
+    fn inlinable(&self) -> Option<(&str, Option<&str>)> {
+        let Self::Import {
+            prelude: Some(prelude),
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if prelude.conditional || !is_local(prelude.target) {
+            return None;
+        }
+        match prelude.layer {
+            ImportLayer::None => Some((prelude.target, None)),
+            ImportLayer::Named(layer) => Some((prelude.target, Some(layer))),
+            ImportLayer::Other => None,
+        }
+    }
+
+    /// The text of this statement, part of `css`, with `layer(<layer>)` added
+    /// after its target. None when it is no import, or already has a layer.
+    fn with_layer(&self, css: &str, layer: &str) -> Option<String> {
+        let Self::Import {
+            span,
+            prelude:
+                Some(ImportPrelude {
+                    target_end,
+                    layer: ImportLayer::None,
+                    ..
+                }),
+        } = self
+        else {
+            return None;
+        };
+        let middle = span.start + target_end;
+        Some(format!(
+            "{} layer({layer}){}",
+            &css[span.start..middle],
+            &css[middle..span.end]
+        ))
     }
 }
 
@@ -246,7 +324,10 @@ fn leading_statements(css: &str) -> Vec<Statement<'_>> {
         let statement = if let Some(rest) = at_keyword(text, "import") {
             Statement::Import {
                 span: start..end,
-                local: local_import(rest),
+                prelude: import_prelude(
+                    rest,
+                    text.len() - rest.len() - usize::from(text.ends_with(';')),
+                ),
             }
         } else if at_keyword(text, "charset").is_some() {
             Statement::Charset { span: start..end }
@@ -305,9 +386,10 @@ fn statement_end(bytes: &[u8], mut i: usize) -> Option<usize> {
     None
 }
 
-/// `(path, layer)` of an import prelude that is exactly a relative `.css`
-/// target followed by `layer(<name>)`.
-fn local_import(prelude: &str) -> Option<(&str, &str)> {
+/// Read an import prelude, the text after `@import`, which starts `offset`
+/// bytes into the statement. None when it is not a target and an optional layer
+/// and conditions, or holds a comment, which this reading does not skip.
+fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
     let rest = prelude.trim_start_matches(is_whitespace_char);
     let (target, rest) = if let Some(rest) = strip_prefix_ignore_case(rest, "url(") {
         let rest = rest.trim_start_matches(is_whitespace_char);
@@ -328,19 +410,43 @@ fn local_import(prelude: &str) -> Option<(&str, &str)> {
     } else {
         quoted(rest, *rest.as_bytes().first()?)?
     };
-    let rest = rest.trim_start_matches(is_whitespace_char);
-    let rest = strip_prefix_ignore_case(rest, "layer(")?;
-    let (layer, rest) = rest.split_once(')')?;
-    let layer = layer.trim_matches(is_whitespace_char);
-    let is_layer_name = !layer.is_empty()
-        && layer.split('.').all(|part| {
+    if rest.contains("/*") {
+        return None;
+    }
+    let target_end = offset + prelude.len() - rest.len();
+    let rest = rest.trim_matches(is_whitespace_char);
+    let (layer, conditions) = if let Some(named) = strip_prefix_ignore_case(rest, "layer(") {
+        let (name, conditions) = named.split_once(')')?;
+        let name = name.trim_matches(is_whitespace_char);
+        let layer = if is_layer_name(name) {
+            ImportLayer::Named(name)
+        } else {
+            ImportLayer::Other
+        };
+        (layer, conditions)
+    } else if let Some(conditions) = strip_prefix_ignore_case(rest, "layer")
+        .filter(|after| !after.bytes().next().is_some_and(is_name))
+    {
+        (ImportLayer::Other, conditions)
+    } else {
+        (ImportLayer::None, rest)
+    };
+    Some(ImportPrelude {
+        target,
+        target_end,
+        layer,
+        conditional: !conditions.trim_matches(is_whitespace_char).is_empty(),
+    })
+}
+
+fn is_layer_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('.').all(|part| {
             part.bytes()
                 .next()
                 .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'-')
                 && part.bytes().all(is_name)
-        });
-    (is_layer_name && rest.trim_matches(is_whitespace_char).is_empty() && is_local(target))
-        .then_some((target, layer))
+        })
 }
 
 /// The contents of the string starting at `text[0]` and what follows it.

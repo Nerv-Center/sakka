@@ -673,7 +673,7 @@ const LAYER_ORDER: &str = "@layer theme, sakka-tokens, sakka-settings, sakka-rea
 /// The prelude of the outermost block holding `needle` in `css`
 /// (`@layer sakka-tokens`, `:root`), or None when `needle` sits outside
 /// every block. Comments and strings are skipped.
-fn outermost_block(css: &str, needle: &str) -> Option<String> {
+pub(super) fn outermost_block(css: &str, needle: &str) -> Option<String> {
     let at = css
         .find(needle)
         .unwrap_or_else(|| panic!("{needle} missing from:\n{css}"));

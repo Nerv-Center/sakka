@@ -163,12 +163,15 @@ fn bundle_theme_style(
     // them, newer ones the overrides appended after the layered rules. Outside
     // a layer they would beat the theme's tokens, the site's settings and the
     // saved theme edits, so they go into the theme layer.
-    let css = sakka_css::layering::wrap_loose_rules(&css, "theme");
+    let css = sakka_css::layering::wrap_loose_rules(&css, sakka_css::layering::THEME_LAYER);
     match theme_css::inline_theme_imports(&css, sources) {
         Ok(css) => Ok(Some(css)),
         Err(error) => {
             eprintln!("WARNING: theme '{theme_name}': style.css published unbundled: {error}");
-            Ok(Some(css))
+            Ok(Some(sakka_css::imports::layer_unlayered_imports(
+                &css,
+                sakka_css::layering::THEME_LAYER,
+            )))
         }
     }
 }

@@ -6,8 +6,9 @@
 //! the editor previews and the OG image colours, reads the same text, so a
 //! theme split across files reads like one file. Imports resolve across the
 //! theme's inheritance chain the way the builder overlays `static/`: a file in
-//! a later (child) folder wins. Remote and unlayered imports are left for the
-//! browser.
+//! a later (child) folder wins. An import with no layer takes the `theme` layer,
+//! so it ranks with the theme for every reader, as it does on the published
+//! page. Remote imports are left for the browser.
 //!
 //! Also reads a theme's structural skin, which may be split the same way:
 //! [`read_identity_css`].
@@ -45,7 +46,7 @@ pub fn inline_theme_imports(
             .rev()
             .find_map(|folder| read_inside(folder, path).ok())
     };
-    sakka_css::imports::inline_local_imports(css, &load)
+    sakka_css::imports::inline_local_imports(css, sakka_css::layering::THEME_LAYER, &load)
 }
 
 /// The text of `folder/path`, which must resolve to a file inside `folder`.

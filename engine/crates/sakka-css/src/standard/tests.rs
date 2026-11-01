@@ -803,6 +803,7 @@ fn vanilla_base_and_skins_select_only_standard_names() {
     let read_import = |path: &str| std::fs::read_to_string(root.join(path)).ok();
     let vanilla = crate::imports::inline_local_imports(
         &read_scaffold_file(&root.join("style.css")),
+        "theme",
         &read_import,
     )
     .expect("vanilla-base bundles");

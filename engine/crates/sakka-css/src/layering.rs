@@ -16,6 +16,9 @@
 
 use crate::imports::{at_keyword, comment_end, skip_trivia};
 
+/// The layer a theme's rules rank in.
+pub const THEME_LAYER: &str = "theme";
+
 /// What a top-level statement is, for wrapping.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {

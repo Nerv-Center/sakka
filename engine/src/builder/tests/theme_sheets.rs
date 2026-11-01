@@ -149,3 +149,109 @@ async fn custom_css_nested_too_deep_builds() {
         "the snippet is published"
     );
 }
+
+/// Publish `mine` and its parents into a temporary folder.
+fn publish_child(tmp: &TempDir) -> String {
+    let out = tmp.path().join("out");
+    copy_theme_static_assets(
+        &tmp.path().join("themes"),
+        &out,
+        "mine",
+        &["mine", "vanilla-base"],
+    )
+    .unwrap();
+    fs::read_to_string(out.join("static/style.css")).unwrap()
+}
+
+/// Rules from a local import with no layer used to lose to the token sheet.
+/// Left outside every layer they would beat tokens, settings and saved edits.
+#[test]
+fn an_unlayered_local_import_loses_to_the_tokens() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(
+        &tmp,
+        "@import url(\"over.css\");\n.mine-rule { color: red; }\n",
+    );
+    fs::write(
+        child.join("static/over.css"),
+        "@import url(\"nested.css\");\n:root { --accent: #010203; }\n",
+    )
+    .unwrap();
+    fs::write(
+        child.join("static/nested.css"),
+        ".nested-rule { color: red; }\n",
+    )
+    .unwrap();
+    fs::write(
+        child.join("tokens.json"),
+        r##"{ "color": { "accent": { "$type": "color", "$value": "#c0ffee", "$extensions": { "sakka": { "cssVar": "--accent" } } } } }"##,
+    )
+    .unwrap();
+
+    let css = publish_child(&tmp);
+    assert!(!css.contains("@import"), "inlined:\n{css}");
+    for rule in ["--accent: #010203", ".nested-rule"] {
+        assert_eq!(
+            super::themes::outermost_block(&css, rule).as_deref(),
+            Some("@layer theme"),
+            "{rule}"
+        );
+    }
+    assert!(
+        !css.contains("theme.theme") && !css.contains("@layer theme {\n@layer theme"),
+        "a nested import joins its parent's layer:\n{css}"
+    );
+    assert_eq!(
+        super::themes::outermost_block(&css, "--accent: #c0ffee").as_deref(),
+        Some("@layer sakka-tokens")
+    );
+}
+
+/// A remote stylesheet with no layer cannot be inlined; the browser ranks what
+/// it loads by the layer on the statement, conditions after it.
+#[test]
+fn an_unlayered_remote_import_gets_the_theme_layer() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(
+        &tmp,
+        "@import url(\"https://fonts.example/a.css\");\n\
+         @import \"https://fonts.example/b.css\" supports(display: grid) screen;\n\
+         @import url(\"https://fonts.example/c.css\") layer(mine);\n\
+         .mine-rule { color: red; }\n",
+    );
+
+    let css = publish_child(&tmp);
+    for statement in [
+        "@import url(\"https://fonts.example/a.css\") layer(theme);",
+        "@import \"https://fonts.example/b.css\" layer(theme) supports(display: grid) screen;",
+        "@import url(\"https://fonts.example/c.css\") layer(mine);",
+    ] {
+        assert!(css.contains(statement), "{statement} in:\n{css}");
+    }
+}
+
+/// When bundling fails the browser resolves the imports, and they must rank
+/// with the theme all the same.
+#[test]
+fn an_unlayered_import_keeps_the_theme_layer_when_published_unbundled() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(
+        &tmp,
+        "@import url(\"over.css\");\n@import url(\"gone.css\") layer(mine);\n",
+    );
+    fs::write(
+        child.join("static/over.css"),
+        ":root { --accent: #010203; }\n",
+    )
+    .unwrap();
+
+    let css = publish_child(&tmp);
+    assert!(
+        css.contains("@import url(\"over.css\") layer(theme);"),
+        "{css}"
+    );
+    assert!(
+        css.contains("@import url(\"gone.css\") layer(mine);"),
+        "{css}"
+    );
+}
