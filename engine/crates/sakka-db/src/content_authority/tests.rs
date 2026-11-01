@@ -108,15 +108,14 @@ async fn post_update_requires_current_author() {
         .await
         .unwrap();
     sqlx::query(sq(
-        "INSERT INTO posts (space,category,slug,title,date,tags,content_type,author_id,file_mtime)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0)",
+        "INSERT INTO posts (space,category,slug,title,date,content_type,author_id,file_mtime)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,0)",
     ))
     .bind("author-content")
     .bind("general")
     .bind("owned")
     .bind("Owned")
     .bind("2026-01-01")
-    .bind("[]")
     .bind("post")
     .bind(other_id)
     .execute(&pool)
