@@ -328,3 +328,123 @@ fn mirror_rejects_one_file_over_document_limit() {
     assert!(error.to_string().contains("document limits"), "{error:#}");
     assert_eq!(fs::metadata(path).unwrap().len(), 8 * 1024 * 1024 + 1);
 }
+
+fn at_slug(slug: &str) -> PublishedPostInput {
+    let mut item = input("public");
+    item.location.slug = slug.into();
+    PublishedPostInput::new(item.post_id, "1".into(), item.location, item.envelope).unwrap()
+}
+fn with_rejected_location() -> (PublishedInputOverlay, PublishedPostInput) {
+    let good = at_slug("entry");
+    let rejected = at_slug("CON");
+    let too_long = at_slug(&"s".repeat(252));
+    let source = PublishedInputOverlay {
+        suppressed: BTreeSet::from([
+            good.location.clone(),
+            rejected.location.clone(),
+            too_long.location.clone(),
+        ]),
+        posts: vec![good.clone(), rejected, too_long],
+    };
+    (source, good)
+}
+#[test]
+fn mirror_stored_rejected_location_costs_only_that_post() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (source, good) = with_rejected_location();
+    let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
+    let previous = PostExportReceipt {
+        overlay: source.clone(),
+        exported_post_ids: source.posts[1..]
+            .iter()
+            .map(|p| p.post_id.clone())
+            .collect(),
+        finalized: true,
+    };
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(source.clone()),
+        &ids,
+        Some(&previous),
+        &source,
+    )
+    .unwrap();
+    assert_eq!(prepared.mutations.len(), 1);
+    assert_eq!(prepared.mutations[0].location, good.location);
+    finalize_plan(tmp.path(), prepared).unwrap();
+    let written = checked_path(tmp.path(), &good.location, false).unwrap();
+    assert_eq!(fs::read_to_string(written).unwrap(), good.envelope.raw());
+}
+#[test]
+fn mirror_category_equal_to_a_file_costs_only_that_post() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = at_slug("entry");
+    let mut blocked = at_slug("other");
+    blocked.location.category = "notes".into();
+    let space = tmp.path().join("content/news");
+    fs::create_dir_all(&space).unwrap();
+    fs::write(space.join("notes"), "A file, not a category").unwrap();
+    let source = PublishedInputOverlay {
+        suppressed: BTreeSet::from([good.location.clone(), blocked.location.clone()]),
+        posts: vec![good.clone(), blocked],
+    };
+    let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(source),
+        &ids,
+        None,
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(prepared.mutations.len(), 1);
+    assert_eq!(prepared.mutations[0].location, good.location);
+}
+#[test]
+fn mirror_private_input_at_a_rejected_location_does_not_stop_a_later_build() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (source, good) = with_rejected_location();
+    let ids = BTreeSet::from([good.post_id.clone()]);
+    let prepared = prepare(tmp.path(), Arc::new(source.clone()), &ids, None, &source).unwrap();
+    assert_eq!(prepared.mutations.len(), 1);
+}
+#[test]
+fn mirror_build_with_a_stored_rejected_location_publishes_the_other_posts() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Test\"\nbase_url = \"\"\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let (source, _) = with_rejected_location();
+    let pre = sakka_content::content::graph::PreloadedConfig {
+        spaces: Default::default(),
+        categories: Default::default(),
+        structure_by_theme: Default::default(),
+        post_inputs: Some(std::sync::Arc::new(source)),
+    };
+    let output = tmp.path().join("public");
+    crate::builder::build(
+        tmp.path(),
+        &output,
+        false,
+        &Default::default(),
+        "",
+        "[]",
+        &[],
+        None,
+        false,
+        Some(&pre),
+        &Default::default(),
+    )
+    .unwrap();
+    let snapshot = crate::publication::Snapshot::open(&output).unwrap();
+    assert!(
+        snapshot
+            .path()
+            .join("blogs/news/articles/entry/index.html")
+            .exists()
+    );
+    assert!(!snapshot.path().join("blogs/news/articles/con").exists());
+}

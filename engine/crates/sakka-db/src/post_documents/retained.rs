@@ -27,7 +27,7 @@ pub async fn retained_source_locations(
             category,
             slug,
         };
-        valid_location(&location)?;
+        valid_stored_location(&location)?;
         locations.push(location);
     }
     Ok(locations)
