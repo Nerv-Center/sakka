@@ -264,6 +264,8 @@ fn managed_graph_accepts_valid_envelope_with_mixed_delimiter_endings() {
 #[test]
 fn managed_graph_tolerates_a_suppressed_name_the_filesystem_rejects() {
     let (tmp, config, mut pre) = fixture();
+    // With no parent folder, Linux reports NotFound before it looks at the name.
+    std::fs::create_dir_all(tmp.path().join("content/news/general")).unwrap();
     // Linux refuses the long name and Windows refuses the question mark.
     for slug in ["s".repeat(255), "a?b".to_string()] {
         Arc::make_mut(pre.post_inputs.as_mut().unwrap())
