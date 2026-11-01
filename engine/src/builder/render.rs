@@ -713,7 +713,8 @@ pub(super) fn render_with_portals(
     // base's static/ is copied first, then the child's static/ overlays it
     // (child files win). A child without its own static/ still gets the base
     // assets. Token CSS is emitted as base+delta so overridden tokens take
-    // effect, and the theme's identity.css structural skin is appended last.
+    // effect, and the theme's `identity.css` and `identity/*.css` join the
+    // `theme` layer.
     let mut published_themes = graph.unique_themes();
     for theme in &page_themes {
         if !excluded_theme_names.contains(theme) && !published_themes.contains(&theme.as_str()) {

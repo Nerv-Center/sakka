@@ -33,8 +33,8 @@ const standard: Standard = JSON.parse(
   readFileSync(fileURLToPath(new URL('./data/css-standard.json', import.meta.url)), 'utf8'),
 )
 
-// Each object task adds the objects its pages must show, and the parts that
-// must appear at least once. Keep one entry per page and extend it: two
+// Each entry lists the objects its page must show, and the parts that must
+// appear at least once. Keep one entry per page and extend it: two
 // entries for the same path would repeat a describe title, which Playwright
 // rejects.
 // The logo, the footer links, the backdrop and the decoration layers are not

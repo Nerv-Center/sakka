@@ -1,8 +1,8 @@
 /* Stylesheet order, first to last: the theme, the theme's tokens, the
    site's settings, the reader's settings. Inside the theme layer, the base
    theme's own files below sit in the theme.base sublayer; a theme's
-   identity skin and rules written directly in @layer theme { } beat them
-   at any specificity. The site's custom CSS comes after all layers, so it
+   identity.css and identity/*.css and rules written directly in
+   @layer theme { } beat them at any specificity. The site's custom CSS comes after all layers, so it
    wins without !important or higher specificity. Rules a theme keeps
    outside any layer are put in the theme layer when the site is built. */
 @layer theme, sakka-tokens, sakka-settings, sakka-reader;
