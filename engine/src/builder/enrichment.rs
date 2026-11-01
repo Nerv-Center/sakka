@@ -193,7 +193,7 @@ pub(super) async fn build_in_generation(
     }
     let snippets: Vec<sakka_content::page_document::ManagedSnippet> =
         serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
-    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    let config = crate::site_config::load(&project_dir).await?;
     let shared_sidebars = std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(
         sidebar_snapshots,
         snippets.clone(),
@@ -427,7 +427,7 @@ pub(super) async fn build_in_generation(
     append_component_vars(&output_dir, &themes_dir, &pool, &default_theme).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
-    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    let config = crate::site_config::load(&project_dir).await?;
     let (css_block, js_block) =
         resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
     if !css_block.is_empty() {
@@ -443,9 +443,14 @@ pub(super) async fn build_in_generation(
     inject_bg_effect(&output_dir, &pool, &themes_dir, &site).await?;
     inject_deco_layers(&output_dir, &pool, &themes_dir, &site).await?;
 
-    // Inject analytics script into all HTML pages (only if feature enabled)
+    // Inject analytics script into all HTML pages (only if feature enabled).
+    // It reads sakka.toml and rewrites every page, so it runs off the runtime.
     #[cfg(feature = "analytics")]
-    inject_analytics(&project_dir, &output_dir)?;
+    tokio::task::spawn_blocking({
+        let (project_dir, output_dir) = (project_dir.clone(), output_dir.clone());
+        move || inject_analytics(&project_dir, &output_dir)
+    })
+    .await??;
 
     let export_project = project_dir.clone();
     let check_exports = owned_exports.clone();

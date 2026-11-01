@@ -147,7 +147,7 @@ pub(super) async fn validate_draft(
     {
         return Err(ApiError::bad_request("Space not found"));
     }
-    let config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     if !config.security.allow_custom_js {
         let attachments = |draft: &PageDraft| -> Result<Vec<(String, String)>, ApiError> {
             let mut items = Vec::new();

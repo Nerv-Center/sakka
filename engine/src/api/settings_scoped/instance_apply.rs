@@ -67,7 +67,7 @@ pub(super) async fn prepare_instance(
         );
         let parsed: Vec<serde_json::Value> = serde_json::from_str(raw)
             .map_err(|e| ApiError::bad_request(format!("invalid snippets JSON: {e}")))?;
-        let config = SiteConfig::load(&state.project_dir)?;
+        let config = crate::site_config::load(&state.project_dir).await?;
         let filtered: Vec<&serde_json::Value> = if config.security.allow_custom_js {
             parsed.iter().collect()
         } else {
@@ -120,7 +120,7 @@ async fn apply_instance_inner(
     }
 
     if !toml_entries.is_empty() {
-        let mut config = SiteConfig::load(&state.project_dir)?;
+        let mut config = crate::site_config::load(&state.project_dir).await?;
         for entry in &toml_entries {
             let value = entry
                 .value
@@ -128,7 +128,7 @@ async fn apply_instance_inner(
                 .expect("Instance-scope entries are never None — null-clears is Space-only");
             apply_toml_field(entry.def.key, value, &mut config);
         }
-        config.save(&state.project_dir)?;
+        crate::site_config::save(&config, &state.project_dir).await?;
     }
 
     Ok(InstanceEffects {

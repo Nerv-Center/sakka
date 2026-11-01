@@ -264,7 +264,7 @@ pub async fn list_admin(
 ) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
     let (limit, offset) = clamp_page(query.limit, query.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
 
     let blocked = sakka_db::media::uploads::blocked_names(&state.pool).await?;
     let mut entries = Vec::with_capacity(limit as usize);
@@ -377,7 +377,7 @@ pub async fn list_for_space(
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
 
     // One decision covers every row: all listed rows share this space.
     let scoped_space = sakka_db::spaces::get(&state.pool, &space)

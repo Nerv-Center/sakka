@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use sakka_content::config::{SiteConfig, SiteConfigPublic};
+#[cfg(test)]
+use sakka_content::config::SiteConfig;
+use sakka_content::config::SiteConfigPublic;
 
 use super::ApiError;
 use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find, validate_patch};
@@ -52,7 +54,7 @@ pub async fn get_settings(
     headers: axum::http::HeaderMap,
 ) -> Result<Json<SettingsResponse>, ApiError> {
     // Infra config (base_url, editor, git, media, oidc) from TOML
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     // Mutable site settings from DB (override TOML values)
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
     let site_themes = crate::site_themes::SiteThemes::from(&config, &overrides)
@@ -291,7 +293,7 @@ pub async fn export_settings(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<SettingsExport>, ApiError> {
     let kv = sakka_db::settings::get_all(&state.pool).await?;
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
 
     let instance_keys: HashSet<&str> = MANIFEST
         .iter()
@@ -462,11 +464,11 @@ async fn write_import(
         writer.set_batch(&entries).await?;
     }
     if !prepared.infra.is_empty() {
-        let mut config = SiteConfig::load(&state.project_dir)?;
+        let mut config = crate::site_config::load(&state.project_dir).await?;
         for (key, value) in &prepared.infra {
             apply_toml_field(key, value, &mut config);
         }
-        config.save(&state.project_dir)?;
+        crate::site_config::save(&config, &state.project_dir).await?;
     }
     if !prepared.extra.is_empty() {
         let entries: Vec<(&str, &str)> = prepared

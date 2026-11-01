@@ -377,7 +377,8 @@ pub async fn start(
     let state_key: String = state_bytes.iter().map(|b| format!("{b:02x}")).collect();
 
     // --- redirect_uri from config ---
-    let config = sakka_content::config::SiteConfig::load(&state.project_dir)
+    let config = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|_| ApiError::bad_request("failed to load server config"))?;
     let base_url = config.base_url.trim_end_matches('/').to_string();
     let redirect_uri = format!("{base_url}/api/auth/oidc/callback");

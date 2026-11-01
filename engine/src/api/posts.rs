@@ -12,7 +12,6 @@ use crate::api::access::{
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
 use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
 use sakka_content::content::graph::{ContentGraph, ContentId};
@@ -557,7 +556,8 @@ pub async fn list_backlinks(
     validate_slug(&post_slug)?;
 
     let content_dir = state.project_dir.join("content");
-    let config = SiteConfig::load(&state.project_dir)
+    let config = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
 
     // Build the graph on a blocking thread (filesystem I/O), then wire
@@ -751,7 +751,8 @@ pub async fn list_lightweight(
         .min(LIST_LIGHT_MAX);
 
     let content_dir = state.project_dir.join("content");
-    let config = SiteConfig::load(&state.project_dir)
+    let config = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
 
     // Build the graph on a blocking thread (filesystem I/O).

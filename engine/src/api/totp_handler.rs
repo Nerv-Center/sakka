@@ -263,7 +263,8 @@ pub async fn setup_start(
     };
 
     // Load site title for the otpauth URI issuer field
-    let issuer = sakka_content::config::SiteConfig::load(&state.project_dir)
+    let issuer = crate::site_config::load(&state.project_dir)
+        .await
         .map(|c| c.title)
         .unwrap_or_else(|_| "Sakka".to_string());
 

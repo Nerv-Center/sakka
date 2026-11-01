@@ -10,10 +10,7 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use sakka_content::{
-    config::SiteConfig,
-    page_document::{PageDraft, SnippetPlacement},
-};
+use sakka_content::page_document::{PageDraft, SnippetPlacement};
 use serde::Deserialize;
 use std::sync::Arc;
 pub(crate) mod context;
@@ -88,7 +85,7 @@ pub(crate) async fn render_owned(
         .clone()
         .try_acquire_owned()
         .map_err(|_| ApiError::service_unavailable("Preview server busy; try again"))?;
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
     config.apply_overrides(&overrides);
     config.nav_links = sakka_db::settings::get(&state.pool, sakka_db::settings::NAV_LINKS)

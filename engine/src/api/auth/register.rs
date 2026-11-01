@@ -33,7 +33,7 @@ pub async fn register(
     // [server].dev_mode for local development.
     let mut setup_token_verified = false;
     if is_bootstrap {
-        let config = SiteConfig::load(&state.project_dir)?;
+        let config = crate::site_config::load(&state.project_dir).await?;
         let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
         let token_ok =
             setup_token_matches(config.setup_token_hash.clone(), body.setup_token.as_deref()).await;
@@ -270,10 +270,10 @@ pub async fn register(
     // A setup token is only useful before the first admin exists. Remove it
     // after successful bootstrap so leaked old setup URLs cannot be replayed.
     if is_bootstrap {
-        match SiteConfig::load(&state.project_dir) {
+        match crate::site_config::load(&state.project_dir).await {
             Ok(mut config) => {
                 config.setup_token_hash = None;
-                if let Err(e) = config.save(&state.project_dir) {
+                if let Err(e) = crate::site_config::save(&config, &state.project_dir).await {
                     tracing::warn!("failed to remove setup token after bootstrap: {e}");
                 }
             }

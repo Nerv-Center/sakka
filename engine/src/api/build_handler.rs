@@ -17,7 +17,6 @@ use crate::compiler_process::{
 };
 use crate::serve::AppState;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
-use sakka_content::config::SiteConfig;
 
 use super::{ApiError, require_any_space_writer};
 
@@ -70,7 +69,8 @@ pub async fn preview(
 
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let spoiler_labels_json = preview_spoiler_labels(&state.pool).await;
-    let media_base = SiteConfig::load(&state.project_dir)
+    let media_base = crate::site_config::load(&state.project_dir)
+        .await
         .map(|c| c.media.base_url())
         .unwrap_or_else(|_| "/media".to_string());
 

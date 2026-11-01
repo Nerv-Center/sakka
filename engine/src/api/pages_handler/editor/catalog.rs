@@ -6,8 +6,8 @@ use crate::api::{
 };
 use crate::serve::AppState;
 use axum::{Json, extract::State};
+use sakka_content::page_document::ManagedSnippet;
 use sakka_content::render::manifest::ThemeManifest;
-use sakka_content::{config::SiteConfig, page_document::ManagedSnippet};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -225,7 +225,7 @@ pub(crate) fn section_types() -> Vec<SectionTypeDef> {
 pub async fn catalog(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<PageEditorCatalog>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     let themes_dir = state.project_dir.join("themes");
     let (themes, styles) =
         tokio::task::spawn_blocking(move || theme_choices(&themes_dir)).await??;

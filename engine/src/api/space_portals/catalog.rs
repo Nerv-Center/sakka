@@ -27,7 +27,7 @@ pub(crate) async fn catalog(
     Extension(user): Extension<AuthUser>,
 ) -> Result<Json<PortalCatalog>, ApiError> {
     let row = authorize(&state, &user, &space).await?;
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     let allow_js = access::is_system_admin(&user) && config.security.allow_custom_js;
     let snippets = if allow_js {

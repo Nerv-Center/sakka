@@ -5,7 +5,6 @@ use axum::extract::State;
 use serde::Serialize;
 
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 
 use super::ApiError;
 
@@ -71,7 +70,8 @@ fn builtin_snippets() -> Vec<SnippetDef> {
 pub async fn list_snippets(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<SnippetDef>>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)
+    let config = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|e| ApiError::internal(format!("Failed to load config: {}", e)))?;
 
     let mut snippets = builtin_snippets();

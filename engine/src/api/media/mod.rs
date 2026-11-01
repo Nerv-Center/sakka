@@ -22,7 +22,6 @@ use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_page;
 use crate::api::responses::DeletedName;
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 use sakka_media as media;
 use sakka_media::MediaEntry;
 
@@ -35,7 +34,7 @@ use super::{ApiError, require_owner_or_admin, require_space_write};
 pub async fn list_backends(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<String>>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     let mut names: Vec<String> = config.media.resolved_backends().keys().cloned().collect();
     names.sort();
     Ok(Json(names))

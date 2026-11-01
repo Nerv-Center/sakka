@@ -24,7 +24,8 @@ pub(super) async fn preview(
     validate(&state, &user, &space, &body.draft, &current.draft).await?;
     if body.test_scripts
         && (!access::is_system_admin(&user)
-            || !sakka_content::config::SiteConfig::load(&state.project_dir)?
+            || !crate::site_config::load(&state.project_dir)
+                .await?
                 .security
                 .allow_custom_js)
     {

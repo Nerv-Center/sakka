@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use crate::api::access::{require_post_read, require_space_read};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use sakka_git as git;
 use sakka_git::AuthMethod;
@@ -175,7 +174,7 @@ pub async fn get_status(
     // Repository state and version counts are operational metadata. A user
     // without any editorial grant has no reason to inspect them.
     crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
-    let config = SiteConfig::load(&state.project_dir).ok();
+    let config = crate::site_config::load(&state.project_dir).await.ok();
     let enabled = config.as_ref().is_some_and(|c| c.git.enabled);
 
     let status = git::repo_status(&state.project_dir).unwrap_or(git::RepoStatus {
@@ -414,7 +413,7 @@ pub async fn trigger_sync(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<SyncResponse>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     let git_config = &config.git;
 
     let remote_url = git_config
@@ -454,7 +453,7 @@ pub async fn trigger_sync(
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
 
     Ok(Json(GitConfigResponse {
         enabled: config.git.enabled,
@@ -471,7 +470,7 @@ pub async fn update_config(
     headers: HeaderMap,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
 
     if let Some(enabled) = payload.enabled {
         config.git.enabled = enabled;
@@ -521,7 +520,7 @@ pub async fn update_config(
         eprintln!("Warning: failed to configure git remote: {}", e);
     }
 
-    config.save(&state.project_dir)?;
+    crate::site_config::save(&config, &state.project_dir).await?;
     writer.commit().await?;
 
     let pool = state.pool.clone();
@@ -651,6 +650,22 @@ fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The handler loads sakka.toml without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn git_config_loads_off_the_runtime_thread() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        let response = crate::test_fifo::assert_reads_off_runtime(
+            &tmp.path().join("sakka.toml"),
+            b"title = \"Held\"\nbase_url = \"https://example.com\"\n",
+            get_config(State(state)),
+        )
+        .await;
+        assert!(response.is_ok());
+    }
 
     #[tokio::test]
     async fn user_without_editorial_grant_cannot_read_git_version_metadata() {

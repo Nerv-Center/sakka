@@ -50,7 +50,7 @@ pub async fn preview(
         .clone()
         .try_acquire_owned()
         .map_err(|_| ApiError::service_unavailable("Preview server busy; try again"))?;
-    let mut config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     config.nav_links = sakka_db::settings::get(&state.pool, sakka_db::settings::NAV_LINKS)
         .await?

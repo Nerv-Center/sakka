@@ -63,7 +63,7 @@ pub(super) async fn search(
     )
     .await?;
     let next_cursor = (rows.len() > limit).then(|| rows[limit - 1].key.clone());
-    let mut config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     let mut items = vec![];
     for row in rows.into_iter().take(limit) {

@@ -121,7 +121,7 @@ async fn load_instance_stores(
     state: &AppState,
 ) -> Result<(HashMap<String, String>, SiteConfig), ApiError> {
     let kv = sakka_db::settings::get_all(&state.pool).await?;
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     Ok((kv, config))
 }
 
