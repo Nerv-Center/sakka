@@ -64,7 +64,7 @@ pub(super) fn version_page_controls(output_dir: &Path, base_url: &str) -> Result
 /// its ancestors' `static/` copied first, then its own `static/` overlaid (child
 /// files win); a child without its own `static/` still gets the base assets.
 /// Token CSS is emitted as base+delta so overridden tokens take effect, and the
-/// theme's `identity.css` structural skin is appended last (both via
+/// theme's `identity.css` and `identity/*.css` join the `theme` layer (both via
 /// [`inject_theme_identity`]).
 pub(super) fn copy_theme_static_assets(
     themes_dir: &Path,

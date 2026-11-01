@@ -732,7 +732,7 @@ pub(super) fn merge_component_cfg(
 }
 
 /// Append user-supplied custom CSS to all output style.css files.
-/// Called after component vars so custom CSS has highest specificity.
+/// It sits outside every layer, so it beats all the layered sheets of a page.
 pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
     use tokio::io::AsyncWriteExt;
 
