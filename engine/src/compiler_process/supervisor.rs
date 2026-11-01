@@ -8,7 +8,7 @@ use crate::compiler_process::{
     protocol,
 };
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{
     Arc, Condvar, Mutex, OnceLock,
@@ -49,6 +49,7 @@ struct Shared {
     image: PathBuf,
     args: Vec<OsString>,
     policy: ProcessPolicy,
+    limits: ProcessLimits,
     timeout: Duration,
     #[cfg(test)]
     last_pid: std::sync::atomic::AtomicU32,
@@ -90,6 +91,7 @@ impl CompilerService {
             image,
             vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
             ProcessPolicy::Compiler,
+            ProcessLimits::COMPILER,
             2,
             COMPILE_TIMEOUT,
         )
@@ -105,6 +107,7 @@ impl CompilerService {
         image: PathBuf,
         args: Vec<OsString>,
         policy: ProcessPolicy,
+        limits: ProcessLimits,
         capacity: usize,
         timeout: Duration,
     ) -> Self {
@@ -116,6 +119,7 @@ impl CompilerService {
             image,
             args,
             policy,
+            limits,
             timeout,
             #[cfg(test)]
             last_pid: std::sync::atomic::AtomicU32::new(0),
@@ -123,7 +127,16 @@ impl CompilerService {
     }
     #[cfg(test)]
     pub(crate) fn fixture(image: PathBuf, args: Vec<OsString>, timeout: Duration) -> Self {
-        Self::new(image, args, ProcessPolicy::Probe, 1, timeout)
+        Self::fixture_limited(image, args, ProcessLimits::COMPILER, timeout)
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture_limited(
+        image: PathBuf,
+        args: Vec<OsString>,
+        limits: ProcessLimits,
+        timeout: Duration,
+    ) -> Self {
+        Self::new(image, args, ProcessPolicy::Probe, limits, 1, timeout)
     }
     #[cfg(test)]
     pub(crate) fn last_pid(&self) -> u32 {
@@ -199,7 +212,40 @@ impl CompilerService {
         }
         let deadline = Instant::now() + self.0.timeout;
         protocol::validate_request(&request)?;
+        let result = self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| protocol::write_request(&mut stdin, &request),
+            |mut stdout| protocol::read_response(&mut stdout),
+        )?;
+        let html = sakka_content::compiler::sanitize::sanitize_html(&result?);
+        if html.len() > crate::compiler_process::MAX_HTML_BYTES {
+            return Err(CompileError::OutputLimit);
+        }
         self.check_budget(&cancel, deadline)?;
+        Ok(html)
+    }
+    /// Runs one request through a confined worker: `write` gets its stdin and
+    /// `read` its stdout, each on its own thread, and the worker must exit
+    /// successfully for `read`'s result to be returned. `write` and `read` may
+    /// block only on the pipe they are given, because the child's exit is what
+    /// ends them. The child is reaped and the threads joined before the
+    /// workspace is removed and before this returns, on every exit path, so the
+    /// caller holds the permit past the reap. The caller's deadline, cancellation
+    /// and shutdown are checked before the spawn, while the worker runs, and
+    /// after it is reaped, and the worker's stderr stays bounded, whatever is
+    /// exchanged.
+    fn exchange<T: Send + 'static>(
+        &self,
+        permit: &CompilePermit,
+        deadline: Instant,
+        cancel: &CancelSignal,
+        write: impl FnOnce(&mut dyn Write) -> Result<(), CompileError> + Send + 'static,
+        read: impl FnOnce(&mut dyn Read) -> Result<T, CompileError> + Send + 'static,
+    ) -> Result<T, CompileError> {
+        debug_assert!(Arc::ptr_eq(&self.0, &permit.0));
+        self.check_budget(cancel, deadline)?;
         let workspace = tempfile::Builder::new()
             .prefix("sakka-compiler-")
             .tempdir()
@@ -212,33 +258,34 @@ impl CompilerService {
             executable: self.0.image.clone(),
             args: self.0.args.clone(),
             policy: self.0.policy,
-            limits: ProcessLimits::COMPILER,
+            limits: self.0.limits,
             workspace: workspace.path().to_owned(),
             runtime_reads: vec![],
         })?;
         #[cfg(feature = "serve")]
         tracing::debug!(pid = child.id(), "Started isolated compiler");
-        // Declared after the permit and workspace: every exit path reaps and
-        // joins before either workspace removal or admission-slot release.
+        // Declared after the workspace, and the caller holds the permit: every
+        // exit path reaps and joins before either workspace removal or
+        // admission-slot release.
         let mut running = Running {
             child,
             threads: Vec::new(),
         };
         #[cfg(test)]
         self.0.last_pid.store(running.child.id(), Ordering::Release);
-        self.check_budget(&cancel, deadline)?;
+        self.check_budget(cancel, deadline)?;
         let (events, received) = mpsc::sync_channel(3);
         let mut stdin = running.child.take_stdin()?;
         let sender = events.clone();
         running.start("compiler-input", move || {
-            let result = protocol::write_request(&mut stdin, &request);
+            let result = write(&mut *stdin);
             drop(stdin);
             let _ = sender.send(Event::Input(result));
         })?;
         let mut stdout = running.child.take_stdout()?;
         let sender = events.clone();
         running.start("compiler-output", move || {
-            let result = protocol::read_response(&mut stdout);
+            let result = read(&mut *stdout);
             let _ = sender.send(Event::Output(result));
         })?;
         let stderr = running.child.take_stderr()?;
@@ -260,7 +307,7 @@ impl CompilerService {
         let mut complete = 0;
         let mut output = None;
         let result = loop {
-            if let Err(error) = self.check_budget(&cancel, deadline) {
+            if let Err(error) = self.check_budget(cancel, deadline) {
                 break Err(error);
             }
             let observation = running.child.poll()?;
@@ -293,19 +340,14 @@ impl CompilerService {
                         "Compiler process exited unsuccessfully".into(),
                     ));
                 }
-                break output.take().unwrap_or_else(|| {
-                    Err(CompileError::Protocol("Compiler returned no result".into()))
-                });
+                break output
+                    .take()
+                    .ok_or_else(|| CompileError::Protocol("Compiler returned no result".into()));
             }
         };
         running.finish()?;
-        self.check_budget(&cancel, deadline)?;
-        let html = sakka_content::compiler::sanitize::sanitize_html(&result?);
-        if html.len() > crate::compiler_process::MAX_HTML_BYTES {
-            return Err(CompileError::OutputLimit);
-        }
-        self.check_budget(&cancel, deadline)?;
-        Ok(html)
+        self.check_budget(cancel, deadline)?;
+        result
     }
     fn check_budget(&self, cancel: &CancelSignal, deadline: Instant) -> Result<(), CompileError> {
         if cancel.is_cancelled() || self.0.shutdown.load(Ordering::Acquire) {
@@ -318,9 +360,9 @@ impl CompilerService {
     }
 }
 
-enum Event {
+enum Event<T> {
     Input(Result<(), CompileError>),
-    Output(Result<Result<String, CompileError>, CompileError>),
+    Output(Result<T, CompileError>),
     Stderr(Result<(), CompileError>),
 }
 
