@@ -14,6 +14,10 @@ mod publications;
 mod queue;
 mod render;
 
+/// The theme every site starts from, which the others can inherit, by the name
+/// of its folder.
+pub(crate) const BASE_THEME: &str = "vanilla-base";
+
 #[cfg(feature = "serve")]
 pub use jobs::BuildOperation;
 #[cfg(all(test, feature = "serve"))]

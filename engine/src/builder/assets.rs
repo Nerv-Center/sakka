@@ -212,7 +212,7 @@ fn template_comes_from_base_theme(directories: &[std::path::PathBuf], template: 
         .is_some_and(|directory| {
             directory
                 .file_name()
-                .is_some_and(|name| name == "vanilla-base")
+                .is_some_and(|name| name == crate::builder::BASE_THEME)
         })
 }
 
