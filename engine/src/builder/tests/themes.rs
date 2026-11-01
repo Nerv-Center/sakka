@@ -663,3 +663,31 @@ async fn structure_resolution_overlays_default_scope_override() {
         "un-overridden variant keeps its manifest default"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn resolve_space_theme_reads_the_card_default_off_the_runtime_thread() {
+    const MANIFEST: &str = "name = \"Editorial\"\n\n[components.cards]\nimage_style = \"banner\"\n";
+    let tmp = TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("editorial")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::theme_assignments::set(&pool, "space.kernel", "editorial")
+        .await
+        .unwrap();
+    let request = {
+        let (pool, themes_dir) = (pool.clone(), themes_dir.clone());
+        async move {
+            let mut cache = std::collections::HashMap::new();
+            resolve_space_theme(&pool, &themes_dir, "space.kernel", "editorial", &mut cache).await
+        }
+    };
+    let manifest = themes_dir.join("editorial/theme.toml");
+    let (theme, card_default, notice) =
+        crate::test_fifo::assert_reads_off_runtime(&manifest, MANIFEST.as_bytes(), request)
+            .await
+            .unwrap();
+    assert_eq!(theme.as_deref(), Some("editorial"));
+    assert_eq!(card_default.as_deref(), Some("banner"));
+    assert!(notice.is_none());
+}

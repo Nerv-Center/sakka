@@ -38,7 +38,7 @@ impl std::error::Error for ActivatedBuildError {}
 /// image_style`, DB override wins over the theme's own manifest).
 ///
 /// Extracted out of `build_async`'s preload loop so both halves of what a
-/// dangling assignment breaks are independently testable. The `is_dir()`
+/// dangling assignment breaks are independently testable. The directory
 /// check is what stops the space's theme from being a bare dangling slug at
 /// all — `TemplateEngine::load_lenient` would also catch it one layer later
 /// via its own exclusion mechanism, so a regression here doesn't fail the
@@ -60,8 +60,9 @@ pub(super) async fn resolve_space_theme(
     let assigned = sakka_db::theme_assignments::get(pool, scope)
         .await?
         .unwrap_or_else(|| default_theme.to_string());
+    let assigned_exists = crate::site_themes::theme_exists(themes_dir, &assigned).await;
     let (space_theme, notice) = match assigned {
-        slug if themes_dir.join(&slug).is_dir() => (Some(slug), None),
+        slug if assigned_exists => (Some(slug), None),
         slug => {
             let reason = format!(
                 "theme assignment for scope '{scope}' points to missing theme '{slug}'; falling back to default theme '{default_theme}'"
@@ -84,17 +85,21 @@ pub(super) async fn resolve_space_theme(
     let theme_card_default = match card_default_by_theme.get(&eff_theme) {
         Some(v) => v.clone(),
         None => {
-            let v = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
+            let stored = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
                 .await?
                 .and_then(|cfg| {
                     cfg.get("image_style")
                         .and_then(|s| s.as_str())
                         .map(String::from)
-                })
-                .or_else(|| {
-                    sakka_content::render::manifest::ThemeManifest::load(
-                        &themes_dir.join(&eff_theme),
-                    )
+                });
+            let v = match stored {
+                Some(style) => Some(style),
+                None => {
+                    let theme_dir = themes_dir.join(&eff_theme);
+                    tokio::task::spawn_blocking(move || {
+                        sakka_content::render::manifest::ThemeManifest::load(&theme_dir)
+                    })
+                    .await?
                     .ok()
                     .flatten()
                     .and_then(|m| {
@@ -103,7 +108,8 @@ pub(super) async fn resolve_space_theme(
                             .and_then(|c| c.get("image_style"))
                             .cloned()
                     })
-                });
+                }
+            };
             card_default_by_theme.insert(eff_theme, v.clone());
             v
         }
