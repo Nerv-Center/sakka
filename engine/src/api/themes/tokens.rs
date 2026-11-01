@@ -144,7 +144,8 @@ pub async fn get_manifest(
     if !theme_dir.exists() {
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
-    let manifest = manifest::ThemeManifest::load(&theme_dir)
+    let manifest = crate::blocking::run(move || manifest::ThemeManifest::load(&theme_dir))
+        .await
         .map_err(|e| ApiError::bad_request(format!("invalid theme manifest: {e:#}")))?
         .unwrap_or_default();
     Ok(Json(manifest))
@@ -165,7 +166,7 @@ pub async fn get_tokens(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
 
-    let (base, delta) = manifest::resolve_token_layers(&themes_dir, &name)?;
+    let (base, delta) = token_layers(&themes_dir, &name).await?;
     let mut values = token_emit::token_values(&base, delta.as_deref())?;
     let mut dark_values = token_emit::token_dark_values(&base, delta.as_deref())?;
 
@@ -229,7 +230,7 @@ pub async fn put_tokens(
     if !themes_dir.join(&name).exists() {
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
-    let (base, delta) = manifest::resolve_token_layers(&themes_dir, &name)?;
+    let (base, delta) = token_layers(&themes_dir, &name).await?;
 
     validate_overrides(&base, delta.as_deref(), &body.light).map_err(ApiError::bad_request)?;
     validate_overrides(&base, delta.as_deref(), &body.dark).map_err(ApiError::bad_request)?;
@@ -367,7 +368,7 @@ pub(crate) async fn collect_theme_overrides(
     site: &crate::site_themes::SiteThemes,
     theme: &str,
 ) -> anyhow::Result<ThemeOverrides> {
-    let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
+    let (base, delta) = token_layers(themes_dir, theme).await?;
     let base_values = token_emit::token_values(&base, delta.as_deref())?;
     let base_dark = token_emit::token_dark_values(&base, delta.as_deref())?;
 
@@ -437,6 +438,13 @@ async fn store_or_clear(
     Ok(())
 }
 
+/// The theme's base and own token sources (see
+/// [`manifest::resolve_token_layers`]), read off the runtime.
+async fn token_layers(themes_dir: &Path, theme: &str) -> anyhow::Result<(String, Option<String>)> {
+    let (themes_dir, theme) = (themes_dir.to_path_buf(), theme.to_owned());
+    crate::blocking::run(move || manifest::resolve_token_layers(&themes_dir, &theme)).await
+}
+
 /// Resolve a scope's effective override CSS for a theme: `default ⊕ scope`
 /// overrides, mapped to CSS custom properties over the theme's vocabulary.
 /// Empty when nothing is overridden.
@@ -446,7 +454,7 @@ pub(crate) async fn resolve_scope_css(
     theme: &str,
     scope: &str,
 ) -> anyhow::Result<String> {
-    let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
+    let (base, delta) = token_layers(themes_dir, theme).await?;
 
     let mut effective = load_scope_delta(pool, theme, "default", TOKENS_KEY).await?;
     let mut effective_dark = load_scope_delta(pool, theme, "default", TOKENS_DARK_KEY).await?;

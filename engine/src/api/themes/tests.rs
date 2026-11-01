@@ -478,3 +478,70 @@ async fn theme_catalog_reads_leave_the_runtime_thread_free() {
         .unwrap();
     assert!(!hero.0.html.is_empty());
 }
+
+/// The manifest and token reads behind the token editor wait for the theme
+/// manifest without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_token_reads_leave_the_runtime_thread_free() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    use crate::api::themes::tokens::{self, ScopeQuery};
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let themes = tmp.path().join("themes");
+    let manifest = themes.join("vanilla-base/theme.toml");
+    let source = std::fs::read(&manifest).unwrap();
+    let name = || Path("vanilla-base".to_string());
+    let scope = || {
+        axum::extract::Query(ScopeQuery {
+            scope: "default".into(),
+        })
+    };
+
+    let request = tokens::get_manifest(State(state.clone()), name());
+    let read = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(read.0.editable.contains_key("color.paper"));
+    let request = tokens::get_tokens(State(state.clone()), name(), scope());
+    let read = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(read.0.values.contains_key("color.paper"));
+    let headers = operator_headers(&state).await;
+    let body = Json(serde_json::from_value(serde_json::json!({ "light": {} })).unwrap());
+    let request = tokens::put_tokens(
+        State(state.clone()),
+        Extension(admin_auth()),
+        headers,
+        name(),
+        scope(),
+        body,
+    );
+    let saved = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert_eq!(saved.0.saved, 0);
+
+    let request = {
+        let (pool, themes) = (state.pool.clone(), themes.clone());
+        async move { tokens::resolve_scope_css(&pool, &themes, "vanilla-base", "default").await }
+    };
+    let css = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(css.is_empty());
+    let request = {
+        let (pool, themes) = (state.pool.clone(), themes.clone());
+        let site = crate::site_themes::SiteThemes {
+            default: "vanilla-base".into(),
+            homepage: "vanilla-base".into(),
+        };
+        async move { tokens::collect_theme_overrides(&pool, &themes, &site, "vanilla-base").await }
+    };
+    assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+}
