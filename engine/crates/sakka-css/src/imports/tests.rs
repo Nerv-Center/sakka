@@ -106,8 +106,6 @@ fn an_unlayered_local_import_takes_the_default_layer() {
     assert_eq!(out, "@layer theme {\n:root{--a:1}\n}\n.page{}");
 }
 
-/// A nested import with no layer ranks with the file that holds it, as in a
-/// browser. Wrapping it again would make a sublayer that ranks below its parent.
 #[test]
 fn an_anonymous_import_takes_the_default_layer() {
     assert_eq!(
@@ -160,6 +158,8 @@ fn comments_in_an_import_are_skipped() {
     );
 }
 
+/// A nested import with no layer ranks with the file that holds it, as in a
+/// browser. Wrapping it again would make a sublayer that ranks below its parent.
 #[test]
 fn a_nested_unlayered_import_joins_the_enclosing_layer() {
     let files = [("a.css", "@import \"b.css\";\n.a{}"), ("b.css", ".b{}")];

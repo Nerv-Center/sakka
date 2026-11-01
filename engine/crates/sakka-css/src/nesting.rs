@@ -1,9 +1,10 @@
-//! Keep input nested too deep away from the CSS parser.
+//! Bound how deep blocks and parentheses nest in what reaches the CSS parser.
 //!
 //! The parser recurses into every `{`, `(` and `[`, and a stack overflow
-//! cannot be caught: one stylesheet would take the whole server down.
-//! [`nested_too_deep`] finds such input first, so each caller can treat it the
-//! way it treats a stylesheet that does not parse.
+//! cannot be caught. [`nested_too_deep`] finds input past either limit first, so
+//! each caller can treat it the way it treats a stylesheet that does not parse.
+//! The check bounds those two depths only. It does not bound the size or cost of
+//! what the parser builds within them.
 //!
 //! Parentheses have a lower limit, because they cost time before they cost
 //! stack: a value that fails to parse as `calc()` or `min()`, or holds a `var()`,

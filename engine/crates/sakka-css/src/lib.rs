@@ -159,8 +159,9 @@ impl std::fmt::Debug for ParseFailure<'_> {
     }
 }
 
-/// Parse a stylesheet, unless it nests too deep for the parser to be safe or
-/// quick. Every stylesheet this crate parses comes through here.
+/// Parse a stylesheet, unless its blocks or parentheses nest past the limits in
+/// [`nesting`]. Those limits bound depth, not the size or cost of what the parser
+/// builds within it. Every stylesheet this crate parses comes through here.
 fn parse_stylesheet<'i>(
     css: &'i str,
     options: ParserOptions<'i>,

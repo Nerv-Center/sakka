@@ -521,8 +521,6 @@ fn the_layer_order_follows_a_charset_and_precedes_imports() {
     assert!(order < css.find("@import").unwrap(), "{css}");
 }
 
-/// A layer the child names itself ranks below tokens and settings today.
-/// Naming the fixed order ahead of it would lift it above them all.
 #[test]
 fn anonymous_layers_of_the_child_stay_below_tokens_and_settings() {
     let tmp = TempDir::new().unwrap();
@@ -545,6 +543,8 @@ fn anonymous_layers_of_the_child_stay_below_tokens_and_settings() {
     );
 }
 
+/// A layer the child names itself ranks below tokens and settings today.
+/// Naming the fixed order ahead of it would lift it above them all.
 #[test]
 fn a_layer_of_the_child_stays_below_tokens_and_settings() {
     const REST: [&str; 3] = ["sakka-tokens", "sakka-settings", "sakka-reader"];
