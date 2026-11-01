@@ -33,6 +33,12 @@ describe('MediaPage encoding actions', () => {
     return wrapper
   }
 
+  it('counts one file in the singular', async () => {
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('1 file, ')
+    expect(wrapper.text()).not.toContain('1 files')
+  })
+
   it('opens encoding for the inspected single file', async () => {
     const wrapper = await render()
     await wrapper.get('.media-card').trigger('click')

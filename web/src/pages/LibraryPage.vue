@@ -414,7 +414,7 @@ const categoryOptions = computed(() =>
             <div class="flex items-center gap-2 mb-4">
               <div class="i-carbon-earth text-base text-admin-accent"></div>
               <h2 class="text-sm font-semibold text-admin-fg">{{ t('pages.libraryPage.universeTitle') }}</h2>
-              <span class="text-xs text-admin-muted">{{ t('pages.libraryPage.packageCount', { n: packageTotal.toLocaleString() }) }}</span>
+              <span class="text-xs text-admin-muted">{{ t('pages.libraryPage.packageCount', { n: packageTotal.toLocaleString() }, packageTotal) }}</span>
             </div>
 
             <!-- Search + Filter -->

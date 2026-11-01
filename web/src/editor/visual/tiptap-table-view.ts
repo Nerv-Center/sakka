@@ -2,7 +2,7 @@ import { Node, type Extensions } from '@tiptap/core'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { NodeView, ViewMutationRecord } from '@tiptap/pm/view'
-import { parseClipboardTable, TABLE_LIMITS } from './clipboard'
+import { parseClipboardTable, TABLE_LIMITS, tableSizeLabel } from './clipboard'
 import type { TableSnapshotV1 } from './document-types'
 import type { TablePresentation, TableStyleValue } from './types'
 
@@ -102,7 +102,7 @@ function tableView(initial: PMNode, synced: boolean, options: TableViewOptions):
     select.value = fill === 'striped' && stroke === 'gridStroke' ? 'striped' : stroke === 'gridStroke' && (!fill || fill === 'none') ? 'grid' : (!stroke || stroke === 'none') && (!fill || fill === 'none') ? 'simple' : ''
     grid.style.minWidth = Math.max(360, Number(node.attrs.columns) * 120) + 'px'
     if (headerButton) { headerButton.textContent = `${node.attrs.header ? 'Remove' : 'Add'} header row`; headerButton.setAttribute('aria-label', headerButton.textContent) }
-    if (!synced) { count.textContent = `${node.attrs.rows} rows, ${node.attrs.columns} columns`; return }
+    if (!synced) { count.textContent = tableSizeLabel(Number(node.attrs.rows), Number(node.attrs.columns)); return }
     const snapshot = node.attrs.snapshot as TableSnapshotV1 | null
     const refresh = actions.querySelector('button')!
     refresh.disabled = node.attrs.resolution !== 'linked'

@@ -107,7 +107,7 @@ describe('crawler observation settings', () => {
     await wrapper.get('[data-testid="observation-status-retry"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="observation-status-error"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="observation-status"]').text()).toContain('93 responses observed')
+    expect(wrapper.get('[data-testid="observation-status"]').text()).toContain('Responses observed since server start: 93.')
     expect(getCrawlerObservationStatus).toHaveBeenCalledTimes(2)
   })
 

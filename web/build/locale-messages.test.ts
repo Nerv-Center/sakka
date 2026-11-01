@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
@@ -111,7 +111,7 @@ describe('locale precompilation', () => {
       }
     }
     visit(source, compiled)
-    expect(leaves).toBe(2663)
+    expect(leaves).toBe(2668)
   })
 
   it.each(['invalid @literal', '<script>alert(1)</script>'])('rejects unsafe or invalid messages: %s', message => {
@@ -120,6 +120,54 @@ describe('locale precompilation', () => {
 
   it('rejects malformed JSON', () => {
     expect(() => compileLocale('{oops', 'en.json', true)).toThrow()
+  })
+})
+
+function localeLeaves(): [string, string][] {
+  const directory = new URL('../src/i18n/locales/', import.meta.url)
+  const leaves: [string, string][] = []
+  const visit = (node: Record<string, unknown>, path: string) => {
+    for (const [key, value] of Object.entries(node)) {
+      const next = path ? `${path}.${key}` : key
+      if (typeof value === 'string') leaves.push([next, value])
+      else visit(value as Record<string, unknown>, next)
+    }
+  }
+  for (const file of readdirSync(directory)) visit(JSON.parse(readFileSync(new URL(file, directory), 'utf8')), '')
+  return leaves
+}
+
+describe('English count messages', () => {
+  // Their callers show them only for counts above one and use another message for a single item.
+  const ONLY_ABOVE_ONE = new Set([
+    'kanri.panels.postsPanel.trashNPosts',
+    'kanri.panels.postsPanel.moveToTrashConfirmMany',
+    'pages.themesPage.spacesPartlyByDefault',
+    'pages.trashPage.deleteModal.titleMany',
+    'pages.trashPage.deleteModal.messageMany',
+    'pages.logsPage.summary.hits',
+    'ui.moveModal.titleMultiple',
+    'ui.colorScopeOverview.colorCountPlural',
+  ])
+
+  it('give every count a singular form', () => {
+    const missing = localeLeaves().filter(([key, text]) => !text.includes('|')
+      && /\{(?:n|count|total)\}\s+[A-Za-z-]*[a-z]s\b/.test(text)
+      && !ONLY_ABOVE_ONE.has(key))
+    expect(missing).toEqual([])
+  })
+
+  it('do not write a plural as (s)', () => {
+    expect(localeLeaves().filter(([, text]) => text.includes('(s)'))).toEqual([])
+  })
+
+  it('pick the form from a numeric n or count, and from the third argument when n is formatted', () => {
+    const en = messages(JSON.parse(readFileSync(new URL('../src/i18n/locales/en.json', import.meta.url), 'utf8')))
+    const { t } = createI18n({ legacy: false, locale: 'en', messages: { en } }).global
+    expect([0, 1, 2].map(n => t('pages.spacesPage.count', { n }))).toEqual(['0 spaces', '1 space', '2 spaces'])
+    expect(t('pages.logsPage.observation.requests', { count: 1 })).toBe('1 request')
+    expect(t('pages.libraryPage.packageCount', { n: '1,234' }, 1234)).toBe('1,234 packages')
+    expect(t('pages.libraryPage.packageCount', { n: '1' }, 1)).toBe('1 package')
   })
 })
 

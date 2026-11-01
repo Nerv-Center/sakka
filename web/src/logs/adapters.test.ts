@@ -33,7 +33,7 @@ describe('auditToLogEntries', () => {
     })
     const [entry] = auditToLogEntries([{ id: 8, action: 'crawler.observation', detail, created_at: 1_700_000_000 }], t) as [LogEntry]
 
-    expect(entry.summary).toBe('Threshold exceeded for client: 241 requests (limit 240 requests in 10 minutes; observation only)')
+    expect(entry.summary).toBe('Threshold exceeded for client: 241 requests (limit 240 requests in 10 min; observation only)')
     expect(entry.actor).toBe('203.0.113.9')
     expect(entry.actions).toEqual([])
     expect(entry.detail).toEqual(expect.arrayContaining([

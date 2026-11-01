@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
-import { parseClipboardTable, TABLE_LIMITS, type InlineRun, type ParsedTable } from '../../editor/visual/clipboard'
+import { parseClipboardTable, tableSizeLabel, TABLE_LIMITS, type InlineRun, type ParsedTable } from '../../editor/visual/clipboard'
 import { encodeTableInput } from '../../editor/visual/table-content'
 import type { ImportProvenance } from '../../editor/visual/types'
 
@@ -101,7 +101,7 @@ onBeforeUnmount(() => { generation++; dialog.value?.close(); if (returnFocus?.is
         <input :id="fileId" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" @change="loadFile">
         <p v-if="loading" class="import-status" role="status">Loading data…</p>
         <div v-else-if="fileData" class="import-preview">
-          <p>{{ fileData.rows.length }} rows, {{ fileData.rows[0]?.length }} columns</p>
+          <p>{{ tableSizeLabel(fileData.rows.length, fileData.rows[0]?.length ?? 0) }}</p>
           <div class="preview-scroll"><table aria-label="Imported data preview"><tbody><tr v-for="(row, index) in preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody></table></div>
         </div>
       </div>

@@ -139,7 +139,7 @@ function formatDate(ts: number): string {
 </script>
 
 <template>
-  <PageHeader title="Users" :count="`${users.length} users`" />
+  <PageHeader title="Users" :count="t('pages.usersPage.count', { n: users.length })" />
 
   <div class="flex-1 overflow-y-auto p-8">
     <p class="text-sm text-admin-muted mb-5">Password recovery for password-only accounts requires a local operator.</p>
