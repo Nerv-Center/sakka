@@ -569,7 +569,9 @@ pub(crate) fn validate_remote_url(url: &str) -> Result<(), ApiError> {
     if trimmed.starts_with("git@") {
         // Must have exactly one ':' separating host from path
         if trimmed.matches(':').count() != 1 {
-            return Err(ApiError::bad_request("Invalid SCP-style git URL"));
+            return Err(ApiError::bad_request(
+                "Enter the remote as user@host:path, or as an https:// or ssh:// URL.",
+            ));
         }
         return Ok(());
     }

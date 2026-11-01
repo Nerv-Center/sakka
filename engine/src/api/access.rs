@@ -102,7 +102,7 @@ pub async fn user_space_role(
 ) -> Result<Option<SpaceRole>, ApiError> {
     let perm = sakka_db::permissions::get(&state.pool, auth_user.id, space_slug)
         .await
-        .map_err(|e| ApiError::internal(format!("space_permissions lookup failed: {e}")))?;
+        .map_err(|e| ApiError::internal_fault(format!("space_permissions lookup failed: {e}")))?;
 
     Ok(perm.and_then(|p| SpaceRole::from_str(&p.role)))
 }
@@ -147,7 +147,7 @@ pub async fn can_read_space(
 ) -> Result<bool, ApiError> {
     let Some(space) = sakka_db::spaces::get(&state.pool, space_slug)
         .await
-        .map_err(|e| ApiError::internal(format!("space lookup failed: {e}")))?
+        .map_err(|e| ApiError::internal_fault(format!("space lookup failed: {e}")))?
     else {
         return Ok(false);
     };
@@ -162,7 +162,7 @@ pub async fn can_read_space(
     };
     let has_role = sakka_db::permissions::get(&state.pool, user.id, space_slug)
         .await
-        .map_err(|e| ApiError::internal(format!("permissions lookup failed: {e}")))?
+        .map_err(|e| ApiError::internal_fault(format!("permissions lookup failed: {e}")))?
         .and_then(|p| SpaceRole::from_str(&p.role))
         .is_some();
     Ok(has_role)
@@ -322,7 +322,7 @@ pub async fn can_read_post(
         user.id,
     )
     .await
-    .map_err(|e| ApiError::internal(format!("post_shares lookup failed: {e}")))?;
+    .map_err(|e| ApiError::internal_fault(format!("post_shares lookup failed: {e}")))?;
 
     Ok(shared)
 }
@@ -352,7 +352,7 @@ pub async fn require_post_read(
     let key = (space.to_string(), category.to_string(), slug.to_string());
     let metas = sakka_db::posts::find_post_metadata_many(&state.pool, std::slice::from_ref(&key))
         .await
-        .map_err(|e| ApiError::internal(format!("post metadata lookup failed: {e}")))?;
+        .map_err(|e| ApiError::internal_fault(format!("post metadata lookup failed: {e}")))?;
 
     let Some(meta) = metas.get(&key) else {
         // No current post row — its history is an admin-only recovery surface.
@@ -446,10 +446,10 @@ pub async fn discoverable_post_keys_in_space(
         .collect();
     let authors = sakka_db::posts::find_author_ids(&state.pool, &author_keys)
         .await
-        .map_err(|e| ApiError::internal(format!("author batch lookup failed: {e}")))?;
+        .map_err(|e| ApiError::internal_fault(format!("author batch lookup failed: {e}")))?;
     let shares = sakka_db::post_shares::shared_keys_for_user(&state.pool, space, user.id)
         .await
-        .map_err(|e| ApiError::internal(format!("post_shares batch lookup failed: {e}")))?;
+        .map_err(|e| ApiError::internal_fault(format!("post_shares batch lookup failed: {e}")))?;
 
     for (category, slug) in restricted {
         let is_author = authors

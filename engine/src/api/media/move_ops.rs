@@ -645,7 +645,7 @@ pub async fn migrate(
         // One query for all requested filenames instead of a `find` per name.
         let found = sakka_db::media::find_many(&state.pool, &body.filenames)
             .await
-            .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))?;
+            .map_err(|e| ApiError::internal_fault(format!("DB lookup failed: {e}")))?;
         // Preserve request order; keep only rows actually on the source backend.
         // Files missing or on a different backend are silently skipped.
         body.filenames

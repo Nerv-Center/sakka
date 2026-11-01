@@ -225,7 +225,8 @@ pub async fn create(
     if let Err(error) = tx.commit().await {
         if !existed {
             std::fs::remove_dir(&cat_dir).map_err(|undo| {
-                ApiError::internal(format!(
+                ApiError::internal_logged(
+                    "Could not create the category. The changes may be incomplete. Check the server log for details.", format!(
                     "Category commit failed: {error}; directory cleanup failed: {undo}"
                 ))
             })?;
@@ -343,7 +344,8 @@ pub async fn update(
     if let Err(error) = tx.commit().await {
         if moved {
             std::fs::rename(&new_dir, &old_dir).map_err(|undo| {
-                ApiError::internal(format!(
+                ApiError::internal_logged(
+                    "Could not update the category. The changes may be incomplete. Check the server log for details.", format!(
                     "Category commit failed: {error}; directory restoration failed: {undo}"
                 ))
             })?;

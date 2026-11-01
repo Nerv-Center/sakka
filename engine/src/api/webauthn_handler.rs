@@ -209,11 +209,13 @@ pub async fn register_finish(
         .lock()
         .await
         .remove(&body.state_id)
-        .ok_or_else(|| ApiError::bad_request("registration state not found or already used"))?;
+        .ok_or_else(|| {
+            ApiError::bad_request("Passkey setup expired or was already used. Start again.")
+        })?;
 
     if is_expired(created) {
         return Err(ApiError::bad_request(
-            "registration challenge expired (5-minute limit)",
+            "Passkey setup timed out after 5 minutes. Start again.",
         ));
     }
 
@@ -373,11 +375,13 @@ pub async fn authenticate_finish(
         .lock()
         .await
         .remove(&body.state_id)
-        .ok_or_else(|| ApiError::bad_request("authentication state not found or already used"))?;
+        .ok_or_else(|| {
+            ApiError::bad_request("Passkey sign-in expired or was already used. Start again.")
+        })?;
 
     if is_expired(created) {
         return Err(ApiError::bad_request(
-            "authentication challenge expired (5-minute limit)",
+            "Passkey sign-in expired or was already used. Start again.",
         ));
     }
 

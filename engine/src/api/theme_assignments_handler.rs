@@ -127,7 +127,9 @@ async fn require_scope(
         }
         super::require_space_admin(pool, actor, space).await?;
     } else if !matches!(scope, "login" | "invitation") {
-        return Err(ApiError::bad_request("Invalid theme assignment scope"));
+        return Err(ApiError::bad_request(
+            "Unknown target. Choose the login page, the invitation page or a space.",
+        ));
     }
     Ok(())
 }

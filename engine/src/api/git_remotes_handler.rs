@@ -71,18 +71,18 @@ pub struct RemoteDeleteResponse {
 
 fn validate_codename(name: &str) -> Result<(), ApiError> {
     if name.is_empty() || name.len() > 64 {
-        return Err(ApiError::bad_request("Codename must be 1-64 characters"));
+        return Err(ApiError::bad_request("Name must be 1-64 characters"));
     }
     if !name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         return Err(ApiError::bad_request(
-            "Codename must contain only alphanumeric characters, hyphens, and underscores",
+            "Name must contain only alphanumeric characters, hyphens, and underscores",
         ));
     }
     if name.starts_with('.') {
-        return Err(ApiError::bad_request("Codename must not start with a dot"));
+        return Err(ApiError::bad_request("Name must not start with a dot"));
     }
     Ok(())
 }
@@ -160,7 +160,7 @@ pub async fn create(
         .is_some()
     {
         return Err(ApiError::conflict(format!(
-            "Codename '{}' already exists",
+            "Name '{}' already exists",
             payload.codename
         )));
     }
@@ -216,7 +216,7 @@ pub async fn update(
 ) -> Result<Json<GitRemoteInfo>, ApiError> {
     let mut row = sakka_db::git_remotes::get(&state.pool, &codename)
         .await?
-        .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
+        .ok_or_else(|| ApiError::not_found(format!("Name '{}' not found", codename)))?;
 
     if let Some(url) = payload.remote_url {
         super::git_handler::validate_remote_url(&url)?;
@@ -282,7 +282,7 @@ pub async fn delete(
         .is_none()
     {
         return Err(ApiError::not_found(format!(
-            "Codename '{}' not found",
+            "Name '{}' not found",
             codename
         )));
     }
@@ -322,7 +322,7 @@ pub async fn sync(
 ) -> Result<Json<GitRemoteSyncResponse>, ApiError> {
     let row = sakka_db::git_remotes::get(&state.pool, &codename)
         .await?
-        .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
+        .ok_or_else(|| ApiError::not_found(format!("Name '{}' not found", codename)))?;
 
     let auth = match row.auth_method.as_str() {
         "token" => AuthMethod::Token {

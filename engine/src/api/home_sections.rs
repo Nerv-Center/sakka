@@ -436,6 +436,14 @@ pub struct UpdateSections {
     sections: Vec<serde_json::Value>,
 }
 
+/// The name a person sees for a section field, for use in error messages.
+fn field_label(key: &str) -> String {
+    match key {
+        "sidebar_bg" => "sidebar background".to_string(),
+        other => other.replace('_', " "),
+    }
+}
+
 /// Validate a CSS length like the ones `home.html` interpolates raw into an
 /// inline `style="min-height:{{ sticky_height }};"` — Tera's autoescape does
 /// not cover `; : ( )`, so an unconstrained value is a stored-CSS-injection
@@ -492,7 +500,7 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
                 || bg.chars().all(|c| c.is_ascii_alphabetic());
             if !ok {
                 return Err(ApiError::bad_request(format!(
-                    "Section {i}: 'bg_color' must be a hex color or a CSS color name"
+                    "Section {i}: background color must be a hex color or a CSS color name"
                 )));
             }
         }
@@ -501,7 +509,7 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
             && !is_valid_css_length(sh)
         {
             return Err(ApiError::bad_request(format!(
-                "Section {i}: 'sticky_height' must be a CSS length like '200vh', '640px', or '50%'"
+                "Section {i}: sticky height must be a CSS length like '200vh', '640px', or '50%'"
             )));
         }
         // `bg_image` is not currently populated from this JSON by the renderer
@@ -514,14 +522,16 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
             && bg_image.contains([';', ':', '\'', '"', '(', ')'])
         {
             return Err(ApiError::bad_request(format!(
-                "Section {i}: 'bg_image' must not contain ';', ':', quotes, or parentheses"
+                "Section {i}: background image must not contain ';', ':', quotes, or parentheses"
             )));
         }
         if sec_type == "hero" {
             let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
                 match sec.get(key).and_then(|v| v.as_str()) {
                     Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(format!(
-                        "Section {i}: '{key}' must be one of {allowed:?}"
+                        "Section {i}: {} must be one of {}",
+                        field_label(key),
+                        allowed.join(", ")
                     ))),
                     _ => Ok(()),
                 }
@@ -536,11 +546,11 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
             str_enum("sidebar_bg", &["transparent", "solid"])?;
             if let Some(limit) = sec.get("limit") {
                 let n = limit.as_i64().ok_or_else(|| {
-                    ApiError::bad_request(format!("Section {i}: 'limit' must be an integer"))
+                    ApiError::bad_request(format!("Section {i}: limit must be an integer"))
                 })?;
                 if !(1..=100).contains(&n) {
                     return Err(ApiError::bad_request(format!(
-                        "Section {i}: 'limit' must be between 1 and 100"
+                        "Section {i}: limit must be between 1 and 100"
                     )));
                 }
             }
@@ -554,7 +564,9 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
             let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
                 match sec.get(key).and_then(|v| v.as_str()) {
                     Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(format!(
-                        "Section {i}: '{key}' must be one of {allowed:?}"
+                        "Section {i}: {} must be one of {}",
+                        field_label(key),
+                        allowed.join(", ")
                     ))),
                     _ => Ok(()),
                 }

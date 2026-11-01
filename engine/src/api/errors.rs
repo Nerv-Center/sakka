@@ -32,6 +32,21 @@ impl ApiError {
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, msg.to_string())
     }
 
+    /// A 500 whose cause stays in the server log. `message` is what the person
+    /// sees; `detail` names internal tables, files and errors they cannot act on.
+    pub fn internal_logged(message: &str, detail: impl std::fmt::Display) -> Self {
+        tracing::error!(%detail, "{}", message);
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, message.to_string())
+    }
+
+    /// A 500 for a failure inside the server. The cause goes to the server log.
+    pub fn internal_fault(detail: impl std::fmt::Display) -> Self {
+        Self::internal_logged(
+            "Something went wrong on the server. Try again; if it repeats, check the server log.",
+            detail,
+        )
+    }
+
     pub fn gateway_timeout(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::GATEWAY_TIMEOUT, msg.to_string())
     }
@@ -95,4 +110,20 @@ pub(super) fn unauthorized_response() -> axum::response::Response {
         serde_json::json!({ "error": "invalid or missing token" }).to_string(),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_fault_hides_the_detail_from_the_client() {
+        let error = ApiError::internal_fault("space_permissions lookup failed: no such table");
+        assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            error.1,
+            "Something went wrong on the server. Try again; if it repeats, check the server log."
+        );
+        assert!(!error.1.contains("space_permissions"));
+    }
 }

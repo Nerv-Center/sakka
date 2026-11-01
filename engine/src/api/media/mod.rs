@@ -721,7 +721,7 @@ pub async fn usage(
         results
     })
     .await
-    .map_err(|e| ApiError::internal(format!("usage scan failed: {}", e)))?;
+    .map_err(|e| ApiError::internal_fault(format!("usage scan failed: {}", e)))?;
 
     // The raw content scan sees private spaces and drafts. Match the post
     // listing's discovery policy before returning filenames or titles.

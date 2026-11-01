@@ -373,7 +373,7 @@ async fn check_placement_scope(pool: &sakka_db::Pool, scope: &str) -> Result<(),
     let space = scope.strip_prefix("space.");
     if !crate::api::themes::tokens::is_valid_scope(scope) || space == Some("") {
         return Err(ApiError::bad_request(
-            "Addon scope must be default, homepage or space.<slug>",
+            "Add-on target must be the site default, the homepage or one space",
         ));
     }
     if let Some(slug) = space
@@ -575,7 +575,8 @@ mod tests {
         let headers = crate::api::settings_scoped::test_headers_for(&state, 1).await;
         sakka_db::operators::grant(&state.pool, 1).await.unwrap();
 
-        const NOT_A_SCOPE: &str = "Addon scope must be default, homepage or space.<slug>";
+        const NOT_A_SCOPE: &str =
+            "Add-on target must be the site default, the homepage or one space";
         let refused = [
             ("", NOT_A_SCOPE),
             ("page", NOT_A_SCOPE),

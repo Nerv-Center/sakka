@@ -245,18 +245,20 @@ pub async fn restore(
     crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
     if let Err(error) = std::fs::remove_file(&trash_path) {
         std::fs::remove_file(&target_path).map_err(|undo| {
-            ApiError::internal(format!("Restore failed: {error}; cleanup failed: {undo}"))
+            ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!("Restore failed: {error}; cleanup failed: {undo}"))
         })?;
         return Err(error.into());
     }
     if let Err(error) = tx.commit().await {
         crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
                 "Restore commit failed: {error}; trash restoration failed: {undo:?}"
             ))
         })?;
         std::fs::remove_file(&target_path).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
                 "Restore commit failed: {error}; cleanup failed: {undo}"
             ))
         })?;
@@ -424,7 +426,8 @@ pub async fn destroy(
     std::fs::remove_file(&trash_path)?;
     if let Err(error) = tx.commit().await {
         crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not delete the post permanently. The changes may be incomplete. Check the server log for details.", format!(
                 "Purge commit failed: {error}; trash restoration failed: {undo:?}"
             ))
         })?;

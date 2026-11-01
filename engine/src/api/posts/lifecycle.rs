@@ -102,7 +102,8 @@ pub async fn move_post(
     std::fs::rename(&src_path, &dest_path)?;
     if let Err(error) = tx.commit().await {
         std::fs::rename(&dest_path, &src_path).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not move the post. The changes may be incomplete. Check the server log for details.", format!(
                 "Move commit failed: {error}; source restoration failed: {undo}"
             ))
         })?;
@@ -231,18 +232,20 @@ pub async fn delete(
     write_new_source(&trash_path, serialize_post(&fm, &body)?.as_bytes())?;
     if let Err(error) = std::fs::remove_file(&path) {
         std::fs::remove_file(&trash_path).map_err(|undo| {
-            ApiError::internal(format!("Trash failed: {error}; cleanup failed: {undo}"))
+            ApiError::internal_logged("Could not move the post to trash. The changes may be incomplete. Check the server log for details.", format!("Trash failed: {error}; cleanup failed: {undo}"))
         })?;
         return Err(error.into());
     }
     if let Err(error) = tx.commit().await {
         write_new_source(&path, raw.as_bytes()).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not move the post to trash. The changes may be incomplete. Check the server log for details.", format!(
                 "Trash commit failed: {error}; source restoration failed: {undo:?}"
             ))
         })?;
         std::fs::remove_file(&trash_path).map_err(|undo| {
-            ApiError::internal(format!(
+            ApiError::internal_logged(
+                "Could not move the post to trash. The changes may be incomplete. Check the server log for details.", format!(
                 "Trash commit failed: {error}; cleanup failed: {undo}"
             ))
         })?;

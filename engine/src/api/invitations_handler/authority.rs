@@ -12,7 +12,11 @@ pub(super) async fn require_scope(
         let space = value
             .and_then(|value| value.split('/').next())
             .filter(|space| !space.is_empty())
-            .ok_or_else(|| ApiError::bad_request("scope_value required for non-site scopes"))?;
+            .ok_or_else(|| {
+                ApiError::bad_request(
+                    "Choose which space, category or post this invitation covers.",
+                )
+            })?;
         require_space_admin(&state.pool, user, space).await?;
     }
     Ok(())

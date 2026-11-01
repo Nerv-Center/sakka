@@ -394,7 +394,7 @@ pub async fn import_settings(
         1 => prepare_import_v1(&state, payload.settings).await?,
         v => {
             return Err(ApiError::bad_request(format!(
-                "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
+                "This file comes from an unsupported version ({v}). Export the settings again from this server."
             )));
         }
     };
@@ -485,7 +485,9 @@ async fn prepare_import_v1(
     settings: HashMap<String, String>,
 ) -> Result<PreparedImport, ApiError> {
     if settings.is_empty() {
-        return Err(ApiError::bad_request("no settings to import"));
+        return Err(ApiError::bad_request(
+            "The file has no settings to import. Choose a file exported from this page.",
+        ));
     }
 
     let mut skipped_secrets = 0usize;
@@ -605,7 +607,9 @@ async fn prepare_import_v2(
         !retired
     });
     if settings.is_empty() && infra.is_empty() && extra.is_empty() {
-        return Err(ApiError::bad_request("no settings to import"));
+        return Err(ApiError::bad_request(
+            "The file has no settings to import. Choose a file exported from this page.",
+        ));
     }
 
     let mut unknown: Vec<&str> = Vec::new();
@@ -639,14 +643,14 @@ async fn prepare_import_v2(
     if !secret.is_empty() {
         secret.sort_unstable();
         return Err(ApiError::bad_request(format!(
-            "secret/internal setting key(s) cannot be imported — use the secrets endpoint: {}",
+            "These settings hold secrets and cannot be imported: {}. Enter them on their own settings page.",
             secret.join(", "),
         )));
     }
     if !wrong_store.is_empty() {
         wrong_store.sort_unstable();
         return Err(ApiError::bad_request(format!(
-            "setting key(s) belong in `infra`, not `settings`: {}",
+            "These settings are in the wrong part of the file: {}. Export again and import the new file.",
             wrong_store.join(", "),
         )));
     }

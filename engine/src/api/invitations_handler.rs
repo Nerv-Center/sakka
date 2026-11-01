@@ -288,20 +288,20 @@ pub async fn create(
     }
     if scope_type != "site" && payload.scope_value.is_none() {
         return Err(ApiError::bad_request(
-            "scope_value required for non-site scopes",
+            "Choose which space, category or post this invitation covers.",
         ));
     }
 
     // Validate identity type
     if let Some(ref id_type) = payload.identity_type {
         if !VALID_IDENTITY_TYPES.contains(&id_type.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "Invalid identity_type: '{id_type}'"
-            )));
+            return Err(ApiError::bad_request(
+                "Choose Email or Provider:ID for the recipient.",
+            ));
         }
         if payload.identity_value.is_none() {
             return Err(ApiError::bad_request(
-                "identity_value required when identity_type is set",
+                "Enter the recipient's email or provider ID.",
             ));
         }
     }
@@ -377,13 +377,13 @@ pub async fn create_for_space(
     // Validate identity type (same rules as the instance endpoint).
     if let Some(ref id_type) = payload.identity_type {
         if !VALID_IDENTITY_TYPES.contains(&id_type.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "Invalid identity_type: '{id_type}'"
-            )));
+            return Err(ApiError::bad_request(
+                "Choose Email or Provider:ID for the recipient.",
+            ));
         }
         if payload.identity_value.is_none() {
             return Err(ApiError::bad_request(
-                "identity_value required when identity_type is set",
+                "Enter the recipient's email or provider ID.",
             ));
         }
     }
