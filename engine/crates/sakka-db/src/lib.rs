@@ -91,6 +91,8 @@ pub mod post_shares;
 mod postgres_tests;
 pub mod posts;
 pub mod publications;
+#[cfg(test)]
+mod restart_tests;
 pub mod sessions;
 pub mod settings;
 pub mod sidebars;
