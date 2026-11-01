@@ -219,7 +219,11 @@ pub async fn create(
         None,
     )
     .await?;
-    write_new_source(&path, content.as_bytes())?;
+    tokio::task::spawn_blocking({
+        let path = path.clone();
+        move || write_new_source(&path, content.as_bytes())
+    })
+    .await??;
     let committed = async {
         sakka_db::posts::upsert_in(
             &mut tx,
@@ -231,7 +235,7 @@ pub async fn create(
     }
     .await;
     if let Err(error) = committed {
-        std::fs::remove_file(&path).map_err(|undo| {
+        tokio::fs::remove_file(&path).await.map_err(|undo| {
             ApiError::internal(format!(
                 "Post create failed: {error}; source cleanup failed: {undo}"
             ))
@@ -340,7 +344,7 @@ pub async fn update(
         )));
     }
 
-    let raw = std::fs::read_to_string(&path)?;
+    let raw = tokio::fs::read_to_string(&path).await?;
     let (mut fm, mut body) = parse_frontmatter(&raw)?;
     let was_publicly_readable = !fm.draft
         && fm.visibility.is_readable_without_grant()
@@ -575,22 +579,27 @@ pub async fn update(
             &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &path, author_id),
         )
         .await?;
-        write_new_source(&new_path, content.as_bytes())?;
-        if let Err(error) = std::fs::remove_file(&path) {
-            std::fs::remove_file(&new_path).map_err(|undo| {
-                ApiError::internal(format!("Rename failed: {error}; cleanup failed: {undo}"))
-            })?;
-            return Err(error.into());
-        }
+        // The new source and the old one's removal stay one step, so a dropped
+        // request cannot leave both files behind.
+        let mtime = tokio::task::spawn_blocking({
+            let (path, new_path, content) = (path.clone(), new_path.clone(), content.clone());
+            move || {
+                write_new_source(&new_path, content.as_bytes())?;
+                if let Err(error) = std::fs::remove_file(&path) {
+                    std::fs::remove_file(&new_path).map_err(|undo| {
+                        ApiError::internal(format!(
+                            "Rename failed: {error}; cleanup failed: {undo}"
+                        ))
+                    })?;
+                    return Err(error.into());
+                }
+                Ok::<_, ApiError>(sakka_db::posts::file_mtime_ms(&new_path))
+            }
+        })
+        .await??;
         let committed = async {
-            sakka_db::posts::update_file_mtime_in(
-                &mut tx,
-                &space,
-                &category,
-                &new_slug,
-                sakka_db::posts::file_mtime_ms(&new_path)?,
-            )
-            .await?;
+            sakka_db::posts::update_file_mtime_in(&mut tx, &space, &category, &new_slug, mtime?)
+                .await?;
             if loses_public_readability {
                 sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
             }
@@ -599,16 +608,23 @@ pub async fn update(
         }
         .await;
         if let Err(error) = committed {
-            write_new_source(&path, raw.as_bytes()).map_err(|undo| {
-                ApiError::internal(format!(
-                    "Rename commit failed: {error}; source restoration failed: {undo:?}"
-                ))
-            })?;
-            std::fs::remove_file(&new_path).map_err(|undo| {
-                ApiError::internal(format!(
-                    "Rename commit failed: {error}; cleanup failed: {undo}"
-                ))
-            })?;
+            let failure = error.to_string();
+            tokio::task::spawn_blocking({
+                let (path, new_path, raw) = (path.clone(), new_path.clone(), raw.clone());
+                move || {
+                    write_new_source(&path, raw.as_bytes()).map_err(|undo| {
+                        ApiError::internal(format!(
+                            "Rename commit failed: {failure}; source restoration failed: {undo:?}"
+                        ))
+                    })?;
+                    std::fs::remove_file(&new_path).map_err(|undo| {
+                        ApiError::internal(format!(
+                            "Rename commit failed: {failure}; cleanup failed: {undo}"
+                        ))
+                    })
+                }
+            })
+            .await??;
             return Err(error.into());
         }
         changes.push("slug");
@@ -618,23 +634,24 @@ pub async fn update(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         )
         .await?;
-        if let Err(error) = std::fs::write(&path, &content) {
-            std::fs::write(&path, &raw).map_err(|undo| {
-                ApiError::internal(format!(
-                    "Save failed: {error}; source restoration failed: {undo}"
-                ))
-            })?;
-            return Err(error.into());
-        }
+        let mtime = tokio::task::spawn_blocking({
+            let (path, content, raw) = (path.clone(), content.clone(), raw.clone());
+            move || {
+                if let Err(error) = std::fs::write(&path, &content) {
+                    std::fs::write(&path, &raw).map_err(|undo| {
+                        ApiError::internal(format!(
+                            "Save failed: {error}; source restoration failed: {undo}"
+                        ))
+                    })?;
+                    return Err(error.into());
+                }
+                Ok::<_, ApiError>(sakka_db::posts::file_mtime_ms(&path))
+            }
+        })
+        .await??;
         let committed = async {
-            sakka_db::posts::update_file_mtime_in(
-                &mut tx,
-                &space,
-                &category,
-                &slug,
-                sakka_db::posts::file_mtime_ms(&path)?,
-            )
-            .await?;
+            sakka_db::posts::update_file_mtime_in(&mut tx, &space, &category, &slug, mtime?)
+                .await?;
             if loses_public_readability {
                 sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
             }
@@ -643,7 +660,7 @@ pub async fn update(
         }
         .await;
         if let Err(error) = committed {
-            std::fs::write(&path, &raw).map_err(|undo| {
+            tokio::fs::write(&path, &raw).await.map_err(|undo| {
                 ApiError::internal(format!(
                     "Save commit failed: {error}; source restoration failed: {undo}"
                 ))
@@ -772,6 +789,7 @@ fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {
 }
 
 /// Create only a new path; failed writes never replace an existing post.
+/// Blocks on file I/O, so handlers call it inside spawn_blocking.
 pub(crate) fn write_new_source(path: &std::path::Path, bytes: &[u8]) -> Result<(), ApiError> {
     use std::io::Write;
     let mut file = std::fs::OpenOptions::new()

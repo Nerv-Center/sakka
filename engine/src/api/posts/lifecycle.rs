@@ -74,7 +74,7 @@ pub async fn move_post(
     }
 
     // Read frontmatter before moving (we need it for the response)
-    let raw = std::fs::read_to_string(&src_path)?;
+    let raw = tokio::fs::read_to_string(&src_path).await?;
     let (fm, _) = parse_frontmatter(&raw)?;
     let loses_public_readability = moves_to_private_space
         && !fm.draft
@@ -99,13 +99,15 @@ pub async fn move_post(
     if loses_public_readability {
         sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
     }
-    std::fs::rename(&src_path, &dest_path)?;
+    tokio::fs::rename(&src_path, &dest_path).await?;
     if let Err(error) = tx.commit().await {
-        std::fs::rename(&dest_path, &src_path).map_err(|undo| {
-            ApiError::internal(format!(
-                "Move commit failed: {error}; source restoration failed: {undo}"
-            ))
-        })?;
+        tokio::fs::rename(&dest_path, &src_path)
+            .await
+            .map_err(|undo| {
+                ApiError::internal(format!(
+                    "Move commit failed: {error}; source restoration failed: {undo}"
+                ))
+            })?;
         return Err(error.into());
     }
 
@@ -197,7 +199,7 @@ pub async fn delete(
     }
 
     // Soft delete: move to .trash/ with deleted_at timestamp
-    let raw = std::fs::read_to_string(&path)?;
+    let raw = tokio::fs::read_to_string(&path).await?;
     let (mut fm, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
     let was_publicly_readable = !fm.draft
         && fm.visibility.is_readable_without_grant()
@@ -209,7 +211,7 @@ pub async fn delete(
         .join(".trash")
         .join(&space)
         .join(&category);
-    std::fs::create_dir_all(&trash_dir)?;
+    tokio::fs::create_dir_all(&trash_dir).await?;
 
     let trash_path = trash_dir.join(format!("{}.typ", slug));
     if trash_path.exists() {
@@ -228,24 +230,38 @@ pub async fn delete(
     if was_publicly_readable {
         sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
     }
-    write_new_source(&trash_path, serialize_post(&fm, &body)?.as_bytes())?;
-    if let Err(error) = std::fs::remove_file(&path) {
-        std::fs::remove_file(&trash_path).map_err(|undo| {
-            ApiError::internal(format!("Trash failed: {error}; cleanup failed: {undo}"))
-        })?;
-        return Err(error.into());
-    }
+    let trashed = serialize_post(&fm, &body)?;
+    // The trash copy and the source removal stay one step, so a dropped
+    // request cannot leave the post in both places.
+    tokio::task::spawn_blocking({
+        let (path, trash_path) = (path.clone(), trash_path.clone());
+        move || {
+            write_new_source(&trash_path, trashed.as_bytes())?;
+            if let Err(error) = std::fs::remove_file(&path) {
+                std::fs::remove_file(&trash_path).map_err(|undo| {
+                    ApiError::internal(format!("Trash failed: {error}; cleanup failed: {undo}"))
+                })?;
+                return Err(error.into());
+            }
+            Ok::<_, ApiError>(())
+        }
+    })
+    .await??;
     if let Err(error) = tx.commit().await {
-        write_new_source(&path, raw.as_bytes()).map_err(|undo| {
-            ApiError::internal(format!(
-                "Trash commit failed: {error}; source restoration failed: {undo:?}"
-            ))
-        })?;
-        std::fs::remove_file(&trash_path).map_err(|undo| {
-            ApiError::internal(format!(
-                "Trash commit failed: {error}; cleanup failed: {undo}"
-            ))
-        })?;
+        let failure = error.to_string();
+        tokio::task::spawn_blocking(move || {
+            write_new_source(&path, raw.as_bytes()).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Trash commit failed: {failure}; source restoration failed: {undo:?}"
+                ))
+            })?;
+            std::fs::remove_file(&trash_path).map_err(|undo| {
+                ApiError::internal(format!(
+                    "Trash commit failed: {failure}; cleanup failed: {undo}"
+                ))
+            })
+        })
+        .await??;
         return Err(error.into());
     }
 
