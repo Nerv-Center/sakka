@@ -188,7 +188,7 @@ fn bundle_theme_style(
     let mut published = match sakka_css::imports::inline_local_imports(&css, THEME_LAYER, &load) {
         Ok(bundled) => bundled,
         Err(error) => {
-            eprintln!("WARNING: theme '{theme_name}': style.css published unbundled: {error}");
+            tracing::warn!("theme '{theme_name}': style.css published unbundled: {error}");
             // The browser still loads what the entry imports itself.
             read.borrow_mut()
                 .extend(sakka_css::imports::local_import_paths(&css, "style.css"));
