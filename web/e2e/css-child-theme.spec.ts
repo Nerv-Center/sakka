@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, workerServer, type APIRequestContext } from './fixtures'
@@ -82,5 +82,45 @@ test.describe('A child theme with its own stylesheet', () => {
     await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
     const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())
     expect(accent).toBe('#c0ffee')
+  })
+})
+
+// With its own templates, a child gets no sheet added, so its stylesheet can
+// name no `theme` layer at all. Settings must still outrank theme rules.
+const BARE_THEME = 'e2e-child-no-layer'
+
+test.describe('A child theme whose stylesheet names no theme layer', () => {
+  let previous = ''
+
+  test.beforeAll(async ({ request }) => {
+    const settings = await request.get('/api/settings/instance')
+    const value = (await settings.json() as { values: Record<string, unknown> }).values['site.default_theme']
+    previous = typeof value === 'string' && value !== BARE_THEME ? value : ''
+    const themes = join(dirname(workerServer().dbPath), 'themes')
+    mkdirSync(join(themes, BARE_THEME, 'static'), { recursive: true })
+    writeFileSync(join(themes, BARE_THEME, 'theme.toml'), 'inherits = "vanilla-base"\n')
+    writeFileSync(join(themes, BARE_THEME, 'static', 'style.css'), '/* no rules */\n')
+    for (const template of ['base.html', 'post.html', 'wiki_page.html']) {
+      copyFileSync(join(themes, 'vanilla-base', template), join(themes, BARE_THEME, template))
+    }
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': BARE_THEME } }))
+  })
+
+  test.afterAll(async ({ request }) => {
+    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+  })
+
+  test('settings still beat theme rules', async ({ page }) => {
+    await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
+    await page.addStyleTag({
+      content: '@layer theme { .layer-probe { color: rgb(1, 1, 1); } } @layer sakka-settings { .layer-probe { color: rgb(2, 2, 2); } }',
+    })
+    const color = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.className = 'layer-probe'
+      document.body.append(probe)
+      return getComputedStyle(probe).color
+    })
+    expect(color).toBe('rgb(2, 2, 2)')
   })
 })

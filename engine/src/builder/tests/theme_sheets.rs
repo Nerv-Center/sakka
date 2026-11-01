@@ -404,3 +404,107 @@ fn a_theme_without_the_base_theme_gets_nothing_added() {
     let css = fs::read_to_string(out.join("static/style.css")).unwrap();
     assert!(!css.contains(".contact-icon"), "{css}");
 }
+
+/// The templates that link no sheet the build would add, so a child's stylesheet
+/// declares what it writes and nothing else.
+fn override_linking_templates(child: &Path) {
+    for template in ["base.html", "post.html", "wiki_page.html"] {
+        write_template(child, template);
+    }
+}
+
+fn layer_order_statement(names: &[&str]) -> String {
+    format!("@layer {};", names.join(", "))
+}
+
+/// Layers rank in the order first named. A stylesheet that does not name `theme`
+/// would leave it to whatever comes later, after the settings.
+#[test]
+fn the_published_stylesheet_starts_with_the_layer_order() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, "/* no rules */\n");
+    override_linking_templates(&child);
+
+    let css = publish_child(&tmp);
+    let order = layer_order_statement(&sakka_css::layering::LAYER_ORDER);
+    assert_eq!(
+        order,
+        "@layer theme, sakka-tokens, sakka-settings, sakka-reader;"
+    );
+    assert!(css.starts_with(&order), "{css}");
+}
+
+#[test]
+fn the_base_theme_declares_the_same_layer_order_first() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(&tmp, "");
+
+    let out = tmp.path().join("out");
+    copy_theme_static_assets(
+        &tmp.path().join("themes"),
+        &out,
+        "vanilla-base",
+        &["vanilla-base"],
+    )
+    .unwrap();
+    let css = fs::read_to_string(out.join("static/style.css")).unwrap();
+    let order = layer_order_statement(&sakka_css::layering::LAYER_ORDER);
+    assert_eq!(css.matches(&order).count(), 1, "not declared twice");
+    assert!(
+        css[css.find("*/").unwrap() + 2..]
+            .trim_start()
+            .starts_with(&order)
+    );
+}
+
+/// `@charset` must stay the first thing in a file.
+#[test]
+fn the_layer_order_follows_a_charset_and_precedes_imports() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(
+        &tmp,
+        "@charset \"utf-8\";\n@import url(\"https://fonts.example/a.css\");\n",
+    );
+
+    let css = publish_child(&tmp);
+    let charset = css.find("@charset").unwrap();
+    let order = css
+        .find(&layer_order_statement(&sakka_css::layering::LAYER_ORDER))
+        .unwrap();
+    assert_eq!(charset, 0, "{css}");
+    assert!(order < css.find("@import").unwrap(), "{css}");
+}
+
+/// A layer the child names itself ranks below tokens and settings today.
+/// Naming the fixed order ahead of it would lift it above them all.
+#[test]
+fn a_layer_of_the_child_stays_below_tokens_and_settings() {
+    const REST: [&str; 3] = ["sakka-tokens", "sakka-settings", "sakka-reader"];
+    let order = |first: &str, second: &str| {
+        layer_order_statement(&[&[first, second], REST.as_slice()].concat())
+    };
+    for (written, expected) in [
+        (
+            "@layer mine { .a { color: red; } }\n",
+            order("mine", "theme"),
+        ),
+        (
+            "@layer reset, theme;\n@layer reset { .a { color: red; } }\n",
+            order("reset", "theme"),
+        ),
+        (
+            "@import url(\"https://x.example/a.css\") layer(vendor.fonts);\n.a { color: red; }\n",
+            order("vendor", "theme"),
+        ),
+        (
+            ".a { color: red; }\n@layer mine { .b { color: red; } }\n",
+            order("theme", "mine"),
+        ),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let child = project_with_child(&tmp, written);
+        override_linking_templates(&child);
+        let css = publish_child(&tmp);
+        assert!(css.starts_with(&expected), "{written}:\n{css}");
+    }
+}

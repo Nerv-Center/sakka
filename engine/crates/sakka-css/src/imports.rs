@@ -439,7 +439,15 @@ fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
     })
 }
 
-fn is_layer_name(name: &str) -> bool {
+/// The layer named by an import prelude, the text after `@import`.
+pub(crate) fn import_layer(prelude: &str) -> Option<&str> {
+    match import_prelude(prelude, 0)?.layer {
+        ImportLayer::Named(name) => Some(name),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_layer_name(name: &str) -> bool {
     !name.is_empty()
         && name.split('.').all(|part| {
             part.bytes()

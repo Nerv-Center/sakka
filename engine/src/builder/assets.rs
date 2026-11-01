@@ -205,7 +205,7 @@ fn bundle_theme_style(
             published.push_str(&format!("\n@layer {THEME_LAYER} {{\n{rules}\n}}\n"));
         }
     }
-    Ok(Some(published))
+    Ok(Some(sakka_css::layering::declare_layer_order(&published)))
 }
 
 /// Whether `template` resolves to vanilla-base's copy in the theme chain

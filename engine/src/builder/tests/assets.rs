@@ -327,7 +327,8 @@ fn theme_with_a_missing_import_publishes_its_stylesheet_unbundled() {
     let css = fs::read_to_string(out.join("static/style.css")).unwrap();
     assert_eq!(
         css,
-        "@layer theme;
+        "@layer theme, sakka-tokens, sakka-settings, sakka-reader;
+@layer theme;
 @import url(\"gone.css\") layer(theme);
 @layer theme {
 .kept { color: red; }
@@ -365,7 +366,10 @@ fn symlinked_style_css_is_not_published() {
     copy_theme_static_assets(&themes, &out, "child", &["child"]).unwrap();
     let css = fs::read_to_string(out.join("static/themes/child/style.css")).unwrap();
     // The base's stylesheet, put in the theme layer since it uses none.
-    assert_eq!(css, "@layer theme {\n.base-rule {}\n}");
+    assert_eq!(
+        css,
+        "@layer theme, sakka-tokens, sakka-settings, sakka-reader;\n@layer theme {\n.base-rule {}\n}"
+    );
 }
 
 /// Generated font faces replace the hand-written ones in the theme's own

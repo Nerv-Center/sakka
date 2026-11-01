@@ -19,6 +19,15 @@ use crate::imports::{at_keyword, comment_end, skip_trivia};
 /// The layer a theme's rules rank in.
 pub const THEME_LAYER: &str = "theme";
 
+/// The layers of a published stylesheet, lowest first. Custom CSS comes after
+/// them, outside any layer.
+pub const LAYER_ORDER: [&str; 4] = [
+    THEME_LAYER,
+    "sakka-tokens",
+    "sakka-settings",
+    "sakka-reader",
+];
+
 /// What a top-level statement is, for wrapping.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -64,6 +73,81 @@ pub fn wrap_loose_rules(css: &str, layer: &str) -> String {
     }
     out.push_str(&css[copied..]);
     out
+}
+
+/// `css` starting with a statement that fixes the rank of its layers, after any
+/// `@charset` and ahead of its imports, unless its first statement already says
+/// the same. Layers rank in the order first named, so a stylesheet that names no
+/// `theme` layer would leave it to rank above the settings named before it.
+///
+/// A layer the stylesheet names itself keeps its place among the stylesheet's
+/// layers, all of them below the engine's: named after [`LAYER_ORDER`] it would
+/// outrank the tokens and settings instead.
+pub fn declare_layer_order(css: &str) -> String {
+    let statements = top_level_statements(css);
+    let text = |statement: &(std::ops::Range<usize>, Kind)| &css[statement.0.clone()];
+    let after_charset = usize::from(
+        statements
+            .first()
+            .is_some_and(|first| at_keyword(text(first), "charset").is_some()),
+    );
+    let at = statements[..after_charset]
+        .last()
+        .map_or(0, |charset| charset.0.end);
+
+    let mut order: Vec<&str> = Vec::new();
+    for statement in &statements {
+        for name in top_level_layers(text(statement)) {
+            if !order.contains(&name) {
+                order.push(name);
+            }
+        }
+    }
+    for name in LAYER_ORDER {
+        if !order.contains(&name) {
+            order.push(name);
+        }
+    }
+
+    let first_names = statements
+        .get(after_charset)
+        .filter(|first| at_keyword(text(first), "layer").is_some_and(|rest| !rest.contains('{')))
+        .map(|first| layer_names(at_keyword(text(first), "layer").unwrap_or_default()));
+    if first_names.is_some_and(|names| names == LAYER_ORDER || names == order) {
+        return css.to_owned();
+    }
+    let separator = if at == 0 { "" } else { "\n" };
+    format!(
+        "{}{separator}@layer {};\n{}",
+        &css[..at],
+        order.join(", "),
+        &css[at..]
+    )
+}
+
+/// The top-level layers a statement names, `a` for `a.b`.
+fn top_level_layers(statement: &str) -> Vec<&str> {
+    let names = if let Some(rest) = at_keyword(statement, "layer") {
+        layer_names(rest.split('{').next().unwrap_or_default())
+    } else if let Some(rest) = at_keyword(statement, "import") {
+        crate::imports::import_layer(rest).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    names
+        .into_iter()
+        .map(|name| name.split('.').next().unwrap_or(name))
+        .collect()
+}
+
+/// The names in the prelude of an `@layer` rule, without an anonymous layer's
+/// empty one or anything else that is no name.
+fn layer_names(prelude: &str) -> Vec<&str> {
+    prelude
+        .split(',')
+        .map(str::trim)
+        .filter(|name| crate::imports::is_layer_name(name))
+        .collect()
 }
 
 /// The span and kind of each top-level statement of `css`, without the
