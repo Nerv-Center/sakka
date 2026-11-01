@@ -70,7 +70,6 @@ tracing            = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["fmt", "ansi"] }
 rust-embed         = { version = "8", optional = true }
 mime_guess         = { workspace = true, optional = true }
-roxmltree          = { version = "0.21.1", optional = true }
 webauthn-rs        = { workspace = true, optional = true }
 uuid               = { workspace = true, optional = true }
 bs58               = { workspace = true, optional = true }
@@ -130,7 +129,6 @@ serve = [
     "dep:tower-http",
     "dep:rust-embed",
     "dep:mime_guess",
-    "dep:roxmltree",
     "dep:webauthn-rs",
     "dep:uuid",
     "dep:bs58",

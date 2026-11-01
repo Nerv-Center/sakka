@@ -12,6 +12,7 @@ pub mod sidebar_document;
 pub mod source_error;
 pub mod space_page;
 pub mod space_portal;
+pub mod svg;
 pub mod video_paths;
 
 /// Re-export the extracted CSS-extension scanner so consumers can reach its
