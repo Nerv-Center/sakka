@@ -355,12 +355,14 @@ fn find_component(name: &str) -> Option<&'static ComponentDef> {
 }
 
 /// Load a theme's manifest `[components]` defaults (empty when the theme has
-/// no manifest or declares none).
+/// no manifest or declares none), off the runtime.
 async fn manifest_components(
     project_dir: &std::path::Path,
     theme: &str,
 ) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
-    sakka_content::render::manifest::ThemeManifest::load(&project_dir.join("themes").join(theme))
+    let theme_dir = project_dir.join("themes").join(theme);
+    crate::blocking::run(move || sakka_content::render::manifest::ThemeManifest::load(&theme_dir))
+        .await
         .ok()
         .flatten()
         .map(|m| m.components)
