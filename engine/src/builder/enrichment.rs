@@ -628,7 +628,15 @@ pub(super) async fn inject_script_into_all_html(
         let mut entries = tokio::fs::read_dir(&current).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.is_dir() {
+            // The listing usually carries the entry type. A link, or an entry
+            // without one, is followed with a stat off the runtime.
+            let is_dir = match entry.file_type().await {
+                Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                _ => tokio::fs::metadata(&path)
+                    .await
+                    .is_ok_and(|meta| meta.is_dir()),
+            };
+            if is_dir {
                 // Skip dotfiles and static directory
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if !name.starts_with('.') && name != "static" {

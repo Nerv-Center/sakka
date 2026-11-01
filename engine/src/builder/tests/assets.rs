@@ -186,6 +186,36 @@ async fn refresh_appended_static_variants_updates_style_css() {
     );
 }
 
+/// The injection walks nested and linked page directories and leaves
+/// `static/` and hidden directories alone.
+#[cfg(unix)]
+#[tokio::test]
+async fn inject_walks_page_directories_but_not_static_or_hidden_ones() {
+    let tmp = TempDir::new().unwrap();
+    let page = "<html><body>x</body></html>";
+    let linked = TempDir::new().unwrap();
+    fs::write(linked.path().join("index.html"), page).unwrap();
+    std::os::unix::fs::symlink(linked.path(), tmp.path().join("linked")).unwrap();
+    for dir in ["blogs/news/entry", "static", ".hidden"] {
+        fs::create_dir_all(tmp.path().join(dir)).unwrap();
+        fs::write(tmp.path().join(dir).join("index.html"), page).unwrap();
+    }
+
+    inject_script_into_all_html(
+        tmp.path(),
+        r#"<script src="/static/bg-config.js"></script>"#,
+        "bg-config.js",
+    )
+    .await
+    .unwrap();
+
+    let injected = |path: &Path| fs::read_to_string(path).unwrap().contains("bg-config.js");
+    assert!(injected(&tmp.path().join("blogs/news/entry/index.html")));
+    assert!(injected(&linked.path().join("index.html")));
+    assert!(!injected(&tmp.path().join("static/index.html")));
+    assert!(!injected(&tmp.path().join(".hidden/index.html")));
+}
+
 /// Built theme stylesheets take the same refresh as the site stylesheet.
 #[tokio::test]
 async fn refresh_appended_static_variants_updates_theme_styles() {
