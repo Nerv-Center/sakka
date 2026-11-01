@@ -617,3 +617,111 @@ async fn post_schedules_upgrade_does_not_revive_implicit_legacy_draft_intent() {
     assert_eq!(operations(&p).await, 0);
     cleanup(p).await;
 }
+/// A public adopted post whose address other published content links to. A private revision
+/// of it fails in `enqueue_in` after the operation and claim rows are written.
+async fn linked_public_post(p: &Pool, a: &DocumentActor) -> post_documents::PostDocumentState {
+    let raw = "---\ntitle = \"Linked\"\ndate = \"2026-10-27\"\n---\nBody";
+    let location = PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "linked".into(),
+    };
+    let fm = sakka_content::content::frontmatter::parse_frontmatter(raw)
+        .unwrap()
+        .0;
+    crate::posts::upsert(
+        p,
+        &crate::posts::row_from_fm(
+            "news",
+            "articles",
+            "linked",
+            &fm,
+            std::path::Path::new("missing"),
+            Some(a.user_id),
+        ),
+    )
+    .await
+    .unwrap();
+    let adopted = post_documents::adopt_legacy_post(p, a, &location, raw, now())
+        .await
+        .unwrap();
+    let reference = crate::content_references::owned(
+        p,
+        "post",
+        "news",
+        "articles",
+        "linked",
+        crate::content_references::ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    sqlx::query(crate::sq("INSERT INTO content_dependencies(source_kind,source_id,source_owner,phase,target_key,owner_key) VALUES('page',1,'other','published',$1,$2)"))
+        .bind(&reference.key).bind(&reference.key).execute(p).await.unwrap();
+    let mut private = adopted.document.clone();
+    private.metadata.visibility = "private".into();
+    post_documents::save_document(p, a, &adopted.post_id, "1", private)
+        .await
+        .unwrap()
+}
+async fn rows_for(p: &Pool, post: &str) -> Vec<i64> {
+    let mut counts = vec![];
+    for sql in [
+        "SELECT COUNT(*) FROM post_publication_claims WHERE post_id=$1",
+        "SELECT COUNT(*) FROM post_public_retirements WHERE post_id=$1",
+        "SELECT COUNT(*) FROM post_publication_resources WHERE post_id=$1",
+    ] {
+        counts.push(
+            sqlx::query_scalar(crate::sq(sql))
+                .bind(post)
+                .fetch_one(p)
+                .await
+                .unwrap(),
+        );
+    }
+    counts
+}
+#[tokio::test]
+async fn post_schedules_one_refused_schedule_blocks_only_itself() {
+    let (p, a, second) = fixture().await;
+    let linked = linked_public_post(&p, &a).await;
+    let mut request = req("2026-10-27T10:00:00Z");
+    request.expected_revision = linked.draft_revision.clone();
+    schedule_post(&p, &a, &linked.post_id, request).await.unwrap();
+    schedule_post(&p, &a, &second.post_id, req("2026-10-27T11:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
+    let state = |post: String| {
+        let (p, a) = (p.clone(), DocumentActor::without_credential(a.user_id));
+        async move {
+            post_documents::get_document(&p, &a, &post)
+                .await
+                .unwrap()
+                .schedule
+                .unwrap()
+                .state
+        }
+    };
+    assert_eq!(
+        state(linked.post_id.clone()).await,
+        PostScheduleState::Blocked
+    );
+    assert_eq!(
+        state(second.post_id.clone()).await,
+        PostScheduleState::Admitted
+    );
+    assert_eq!(operations(&p).await, 1);
+    assert_eq!(
+        rows_for(&p, &linked.post_id).await,
+        vec![0, 0, 0],
+        "A blocked schedule leaves no publication rows behind"
+    );
+    assert_eq!(
+        dispatch_due_posts(&p, now() + chrono::Duration::seconds(1))
+            .await
+            .unwrap(),
+        0
+    );
+    cleanup(p).await;
+}

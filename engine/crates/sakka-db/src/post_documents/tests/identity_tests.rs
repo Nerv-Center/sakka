@@ -230,8 +230,16 @@ async fn identity_external_proposal_cap_preserves_exact_file_and_all_saved_heads
     }
     let excess = format!("{RAW}External UNIQUE ninth");
     std::fs::write(&path, &excess).unwrap();
-    assert!(crate::posts::sync_from_dir(&p, tmp.path()).await.is_err());
+    std::fs::write(dir.join("sibling.typ"), RAW.replace("Original", "Sibling")).unwrap();
+    crate::posts::sync_from_dir(&p, tmp.path()).await.unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), excess);
+    assert_eq!(
+        crate::posts::find_title(&p, "news", "articles", "sibling")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Sibling")
+    );
     assert_eq!(
         list_external_proposals(&p, &a, &managed.post_id)
             .await
@@ -243,6 +251,79 @@ async fn identity_external_proposal_cap_preserves_exact_file_and_all_saved_heads
         get_document(&p, &a, &managed.post_id).await.unwrap(),
         managed
     );
+    cleanup(p).await;
+}
+
+#[test]
+fn identity_only_a_real_database_error_counts_as_a_database_failure() {
+    assert!(DocumentError::from(sqlx::Error::PoolTimedOut).is_database_failure());
+    assert!(DocumentError::Storage(sqlx::Error::RowNotFound.into()).is_database_failure());
+    for isolated in [
+        DocumentError::Limit,
+        DocumentError::Invalid("Refused".into()),
+        DocumentError::Storage(anyhow::anyhow!("Stored source hash mismatch")),
+        DocumentError::from(sqlx::Error::Protocol("Refused".into())),
+    ] {
+        assert!(!isolated.is_database_failure(), "{isolated}");
+    }
+}
+/// Sync once with `bytes` as the managed source. A legacy sibling must still index and
+/// the file must stay exact.
+async fn sync_keeps_going_past(bytes: &[u8]) {
+    let (p, a) = fixture().await;
+    let managed = legacy(&p, &a).await;
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path().join("news/articles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("original.typ");
+    std::fs::write(&path, bytes).unwrap();
+    assert_sync_keeps_going(&p, &a, &managed, tmp.path()).await;
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    cleanup(p).await;
+}
+async fn assert_sync_keeps_going(
+    p: &crate::Pool,
+    a: &DocumentActor,
+    managed: &PostDocumentState,
+    content: &std::path::Path,
+) {
+    std::fs::write(
+        content.join("news/articles/sibling.typ"),
+        RAW.replace("Original", "Sibling"),
+    )
+    .unwrap();
+    crate::posts::sync_from_dir(p, content).await.unwrap();
+    assert_eq!(
+        crate::posts::find_title(p, "news", "articles", "sibling")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Sibling")
+    );
+    assert!(
+        list_external_proposals(p, a, &managed.post_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(&get_document(p, a, &managed.post_id).await.unwrap(), managed);
+}
+#[tokio::test]
+async fn identity_sync_skips_a_managed_file_over_the_size_limit() {
+    sync_keeps_going_past(&vec![b'x'; 8 * 1024 * 1024 + 1]).await;
+}
+#[tokio::test]
+async fn identity_sync_skips_a_managed_file_that_is_not_utf8() {
+    sync_keeps_going_past(&[0xff, 0xfe, 0x00, 0x61]).await;
+}
+#[tokio::test]
+async fn identity_sync_skips_a_managed_path_that_cannot_be_read() {
+    let (p, a) = fixture().await;
+    let managed = legacy(&p, &a).await;
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path().join("news/articles");
+    std::fs::create_dir_all(dir.join("original.typ")).unwrap();
+    assert_sync_keeps_going(&p, &a, &managed, tmp.path()).await;
     cleanup(p).await;
 }
 

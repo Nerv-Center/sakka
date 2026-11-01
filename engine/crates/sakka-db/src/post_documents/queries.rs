@@ -84,7 +84,7 @@ pub async fn list_documents(
         category: "_".into(),
         slug: "_".into(),
     };
-    valid_location(&location)?;
+    valid_stored_location(&location)?;
     let mut tx = pool.begin().await?;
     authorize(&mut tx, actor, &location, None).await?;
     let rows:Vec<Head>=sqlx::query_as(sq("SELECT post_id,space,category,slug,owner_id,draft_revision,published_revision,deleted_at FROM post_document_heads WHERE space=$1 AND deleted_at IS NULL AND post_id>$2 AND (owner_id=$3 OR EXISTS(SELECT 1 FROM users WHERE id=$4 AND role='admin')) ORDER BY post_id LIMIT $5"))

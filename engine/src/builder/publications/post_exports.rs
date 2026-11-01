@@ -124,7 +124,9 @@ fn prepare(
             fm.visibility != PostVisibility::Private && !fm.draft && fm.deleted_at.is_none(),
             "Private post cannot be exported"
         );
-        desired.insert(input.location.clone(), index);
+        if exportable_key(&input.location).is_some() {
+            desired.insert(input.location.clone(), index);
+        }
     }
     let mut desired_locations = BTreeMap::new();
     for location in desired.keys() {
@@ -137,20 +139,28 @@ fn prepare(
     }
     let mut known: BTreeMap<String, BTreeSet<[u8; 32]>> = BTreeMap::new();
     for input in &sources.posts {
-        remember(&mut known, input)?;
+        remember(&mut known, input);
     }
     let mut paths: BTreeSet<PostLocation> = desired.keys().cloned().collect();
     if let Some(previous) = previous {
         previous.overlay.validate()?;
         for input in &previous.overlay.posts {
-            if previous.exported_post_ids.contains(&input.post_id) {
+            if previous.exported_post_ids.contains(&input.post_id) && remember(&mut known, input) {
                 paths.insert(input.location.clone());
-                remember(&mut known, input)?;
             }
         }
     }
     let mut mutations = vec![];
     for location in paths {
+        if !parents_can_hold_files(project, &location)? {
+            tracing::warn!(
+                space = %location.space,
+                category = %location.category,
+                slug = %location.slug,
+                "Managed post left out of exports: a file is in place of its folder"
+            );
+            continue;
+        }
         let path = checked_path(project, &location, false)?;
         let existing = fingerprint(&path)?;
         let target = desired.remove(&location);
@@ -193,21 +203,44 @@ fn source_hash(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 fn path_key(location: &PostLocation) -> Result<String> {
-    location.validate()?;
-    sakka_content::navigation::routes::output_file(&format!(
-        "/{}/{}/{}/",
-        location.space, location.category, location.slug
-    ))
+    location.route_key()
 }
-fn remember(
-    known: &mut BTreeMap<String, BTreeSet<[u8; 32]>>,
-    input: &PublishedPostInput,
-) -> Result<()> {
+/// A stored location the renderer rejects costs only that post.
+fn exportable_key(location: &PostLocation) -> Option<String> {
+    match location.route_key() {
+        Ok(key) => Some(key),
+        Err(error) => {
+            tracing::warn!(
+                space = %location.space,
+                category = %location.category,
+                slug = %location.slug,
+                %error,
+                "Managed post left out of exports"
+            );
+            None
+        }
+    }
+}
+/// Record a source this route may replace; `false` means the route cannot be exported.
+fn remember(known: &mut BTreeMap<String, BTreeSet<[u8; 32]>>, input: &PublishedPostInput) -> bool {
+    let Some(key) = exportable_key(&input.location) else {
+        return false;
+    };
     known
-        .entry(path_key(&input.location)?)
+        .entry(key)
         .or_default()
         .insert(source_hash(input.envelope.raw().as_bytes()));
-    Ok(())
+    true
+}
+fn parents_can_hold_files(project: &Path, location: &PostLocation) -> Result<bool> {
+    let mut path = project.to_owned();
+    for segment in ["content", &location.space, &location.category] {
+        path.push(segment);
+        if metadata(&path)?.is_some_and(|meta| !meta.is_dir()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn ordinary(meta: &fs::Metadata) -> Result<()> {

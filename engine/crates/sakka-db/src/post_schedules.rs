@@ -286,27 +286,38 @@ pub async fn dispatch_due_posts(pool: &Pool, now: DateTime<Utc>) -> Result<usize
             break;
         }
         let actor = DocumentActor::without_credential(schedule.requested_by);
+        // `enqueue_in` can write before it refuses; a refusal must leave nothing behind.
+        let mut savepoint = sqlx::Connection::begin(&mut **tx).await?;
         let result = crate::publications::posts::enqueue_in(
-            &mut tx,
+            &mut savepoint,
             &actor,
             &schedule.post_id,
             &schedule.saved_revision.to_string(),
             &schedule.request_id,
         )
         .await;
+        match &result {
+            Ok(_) => savepoint.commit().await?,
+            Err(_) => savepoint.rollback().await?,
+        }
         match result {
             Ok((operation, inserted)) => {
                 sqlx::query(sq("UPDATE post_document_schedules SET state='admitted',operation_id=$1 WHERE post_id=$2 AND version=$3 AND state='waiting'")).bind(operation.id).bind(&schedule.post_id).bind(schedule.version).execute(&mut **tx).await?;
                 admitted += usize::from(inserted);
             }
-            Err(DocumentError::Denied) => {
-                sqlx::query(sq("UPDATE post_document_schedules SET state='blocked' WHERE post_id=$1 AND version=$2 AND state='waiting'")).bind(&schedule.post_id).bind(schedule.version).execute(&mut **tx).await?;
-            }
             Err(DocumentError::Missing) => {
                 sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND version=$2 AND state='waiting'")).bind(&schedule.post_id).bind(schedule.version).execute(&mut **tx).await?;
             }
             Err(DocumentError::Conflict) => {}
-            Err(error) => return Err(error),
+            Err(error) if error.is_database_failure() => return Err(error),
+            Err(error) => {
+                eprintln!(
+                    "WARNING: schedule for managed post {} blocked: {}",
+                    schedule.post_id,
+                    error.cause()
+                );
+                sqlx::query(sq("UPDATE post_document_schedules SET state='blocked' WHERE post_id=$1 AND version=$2 AND state='waiting'")).bind(&schedule.post_id).bind(schedule.version).execute(&mut **tx).await?;
+            }
         }
     }
     tx.commit().await?;

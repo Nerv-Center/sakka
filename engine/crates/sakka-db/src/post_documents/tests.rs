@@ -697,4 +697,6 @@ async fn post_documents_history_loads_a_bounded_page() {
 
 mod identity_tests;
 
+mod location_tests;
+
 mod retained_tests;

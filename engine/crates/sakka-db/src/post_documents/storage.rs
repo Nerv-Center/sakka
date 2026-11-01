@@ -72,7 +72,15 @@ pub(super) fn revision(value: &str) -> Result<i64, DocumentError> {
     }
     Ok(n)
 }
+/// The location every write must pass. A stored row can predate this check.
 pub(super) fn valid_location(l: &PostLocation) -> Result<(), DocumentError> {
+    valid_stored_location(l)?;
+    l.route_key()
+        .map_err(|_| DocumentError::Invalid("Invalid document location".into()))?;
+    Ok(())
+}
+/// The shape reads ask for, so a stored row the renderer rejects stays reachable.
+pub(super) fn valid_stored_location(l: &PostLocation) -> Result<(), DocumentError> {
     for part in [&l.space, &l.category, &l.slug] {
         if part.len() > 255 {
             return Err(DocumentError::Limit);
@@ -245,6 +253,7 @@ pub(super) async fn insert_revision(
     actor: &DocumentActor,
     now: i64,
 ) -> Result<(), DocumentError> {
+    valid_location(&h.location())?;
     let source_hash = hash(envelope.raw().as_bytes());
     sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id).bind(now).execute(&mut **tx).await.map_err(write_error)?;
     catalog::capture_in(

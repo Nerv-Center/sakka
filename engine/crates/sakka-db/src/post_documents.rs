@@ -92,7 +92,7 @@ pub async fn find_by_location(
     actor: &DocumentActor,
     location: &PostLocation,
 ) -> Result<Option<PostDocumentState>, DocumentError> {
-    valid_location(location)?;
+    valid_stored_location(location)?;
     let mut tx = pool.begin().await?;
     authorize(&mut tx, actor, location, None).await?;
     let id = find_id(&mut tx, location).await?;
