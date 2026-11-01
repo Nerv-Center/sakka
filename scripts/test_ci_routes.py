@@ -26,11 +26,13 @@ class RoutingTests(unittest.TestCase):
         if not cli or not Path(cli).is_file():
             self.skipTest('Configure the local Woodpecker CLI to run event routing probes')
         original = yaml.safe_load((ROOT/'.woodpecker.yml').read_text())
-        normal = {'audit-deps', 'test-engine', 'build-editor-syntax', 'test-web', 'build-amd64',
-                  'build-tinymist', 'build-arm64', 'test-browser', 'sign', 'release', 'publish-image'}
+        normal = {'audit-deps', 'test-engine', 'test-engine-postgres', 'build-editor-syntax', 'test-web',
+                  'build-amd64', 'build-tinymist', 'build-arm64', 'test-browser', 'sign', 'release',
+                  'publish-image'}
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
         cases = [('tag', 'main', '', normal, True),
-                 ('push', 'main', '', {'audit-deps', 'test-engine', 'build-editor-syntax', 'test-web'}, True),
+                 ('push', 'main', '', {'audit-deps', 'test-engine', 'test-engine-postgres',
+                                       'build-editor-syntax', 'test-web'}, True),
                  ('manual', 'main', '1.0.0-rc.26', repair, True),
                  ('manual', 'main', 'invalid', set(), False),
                  ('manual', 'feature', '1.0.0-rc.26', set(), False)]
@@ -40,6 +42,8 @@ class RoutingTests(unittest.TestCase):
                 repo = repository(root/'source')
                 records = root/'ran'
                 workflow = deepcopy(original)
+                # The local backend runs no service containers; routing ignores them.
+                workflow.pop('services', None)
                 for name, step in workflow['steps'].items():
                     # Retain real routing/DAG rules, replacing actions with inert records.
                     workflow['steps'][name] = {

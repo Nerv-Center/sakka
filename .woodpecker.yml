@@ -45,6 +45,17 @@ variables:
           - '.woodpecker.yml'
         ignore_message: '[ALL]'
 
+# Disposable database for test-engine-postgres. Each test fixture migrates
+# its own schema and most leave it behind, so the container must not outlive
+# the run.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sakka
+      POSTGRES_PASSWORD: sakka
+      POSTGRES_DB: sakka_test
+
 steps:
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
   # depends_on: [] starts each check at once. A push has no other step with
@@ -78,6 +89,19 @@ steps:
       - cargo test --workspace --locked export_ -- --ignored
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
+    depends_on: []
+
+  # The PostgreSQL backend: sakka-db and the engine against the postgres
+  # service, with the same isolation passes as test-engine.
+  test-engine-postgres:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment:
+      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - python3 scripts/_tests.py postgres
     depends_on: []
 
   build-editor-syntax:

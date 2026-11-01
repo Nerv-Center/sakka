@@ -54,6 +54,24 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             local_pipeline(self.config)
 
+    def test_postgres_step_tests_against_the_postgres_service(self):
+        service = self.config['services']['postgres']
+        step = self.config['steps']['test-engine-postgres']
+        url = step['environment']['SAKKA_TEST_DATABASE_URL']
+        environment = service['environment']
+        self.assertEqual(
+            f"postgres://{environment['POSTGRES_USER']}:{environment['POSTGRES_PASSWORD']}"
+            f"@postgres:5432/{environment['POSTGRES_DB']}", url)
+        self.assertIn('python3 scripts/_tests.py postgres', step['commands'])
+        self.assertEqual(self.config['steps']['test-engine']['when'], step['when'])
+
+    def test_services_reach_local_checks_without_secrets(self):
+        generated = local_pipeline(self.config)
+        self.assertEqual(self.config['services'], generated['services'])
+        self.config['services']['postgres']['environment']['POSTGRES_PASSWORD'] = {'from_secret': 'pg'}
+        with self.assertRaises(ValueError):
+            local_pipeline(self.config)
+
     def test_results_require_every_marker_and_nonempty_successful_browser_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
