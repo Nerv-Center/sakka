@@ -4,6 +4,7 @@ import {
   compatibleFilenames,
   editableParams,
   encodingLabel,
+  paramLabel,
 } from './recipe'
 
 const catalog = {
@@ -40,6 +41,19 @@ describe('encoding recipe helpers', () => {
       ['crf', 23],
       ['av1', false],
     ])
+  })
+
+  it('names parameter chips with the labels of the recipe form', () => {
+    expect(paramLabel('crf')).toBe('CRF')
+    expect(paramLabel('max_height')).toBe('Maximum height')
+    expect(paramLabel('av1')).toBe('Additional AV1 output')
+    expect(paramLabel('frame')).toBe('Frame')
+    expect(paramLabel('format')).toBe('Output format')
+    expect(paramLabel('engine')).toBe('Render engine')
+  })
+
+  it('keeps the key for a parameter the recipe form has no label for', () => {
+    expect(paramLabel('normalize')).toBe('normalize')
   })
 
   it('labels manual jobs by saved preset or as custom', () => {

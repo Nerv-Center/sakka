@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { getEncodingCatalog, updateEncodingDefault } from '@/api/client'
 import type { EncodingCatalog } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -14,10 +14,10 @@ const catalog = ref<EncodingCatalog | null>(null)
 const savingKind = ref<DefaultKind | null>(null)
 const error = ref('')
 
-const kinds: { kind: DefaultKind; label: string; hint: string }[] = [
-  { kind: 'avif', label: 'Automatic AVIF', hint: 'Used when AVIF conversion is enabled for uploads.' },
-  { kind: 'jxl', label: 'Automatic JPEG XL', hint: 'Used when JPEG XL conversion is enabled for uploads.' },
-  { kind: 'video', label: 'Automatic video', hint: 'Used for future uploaded video jobs.' },
+const kinds: { kind: DefaultKind; label: string }[] = [
+  { kind: 'avif', label: 'Automatic AVIF' },
+  { kind: 'jxl', label: 'Automatic JPEG XL' },
+  { kind: 'video', label: 'Automatic video' },
 ]
 
 function optionsFor(kind: DefaultKind) {
@@ -47,7 +47,6 @@ async function setDefault(kind: DefaultKind, rawValue: string) {
   }
 }
 
-const hasPreset = computed(() => (catalog.value?.presets.length ?? 0) > 0)
 
 async function load() {
   try {
@@ -62,14 +61,11 @@ void load()
 </script>
 
 <template>
-  <SectionCard title="Automatic encoding defaults" description="Choose a saved preset for future uploads, or keep using the custom settings below.">
+  <SectionCard title="Automatic encoding defaults">
     <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
     <div v-if="catalog" class="divide-y divide-admin-border">
       <div v-for="item in kinds" :key="item.kind" class="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.8fr)] sm:items-center">
-        <div>
-          <div class="text-sm text-admin-fg">{{ item.label }}</div>
-          <p class="text-xs text-admin-muted mt-0.5">{{ item.hint }}</p>
-        </div>
+        <div class="text-sm text-admin-fg">{{ item.label }}</div>
         <SearchSelect
           :aria-label="`${item.label} preset`"
           :data-kind="item.kind"
@@ -82,8 +78,5 @@ void load()
         />
       </div>
     </div>
-    <p v-if="catalog && !hasPreset" class="text-xs text-admin-muted pt-2">
-      Create presets in <RouterLink :to="{ path: '/admin/baitai', query: { tab: 'presets' } }" class="text-admin-accent hover:underline">Manage → Encoding</RouterLink> to use them as automatic defaults.
-    </p>
   </SectionCard>
 </template>

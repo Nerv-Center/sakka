@@ -129,7 +129,6 @@ void load()
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="min-w-0 flex-1">
         <h2 class="text-sm font-semibold text-admin-fg">Encoding presets</h2>
-        <p class="text-xs text-admin-muted mt-0.5">Reusable recipes for manual and automatic encoding.</p>
       </div>
       <button class="btn-primary text-sm shrink-0" :disabled="!catalog?.templates.length" @click="openCreate">New preset</button>
     </div>
@@ -138,14 +137,13 @@ void load()
     <LoadingPlaceholder v-if="loading" text="Loading presets..." />
     <EmptyState v-else-if="catalog && catalog.presets.length === 0" icon="i-carbon-settings-adjust">
       <h3 class="text-base font-semibold text-admin-fg">No saved presets</h3>
-      <p class="max-w-sm leading-relaxed">Create a preset from one of the built-in encoding templates.</p>
     </EmptyState>
     <div v-else-if="catalog" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <div v-for="preset in catalog.presets" :key="preset.id" class="rounded-lg border border-admin-border bg-admin-surface p-4">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="font-semibold text-sm text-admin-fg truncate">{{ preset.name }}</div>
-            <div class="text-[11px] uppercase tracking-wide text-admin-muted mt-1">{{ preset.recipe.kind }} · revision {{ preset.revision }}</div>
+            <div class="text-[11px] uppercase tracking-wide text-admin-muted mt-1">{{ preset.recipe.kind }}, revision {{ preset.revision }}</div>
           </div>
           <span v-if="isDefault(preset)" class="text-[10px] rounded bg-admin-accent-soft px-2 py-0.5 text-admin-accent">Default</span>
         </div>

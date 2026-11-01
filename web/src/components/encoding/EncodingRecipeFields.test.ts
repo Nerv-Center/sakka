@@ -25,7 +25,6 @@ describe('EncodingRecipeFields', () => {
 
     const jxl = mount(EncodingRecipeFields, { props: { modelValue: recipeForKind('jxl'), limits } })
     expect(jxl.find('[data-testid="encoding-quality"]').exists()).toBe(false)
-    expect(jxl.text()).toContain('default options')
   })
 
   it('edits video CRF, height, and AV1 while retaining required encode flags', async () => {

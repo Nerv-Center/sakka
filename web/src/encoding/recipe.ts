@@ -31,6 +31,20 @@ export function editableParams(params: unknown): [string, unknown][] {
   return Object.entries(params as Record<string, unknown>).filter(([key]) => key !== '_encoding')
 }
 
+const PARAM_LABELS: Record<string, string> = {
+  crf: 'CRF',
+  max_height: 'Maximum height',
+  av1: 'Additional AV1 output',
+  frame: 'Frame',
+  format: 'Output format',
+  engine: 'Render engine',
+}
+
+/** The label the recipe form shows for a job parameter, or the key when the form has none. */
+export function paramLabel(key: string): string {
+  return PARAM_LABELS[key] ?? key
+}
+
 export function encodingLabel(params: unknown): string | null {
   if (!params || typeof params !== 'object' || Array.isArray(params)) return null
   const metadata = (params as Record<string, unknown>)._encoding

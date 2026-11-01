@@ -58,7 +58,6 @@ const engineOptions = [
     <FormField
       v-if="modelValue.kind === 'avif'"
       label="Quality"
-      hint="Higher quality produces larger AVIF files."
       data-testid="encoding-quality"
     >
       <RangeSlider
@@ -73,12 +72,8 @@ const engineOptions = [
       />
     </FormField>
 
-    <p v-else-if="modelValue.kind === 'jxl'" class="text-xs text-admin-muted">
-      JPEG XL uses the encoder's default options and has no one-off options.
-    </p>
-
     <template v-else-if="modelValue.kind === 'video' && modelValue.video">
-      <FormField label="CRF" hint="Lower values preserve more detail and produce larger files." hide-label>
+      <FormField label="CRF" hide-label>
         <RangeSlider
           label="CRF"
           aria-label="Video CRF"
@@ -103,10 +98,7 @@ const engineOptions = [
         />
       </FormField>
       <div data-testid="encoding-av1" class="flex items-center justify-between gap-4">
-        <div>
-          <div class="text-sm text-admin-fg">Additional AV1 output</div>
-          <p class="text-xs text-admin-muted mt-0.5">Also create an AV1 variant alongside the web-safe MP4.</p>
-        </div>
+        <div class="text-sm text-admin-fg">Additional AV1 output</div>
         <ToggleSwitch
           :model-value="modelValue.video.av1"
           :disabled="disabled"

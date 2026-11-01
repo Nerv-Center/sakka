@@ -677,7 +677,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       </div>
     </Transition>
 
-    <PageHeader title="Media" :count="`${formatSize(files.reduce((s, f) => s + f.size, 0))} · ${files.length} files`">
+    <PageHeader title="Media" :count="`${files.length} files, ${formatSize(files.reduce((s, f) => s + f.size, 0))}`">
       <template #actions>
         <button
           class="btn-primary flex items-center gap-1.5"
@@ -702,7 +702,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             : 'text-admin-muted border-transparent hover:text-admin-fg hover:border-admin-border'"
           @click="activeSpace = tab.key"
         >
-          {{ tab.label }} <span class="text-[10px] opacity-50">{{ tab.count }} · {{ formatSize(tab.size) }}</span>
+          {{ tab.label }} <span class="text-[10px] opacity-50">{{ tab.count }} files, {{ formatSize(tab.size) }}</span>
         </button>
       </div>
 
@@ -714,7 +714,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             @click="spaceDropdownOpen = !spaceDropdownOpen"
           >
             <span class="font-medium text-admin-fg truncate">{{ activeSpaceLabel }}</span>
-            <span class="text-[10px] text-admin-muted ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} · {{ formatSize(spaceTabs.find(t => t.key === activeSpace)?.size ?? 0) }}</span>
+            <span class="text-[10px] text-admin-muted ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} files, {{ formatSize(spaceTabs.find(t => t.key === activeSpace)?.size ?? 0) }}</span>
             <div class="i-carbon-chevron-down text-sm text-admin-muted ml-2 shrink-0 transition-transform" :class="spaceDropdownOpen ? 'rotate-180' : ''"></div>
           </button>
           <Transition name="fade">
@@ -740,7 +740,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   @click="selectSpace(tab.key)"
                 >
                   <span class="truncate">{{ tab.label }}</span>
-                  <span class="text-[10px] text-admin-muted ml-2 shrink-0">{{ tab.count }} · {{ formatSize(tab.size) }}</span>
+                  <span class="text-[10px] text-admin-muted ml-2 shrink-0">{{ tab.count }} files, {{ formatSize(tab.size) }}</span>
                 </button>
                 <div v-if="filteredSpaceTabs.length === 0" class="px-3 py-3 text-sm text-admin-muted text-center">
                   No matching spaces
@@ -882,7 +882,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             :disabled="uploading"
             @click="triggerFileInput"
           >
-            {{ uploading ? 'Uploading...' : 'Choose Files' }}
+            {{ uploading ? 'Uploading...' : 'Choose files' }}
           </button>
           <button
             class="px-3 py-1.5 text-sm rounded-md border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors"
@@ -906,7 +906,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 
       <!-- Empty -->
       <EmptyState v-else-if="filteredFiles.length === 0 && !error">
-        <template v-if="files.length === 0">No media files yet. Upload your first one!</template>
+        <template v-if="files.length === 0">No media files yet.</template>
         <template v-else>No files match your filters.</template>
       </EmptyState>
 
@@ -994,9 +994,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           </div>
           <div class="mt-2 text-[10px] text-admin-muted">
             <template v-if="selectMode">
-              <kbd class="px-1 py-0.5 rounded border border-admin-border bg-admin-surface text-admin-muted text-[10px]">Esc</kbd> to exit select mode
-              &middot;
-              <kbd class="px-1 py-0.5 rounded border border-admin-border bg-admin-surface text-admin-muted text-[10px]">Shift</kbd>+Click for range
+              <kbd class="px-1 py-0.5 rounded border border-admin-border bg-admin-surface text-admin-muted text-[10px]">Esc</kbd> exits select mode,
+              <kbd class="px-1 py-0.5 rounded border border-admin-border bg-admin-surface text-admin-muted text-[10px]">Shift</kbd>+Click selects a range
             </template>
             <template v-else>
               <kbd class="px-1 py-0.5 rounded border border-admin-border bg-admin-surface text-admin-muted text-[10px]">Ctrl</kbd>+Click to multi-select
@@ -1225,7 +1224,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           <!-- No file selected -->
           <div v-else data-testid="media-empty-detail" class="hidden bg-admin-surface rounded-lg border border-admin-border p-8 text-center md:block">
             <div class="i-carbon-image block text-3xl text-admin-muted mx-auto mb-2"></div>
-            <div class="text-xs text-admin-muted">Click a file to see details</div>
+            <div class="text-xs text-admin-muted">No file selected</div>
           </div>
         </div>
       </div>
@@ -1293,7 +1292,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           <!-- Top bar -->
           <div class="flex items-center justify-between px-4 py-2.5 shrink-0">
             <div class="text-white/80 text-sm font-medium truncate mr-4">
-              {{ selected.filename }} — {{ formatSize(selected.size) }}
+              {{ selected.filename }}, {{ formatSize(selected.size) }}
             </div>
             <button
               class="w-8 h-8 rounded-full bg-admin-surface/10 text-white border-none text-lg cursor-pointer flex items-center justify-center hover:bg-admin-surface/20 shrink-0"
@@ -1390,7 +1389,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <!-- Usage modal -->
     <BaseModal
       v-if="showUsageModal && selected"
-      :title="`${selected.filename} — used in ${usage.length} posts`"
+      :title="`${selected.filename}: used in ${usage.length} posts`"
       width="480px"
       @close="showUsageModal = false"
     >
@@ -1415,7 +1414,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       title="Delete file"
       :message="usage.length > 0
         ? `'${selected.filename}' is referenced in ${usage.length} post${usage.length === 1 ? '' : 's'}. Deleting it will break those references. This cannot be undone.`
-        : `Are you sure you want to delete '${selected.filename}'? This cannot be undone.`"
+        : `Delete '${selected.filename}'? This cannot be undone.`"
       confirm-label="Delete"
       :loading="deleting"
       @confirm="executeDelete"
@@ -1426,7 +1425,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <ConfirmModal
       v-if="confirmBulkDelete"
       title="Delete files"
-      :message="`Are you sure you want to delete ${bulkSelected.size} file${bulkSelected.size === 1 ? '' : 's'}? This cannot be undone.`"
+      :message="`Delete ${bulkSelected.size} file${bulkSelected.size === 1 ? '' : 's'}? This cannot be undone.`"
       confirm-label="Delete all"
       :loading="bulkDeleting"
       @confirm="executeBulkDelete"

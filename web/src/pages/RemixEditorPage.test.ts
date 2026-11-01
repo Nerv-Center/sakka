@@ -133,7 +133,7 @@ describe('image remix editor messages', () => {
   it('reports a failed create in the active locale', async () => {
     api.createRemix.mockRejectedValue(failure)
     const wrapper = await render(testLocale({ createFailed: 'xx Failed to create' }))
-    await button(wrapper, 'New Remix').trigger('click')
+    await button(wrapper, 'New remix').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('xx Failed to create')
   })
@@ -141,7 +141,7 @@ describe('image remix editor messages', () => {
   it('names a new remix in the active locale', async () => {
     api.createRemix.mockResolvedValue(remix(3, 'xx New remix'))
     const wrapper = await render(testLocale({ defaultLabel: 'xx New remix' }))
-    await button(wrapper, 'New Remix').trigger('click')
+    await button(wrapper, 'New remix').trigger('click')
     await flushPromises()
     expect(api.createRemix).toHaveBeenCalledWith({ filename: 'photo.jpg', label: 'xx New remix', transforms: { focal: '50% 50%' } })
   })
