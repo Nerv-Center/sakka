@@ -416,14 +416,30 @@ pub async fn create(
 
     let space_dir = state.project_dir.join("content").join(&slug);
     let general_dir = space_dir.join("general");
-    let space_existed = space_dir.exists();
-    let general_existed = general_dir.exists();
-    if let Err(error) = std::fs::create_dir_all(&general_dir) {
-        remove_new_empty_space_dirs(&space_dir, &general_dir, space_existed, general_existed)?;
-        return Err(error.into());
-    }
+    // Creating the directories and undoing a failed creation stay one step.
+    let (space_existed, general_existed) = tokio::task::spawn_blocking({
+        let (space_dir, general_dir) = (space_dir.clone(), general_dir.clone());
+        move || {
+            let space_existed = space_dir.exists();
+            let general_existed = general_dir.exists();
+            if let Err(error) = std::fs::create_dir_all(&general_dir) {
+                remove_new_empty_space_dirs(
+                    &space_dir,
+                    &general_dir,
+                    space_existed,
+                    general_existed,
+                )?;
+                return Err(error);
+            }
+            Ok((space_existed, general_existed))
+        }
+    })
+    .await??;
     if let Err(error) = writer.commit().await {
-        remove_new_empty_space_dirs(&space_dir, &general_dir, space_existed, general_existed)?;
+        tokio::task::spawn_blocking(move || {
+            remove_new_empty_space_dirs(&space_dir, &general_dir, space_existed, general_existed)
+        })
+        .await??;
         return Err(error.into());
     }
 
